@@ -10,8 +10,8 @@ anything runs on the real drone.
 | Stage | What | Status |
 | --- | --- | --- |
 | 1 | One simulated drone, checked against the C++ simulator in `drone-project` | done |
-| 2 | Thousands at once on the GPU, with the speed measured | next |
-| 3 | Track: gates, passes, crashes, a viewer | |
+| 2 | Thousands at once on the GPU, with the speed measured | done |
+| 3 | Track: gates, passes, crashes, a viewer | viewer done, the rest next |
 | 4 | First trained policy | |
 | 5 | Delays, and a different drone every time | |
 | 6 | Simulated camera and the gate detector | |
@@ -41,6 +41,8 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | Path | What |
 | --- | --- |
 | `src/air65/sim.py` | Motors, battery and body, for any number of drones |
+| `src/air65/fast.py` | The same simulator, about 50 times quicker for many drones |
+| `src/air65/speed.py` | Measures that |
 | `src/air65/controller.py` | The flight controller's acro mode: sticks to motor commands |
 | `src/air65/params.py` | The drones' numbers, and where each came from |
 | `src/air65/course.py` | The four-gate oval |
@@ -58,7 +60,26 @@ sticks = torch.tensor([0.0, 0.0, 0.0, 0.5], device="cuda").repeat(1000, 1)
 sim.step(sticks)  # 10 ms of flight: roll, pitch, yaw, throttle
 ```
 
+For training, use `FastSim` from `air65.fast` the same way.
+
 World axes are North-East-Down, so height is `-position[:, 2]`.
+
+## How fast it is
+
+On an RTX 4090, from `uv run python -m air65.speed`, with the physics at 1000 steps a second:
+
+| Drones | Frames a second, each | All together | GPU memory |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 3,061 | 3.1 million | 0.1 GB |
+| 4,096 | 2,895 | 11.9 million | 0.1 GB |
+| 16,384 | 2,448 | 40.1 million | under 0.1 GB |
+| 65,536 | 1,424 | 93.3 million | 0.1 GB |
+| 262,144 | 338 | 88.6 million | 0.4 GB |
+| 1,048,576 | 61 | 63.5 million | 1.5 GB |
+
+A frame is 10 ms of flight. So 65,536 drones is the best number, and together they fly almost 11
+days every second. That is the physics and flight controller alone: training will be slower, as it
+adds the gates, the policy and its learning.
 
 ## How close it is
 

@@ -1,0 +1,87 @@
+"""Sim for very many drones on an NVIDIA GPU: the same flight, about 50 times quicker.
+
+The GPU spends most of plain Sim's time waiting for Python to ask for the next small sum. Here
+torch.compile joins one physics step's sums together, and a CUDA graph records a whole radio frame,
+so that Python asks once a frame. The first step takes several seconds to set that up.
+"""
+
+import torch
+from torch import Tensor
+
+from .params import Drone
+from .sim import Sim
+
+_SIM_STATE = (
+    "position",
+    "velocity",
+    "attitude",
+    "rate",
+    "rotor",
+    "commands",
+    "charge",
+    "voltage",
+    "current",
+    "on_ground",
+    "crashed",
+)
+
+
+class FastSim(Sim):
+    """Used like Sim, with two differences.
+
+    step() writes the new state into the same tensors, so clone any you want to keep. And the
+    recording reads the drones' numbers (quad, battery, controller) where they are: change them in
+    place, as in sim.quad.mass_kg[:] = ..., because assigning a new tensor has no effect. Those
+    that Sim.__init__ works out from them, such as _inertia, need the same.
+    """
+
+    def __init__(self, drone: Drone, n: int, device: str | torch.device = "cuda", **kwargs):
+        super().__init__(drone, n, device=device, **kwargs)
+        if self.device.type != "cuda":
+            raise ValueError("FastSim needs an NVIDIA GPU; use Sim on anything else")
+        self._homes = [
+            (owner, name, getattr(owner, name).clone())
+            for owner, names in ((self, _SIM_STATE), (self.controller, self.controller._STATE))
+            for name in names
+        ]
+        self._sticks = torch.zeros(n, 4, device=self.device, dtype=self.dtype)
+        self._graph: torch.cuda.CUDAGraph | None = None
+
+    @torch.no_grad()
+    def step(self, sticks: Tensor) -> None:
+        if self._graph is None:
+            self._record()
+        self._go_home()
+        self._sticks.copy_(sticks)
+        self._graph.replay()
+
+    def _go_home(self) -> None:
+        """Puts the state back in the tensors the recording uses, if a reset replaced any."""
+        for owner, name, home in self._homes:
+            value = getattr(owner, name)
+            if value is not home:
+                home.copy_(value)
+                setattr(owner, name, home)
+
+    def _record(self) -> None:
+        self._go_home()
+        before = [home.clone() for _, _, home in self._homes]
+        substep = torch.compile(self._substep)
+
+        def frame() -> None:
+            self.controller.take_sticks(self._sticks)
+            for _ in range(self.substeps):
+                substep()
+            self._go_home()
+
+        for _ in range(3):  # compiling must be over before the recording starts
+            frame()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            frame()
+        for (_, _, home), value in zip(self._homes, before, strict=True):
+            home.copy_(value)
+        self._graph = graph
+
+    def _substep(self) -> None:
+        self.step_physics(self.controller.step(torch.rad2deg(self.rate)))
