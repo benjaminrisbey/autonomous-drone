@@ -20,9 +20,10 @@ from urllib.parse import parse_qs, urlparse
 
 import torch
 
-from .course import Oval
+from .course import Room, Tracks, random_tracks
 from .params import AIR65
 from .pilot import ScriptedPilot
+from .race import Race
 from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
@@ -31,37 +32,58 @@ SPEEDS = (1.5, 5.5)
 
 
 class Flight:
-    """The drones being watched. The first is as params.py has it; the rest vary in weight."""
+    """The drones being watched, all on the same track. The first is as params.py has it; the rest
+    vary in weight."""
 
-    def __init__(self, drones: int, speed: float):
+    def __init__(self, drones: int, speed: float, tracks: Tracks, track: int = 0):
         torch.manual_seed(1)
-        self.course = Oval()
+        self.track = track  # 0 is the oval
+        self.wanted = track  # what the page asked for last
         mass = 0.025 * (1 + 0.1 * (2 * torch.rand(drones) - 1))
         mass[0] = 0.025
         self.sim = Sim(replace(AIR65, quad=replace(AIR65.quad, mass_kg=mass)), drones)
-        phases = torch.arange(drones) * 2 * math.pi / drones
-        self.pilot = ScriptedPilot(self.sim, self.course, phases, speed)
-        self.pilot.restart(torch.ones(drones, dtype=torch.bool))
+        self.race = Race(self.sim, tracks)
+        self.pilot = ScriptedPilot(self.sim, self.race.mine, torch.zeros(drones), speed)
         self.frame = 0
-        self.down_since = torch.zeros(drones)
+        self.change_track()
+
+    def change_track(self) -> None:
+        self.track, n = self.wanted, self.sim.n
+        # Spread out round the track, but not taking off right under a gate.
+        place = torch.arange(n) * self.race.tracks.count[self.track].item() / n
+        self.pilot.start = torch.floor(place) + 0.25 + 0.45 * (place % 1.0)
+        self.down_since = torch.zeros(n)
+        self.restart(torch.ones(n, dtype=torch.bool))
+
+    def restart(self, mask: torch.Tensor) -> None:
+        self.race.begin(mask, torch.full((self.sim.n,), self.track), self.pilot.start)
+        self.pilot.restart(mask)
 
     def advance(self) -> None:
+        if self.wanted != self.track:
+            self.change_track()
         for _ in range(SHOW_EVERY):
-            self.sim.step(self.pilot.sticks())
+            done = self.race.step(self.pilot.sticks()).done
             self.frame += 1
         # Start again two seconds after a crash, or with a fresh battery when it runs low.
-        done = self.sim.crashed | (self.sim.charge < 0.1)
         self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
         again = self.down_since > 2.0
         if again.any():
-            self.pilot.restart(again)
+            self.restart(again)
 
     def setup(self) -> dict:
-        c = self.course
+        track, tracks = self.track, self.race.tracks
+        room, used = tracks.room, tracks.count[track]
+        middles = tracks.middles[track, :used].tolist()
+        headings = tracks.headings[track, :used].tolist()
         return {
-            "gates": c.gates(),
-            "opening": c.gate_opening_m,
-            "board": c.gate_board_m,
+            "track": track,
+            "gates": [
+                {"position": p, "heading": h} for p, h in zip(middles, headings, strict=True)
+            ],
+            "opening": room.gate_opening_m,
+            "board": room.gate_board_m,
+            "room": [room.length_m, room.width_m, room.ceiling_m],
             "drones": self.sim.n,
             "speeds": SPEEDS,
             "speed": self.pilot.speed,
@@ -69,7 +91,7 @@ class Flight:
         }
 
     def picture(self) -> dict:
-        s = self.sim
+        s, lap = self.sim, self.race.lap_time[0].item()  # nan before the first lap
         pose = torch.cat((s.position, s.attitude), -1)
         lead = {
             "speed": s.velocity[0].norm().item(),
@@ -77,11 +99,14 @@ class Flight:
             "volts": s.voltage[0].item(),
             "charge": s.charge[0].item(),
             "motors": [round(v, 3) for v in s.commands[0].tolist()],
-            "laps": (self.pilot.phase[0] - self.pilot.start[0]).item() / (2 * math.pi),
+            "laps": self.race.laps[0].item(),
+            "gates": self.race.gates_passed[0].item(),
+            "lap": None if math.isnan(lap) else round(lap, 2),
             "crashed": s.crashed[0].item(),
         }
         poses = [[round(v, 4) for v in row] for row in pose.tolist()]
-        return {"t": round(self.frame * 0.01, 2), "poses": poses, "lead": lead}
+        time_s = round(self.frame * 0.01, 2)
+        return {"t": time_s, "track": self.track, "poses": poses, "lead": lead}
 
 
 def record(path: Path, flight: Flight, seconds: float) -> None:
@@ -136,6 +161,11 @@ def serve(flight: Flight, port: int) -> None:
 
         def do_POST(self) -> None:
             url = urlparse(self.path)
+            if url.path == "/track":
+                last = len(flight.race.tracks) - 1
+                flight.wanted = 0 if url.query == "oval" else flight.wanted % last + 1
+                self.reply("text/plain", b"ok")
+                return
             try:
                 speed = float(parse_qs(url.query)["mps"][0])
             except (KeyError, ValueError):
@@ -172,13 +202,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--drones", type=int, default=12)
-    parser.add_argument("--speed", type=float, default=3.5, help="m/s round the oval")
+    parser.add_argument("--speed", type=float, default=3.5, help="m/s round the track")
+    parser.add_argument(
+        "--room", type=float, nargs=3, metavar=("LENGTH", "WIDTH", "CEILING"), help="metres"
+    )
+    parser.add_argument("--random", action="store_true", help="start on a random track")
+    parser.add_argument("--seed", type=int, default=0, help="which random tracks")
     parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
     parser.add_argument("--seconds", type=float, default=20.0, help="length of the recording")
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_grad_enabled(False)
-    flight = Flight(args.drones, args.speed)
+    room = Room(*args.room) if args.room else Room()
+    tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
+    flight = Flight(args.drones, args.speed, tracks, track=1 if args.random else 0)
     if args.record:
         record(args.record, flight, args.seconds)
         return

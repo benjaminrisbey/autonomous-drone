@@ -9,7 +9,11 @@ from air65.fast import _SIM_STATE, FastSim
 from air65.params import AIR65
 from air65.sim import Sim
 
-pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
+# One worker runs all the GPU tests: at the same time, they can run out of the driver's memory.
+pytestmark = [
+    pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU"),
+    pytest.mark.xdist_group("gpu"),
+]
 
 
 def test_flies_as_the_plain_simulator_does():

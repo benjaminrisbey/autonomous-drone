@@ -1,14 +1,14 @@
-"""A scripted pilot: chases a point that moves round the course. Nothing here is learned.
+"""A scripted pilot: chases a point that moves round the track. Nothing here is learned.
 
 It reads the simulator's exact state, which no real drone has. It is here to look at the simulator
-with and to test the course, and as a yardstick for the first trained policy.
+with and to test the tracks, and as a yardstick for the first trained policy.
 """
 
 import torch
 from torch import Tensor
 
 from . import quat
-from .course import Oval
+from .course import Tracks
 from .params import GRAVITY
 from .sim import Sim
 
@@ -21,8 +21,9 @@ SPEED_UP_MPS2 = 2.0
 
 
 class ScriptedPilot:
-    def __init__(self, sim: Sim, course: Oval, start_phase: Tensor, speed_mps: float = 3.5):
-        self.sim, self.course, self.speed = sim, course, speed_mps
+    def __init__(self, sim: Sim, tracks: Tracks, start_phase: Tensor, speed_mps: float = 3.5):
+        """`tracks` has one track for each drone, and `start_phase` where on it to take off."""
+        self.sim, self.tracks, self.speed = sim, tracks, speed_mps
         self.start = start_phase.to(sim.position)
         self.phase = self.start.clone()
         self.pace = torch.zeros_like(self.phase)  # the point's speed now, m/s
@@ -33,7 +34,7 @@ class ScriptedPilot:
         self.phase = torch.where(mask, self.start, self.phase)
         self.pace = torch.where(mask, torch.zeros_like(self.pace), self.pace)
         self.time = torch.where(mask, torch.zeros_like(self.time), self.time)
-        position, first, _ = self.course.line(self.start)
+        position, first, _ = self.tracks.line(self.start)
         position = torch.cat((position[:, :2], torch.zeros_like(position[:, 2:])), -1)
         half = torch.atan2(first[:, 1], first[:, 0]) / 2
         zero = torch.zeros_like(half)
@@ -48,9 +49,9 @@ class ScriptedPilot:
         step = (self.speed - self.pace).clamp(-SPEED_UP_MPS2 * dt, SPEED_UP_MPS2 * dt)
         self.pace = torch.where(climbing >= 1.0, self.pace + step, self.pace)
 
-        position, first, second = self.course.line(self.phase)
+        position, first, second = self.tracks.line(self.phase)
         length = first.norm(dim=-1)
-        turn = self.pace / length  # rad/s round the oval
+        turn = self.pace / length  # phase per second
         self.phase = self.phase + turn * dt
         # Rise smoothly from the floor.
         rise = climbing * climbing * (3 - 2 * climbing)

@@ -11,12 +11,13 @@ anything runs on the real drone.
 | --- | --- | --- |
 | 1 | One simulated drone, checked against the C++ simulator in `drone-project` | done |
 | 2 | Thousands at once on the GPU, with the speed measured | done |
-| 3 | Track: gates, passes, crashes, a viewer | viewer done, the rest next |
-| 4 | First trained policy | |
+| 3 | Random tracks: gates, passes, crashes, a viewer | done |
+| 4 | First trained policy, on tracks it hasn't seen | next |
 | 5 | Delays, and a different drone every time | |
 | 6 | Simulated camera and the gate detector | |
 | 7 | Position from the detected gates | |
-| 8 | Ten laps from pictures alone | |
+| 8 | Ten laps from pictures, told where the gates are | |
+| 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | |
 
 ## Set up
 
@@ -33,6 +34,8 @@ Watch it fly at <http://localhost:8765>, steered by a script that knows its exac
 uv run python -m air65.viewer
 ```
 
+The page can change to a random track. `--room 6.5 5 2.4` sets the room's length, width and height.
+
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
@@ -45,7 +48,8 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `src/air65/speed.py` | Measures that |
 | `src/air65/controller.py` | The flight controller's acro mode: sticks to motor commands |
 | `src/air65/params.py` | The drones' numbers, and where each came from |
-| `src/air65/course.py` | The four-gate oval |
+| `src/air65/course.py` | The room, the oval, and random tracks checked to be flyable |
+| `src/air65/race.py` | The rules: gate passes, lap times, crashes and restarts |
 | `src/air65/pilot.py` | The scripted pilot |
 | `src/air65/viewer.py`, `viewer.html` | The live 3D view, and recordings of it |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
@@ -80,6 +84,18 @@ On an RTX 4090, from `uv run python -m air65.speed`, with the physics at 1000 st
 A frame is 10 ms of flight. So 65,536 drones is the best number, and together they fly almost 11
 days every second. That is the physics and flight controller alone: training will be slower, as it
 adds the gates, the policy and its learning.
+
+With the gates, crashes and restarts of `race.py` as well, 65,536 drones on random tracks run at
+about 940 frames a second, or 62 million together.
+
+## Tracks
+
+Each drone gets its own track of three to six gates, so that a policy can't learn just one. They are
+loops round the room, either way round, with gates at different heights and angles. `is_fair` in
+`course.py` throws out any that are too tight or pass too near a wall or another gate. The scripted
+pilot flies a lap of 200 of them in each of two room sizes, at 1.8 m/s, without a crash.
+
+Not in there yet: figures of eight, gates above each other, and the gates' legs.
 
 ## How close it is
 

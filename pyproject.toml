@@ -22,6 +22,7 @@ packages = ["src/air65"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--dist loadgroup"  # keeps the GPU tests on one worker when run with -n
 
 [tool.ruff]
 line-length = 100

@@ -23,6 +23,8 @@
     max-width: calc(100vw - 64px); }
   label { display: flex; gap: 8px; align-items: center; }
   select, input { font: inherit; color: inherit; accent-color: var(--go); }
+  button { font: inherit; color: inherit; background: #232d37; border: 1px solid var(--line); border-radius: 5px; padding: 3px 10px; cursor: pointer; }
+  button:hover { background: #2f3b47; }
   select { background: #232d37; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
   #fpv { right: 16px; top: 16px; padding: 0; pointer-events: none; background: none; border-width: 2px; }
   #fpv span { position: absolute; left: 8px; top: 5px; font-size: 12px; text-shadow: 0 1px 3px #000; }
@@ -39,7 +41,9 @@
   <h1>Air65 simulator</h1>
   <p id="who">Steered by a simple script that knows its exact position. Nothing is trained yet.</p>
   <dl>
-    <dt>Laps</dt><dd id="laps">0.0</dd>
+    <dt>Laps</dt><dd id="laps">0</dd>
+    <dt>Gates passed</dt><dd id="gates">0</dd>
+    <dt>Last lap</dt><dd id="lap">none yet</dd>
     <dt>Speed</dt><dd id="speed">0.0 m/s</dd>
     <dt>Height</dt><dd id="height">0.00 m</dd>
     <dt>Battery</dt><dd id="battery">0.00 V</dd>
@@ -50,6 +54,7 @@
 <div id="fpv" class="panel"><span>Drone's camera</span></div>
 <div id="controls" class="panel">
   <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
+  <span id="trackBox"><button id="random">New random track</button> <button id="oval">Oval</button></span>
   <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
   <label><input id="others" type="checkbox" checked> Show the other drones</label>
 </div>
@@ -87,6 +92,13 @@ const grid = new THREE.GridHelper(80, 80, 0x71808d, 0x5b6873);
 grid.position.y = 0.002;
 scene.add(floor, grid);
 
+let track = null, gates = [];
+function layOut(setup) {
+  gates.forEach((g) => scene.remove(g));
+  gates = setup.gates.map((g) => addGate(g, setup));
+  track = setup.track;
+  trailPoints = [];
+}
 function addGate(gate, setup) {
   const outer = setup.board / 2, inner = setup.opening / 2;
   const square = (s, S) => { S.moveTo(-s, -s); S.lineTo(s, -s); S.lineTo(s, s); S.lineTo(-s, s); S.closePath(); return S; };
@@ -107,6 +119,7 @@ function addGate(gate, setup) {
   place(group.position, gate.position);
   group.rotation.y = Math.PI / 2 - gate.heading;
   scene.add(group);
+  return group;
 }
 
 // Forward is +x, up +y, right +z. 65 mm between motors that are opposite each other.
@@ -160,7 +173,12 @@ function resize() {
 addEventListener("resize", resize);
 
 function build(setup) {
-  setup.gates.forEach((g) => addGate(g, setup));
+  layOut(setup);
+  const [long, wide, high] = setup.room;
+  const room = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(long, high, wide)),
+    new THREE.LineBasicMaterial({ color: 0x8fa3b5, transparent: true, opacity: .5 }));
+  room.position.y = high / 2;
+  scene.add(room);
   drones = Array.from({ length: setup.drones }, (_, i) => makeDrone(i === 0));
   drones[0].add(eye);
   trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: .75 }));
@@ -168,14 +186,16 @@ function build(setup) {
   scene.add(trail);
   $("pace").min = setup.speeds[0]; $("pace").max = setup.speeds[1]; $("pace").value = setup.speed;
   $("paceText").textContent = (+setup.speed).toFixed(1) + " m/s";
-  if (RECORDING) $("paceBox").style.display = "none";
+  if (RECORDING) $("paceBox").style.display = $("trackBox").style.display = "none";
   $("note").style.display = "none";
 }
 
 function show(picture) {
   picture.poses.forEach((p, i) => { place(drones[i].position, p); turn(drones[i].quaternion, p); });
   const lead = picture.lead;
-  $("laps").textContent = lead.laps.toFixed(1);
+  $("laps").textContent = lead.laps;
+  $("gates").textContent = lead.gates;
+  $("lap").textContent = lead.lap === null ? "none yet" : lead.lap.toFixed(2) + " s";
   $("speed").textContent = lead.speed.toFixed(1) + " m/s";
   $("height").textContent = lead.height.toFixed(2) + " m";
   $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
@@ -234,7 +254,17 @@ if (RECORDING) {
 } else {
   build(await (await fetch("/setup")).json());
   const live = new EventSource("/live");
-  live.onmessage = (e) => { $("note").style.display = "none"; show(JSON.parse(e.data)); };
+  live.onmessage = async (e) => {
+    $("note").style.display = "none";
+    const picture = JSON.parse(e.data);
+    show(picture);
+    if (picture.track !== track) {
+      track = picture.track;
+      layOut(await (await fetch("/setup")).json());
+    }
+  };
+  $("random").onclick = () => fetch("/track?random", { method: "POST" });
+  $("oval").onclick = () => fetch("/track?oval", { method: "POST" });
   live.onerror = () => { $("note").textContent = "The simulator has stopped. Start it again and this page will carry on."; $("note").style.display = ""; };
 }
 draw();
