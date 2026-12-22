@@ -10,10 +10,11 @@ from air65.course import Room, Tracks, oval, random_tracks
 from air65.params import AIR65
 from air65.policy import LOOK, look, to_sticks
 from air65.race import Race
-from air65.real import EXACT
+from air65.real import EXACT, REAL
 from air65.sim import Sim
 
 FIRST = Path(__file__).parents[1] / "policies" / "first.pt"
+REAL_LIFE = FIRST.with_name("real.pt")
 
 
 def turned(tracks: Tracks, angle: float, shift: torch.Tensor) -> Tracks:
@@ -66,5 +67,15 @@ def test_the_first_policy_flies_tracks_it_never_saw():
     from air65.evaluate import evaluate
 
     result = evaluate(FIRST, conditions=EXACT)
+    print(f"\n{result}")
+    assert result.finished >= 0.95 * result.drones
+
+
+@pytest.mark.xdist_group("gpu")
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
+def test_the_real_life_policy_copes_with_delays_errors_and_different_drones():
+    from air65.evaluate import evaluate
+
+    result = evaluate(REAL_LIFE, conditions=REAL)
     print(f"\n{result}")
     assert result.finished >= 0.95 * result.drones

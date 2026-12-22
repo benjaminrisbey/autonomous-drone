@@ -239,7 +239,9 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_grad_enabled(False)
-    room = Room(*args.room) if args.room else Room()
+    room = Room()
+    if args.room:  # in a small one the gates have to stand nearer the walls
+        room = Room(*args.room, clearance_m=min(room.clearance_m, 0.2 * min(args.room[:2])))
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
     want = (1 if args.random else 0, args.pilot, not args.exact)
     flight = Flight(args.drones, args.speed, tracks, want)

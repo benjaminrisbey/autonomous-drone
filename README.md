@@ -13,8 +13,8 @@ anything runs on the real drone.
 | 2 | Thousands at once on the GPU, with the speed measured | done |
 | 3 | Random tracks: gates, passes, crashes, a viewer | done |
 | 4 | First trained policy, on tracks it hasn't seen | done |
-| 5 | Delays, and a different drone every time | next |
-| 6 | Simulated camera and the gate detector | |
+| 5 | Delays, and a different drone every time | done |
+| 6 | Simulated camera and the gate detector | next |
 | 7 | Position from the detected gates | |
 | 8 | Ten laps from pictures, told where the gates are | |
 | 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | |
@@ -53,7 +53,9 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `src/air65/pilot.py` | The scripted pilot |
 | `src/air65/policy.py` | The learned pilot: what it is told, and the network |
 | `src/air65/train.py`, `evaluate.py` | Teaching it, and testing it on unseen tracks |
-| `policies/first.pt` | The first trained policy |
+| `src/air65/real.py` | Delays, wrong gate positions, and drones that differ |
+| `policies/first.pt` | The first trained policy, which knows no delays |
+| `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html` | The live 3D view, and recordings of it |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
 
@@ -102,11 +104,12 @@ Not in there yet: figures of eight, gates above each other, and the gates' legs.
 
 ## The first policy
 
-`policies/first.pt` learned in five minutes on an RTX 4090, flying 16,384 drones at once:
+`policies/first.pt` learned in five minutes on an RTX 4090, flying 16,384 drones at once. The network
+has changed a little since, so this trains one like it, not the same one:
 
 ```bash
-uv run python -m air65.train --minutes 5 --out runs/mine.pt
-uv run python -m air65.evaluate runs/mine.pt
+uv run python -m air65.train --exact --minutes 5 --out runs/mine.pt
+uv run python -m air65.evaluate --exact runs/mine.pt
 ```
 
 From a standstill on the floor, on random tracks it never trained on, it has to fly ten laps
@@ -129,6 +132,38 @@ real drone yet.
 Two things mattered in training. A crash has to cost little at first, or it learns to hover. And
 flights are cut short at random, or a good policy stops practising take-offs: without that, 819 of
 1,000 finished, and most of the rest hit the first gate.
+
+## Real-life conditions
+
+`policies/real.pt` learned in eight minutes with everything below switched on, and is tested the same
+way. Each drone draws its own values and keeps them for a flight:
+
+- What it is told is 20 to 50 ms old, and its sticks arrive 10 to 20 ms late.
+- Each gate is typically 3 cm and 3° from where it is told, in each direction.
+- Weight, thrust, motor lag, drag, inertia and battery differ from drone to drone: thrust by up to
+  15 % and drag by up to 40 %, for example. The ranges are at the top of `real.py`.
+
+```bash
+uv run python -m air65.train --minutes 8 --out runs/mine.pt
+uv run python -m air65.evaluate runs/mine.pt
+```
+
+If training is interrupted, run it again with `--resume`.
+
+| 1,000 different drones, ten laps each | First policy | This one | Its typical lap |
+| --- | ---: | ---: | ---: |
+| The set the first policy's training was adjusted on | 70 | 989 | 2.60 s |
+| A fresh set | 82 | 991 | 2.60 s |
+| Another fresh set | not run | 991 | 2.60 s |
+| A smaller room, 6.5 by 5 m | not run | 990 | 1.85 s |
+| The first set, without delays, errors or differences | 999 | 951 | 2.60 s |
+
+It does a little worse without delays, because it never trained without them. Repeating a test can
+move the count by one or so.
+
+The delays are in line with tAInyPilot's 36 to 70 ms. The other ranges are guesses until there is a
+drone to measure. Its speed, tilt and height are late but otherwise exact; stages 6 and 7 replace
+them with what the camera can work out.
 
 ## How close it is
 
