@@ -30,6 +30,7 @@ from .sim import Sim
 PAGE = Path(__file__).with_name("viewer.html")
 SAVED = Path(__file__).parents[2] / "policies"
 POLICIES = {"real": SAVED / "real.pt", "first": SAVED / "first.pt"}
+DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 
@@ -137,6 +138,11 @@ def record(path: Path, flight: Flight, seconds: float) -> None:
 
 
 def serve(flight: Flight, port: int) -> None:
+    feed = None
+    if DETECTOR.exists() and torch.cuda.is_available():
+        from .feed import Feed
+
+        feed = Feed(DETECTOR)
     latest = {"id": 0, "text": ""}
     changed = threading.Condition()
 
@@ -159,10 +165,12 @@ def serve(flight: Flight, port: int) -> None:
         def log_message(self, *args) -> None:
             pass
 
-        def reply(self, kind: str, body: bytes, status: int = 200) -> None:
+        def reply(self, kind: str, body: bytes, status: int = 200, corners: str = "") -> None:
             self.send_response(status)
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
+            if corners:
+                self.send_header("X-Corners", corners)
             self.end_headers()
             self.wfile.write(body)
 
@@ -171,7 +179,13 @@ def serve(flight: Flight, port: int) -> None:
             if path == "/":
                 self.reply("text/html; charset=utf-8", PAGE.read_bytes())
             elif path == "/setup":
-                self.reply("application/json", json.dumps(flight.setup()).encode())
+                self.reply(
+                    "application/json",
+                    json.dumps(flight.setup() | {"video": feed is not None}).encode(),
+                )
+            elif path == "/camera" and feed:
+                picture, corners = feed.picture(flight.race, flight.track)
+                self.reply("application/octet-stream", picture, corners=corners)
             elif path == "/live":
                 self.live()
             else:

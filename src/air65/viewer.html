@@ -27,6 +27,7 @@
   button:hover { background: #2f3b47; }
   select { background: #232d37; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
   #fpv { right: 16px; top: 16px; padding: 0; pointer-events: none; background: none; border-width: 2px; }
+  #fpv canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
   #fpv span { position: absolute; left: 8px; top: 5px; font-size: 12px; text-shadow: 0 1px 3px #000; }
   #note { left: 50%; top: 50%; transform: translate(-50%, -50%); }
   @media (max-width: 700px) { #info { width: 170px; padding: 8px 10px; } #motors { display: none; } }
@@ -51,13 +52,14 @@
   </dl>
   <div id="motors" title="The four motors' commands"><div><i></i></div><div><i></i></div><div><i></i></div><div><i></i></div></div>
 </div>
-<div id="fpv" class="panel"><span>Drone's camera</span></div>
+<div id="fpv" class="panel"><canvas id="video" width="640" height="480" hidden></canvas><span id="fpvText">Drone's camera</span></div>
 <div id="controls" class="panel">
   <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
   <label id="pilotBox">Pilot <select id="pilot"><option value="real">Trained for real life</option><option value="first">First policy</option><option value="script">Script</option></select></label>
   <label id="realBox"><input id="real" type="checkbox"> Real-life delays and errors</label>
   <span id="trackBox"><button id="random">New random track</button> <button id="oval">Oval</button></span>
   <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
+  <label id="videoBox" hidden><input id="useVideo" type="checkbox" checked> Simulated video, with the corners the detector finds</label>
   <label><input id="others" type="checkbox" checked> Show the other drones</label>
 </div>
 <div id="note" class="panel">Connecting to the simulator…</div>
@@ -256,6 +258,31 @@ function draw() {
   trail.visible = true;
 }
 
+// The video as the computer would get it. Green: a corner it found. Yellow: the way it says that
+// corner's gate lies.
+const small2d = Object.assign(document.createElement("canvas"), { width: 320, height: 240 }).getContext("2d");
+async function playVideo() {
+  const on = $("useVideo").checked;
+  $("video").hidden = !on;
+  $("fpvText").textContent = on ? "Simulated video, and the gate corners found in it" : "Drone's camera";
+  if (!on) { setTimeout(playVideo, 200); return; }
+  try {
+    const answer = await fetch("/camera");
+    const corners = JSON.parse(answer.headers.get("X-Corners"));
+    small2d.putImageData(new ImageData(new Uint8ClampedArray(await answer.arrayBuffer()), 320, 240), 0, 0);
+    const pen = $("video").getContext("2d");
+    pen.drawImage(small2d.canvas, 0, 0, 640, 480);
+    pen.lineWidth = 2;
+    for (const [x, y, mx, my] of corners) {
+      pen.strokeStyle = "#ffe14a";
+      pen.beginPath(); pen.moveTo(2 * x, 2 * y); pen.lineTo(x + mx, y + my); pen.stroke();
+      pen.fillStyle = "#2bff66";
+      pen.beginPath(); pen.arc(2 * x, 2 * y, 5, 0, 7); pen.fill();
+    }
+    setTimeout(playVideo, 25);
+  } catch { setTimeout(playVideo, 1000); }
+}
+
 resize();
 if (RECORDING) {
   build(RECORDING.setup);
@@ -266,7 +293,9 @@ if (RECORDING) {
     if (i !== shown) show(RECORDING.pictures[shown = i]);
   }, 10);
 } else {
-  build(await (await fetch("/setup")).json());
+  const setup = await (await fetch("/setup")).json();
+  build(setup);
+  if (setup.video) { $("videoBox").hidden = false; playVideo(); }
   const live = new EventSource("/live");
   live.onmessage = async (e) => {
     $("note").style.display = "none";
