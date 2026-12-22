@@ -1,7 +1,8 @@
-"""Tests a trained policy: python -m air65.evaluate policies/first.pt
+"""Tests a trained policy: python -m air65.evaluate policies/real.pt
 
 One drone on each of 1,000 random tracks that training never used, from a standstill on the floor,
-with a full battery. It has to fly ten laps without touching anything.
+with a full battery. It has to fly ten laps without touching anything. Every drone differs, and has
+its own delays and errors, unless --exact is given.
 """
 
 import argparse
@@ -13,8 +14,9 @@ import torch
 from .course import Room, random_tracks
 from .fast import FastSim
 from .params import AIR65, Drone
-from .policy import LearnedPilot
+from .policy import Policy
 from .race import Race
+from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 
 UNSEEN = 1_000_003  # seed for the tracks; training must not use it
 
@@ -38,17 +40,25 @@ class Result:
 
 @torch.no_grad()
 def evaluate(
-    path: Path, laps: int = 10, tracks: int = 1000, drone: Drone = AIR65, room: Room | None = None
+    path: Path,
+    laps: int = 10,
+    tracks: int = 1000,
+    drone: Drone | None = None,
+    room: Room | None = None,
+    conditions: Conditions = REAL,
+    seed: int = UNSEEN,
 ) -> Result:
+    if drone is None:
+        drone = AIR65 if conditions == EXACT else assorted(AIR65, tracks, seed)
     device = "cuda"
     # One more, because the first is always the oval.
-    course = random_tracks(room or Room(), tracks + 1, UNSEEN, device, oval_share=0.0)
+    course = random_tracks(room or Room(), tracks + 1, seed, device, oval_share=0.0)
     race = Race(FastSim(drone, tracks), course.pick(torch.arange(1, tracks + 1, device=device)))
     everyone = torch.ones(tracks, dtype=torch.bool, device=device)
     race.start_on_floor(
         everyone, torch.arange(tracks, device=device), torch.full((tracks,), 0.4, device=device)
     )
-    pilot = LearnedPilot.load(race, path)
+    pilot = LearnedPilot(race, Policy.load(path), conditions, seed)
     finished, failed, crashed = (torch.zeros_like(everyone) for _ in range(3))
     lap_time, fastest = race.lap_time.clone(), torch.zeros((), device=device)
     for frame in range(20000):
@@ -74,7 +84,9 @@ def evaluate(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("policy", type=Path)
-    print(evaluate(parser.parse_args().policy))
+    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
+    args = parser.parse_args()
+    print(evaluate(args.policy, conditions=EXACT if args.exact else REAL))
 
 
 if __name__ == "__main__":

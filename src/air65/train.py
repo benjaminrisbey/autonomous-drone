@@ -1,4 +1,4 @@
-"""Teaches a policy to race: python -m air65.train --minutes 5 --out policies/first.pt
+"""Teaches a policy to race: python -m air65.train --minutes 8 --out runs/mine.pt
 
 PPO (Schulman et al., 2017): fly every drone for a third of a second, see which actions did better
 than expected, make those a little likelier, and go again.
@@ -16,8 +16,9 @@ from .course import Room, random_tracks
 from .evaluate import evaluate
 from .fast import FastSim
 from .params import AIR65
-from .policy import OBSERVATIONS, Policy, observe, to_sticks
+from .policy import LOOK, Policy, look
 from .race import Race
+from .real import EXACT, REAL, Conditions, Link, assorted
 
 FRAMES = 32  # flown between updates
 PASSES = 4  # over those frames, each update
@@ -50,18 +51,20 @@ LOOK_AWAY = -0.01  # each frame, times 0 facing the gate to 2 facing away: the c
 class Env:
     """Many races at once, as PPO wants them."""
 
-    def __init__(self, race: Race, speed_limit_mps: float):
-        self.race, n = race, race.sim.n
+    def __init__(self, race: Race, link: Link, speed_limit_mps: float):
+        self.race, self.link = race, link
         self.speed_limit = speed_limit_mps
         self.crash = torch.tensor(CRASH_FIRST, device=race.sim.device)
-        self.last = torch.zeros(n, 4, device=race.sim.device)
-        self._observe = torch.compile(observe)
+        self._look = torch.compile(look)
         self._reward = torch.compile(self._reward)
-        race.restart(torch.ones(n, dtype=torch.bool, device=race.sim.device))
+        everyone = torch.ones(race.sim.n, dtype=torch.bool, device=race.sim.device)
+        race.restart(everyone)
+        link.forget(everyone)
 
     @torch.no_grad()
     def observe(self) -> Tensor:
-        return self._observe(self.race, self.last)
+        """What the policy is told, and after that the truth, for the judge only."""
+        return torch.cat((self.link.see(), self._look(self.race, self.race.mine)), -1)
 
     @torch.no_grad()
     def step(self, action: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
@@ -72,16 +75,17 @@ class Env:
         row = race.next_gate[:, None, None].expand(-1, 1, 3)
         gate = race.mine.middles.gather(1, row)[:, 0]
         before = race.sim.position.clone()
-        out = race.step(to_sticks(action))
-        reward = self._reward(before, gate, action, out.passed, out.crashed, self.crash)
+        last = self.link.actions[:, 0]
+        out = race.step(self.link.send(action))
+        reward = self._reward(before, gate, action, last, out.passed, out.crashed, self.crash)
         cut = torch.rand_like(reward) < race.sim.stick_dt / FLIGHT_S
         cut = cut & ~out.done
         again = out.done | cut
-        self.last = action.masked_fill(again[:, None], 0.0)
         race.restart(again)
+        self.link.forget(again)
         return reward, out.passed, out.crashed, out.gave_up, cut
 
-    def _reward(self, before, gate, action, passed, crashed, crash) -> Tensor:
+    def _reward(self, before, gate, action, last, passed, crashed, crash) -> Tensor:
         sim = self.race.sim
         to_gate = gate - sim.position
         closer = (gate - before).norm(dim=-1) - to_gate.norm(dim=-1)
@@ -94,7 +98,7 @@ class Env:
             + crash * crashed
             + TOO_FAST * (sim.velocity.norm(dim=-1) - self.speed_limit).clamp(min=0.0)
             + SPIN * sim.rate.square().sum(-1)
-            + JERKY * (action - self.last).square().sum(-1)
+            + JERKY * (action - last).square().sum(-1)
             + LOOK_AWAY * (1 - facing)
         )
 
@@ -111,29 +115,26 @@ def train(
     out: Path,
     speed_limit_mps: float = 5.0,
     carry_on: Path | None = None,
+    conditions: Conditions = REAL,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash."""
     device = "cuda"
     torch.set_float32_matmul_precision("high")
     torch.manual_seed(seed)
-    env = Env(
-        Race(
-            FastSim(AIR65, drones),
-            random_tracks(Room(), 20000, seed, device),
-            patience_s=PATIENCE_S,
-            floor_starts=FLOOR_STARTS,
-            seed=seed,
-        ),
-        speed_limit_mps,
+    policy = (Policy.load(carry_on) if carry_on else Policy()).to(device)
+    race = Race(
+        FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
+        random_tracks(Room(), 20000, seed, device),
+        patience_s=PATIENCE_S,
+        floor_starts=FLOOR_STARTS,
+        seed=seed,
     )
-    policy = Policy().to(device)
-    if carry_on:
-        policy.load_state_dict(torch.load(carry_on, map_location=device, weights_only=True))
+    env = Env(race, Link(race, policy.history, conditions, seed), speed_limit_mps)
     rate = 1e-3
     adam = torch.optim.Adam(policy.parameters(), lr=rate, fused=True)
 
-    seen = torch.zeros(FRAMES, drones, OBSERVATIONS, device=device)
+    seen = torch.zeros(FRAMES, drones, policy.inputs + LOOK, device=device)
     actions = torch.zeros(FRAMES, drones, 4, device=device)
     means = torch.zeros_like(actions)
     chances, rewards, values = (torch.zeros(FRAMES, drones, device=device) for _ in range(3))
@@ -151,7 +152,7 @@ def train(
         env.crash.fill_(CRASH_FIRST + (CRASH_LAST - CRASH_FIRST) * rise)
         with torch.no_grad():
             for t in range(FRAMES):
-                mean = policy.act(now)
+                mean = policy.act(now[:, : policy.inputs])
                 action = mean + policy.log_std.exp() * torch.randn_like(mean)
                 seen[t], actions[t], means[t] = now, action, mean
                 chances[t] = log_likelihood(action, mean, policy.log_std)
@@ -179,7 +180,7 @@ def train(
         for _ in range(PASSES):
             for pick in torch.randperm(len(targets), device=device).chunk(BATCHES):
                 obs, action, old_mean = (x[pick] for x in flat)
-                mean, value = policy.act(obs), policy.judge(obs)[:, 0]
+                mean, value = policy.act(obs[:, : policy.inputs]), policy.judge(obs)[:, 0]
                 ratio = (log_likelihood(action, mean, policy.log_std) - old_chance[pick]).exp()
                 gain = torch.minimum(
                     ratio * better[pick], ratio.clamp(1 - CLIP, 1 + CLIP) * better[pick]
@@ -240,15 +241,25 @@ def save(policy: Policy, out: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--minutes", type=float, default=5.0)
+    parser.add_argument("--minutes", type=float, default=8.0)
     parser.add_argument("--drones", type=int, default=16384)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--speed-limit", type=float, default=5.0, help="m/s")
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
+    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
-    train(args.minutes, args.drones, args.seed, args.out, args.speed_limit, args.carry_on)
-    print(evaluate(args.out))
+    conditions = EXACT if args.exact else REAL
+    train(
+        args.minutes,
+        args.drones,
+        args.seed,
+        args.out,
+        args.speed_limit,
+        args.carry_on,
+        conditions,
+    )
+    print(evaluate(args.out, conditions=conditions))
 
 
 if __name__ == "__main__":

@@ -22,12 +22,14 @@ import torch
 from .course import Room, Tracks, random_tracks
 from .params import AIR65
 from .pilot import ScriptedPilot
-from .policy import LearnedPilot
+from .policy import Policy
 from .race import Race
+from .real import EXACT, REAL, LearnedPilot, assorted
 from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
-POLICY = Path(__file__).parents[2] / "policies" / "first.pt"
+SAVED = Path(__file__).parents[2] / "policies"
+POLICIES = {"real": SAVED / "real.pt", "first": SAVED / "first.pt"}
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 
@@ -35,41 +37,45 @@ SPEEDS = (1.5, 5.5)
 class Flight:
     """The drones being watched, all on the same track."""
 
-    def __init__(
-        self, drones: int, speed: float, tracks: Tracks, track: int = 0, policy: Path | None = None
-    ):
-        self.track = track  # 0 is the oval
-        self.wanted = track  # what the page asked for last
-        self.sim = Sim(AIR65, drones)
-        self.race = Race(self.sim, tracks)
-        self.pilot = ScriptedPilot(self.sim, self.race.mine, torch.zeros(drones), speed)
-        self.learned = LearnedPilot.load(self.race, policy) if policy else None
-        self.use_policy = self.want_policy = policy is not None
+    def __init__(self, drones: int, speed: float, tracks: Tracks, want: tuple[int, str, bool]):
+        self.tracks, self.drones, self.speed = tracks, drones, speed
+        # What the page asked for last: the track (0 is the oval), who flies, and whether with
+        # real-life delays, errors and differences.
+        self.want = want
         self.frame = 0
-        self.change_track()
+        self.set_up()
 
-    def change_track(self) -> None:
-        self.track, n = self.wanted, self.sim.n
-        self.use_policy = self.want_policy
+    def set_up(self) -> None:
+        self.now = self.want
+        self.track, self.who, self.real = self.now
+        n = self.drones
+        self.sim = Sim(assorted(AIR65, n, seed=1) if self.real else AIR65, n)
+        self.race = Race(self.sim, self.tracks)
         # Spread out round the track, but not taking off right under a gate.
-        place = torch.arange(n) * self.race.tracks.count[self.track].item() / n
-        self.pilot.start = torch.floor(place) + 0.25 + 0.45 * (place % 1.0)
+        place = torch.arange(n) * self.tracks.count[self.track].item() / n
+        self.start = torch.floor(place) + 0.25 + 0.45 * (place % 1.0)
+        if self.who == "script":
+            self.pilot = ScriptedPilot(self.sim, self.race.mine, self.start, self.speed)
+        else:
+            conditions = REAL if self.real else EXACT
+            self.pilot = LearnedPilot(self.race, Policy.load(POLICIES[self.who]), conditions)
         self.down_since = torch.zeros(n)
         self.restart(torch.ones(n, dtype=torch.bool))
 
     def restart(self, mask: torch.Tensor) -> None:
-        self.race.start_on_floor(mask, torch.full((self.sim.n,), self.track), self.pilot.start)
-        if self.use_policy:
-            self.learned.forget(mask)
-        else:
+        self.race.start_on_floor(mask, torch.full((self.sim.n,), self.track), self.start)
+        if self.who == "script":
             self.pilot.restart(mask)
+        else:
+            self.pilot.forget(mask)
 
     def advance(self) -> None:
-        if self.wanted != self.track or self.want_policy != self.use_policy:
-            self.change_track()
-        pilot = self.learned if self.use_policy else self.pilot
+        if self.want != self.now:
+            self.set_up()
+        if self.who == "script":
+            self.pilot.speed = self.speed
         for _ in range(SHOW_EVERY):
-            done = self.race.step(pilot.sticks()).done
+            done = self.race.step(self.pilot.sticks()).done
             self.frame += 1
         # Start again two seconds after a crash, or with a fresh battery when it runs low.
         self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
@@ -83,9 +89,8 @@ class Flight:
         middles = tracks.middles[track, :used].tolist()
         headings = tracks.headings[track, :used].tolist()
         return {
-            "track": track,
-            "policy": self.use_policy,
-            "trained": self.learned is not None,
+            "now": self.now,
+            "pilots": [who for who, path in POLICIES.items() if path.exists()] + ["script"],
             "gates": [
                 {"position": p, "heading": h} for p, h in zip(middles, headings, strict=True)
             ],
@@ -94,7 +99,7 @@ class Flight:
             "room": [room.length_m, room.width_m, room.ceiling_m],
             "drones": self.sim.n,
             "speeds": SPEEDS,
-            "speed": self.pilot.speed,
+            "speed": self.speed,
             "dt": 0.01 * SHOW_EVERY,
         }
 
@@ -116,8 +121,7 @@ class Flight:
         time_s = round(self.frame * 0.01, 2)
         return {
             "t": time_s,
-            "track": self.track,
-            "policy": self.use_policy,
+            "now": self.now,
             "poses": poses,
             "lead": lead,
         }
@@ -175,13 +179,15 @@ def serve(flight: Flight, port: int) -> None:
 
         def do_POST(self) -> None:
             url = urlparse(self.path)
-            if url.path == "/pilot":
-                flight.want_policy = url.query == "policy" and flight.learned is not None
-                self.reply("text/plain", b"ok")
-                return
-            if url.path == "/track":
-                last = len(flight.race.tracks) - 1
-                flight.wanted = 0 if url.query == "oval" else flight.wanted % last + 1
+            track, who, real = flight.want
+            if url.path == "/pilot" and url.query in (*POLICIES, "script"):
+                flight.want = (track, url.query, real)
+            elif url.path == "/conditions":
+                flight.want = (track, who, url.query == "real")
+            elif url.path == "/track":
+                track = 0 if url.query == "oval" else track % (len(flight.tracks) - 1) + 1
+                flight.want = (track, who, real)
+            if url.path in ("/pilot", "/conditions", "/track"):
                 self.reply("text/plain", b"ok")
                 return
             try:
@@ -191,7 +197,7 @@ def serve(flight: Flight, port: int) -> None:
             if url.path != "/speed" or not math.isfinite(speed):
                 self.reply("text/plain", b"bad request", 400)
                 return
-            flight.pilot.speed = min(max(speed, SPEEDS[0]), SPEEDS[1])
+            flight.speed = min(max(speed, SPEEDS[0]), SPEEDS[1])
             self.reply("text/plain", b"ok")
 
         def live(self) -> None:
@@ -224,7 +230,8 @@ def main() -> None:
     parser.add_argument(
         "--room", type=float, nargs=3, metavar=("LENGTH", "WIDTH", "CEILING"), help="metres"
     )
-    parser.add_argument("--policy", type=Path, default=POLICY, help="the trained policy to fly")
+    parser.add_argument("--pilot", choices=[*POLICIES, "script"], default="real")
+    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--random", action="store_true", help="start on a random track")
     parser.add_argument("--seed", type=int, default=0, help="which random tracks")
     parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
@@ -232,10 +239,10 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_grad_enabled(False)
-    policy = args.policy if args.policy != POLICY or POLICY.exists() else None
     room = Room(*args.room) if args.room else Room()
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
-    flight = Flight(args.drones, args.speed, tracks, 1 if args.random else 0, policy)
+    want = (1 if args.random else 0, args.pilot, not args.exact)
+    flight = Flight(args.drones, args.speed, tracks, want)
     if args.record:
         record(args.record, flight, args.seconds)
         return

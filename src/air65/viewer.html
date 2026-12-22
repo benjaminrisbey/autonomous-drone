@@ -54,7 +54,8 @@
 <div id="fpv" class="panel"><span>Drone's camera</span></div>
 <div id="controls" class="panel">
   <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
-  <label id="pilotBox">Pilot <select id="pilot"><option value="policy">Trained policy</option><option value="script">Script</option></select></label>
+  <label id="pilotBox">Pilot <select id="pilot"><option value="real">Trained for real life</option><option value="first">First policy</option><option value="script">Script</option></select></label>
+  <label id="realBox"><input id="real" type="checkbox"> Real-life delays and errors</label>
   <span id="trackBox"><button id="random">New random track</button> <button id="oval">Oval</button></span>
   <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
   <label><input id="others" type="checkbox" checked> Show the other drones</label>
@@ -93,18 +94,23 @@ const grid = new THREE.GridHelper(80, 80, 0x71808d, 0x5b6873);
 grid.position.y = 0.002;
 scene.add(floor, grid);
 
-let track = null, policy = null, gates = [];
+let now = null, gates = [];
 function layOut(setup) {
   gates.forEach((g) => scene.remove(g));
   gates = setup.gates.map((g) => addGate(g, setup));
-  track = setup.track;
-  policy = setup.policy;
-  $("pilot").value = policy ? "policy" : "script";
-  $("pilotBox").style.display = setup.trained && !RECORDING ? "" : "none";
-  $("paceBox").style.display = policy || RECORDING ? "none" : "";
-  $("who").textContent = policy
-    ? "Steered by a trained network. It is told exactly how it is moving and where the next gates are. It does not use the camera yet."
-    : "Steered by a simple script that knows its exact position. Nothing here is learned.";
+  now = String(setup.now);
+  const [, who, real] = setup.now;
+  $("pilot").value = who;
+  $("real").checked = real;
+  for (const o of $("pilot").options) o.hidden = !setup.pilots.includes(o.value);
+  $("pilotBox").style.display = $("realBox").style.display = RECORDING ? "none" : "";
+  $("paceBox").style.display = who !== "script" || RECORDING ? "none" : "";
+  $("who").textContent = who === "script"
+    ? "Steered by a simple script that knows its exact position. Nothing here is learned." + (real ? " Each drone is slightly different." : "")
+    : (who === "real" ? "Steered by a network trained with real-life delays." : "Steered by the first network, trained without delays.")
+      + (real ? " What it is told is 30 to 70 ms late, the gates are slightly off, and each drone is different."
+              : " It is told exactly how it is moving and where the next gates are.")
+      + " It does not use the camera yet.";
   trailPoints = [];
 }
 function addGate(gate, setup) {
@@ -266,13 +272,14 @@ if (RECORDING) {
     $("note").style.display = "none";
     const picture = JSON.parse(e.data);
     show(picture);
-    if (picture.track !== track || picture.policy !== policy) {
-      track = picture.track; policy = picture.policy;
+    if (String(picture.now) !== now) {
+      now = String(picture.now);
       layOut(await (await fetch("/setup")).json());
     }
   };
   $("random").onclick = () => fetch("/track?random", { method: "POST" });
   $("pilot").onchange = () => fetch("/pilot?" + $("pilot").value, { method: "POST" });
+  $("real").onchange = () => fetch("/conditions?" + ($("real").checked ? "real" : "exact"), { method: "POST" });
   $("oval").onclick = () => fetch("/track?oval", { method: "POST" });
   live.onerror = () => { $("note").textContent = "The simulator has stopped. Start it again and this page will carry on."; $("note").style.display = ""; };
 }
