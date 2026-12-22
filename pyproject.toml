@@ -1,0 +1,27 @@
+[project]
+name = "autonomous-drone"
+version = "0.1.0"
+description = "Simulator and training for a BETAFPV Air65 that flies itself round a track"
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = ["torch>=2.6", "numpy>=2"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.9.0",
+    "ruff>=0.9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/air65"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
