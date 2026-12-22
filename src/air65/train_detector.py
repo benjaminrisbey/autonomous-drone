@@ -156,7 +156,7 @@ def test(
         find, either = wanted(c)
         b, g, _ = find.shape
         spots, find = c.spot.flatten(1, 2), find.flatten(1)
-        gap = torch.cdist(found.spot, spots)  # (b, most, 4g)
+        gap = (found.spot[:, :, None] - spots[:, None]).norm(dim=-1)  # (b, most, 4g)
         # Pair them off, nearest first, each only once.
         open_gap = gap.masked_fill(~sure[..., None] | ~(find | either.flatten(1))[:, None], 1e9)
         taken = torch.zeros_like(find)
@@ -178,7 +178,12 @@ def test(
         got = taken & find
         own = torch.arange(g, device=x.device).repeat_interleave(4)
         some = find.view(b, g, 4).any(-1)
-        nearest = torch.cdist(said, c.middle).masked_fill(~some[:, None], 1e9).argmin(-1)
+        nearest = (
+            (said[:, :, None] - c.middle[:, None])
+            .norm(dim=-1)
+            .masked_fill(~some[:, None], 1e9)
+            .argmin(-1)
+        )
         right += (nearest == own)[got].sum().item()
         real, named = real + (answered & sure).sum().item(), named + sure.sum().item()
         hits.append(off[got])
