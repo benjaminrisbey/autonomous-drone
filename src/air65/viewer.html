@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air65 simulator</title>
+<style>
+  :root { --ink: #e8edf2; --dim: #9aa7b4; --panel: rgba(16, 21, 27, .82); --line: #2c3742; --go: #ff8a3d; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #131a21; color: var(--ink);
+    font: 14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  canvas { display: block; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 12px 14px; }
+  #info { left: 16px; top: 16px; width: 250px; }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  #who { color: var(--dim); margin: 0 0 10px; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin: 0; }
+  dt { color: var(--dim); } dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+  #motors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; height: 46px; margin-top: 10px; }
+  #motors div { background: #232d37; border-radius: 3px; position: relative; overflow: hidden; }
+  #motors i { position: absolute; inset: auto 0 0 0; background: var(--go); }
+  #controls { left: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center;
+    max-width: calc(100vw - 64px); }
+  label { display: flex; gap: 8px; align-items: center; }
+  select, input { font: inherit; color: inherit; accent-color: var(--go); }
+  select { background: #232d37; border: 1px solid var(--line); border-radius: 5px; padding: 3px 6px; }
+  #fpv { right: 16px; top: 16px; padding: 0; pointer-events: none; background: none; border-width: 2px; }
+  #fpv span { position: absolute; left: 8px; top: 5px; font-size: 12px; text-shadow: 0 1px 3px #000; }
+  #note { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  @media (max-width: 700px) { #info { width: 170px; padding: 8px 10px; } #motors { display: none; } }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="info" class="panel">
+  <h1>Air65 simulator</h1>
+  <p id="who">Steered by a simple script that knows its exact position. Nothing is trained yet.</p>
+  <dl>
+    <dt>Laps</dt><dd id="laps">0.0</dd>
+    <dt>Speed</dt><dd id="speed">0.0 m/s</dd>
+    <dt>Height</dt><dd id="height">0.00 m</dd>
+    <dt>Battery</dt><dd id="battery">0.00 V</dd>
+    <dt>Time</dt><dd id="time">0 s</dd>
+  </dl>
+  <div id="motors" title="The four motors' commands"><div><i></i></div><div><i></i></div><div><i></i></div><div><i></i></div></div>
+</div>
+<div id="fpv" class="panel"><span>Drone's camera</span></div>
+<div id="controls" class="panel">
+  <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
+  <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
+  <label><input id="others" type="checkbox" checked> Show the other drones</label>
+</div>
+<div id="note" class="panel">Connecting to the simulator…</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+const RECORDING = /*RECORDING*/ null;
+const $ = (id) => document.getElementById(id);
+
+// The simulator's axes are north, east, down. Here x is north, y up, z east.
+const place = (v, p) => v.set(p[0], -p[2], p[1]);
+const turn = (q, p) => q.set(p[4], -p[6], p[5], p[3]);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b242d);
+scene.fog = new THREE.Fog(0x1b242d, 14, 40);
+scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x39424b, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(3, 8, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
+scene.add(sun);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x4a5660, roughness: 1 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+const grid = new THREE.GridHelper(80, 80, 0x71808d, 0x5b6873);
+grid.position.y = 0.002;
+scene.add(floor, grid);
+
+function addGate(gate, setup) {
+  const outer = setup.board / 2, inner = setup.opening / 2;
+  const square = (s, S) => { S.moveTo(-s, -s); S.lineTo(s, -s); S.lineTo(s, s); S.lineTo(-s, s); S.closePath(); return S; };
+  const shape = square(outer, new THREE.Shape());
+  shape.holes.push(square(inner, new THREE.Path()));
+  const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: false });
+  const board = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: .7 }));
+  const group = new THREE.Group();
+  const legs = -gate.position[2] - outer;
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, legs, 0.03), new THREE.MeshStandardMaterial({ color: 0xb8c2cb }));
+    leg.position.set(side * (outer - 0.05), -outer - legs / 2, 0);
+    leg.castShadow = true;
+    group.add(leg);
+  }
+  board.castShadow = true;
+  group.add(board);
+  place(group.position, gate.position);
+  group.rotation.y = Math.PI / 2 - gate.heading;
+  scene.add(group);
+}
+
+// Forward is +x, up +y, right +z. 65 mm between motors that are opposite each other.
+function makeDrone(lead) {
+  const drone = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({ color: lead ? 0x35d0ff : 0x93a1ad, roughness: .5 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x20272e });
+  const disc = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .22, side: THREE.DoubleSide });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.018, 0.022), paint);
+  body.position.y = 0.008;
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.010, 0.012), dark);
+  lens.position.set(0.019, 0.012, 0);
+  drone.add(body, lens);
+  for (const x of [-1, 1]) for (const z of [-1, 1]) {
+    const duct = new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0018, 8, 28), paint);
+    duct.rotation.x = Math.PI / 2;
+    duct.position.set(x * 0.023, 0, z * 0.023);
+    const prop = new THREE.Mesh(new THREE.CircleGeometry(0.0155, 20), disc);
+    prop.rotation.x = -Math.PI / 2;
+    prop.position.set(x * 0.023, 0.003, z * 0.023);
+    drone.add(duct, prop);
+  }
+  drone.traverse((o) => { if (o.isMesh && o.material !== disc) o.castShadow = true; });
+  scene.add(drone);
+  return drone;
+}
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.02, 100);
+camera.position.set(-1.5, 3.6, 7.2);
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.set(0, 0.7, 0);
+orbit.maxPolarAngle = Math.PI / 2 - 0.02;
+orbit.enableDamping = true;
+
+// The drone's camera: at its nose, tilted up 32 degrees.
+const eye = new THREE.PerspectiveCamera(95, 4 / 3, 0.01, 60);
+eye.position.set(0.026, 0.012, 0);
+eye.rotation.set(32 * Math.PI / 180, -Math.PI / 2, 0, "YXZ");
+
+let drones = [], trail, trailPoints = [], width = 0, height = 0, small = [0, 0];
+function resize() {
+  width = innerWidth; height = innerHeight;
+  renderer.setSize(width, height);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+  const w = Math.round(Math.min(380, width * 0.36));
+  small = [w, Math.round(w * 3 / 4)];
+  $("fpv").style.width = small[0] + "px";
+  $("fpv").style.height = small[1] + "px";
+}
+addEventListener("resize", resize);
+
+function build(setup) {
+  setup.gates.forEach((g) => addGate(g, setup));
+  drones = Array.from({ length: setup.drones }, (_, i) => makeDrone(i === 0));
+  drones[0].add(eye);
+  trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: .75 }));
+  trail.frustumCulled = false;
+  scene.add(trail);
+  $("pace").min = setup.speeds[0]; $("pace").max = setup.speeds[1]; $("pace").value = setup.speed;
+  $("paceText").textContent = (+setup.speed).toFixed(1) + " m/s";
+  if (RECORDING) $("paceBox").style.display = "none";
+  $("note").style.display = "none";
+}
+
+function show(picture) {
+  picture.poses.forEach((p, i) => { place(drones[i].position, p); turn(drones[i].quaternion, p); });
+  const lead = picture.lead;
+  $("laps").textContent = lead.laps.toFixed(1);
+  $("speed").textContent = lead.speed.toFixed(1) + " m/s";
+  $("height").textContent = lead.height.toFixed(2) + " m";
+  $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
+  $("time").textContent = Math.floor(picture.t) + " s" + (lead.crashed ? ", crashed" : "");
+  document.querySelectorAll("#motors i").forEach((bar, i) => { bar.style.height = lead.motors[i] * 100 + "%"; });
+  const at = drones[0].position;
+  const last = trailPoints.at(-1);
+  if (last && last.distanceTo(at) > 0.5) trailPoints = [];
+  trailPoints.push(at.clone());
+  if (trailPoints.length > 150) trailPoints.shift();
+  trail.geometry.dispose();
+  trail.geometry = new THREE.BufferGeometry().setFromPoints(trailPoints);
+}
+
+$("others").onchange = () => drones.forEach((d, i) => { if (i) d.visible = $("others").checked; });
+$("pace").oninput = () => { $("paceText").textContent = (+$("pace").value).toFixed(1) + " m/s"; };
+$("pace").onchange = () => fetch("/speed?mps=" + $("pace").value, { method: "POST" });
+$("view").onchange = () => {
+  orbit.enabled = $("view").value === "around";
+  if (orbit.enabled) camera.position.set(-1.5, 3.6, 7.2);
+};
+
+const ahead = new THREE.Vector3(), want = new THREE.Vector3();
+function draw() {
+  requestAnimationFrame(draw);
+  if (!drones.length) return;
+  if ($("view").value === "chase") {
+    ahead.set(1, 0, 0).applyQuaternion(drones[0].quaternion).setY(0).normalize();
+    want.copy(drones[0].position).addScaledVector(ahead, -0.6);
+    want.y += 0.25;
+    camera.position.lerp(want, 0.15);
+    camera.lookAt(drones[0].position);
+  } else orbit.update();
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, width, height);
+  renderer.render(scene, camera);
+  const box = $("fpv").getBoundingClientRect();
+  const y = height - box.bottom;
+  renderer.setScissorTest(true);
+  renderer.setScissor(box.left, y, box.width, box.height);
+  renderer.setViewport(box.left, y, box.width, box.height);
+  trail.visible = false;
+  renderer.render(scene, eye);
+  trail.visible = true;
+}
+
+resize();
+if (RECORDING) {
+  build(RECORDING.setup);
+  const start = performance.now();
+  let shown = -1;
+  setInterval(() => {
+    const i = Math.floor((performance.now() - start) / 1000 / RECORDING.setup.dt) % RECORDING.pictures.length;
+    if (i !== shown) show(RECORDING.pictures[shown = i]);
+  }, 10);
+} else {
+  build(await (await fetch("/setup")).json());
+  const live = new EventSource("/live");
+  live.onmessage = (e) => { $("note").style.display = "none"; show(JSON.parse(e.data)); };
+  live.onerror = () => { $("note").textContent = "The simulator has stopped. Start it again and this page will carry on."; $("note").style.display = ""; };
+}
+draw();
+</script>
+</body>
+</html>

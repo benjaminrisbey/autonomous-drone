@@ -27,6 +27,12 @@ uv sync
 uv run pytest -n 12
 ```
 
+Watch it fly at <http://localhost:8765>, steered by a script that knows its exact position:
+
+```bash
+uv run python -m air65.viewer
+```
+
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
@@ -37,6 +43,9 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `src/air65/sim.py` | Motors, battery and body, for any number of drones |
 | `src/air65/controller.py` | The flight controller's acro mode: sticks to motor commands |
 | `src/air65/params.py` | The drones' numbers, and where each came from |
+| `src/air65/course.py` | The four-gate oval |
+| `src/air65/pilot.py` | The scripted pilot |
+| `src/air65/viewer.py`, `viewer.html` | The live 3D view, and recordings of it |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
 
 ```python

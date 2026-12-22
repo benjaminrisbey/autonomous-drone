@@ -1,0 +1,192 @@
+"""Watch the simulator fly, live, in a browser.
+
+    uv run python -m air65.viewer            then open http://localhost:8765
+    uv run python -m air65.viewer --record flight.html --seconds 20
+
+The simulation runs here, in real time, steered by the scripted pilot (nothing is trained yet).
+The page only draws it. --record writes one file that replays a flight with no server.
+Drawing uses three.js from a CDN, so the browser needs the internet.
+"""
+
+import argparse
+import json
+import math
+import threading
+import time
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import torch
+
+from .course import Oval
+from .params import AIR65
+from .pilot import ScriptedPilot
+from .sim import Sim
+
+PAGE = Path(__file__).with_name("viewer.html")
+SHOW_EVERY = 2  # radio frames for each picture: 50 a second
+SPEEDS = (1.5, 5.5)
+
+
+class Flight:
+    """The drones being watched. The first is as params.py has it; the rest vary in weight."""
+
+    def __init__(self, drones: int, speed: float):
+        torch.manual_seed(1)
+        self.course = Oval()
+        mass = 0.025 * (1 + 0.1 * (2 * torch.rand(drones) - 1))
+        mass[0] = 0.025
+        self.sim = Sim(replace(AIR65, quad=replace(AIR65.quad, mass_kg=mass)), drones)
+        phases = torch.arange(drones) * 2 * math.pi / drones
+        self.pilot = ScriptedPilot(self.sim, self.course, phases, speed)
+        self.pilot.restart(torch.ones(drones, dtype=torch.bool))
+        self.frame = 0
+        self.down_since = torch.zeros(drones)
+
+    def advance(self) -> None:
+        for _ in range(SHOW_EVERY):
+            self.sim.step(self.pilot.sticks())
+            self.frame += 1
+        # Start again two seconds after a crash, or with a fresh battery when it runs low.
+        done = self.sim.crashed | (self.sim.charge < 0.1)
+        self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
+        again = self.down_since > 2.0
+        if again.any():
+            self.pilot.restart(again)
+
+    def setup(self) -> dict:
+        c = self.course
+        return {
+            "gates": c.gates(),
+            "opening": c.gate_opening_m,
+            "board": c.gate_board_m,
+            "drones": self.sim.n,
+            "speeds": SPEEDS,
+            "speed": self.pilot.speed,
+            "dt": 0.01 * SHOW_EVERY,
+        }
+
+    def picture(self) -> dict:
+        s = self.sim
+        pose = torch.cat((s.position, s.attitude), -1)
+        lead = {
+            "speed": s.velocity[0].norm().item(),
+            "height": -s.position[0, 2].item(),
+            "volts": s.voltage[0].item(),
+            "charge": s.charge[0].item(),
+            "motors": [round(v, 3) for v in s.commands[0].tolist()],
+            "laps": (self.pilot.phase[0] - self.pilot.start[0]).item() / (2 * math.pi),
+            "crashed": s.crashed[0].item(),
+        }
+        poses = [[round(v, 4) for v in row] for row in pose.tolist()]
+        return {"t": round(self.frame * 0.01, 2), "poses": poses, "lead": lead}
+
+
+def record(path: Path, flight: Flight, seconds: float) -> None:
+    pictures = []
+    for _ in range(int(seconds / (0.01 * SHOW_EVERY))):
+        flight.advance()
+        pictures.append(flight.picture())
+    data = json.dumps({"setup": flight.setup(), "pictures": pictures}, separators=(",", ":"))
+    path.write_text(PAGE.read_text().replace("/*RECORDING*/ null", data))
+
+
+def serve(flight: Flight, port: int) -> None:
+    latest = {"id": 0, "text": ""}
+    changed = threading.Condition()
+
+    def fly() -> None:
+        due = time.perf_counter()
+        while True:
+            flight.advance()
+            text = json.dumps(flight.picture(), separators=(",", ":"))
+            with changed:
+                latest.update(id=latest["id"] + 1, text=text)
+                changed.notify_all()
+            due += 0.01 * SHOW_EVERY
+            wait = due - time.perf_counter()
+            if wait > 0:
+                time.sleep(wait)
+            elif wait < -0.5:
+                due = time.perf_counter()  # too far behind to catch up: run slow instead
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:
+            pass
+
+        def reply(self, kind: str, body: bytes, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            path = urlparse(self.path).path
+            if path == "/":
+                self.reply("text/html; charset=utf-8", PAGE.read_bytes())
+            elif path == "/setup":
+                self.reply("application/json", json.dumps(flight.setup()).encode())
+            elif path == "/live":
+                self.live()
+            else:
+                self.reply("text/plain", b"not found", 404)
+
+        def do_POST(self) -> None:
+            url = urlparse(self.path)
+            try:
+                speed = float(parse_qs(url.query)["mps"][0])
+            except (KeyError, ValueError):
+                speed = math.nan
+            if url.path != "/speed" or not math.isfinite(speed):
+                self.reply("text/plain", b"bad request", 400)
+                return
+            flight.pilot.speed = min(max(speed, SPEEDS[0]), SPEEDS[1])
+            self.reply("text/plain", b"ok")
+
+        def live(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            seen = 0
+            try:
+                while True:
+                    with changed:
+                        changed.wait_for(lambda seen=seen: latest["id"] != seen)
+                        seen, text = latest["id"], latest["text"]
+                    self.wfile.write(f"data: {text}\n\n".encode())
+            except OSError:
+                pass  # the page was closed
+
+    threading.Thread(target=fly, daemon=True).start()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.daemon_threads = True
+    print(f"Flying at http://localhost:{port}  (Ctrl+C stops it)", flush=True)
+    server.serve_forever()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--drones", type=int, default=12)
+    parser.add_argument("--speed", type=float, default=3.5, help="m/s round the oval")
+    parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
+    parser.add_argument("--seconds", type=float, default=20.0, help="length of the recording")
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    torch.set_grad_enabled(False)
+    flight = Flight(args.drones, args.speed)
+    if args.record:
+        record(args.record, flight, args.seconds)
+        return
+    try:
+        serve(flight, args.port)
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()
