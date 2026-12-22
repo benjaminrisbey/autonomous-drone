@@ -3,7 +3,7 @@
     uv run python -m air65.viewer            then open http://localhost:8765
     uv run python -m air65.viewer --record flight.html --seconds 20
 
-The simulation runs here, in real time, steered by the scripted pilot (nothing is trained yet).
+The simulation runs here, in real time. A trained policy steers, or the scripted pilot.
 The page only draws it. --record writes one file that replays a flight with no server.
 Drawing uses three.js from a CDN, so the browser needs the internet.
 """
@@ -13,7 +13,6 @@ import json
 import math
 import threading
 import time
-from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -23,32 +22,35 @@ import torch
 from .course import Room, Tracks, random_tracks
 from .params import AIR65
 from .pilot import ScriptedPilot
+from .policy import LearnedPilot
 from .race import Race
 from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
+POLICY = Path(__file__).parents[2] / "policies" / "first.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 
 
 class Flight:
-    """The drones being watched, all on the same track. The first is as params.py has it; the rest
-    vary in weight."""
+    """The drones being watched, all on the same track."""
 
-    def __init__(self, drones: int, speed: float, tracks: Tracks, track: int = 0):
-        torch.manual_seed(1)
+    def __init__(
+        self, drones: int, speed: float, tracks: Tracks, track: int = 0, policy: Path | None = None
+    ):
         self.track = track  # 0 is the oval
         self.wanted = track  # what the page asked for last
-        mass = 0.025 * (1 + 0.1 * (2 * torch.rand(drones) - 1))
-        mass[0] = 0.025
-        self.sim = Sim(replace(AIR65, quad=replace(AIR65.quad, mass_kg=mass)), drones)
+        self.sim = Sim(AIR65, drones)
         self.race = Race(self.sim, tracks)
         self.pilot = ScriptedPilot(self.sim, self.race.mine, torch.zeros(drones), speed)
+        self.learned = LearnedPilot.load(self.race, policy) if policy else None
+        self.use_policy = self.want_policy = policy is not None
         self.frame = 0
         self.change_track()
 
     def change_track(self) -> None:
         self.track, n = self.wanted, self.sim.n
+        self.use_policy = self.want_policy
         # Spread out round the track, but not taking off right under a gate.
         place = torch.arange(n) * self.race.tracks.count[self.track].item() / n
         self.pilot.start = torch.floor(place) + 0.25 + 0.45 * (place % 1.0)
@@ -56,14 +58,18 @@ class Flight:
         self.restart(torch.ones(n, dtype=torch.bool))
 
     def restart(self, mask: torch.Tensor) -> None:
-        self.race.begin(mask, torch.full((self.sim.n,), self.track), self.pilot.start)
-        self.pilot.restart(mask)
+        self.race.start_on_floor(mask, torch.full((self.sim.n,), self.track), self.pilot.start)
+        if self.use_policy:
+            self.learned.forget(mask)
+        else:
+            self.pilot.restart(mask)
 
     def advance(self) -> None:
-        if self.wanted != self.track:
+        if self.wanted != self.track or self.want_policy != self.use_policy:
             self.change_track()
+        pilot = self.learned if self.use_policy else self.pilot
         for _ in range(SHOW_EVERY):
-            done = self.race.step(self.pilot.sticks()).done
+            done = self.race.step(pilot.sticks()).done
             self.frame += 1
         # Start again two seconds after a crash, or with a fresh battery when it runs low.
         self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
@@ -78,6 +84,8 @@ class Flight:
         headings = tracks.headings[track, :used].tolist()
         return {
             "track": track,
+            "policy": self.use_policy,
+            "trained": self.learned is not None,
             "gates": [
                 {"position": p, "heading": h} for p, h in zip(middles, headings, strict=True)
             ],
@@ -106,7 +114,13 @@ class Flight:
         }
         poses = [[round(v, 4) for v in row] for row in pose.tolist()]
         time_s = round(self.frame * 0.01, 2)
-        return {"t": time_s, "track": self.track, "poses": poses, "lead": lead}
+        return {
+            "t": time_s,
+            "track": self.track,
+            "policy": self.use_policy,
+            "poses": poses,
+            "lead": lead,
+        }
 
 
 def record(path: Path, flight: Flight, seconds: float) -> None:
@@ -161,6 +175,10 @@ def serve(flight: Flight, port: int) -> None:
 
         def do_POST(self) -> None:
             url = urlparse(self.path)
+            if url.path == "/pilot":
+                flight.want_policy = url.query == "policy" and flight.learned is not None
+                self.reply("text/plain", b"ok")
+                return
             if url.path == "/track":
                 last = len(flight.race.tracks) - 1
                 flight.wanted = 0 if url.query == "oval" else flight.wanted % last + 1
@@ -202,10 +220,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--drones", type=int, default=12)
-    parser.add_argument("--speed", type=float, default=3.5, help="m/s round the track")
+    parser.add_argument("--speed", type=float, default=3.5, help="m/s, for the script")
     parser.add_argument(
         "--room", type=float, nargs=3, metavar=("LENGTH", "WIDTH", "CEILING"), help="metres"
     )
+    parser.add_argument("--policy", type=Path, default=POLICY, help="the trained policy to fly")
     parser.add_argument("--random", action="store_true", help="start on a random track")
     parser.add_argument("--seed", type=int, default=0, help="which random tracks")
     parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
@@ -213,9 +232,10 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_grad_enabled(False)
+    policy = args.policy if args.policy != POLICY or POLICY.exists() else None
     room = Room(*args.room) if args.room else Room()
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
-    flight = Flight(args.drones, args.speed, tracks, track=1 if args.random else 0)
+    flight = Flight(args.drones, args.speed, tracks, 1 if args.random else 0, policy)
     if args.record:
         record(args.record, flight, args.seconds)
         return

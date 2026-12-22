@@ -103,7 +103,7 @@ class Race:
 
     def begin(self, mask: Tensor, track: Tensor, phase: Tensor) -> None:
         """Puts the drones in `mask` on these tracks, counting afresh from this place on the line.
-        Moving the drones there is up to the caller; restart() does both."""
+        Moving the drones there is up to the caller; the next two do both."""
         new, mine = self.tracks.pick(track), self.mine
         mine.middles = torch.where(mask[:, None, None], new.middles, mine.middles)
         mine.headings = torch.where(mask[:, None], new.headings, mine.headings)
@@ -114,6 +114,12 @@ class Race:
         self.last_pass = self.last_pass.masked_fill(mask, 0.0)
         self.pass_times = self.pass_times.masked_fill(mask[:, None], math.nan)
         self.lap_time = self.lap_time.masked_fill(mask, math.nan)
+
+    def start_on_floor(self, mask: Tensor, track: Tensor, phase: Tensor) -> None:
+        """Puts the drones in `mask` on the floor at this place on these tracks, battery full."""
+        position, attitude = self.tracks.pick(track).on_floor(phase)
+        self.sim.reset(mask, position=position, attitude=attitude)
+        self.begin(mask, track, phase)
 
     @torch.no_grad()
     def restart(self, mask: Tensor) -> None:

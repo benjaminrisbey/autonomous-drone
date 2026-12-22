@@ -12,8 +12,8 @@ anything runs on the real drone.
 | 1 | One simulated drone, checked against the C++ simulator in `drone-project` | done |
 | 2 | Thousands at once on the GPU, with the speed measured | done |
 | 3 | Random tracks: gates, passes, crashes, a viewer | done |
-| 4 | First trained policy, on tracks it hasn't seen | next |
-| 5 | Delays, and a different drone every time | |
+| 4 | First trained policy, on tracks it hasn't seen | done |
+| 5 | Delays, and a different drone every time | next |
 | 6 | Simulated camera and the gate detector | |
 | 7 | Position from the detected gates | |
 | 8 | Ten laps from pictures, told where the gates are | |
@@ -28,13 +28,13 @@ uv sync
 uv run pytest -n 12
 ```
 
-Watch it fly at <http://localhost:8765>, steered by a script that knows its exact position:
+Watch it fly at <http://localhost:8765>, steered by the trained policy or by a script:
 
 ```bash
 uv run python -m air65.viewer
 ```
 
-The page can change to a random track. `--room 6.5 5 2.4` sets the room's length, width and height.
+The page can change the pilot and the track. `--room 6.5 5 2.4` sets the room's length, width and height.
 
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
@@ -51,6 +51,9 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `src/air65/course.py` | The room, the oval, and random tracks checked to be flyable |
 | `src/air65/race.py` | The rules: gate passes, lap times, crashes and restarts |
 | `src/air65/pilot.py` | The scripted pilot |
+| `src/air65/policy.py` | The learned pilot: what it is told, and the network |
+| `src/air65/train.py`, `evaluate.py` | Teaching it, and testing it on unseen tracks |
+| `policies/first.pt` | The first trained policy |
 | `src/air65/viewer.py`, `viewer.html` | The live 3D view, and recordings of it |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
 
@@ -96,6 +99,36 @@ loops round the room, either way round, with gates at different heights and angl
 pilot flies a lap of 200 of them in each of two room sizes, at 1.8 m/s, without a crash.
 
 Not in there yet: figures of eight, gates above each other, and the gates' legs.
+
+## The first policy
+
+`policies/first.pt` learned in five minutes on an RTX 4090, flying 16,384 drones at once:
+
+```bash
+uv run python -m air65.train --minutes 5 --out runs/mine.pt
+uv run python -m air65.evaluate runs/mine.pt
+```
+
+From a standstill on the floor, on random tracks it never trained on, it has to fly ten laps
+without touching anything:
+
+| 1,000 drones, each on its own track | Finished | Typical lap |
+| --- | ---: | ---: |
+| The set used while adjusting the training | 999 | 2.53 s |
+| A fresh set | 998 | 2.53 s |
+| Another fresh set | 996 | 2.52 s |
+| A smaller room, 6.5 by 5 m | 999 | 1.76 s |
+| Drones up to 15 % lighter or heavier | 995 | 2.52 s |
+
+All these tracks come from the same generator. Training holds it to about 5 m/s.
+
+It has it easy: it is told its exact speed, tilt and height and exactly where the next gates are
+from its point of view, with no delay. It is not told where in the room it is. It could not fly a
+real drone yet.
+
+Two things mattered in training. A crash has to cost little at first, or it learns to hover. And
+flights are cut short at random, or a good policy stops practising take-offs: without that, 819 of
+1,000 finished, and most of the rest hit the first gate.
 
 ## How close it is
 

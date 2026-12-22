@@ -1,0 +1,255 @@
+"""Teaches a policy to race: python -m air65.train --minutes 5 --out policies/first.pt
+
+PPO (Schulman et al., 2017): fly every drone for a third of a second, see which actions did better
+than expected, make those a little likelier, and go again.
+"""
+
+import argparse
+import math
+import time
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+from .course import Room, random_tracks
+from .evaluate import evaluate
+from .fast import FastSim
+from .params import AIR65
+from .policy import OBSERVATIONS, Policy, observe, to_sticks
+from .race import Race
+
+FRAMES = 32  # flown between updates
+PASSES = 4  # over those frames, each update
+BATCHES = 4  # in each pass
+DISCOUNT, TRACE = 0.99, 0.95
+CLIP = 0.2
+KL_TARGET = 0.02
+ENTROPY = 0.01  # reward for trying things out; fades to nothing by the end, as does the step size
+FADES_FROM = 0.5  # share of the training
+MAX_STEP = 2e-3
+
+# Rewards. Metres flown towards the gate earn one each.
+GATE = 1.0
+# A crash costs little at first. If it costs a lot from the start, the policy learns to hover and
+# never dares to move. It rises between these shares of the training, to make it careful later.
+CRASH_FIRST, CRASH_LAST = -1.0, -10.0
+CRASH_RISES = (0.3, 0.7)
+# Giving up is not punished: the policy isn't told how long it has left, so that would be noise.
+PATIENCE_S = 4.0  # shorter than in a race: less time wasted on lost drones
+# A good policy hardly ever crashes, so it would hardly ever practise taking off. Flights are cut
+# short at random, after this long on average, and half of the new ones start from the floor.
+FLIGHT_S = 10.0
+FLOOR_STARTS = 0.5
+TOO_FAST = -0.05  # for each m/s over the limit, each frame
+SPIN = -0.0005  # per (rad/s)^2, each frame
+JERKY = -0.002  # per unit^2 the action changes, each frame
+LOOK_AWAY = -0.01  # each frame, times 0 facing the gate to 2 facing away: the camera must see it
+
+
+class Env:
+    """Many races at once, as PPO wants them."""
+
+    def __init__(self, race: Race, speed_limit_mps: float):
+        self.race, n = race, race.sim.n
+        self.speed_limit = speed_limit_mps
+        self.crash = torch.tensor(CRASH_FIRST, device=race.sim.device)
+        self.last = torch.zeros(n, 4, device=race.sim.device)
+        self._observe = torch.compile(observe)
+        self._reward = torch.compile(self._reward)
+        race.restart(torch.ones(n, dtype=torch.bool, device=race.sim.device))
+
+    @torch.no_grad()
+    def observe(self) -> Tensor:
+        return self._observe(self.race, self.last)
+
+    @torch.no_grad()
+    def step(self, action: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+        """Returns the reward, and who passed, crashed or gave up, and whose flight was cut short.
+        The last three start again."""
+        race = self.race
+        action = action.clamp(-2.0, 2.0)
+        row = race.next_gate[:, None, None].expand(-1, 1, 3)
+        gate = race.mine.middles.gather(1, row)[:, 0]
+        before = race.sim.position.clone()
+        out = race.step(to_sticks(action))
+        reward = self._reward(before, gate, action, out.passed, out.crashed, self.crash)
+        cut = torch.rand_like(reward) < race.sim.stick_dt / FLIGHT_S
+        cut = cut & ~out.done
+        again = out.done | cut
+        self.last = action.masked_fill(again[:, None], 0.0)
+        race.restart(again)
+        return reward, out.passed, out.crashed, out.gave_up, cut
+
+    def _reward(self, before, gate, action, passed, crashed, crash) -> Tensor:
+        sim = self.race.sim
+        to_gate = gate - sim.position
+        closer = (gate - before).norm(dim=-1) - to_gate.norm(dim=-1)
+        w, x, y, z = sim.attitude.unbind(-1)
+        nose = torch.stack((1 - 2 * (y * y + z * z), 2 * (x * y + w * z)), -1)
+        facing = torch.nn.functional.cosine_similarity(nose, to_gate[:, :2], dim=-1)
+        return (
+            closer
+            + GATE * passed
+            + crash * crashed
+            + TOO_FAST * (sim.velocity.norm(dim=-1) - self.speed_limit).clamp(min=0.0)
+            + SPIN * sim.rate.square().sum(-1)
+            + JERKY * (action - self.last).square().sum(-1)
+            + LOOK_AWAY * (1 - facing)
+        )
+
+
+def log_likelihood(action: Tensor, mean: Tensor, log_std: Tensor) -> Tensor:
+    z = (action - mean) * torch.exp(-log_std)
+    return (-0.5 * z.square() - log_std - 0.5 * math.log(2 * math.pi)).sum(-1)
+
+
+def train(
+    minutes: float,
+    drones: int,
+    seed: int,
+    out: Path,
+    speed_limit_mps: float = 5.0,
+    carry_on: Path | None = None,
+) -> Policy:
+    """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
+    cost for a crash."""
+    device = "cuda"
+    torch.set_float32_matmul_precision("high")
+    torch.manual_seed(seed)
+    env = Env(
+        Race(
+            FastSim(AIR65, drones),
+            random_tracks(Room(), 20000, seed, device),
+            patience_s=PATIENCE_S,
+            floor_starts=FLOOR_STARTS,
+            seed=seed,
+        ),
+        speed_limit_mps,
+    )
+    policy = Policy().to(device)
+    if carry_on:
+        policy.load_state_dict(torch.load(carry_on, map_location=device, weights_only=True))
+    rate = 1e-3
+    adam = torch.optim.Adam(policy.parameters(), lr=rate, fused=True)
+
+    seen = torch.zeros(FRAMES, drones, OBSERVATIONS, device=device)
+    actions = torch.zeros(FRAMES, drones, 4, device=device)
+    means = torch.zeros_like(actions)
+    chances, rewards, values = (torch.zeros(FRAMES, drones, device=device) for _ in range(3))
+    ended = torch.zeros(FRAMES, drones, dtype=torch.bool, device=device)
+    tally = torch.zeros(4, device=device)  # reward, gates, crashes, give-ups
+
+    now = env.observe()
+    start = shown = time.perf_counter()
+    updates = since = 0
+    while time.perf_counter() - start < minutes * 60:
+        done = (time.perf_counter() - start) / (minutes * 60)
+        fade = 1.0 - max(0.0, (done - FADES_FROM) / (1.0 - FADES_FROM))
+        rise = (done - CRASH_RISES[0]) / (CRASH_RISES[1] - CRASH_RISES[0])
+        rise = 1.0 if carry_on else min(max(rise, 0.0), 1.0)
+        env.crash.fill_(CRASH_FIRST + (CRASH_LAST - CRASH_FIRST) * rise)
+        with torch.no_grad():
+            for t in range(FRAMES):
+                mean = policy.act(now)
+                action = mean + policy.log_std.exp() * torch.randn_like(mean)
+                seen[t], actions[t], means[t] = now, action, mean
+                chances[t] = log_likelihood(action, mean, policy.log_std)
+                values[t] = policy.judge(now)[:, 0]
+                rewards[t], passed, crashed, gave_up, cut = env.step(action)
+                ended[t] = crashed | gave_up | cut
+                tally += torch.stack((rewards[t].sum(), passed.sum(), crashed.sum(), gave_up.sum()))
+                # Nothing went wrong in a flight cut short: count what was still expected of it.
+                rewards[t] += DISCOUNT * values[t] * cut
+                now = env.observe()
+            # How much better each action did than expected.
+            better = torch.zeros_like(rewards)
+            ahead, following = torch.zeros(drones, device=device), policy.judge(now)[:, 0]
+            for t in reversed(range(FRAMES)):
+                going = ~ended[t]
+                surprise = rewards[t] + DISCOUNT * following * going - values[t]
+                ahead = surprise + DISCOUNT * TRACE * going * ahead
+                better[t], following = ahead, values[t]
+            targets = (better + values).flatten()
+            better = ((better - better.mean()) / (better.std() + 1e-8)).flatten()
+            old_std = policy.log_std.detach().clone()
+        flat = [x.flatten(0, 1) for x in (seen, actions, means)]
+        old_chance, old_value = chances.flatten(), values.flatten()
+
+        for _ in range(PASSES):
+            for pick in torch.randperm(len(targets), device=device).chunk(BATCHES):
+                obs, action, old_mean = (x[pick] for x in flat)
+                mean, value = policy.act(obs), policy.judge(obs)[:, 0]
+                ratio = (log_likelihood(action, mean, policy.log_std) - old_chance[pick]).exp()
+                gain = torch.minimum(
+                    ratio * better[pick], ratio.clamp(1 - CLIP, 1 + CLIP) * better[pick]
+                )
+                near = old_value[pick] + (value - old_value[pick]).clamp(-CLIP * 5, CLIP * 5)
+                miss = torch.maximum(
+                    (value - targets[pick]).square(), (near - targets[pick]).square()
+                )
+                loss = -gain.mean() + 0.5 * miss.mean() - fade * ENTROPY * policy.log_std.sum()
+                adam.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+                adam.step()
+                with torch.no_grad():
+                    policy.log_std.clamp_(-2.3, 0.0)
+                    change = (
+                        policy.log_std
+                        - old_std
+                        + ((2 * old_std).exp() + (old_mean - mean).square())
+                        / (2 * (2 * policy.log_std).exp())
+                        - 0.5
+                    )
+                    kl = change.sum(-1).mean().item()
+            # Bigger steps while the policy barely changes, smaller when it lurches.
+            if kl > 2 * KL_TARGET:
+                rate = max(1e-5, rate / 1.5)
+            elif kl < KL_TARGET / 2:
+                rate = rate * 1.5
+            rate = max(1e-5, min(MAX_STEP * fade, rate))
+            for group in adam.param_groups:
+                group["lr"] = rate
+
+        updates, since = updates + 1, since + 1
+        if time.perf_counter() - shown > 10:
+            flown = since * FRAMES * drones / 100  # drone-seconds
+            reward, gates, crashes, idle = (tally / flown).tolist()
+            millions = since * FRAMES * drones / (time.perf_counter() - shown) / 1e6
+            print(
+                f"{time.perf_counter() - start:5.0f} s  update {updates:5}  {millions:4.1f} M frames/s"
+                f"  each second: reward {reward:6.2f}, gates {gates:5.2f}, crashes {crashes:6.3f},"
+                f" gave up {idle:6.3f}  spread {policy.log_std.exp().mean().item():.2f} step {rate:.0e}",
+                flush=True,
+            )
+            tally.zero_()
+            shown, since = time.perf_counter(), 0
+            save(policy, out)
+    save(policy, out)
+    return policy
+
+
+def save(policy: Policy, out: Path) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Written beside it first, so that a crash can't leave half a file.
+    part = out.with_suffix(".part")
+    torch.save({k: v.cpu() for k, v in policy.state_dict().items()}, part)
+    part.replace(out)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--minutes", type=float, default=5.0)
+    parser.add_argument("--drones", type=int, default=16384)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--speed-limit", type=float, default=5.0, help="m/s")
+    parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
+    parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
+    args = parser.parse_args()
+    train(args.minutes, args.drones, args.seed, args.out, args.speed_limit, args.carry_on)
+    print(evaluate(args.out))
+
+
+if __name__ == "__main__":
+    main()

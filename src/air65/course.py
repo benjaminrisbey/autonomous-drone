@@ -69,6 +69,14 @@ class Tracks:
         """The first gate at or past this place on the line."""
         return torch.ceil(phase).long() % self.count
 
+    def on_floor(self, phase: Tensor) -> tuple[Tensor, Tensor]:
+        """Position and attitude for standing on the floor under the line, facing along it."""
+        position, first, _ = self.line(phase)
+        position = torch.cat((position[:, :2], torch.zeros_like(position[:, 2:])), -1)
+        half = torch.atan2(first[:, 1], first[:, 0]) / 2
+        zero = torch.zeros_like(half)
+        return position, torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
+
     def line(self, phase: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Where the line is at `phase`, (n,) or (n, k), and its first and second derivatives.
 

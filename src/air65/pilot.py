@@ -34,11 +34,7 @@ class ScriptedPilot:
         self.phase = torch.where(mask, self.start, self.phase)
         self.pace = torch.where(mask, torch.zeros_like(self.pace), self.pace)
         self.time = torch.where(mask, torch.zeros_like(self.time), self.time)
-        position, first, _ = self.tracks.line(self.start)
-        position = torch.cat((position[:, :2], torch.zeros_like(position[:, 2:])), -1)
-        half = torch.atan2(first[:, 1], first[:, 0]) / 2
-        zero = torch.zeros_like(half)
-        attitude = torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
+        position, attitude = self.tracks.on_floor(self.start)
         self.sim.reset(mask, position=position, attitude=attitude)
 
     def sticks(self) -> Tensor:

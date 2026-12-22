@@ -1,0 +1,78 @@
+"""What the policy is told, its sticks, and that the saved one still flies."""
+
+import math
+from pathlib import Path
+
+import pytest
+import torch
+
+from air65.course import Room, Tracks, oval, random_tracks
+from air65.params import AIR65
+from air65.policy import OBSERVATIONS, LearnedPilot, Policy, observe, to_sticks
+from air65.race import Race
+from air65.sim import Sim
+
+FIRST = Path(__file__).parents[1] / "policies" / "first.pt"
+
+
+def turned(tracks: Tracks, angle: float, shift: torch.Tensor) -> Tracks:
+    """The same tracks, turned round the vertical and moved along the floor."""
+    c, s = math.cos(angle), math.sin(angle)
+    turn = torch.tensor([[c, -s, 0], [s, c, 0], [0, 0, 1]], dtype=tracks.middles.dtype)
+    return Tracks(
+        tracks.room, tracks.middles @ turn.T + shift, tracks.headings + angle, tracks.count
+    )
+
+
+def test_is_not_told_where_in_the_room_it_is():
+    n = 50
+    tracks = random_tracks(Room(), n, dtype=torch.float64)
+    moved = turned(tracks, 1.1, torch.tensor([0.7, -0.4, 0.0], dtype=torch.float64))
+    told = []
+    for course in (tracks, moved):
+        race = Race(Sim(AIR65, n, dtype=torch.float64), course)
+        race.start_on_floor(
+            torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4).double()
+        )
+        told.append(observe(race, torch.zeros(n, 4, dtype=torch.float64)))
+    assert told[0].shape == (n, OBSERVATIONS)
+    torch.testing.assert_close(told[0], told[1])
+    assert told[0].abs().max() < 2.5
+
+
+def test_sees_the_next_gate_ahead():
+    race = Race(Sim(AIR65, 1), oval(Room()))
+    # Two metres before gate 2, level with it, and facing through it.
+    middle, ahead = race.tracks.middles[0, 2], race.tracks.ahead[0, 2]
+    back = torch.cat((ahead * 2, torch.zeros(1)))
+    half = race.tracks.headings[0, 2] / 2
+    attitude = torch.stack((torch.cos(half), half * 0, half * 0, torch.sin(half)))
+    race.begin(torch.tensor([True]), torch.tensor([0]), torch.tensor([1.6]))
+    race.sim.reset(position=(middle - back)[None], attitude=attitude[None])
+    seen = observe(race, torch.zeros(1, 4))[0]
+    torch.testing.assert_close(seen[15:21], torch.tensor([0.4, 0, 0, 1, 0, 0]), atol=1e-5, rtol=0)
+
+
+def test_sticks_stay_in_range():
+    sticks = to_sticks(20 * torch.randn(1000, 4))
+    assert sticks[:, :3].abs().max() == 1.0
+    assert sticks[:, 3].min() == 0.0 and sticks[:, 3].max() == 1.0
+
+
+def test_the_learned_pilot_remembers_and_forgets():
+    race = Race(Sim(AIR65, 2), oval(Room()))
+    pilot = LearnedPilot(race, Policy())
+    pilot.sticks()
+    assert pilot.last.abs().sum(-1).min() > 0
+    pilot.forget(torch.tensor([True, False]))
+    assert pilot.last[0].abs().sum() == 0 and pilot.last[1].abs().sum() > 0
+
+
+@pytest.mark.xdist_group("gpu")
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
+def test_the_first_policy_flies_tracks_it_never_saw():
+    from air65.evaluate import evaluate
+
+    result = evaluate(FIRST)
+    print(f"\n{result}")
+    assert result.finished >= 0.95 * result.drones

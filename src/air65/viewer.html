@@ -39,7 +39,7 @@
 <body>
 <div id="info" class="panel">
   <h1>Air65 simulator</h1>
-  <p id="who">Steered by a simple script that knows its exact position. Nothing is trained yet.</p>
+  <p id="who"></p>
   <dl>
     <dt>Laps</dt><dd id="laps">0</dd>
     <dt>Gates passed</dt><dd id="gates">0</dd>
@@ -54,6 +54,7 @@
 <div id="fpv" class="panel"><span>Drone's camera</span></div>
 <div id="controls" class="panel">
   <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
+  <label id="pilotBox">Pilot <select id="pilot"><option value="policy">Trained policy</option><option value="script">Script</option></select></label>
   <span id="trackBox"><button id="random">New random track</button> <button id="oval">Oval</button></span>
   <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
   <label><input id="others" type="checkbox" checked> Show the other drones</label>
@@ -92,11 +93,18 @@ const grid = new THREE.GridHelper(80, 80, 0x71808d, 0x5b6873);
 grid.position.y = 0.002;
 scene.add(floor, grid);
 
-let track = null, gates = [];
+let track = null, policy = null, gates = [];
 function layOut(setup) {
   gates.forEach((g) => scene.remove(g));
   gates = setup.gates.map((g) => addGate(g, setup));
   track = setup.track;
+  policy = setup.policy;
+  $("pilot").value = policy ? "policy" : "script";
+  $("pilotBox").style.display = setup.trained && !RECORDING ? "" : "none";
+  $("paceBox").style.display = policy || RECORDING ? "none" : "";
+  $("who").textContent = policy
+    ? "Steered by a trained network. It is told exactly how it is moving and where the next gates are. It does not use the camera yet."
+    : "Steered by a simple script that knows its exact position. Nothing here is learned.";
   trailPoints = [];
 }
 function addGate(gate, setup) {
@@ -186,7 +194,7 @@ function build(setup) {
   scene.add(trail);
   $("pace").min = setup.speeds[0]; $("pace").max = setup.speeds[1]; $("pace").value = setup.speed;
   $("paceText").textContent = (+setup.speed).toFixed(1) + " m/s";
-  if (RECORDING) $("paceBox").style.display = $("trackBox").style.display = "none";
+  if (RECORDING) $("trackBox").style.display = "none";
   $("note").style.display = "none";
 }
 
@@ -258,12 +266,13 @@ if (RECORDING) {
     $("note").style.display = "none";
     const picture = JSON.parse(e.data);
     show(picture);
-    if (picture.track !== track) {
-      track = picture.track;
+    if (picture.track !== track || picture.policy !== policy) {
+      track = picture.track; policy = picture.policy;
       layOut(await (await fetch("/setup")).json());
     }
   };
   $("random").onclick = () => fetch("/track?random", { method: "POST" });
+  $("pilot").onchange = () => fetch("/pilot?" + $("pilot").value, { method: "POST" });
   $("oval").onclick = () => fetch("/track?oval", { method: "POST" });
   live.onerror = () => { $("note").textContent = "The simulator has stopped. Start it again and this page will carry on."; $("note").style.display = ""; };
 }
