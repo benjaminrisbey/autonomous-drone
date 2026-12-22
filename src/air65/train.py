@@ -2,6 +2,8 @@
 
 PPO (Schulman et al., 2017): fly every drone for a third of a second, see which actions did better
 than expected, make those a little likelier, and go again.
+
+If it is interrupted, run the same command again with --resume.
 """
 
 import argparse
@@ -116,23 +118,33 @@ def train(
     speed_limit_mps: float = 5.0,
     carry_on: Path | None = None,
     conditions: Conditions = REAL,
+    resume: bool = False,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
-    cost for a crash."""
+    cost for a crash. `resume` picks up a training that was interrupted, if there is one."""
+    settings = repr((minutes, drones, seed, speed_limit_mps, carry_on, conditions))
+    saved = load_progress(out, settings) if resume else None
+    updates = saved["updates"] if saved else 0
     device = "cuda"
     torch.set_float32_matmul_precision("high")
-    torch.manual_seed(seed)
+    fresh_seed = seed + 7919 * updates  # so that resuming doesn't repeat the same chances
+    torch.manual_seed(fresh_seed)
     policy = (Policy.load(carry_on) if carry_on else Policy()).to(device)
     race = Race(
         FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
         random_tracks(Room(), 20000, seed, device),
         patience_s=PATIENCE_S,
         floor_starts=FLOOR_STARTS,
-        seed=seed,
+        seed=fresh_seed,
     )
-    env = Env(race, Link(race, policy.history, conditions, seed), speed_limit_mps)
+    env = Env(race, Link(race, policy.history, conditions, fresh_seed), speed_limit_mps)
     rate = 1e-3
     adam = torch.optim.Adam(policy.parameters(), lr=rate, fused=True)
+    if saved:
+        policy.load_state_dict(saved["policy"])
+        adam.load_state_dict(saved["adam"])
+        rate = saved["rate"]
+        print(f"resuming after {saved['elapsed_s']:.0f} s, update {updates}", flush=True)
 
     seen = torch.zeros(FRAMES, drones, policy.inputs + LOOK, device=device)
     actions = torch.zeros(FRAMES, drones, 4, device=device)
@@ -142,8 +154,9 @@ def train(
     tally = torch.zeros(4, device=device)  # reward, gates, crashes, give-ups
 
     now = env.observe()
-    start = shown = time.perf_counter()
-    updates = since = 0
+    shown = time.perf_counter()
+    start = shown - (saved["elapsed_s"] if saved else 0.0)
+    since = 0
     while time.perf_counter() - start < minutes * 60:
         done = (time.perf_counter() - start) / (minutes * 60)
         fade = 1.0 - max(0.0, (done - FADES_FROM) / (1.0 - FADES_FROM))
@@ -227,16 +240,56 @@ def train(
             tally.zero_()
             shown, since = time.perf_counter(), 0
             save(policy, out)
+            save_progress(out, settings, policy, adam, rate, updates, shown - start)
     save(policy, out)
+    save_progress(out, settings, policy, adam, rate, updates, time.perf_counter() - start)
     return policy
 
 
-def save(policy: Policy, out: Path) -> None:
+def _write(what: dict, out: Path) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     # Written beside it first, so that a crash can't leave half a file.
-    part = out.with_suffix(".part")
-    torch.save({k: v.cpu() for k, v in policy.state_dict().items()}, part)
+    part = out.with_suffix(out.suffix + ".part")
+    torch.save(what, part)
     part.replace(out)
+
+
+def save(policy: Policy, out: Path) -> None:
+    _write({k: v.cpu() for k, v in policy.state_dict().items()}, out)
+
+
+def save_progress(
+    out: Path,
+    settings: str,
+    policy: Policy,
+    adam: torch.optim.Optimizer,
+    rate: float,
+    updates: int,
+    elapsed_s: float,
+) -> None:
+    """Everything needed to go on training, beside the policy itself."""
+    _write(
+        {
+            "settings": settings,
+            "policy": policy.state_dict(),
+            "adam": adam.state_dict(),
+            "rate": rate,
+            "updates": updates,
+            "elapsed_s": elapsed_s,
+        },
+        out.with_suffix(".progress"),
+    )
+
+
+def load_progress(out: Path, settings: str) -> dict | None:
+    """What save_progress wrote, or None if there is nothing to resume."""
+    path = out.with_suffix(".progress")
+    if not path.exists():
+        return None
+    saved = torch.load(path, map_location="cpu", weights_only=True)
+    if saved["settings"] != settings:
+        raise ValueError(f"{path} was trained with other settings: {saved['settings']}")
+    return saved
 
 
 def main() -> None:
@@ -247,6 +300,7 @@ def main() -> None:
     parser.add_argument("--speed-limit", type=float, default=5.0, help="m/s")
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
+    parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
     conditions = EXACT if args.exact else REAL
@@ -258,6 +312,7 @@ def main() -> None:
         args.speed_limit,
         args.carry_on,
         conditions,
+        args.resume,
     )
     print(evaluate(args.out, conditions=conditions))
 
