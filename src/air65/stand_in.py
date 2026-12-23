@@ -20,6 +20,7 @@ from .joint_sight import JointEyes
 from .params import AIR65, FACTORY_TUNE
 from .race import Race
 from .radio import Heard, Phase, StoppedByHandError, never
+from .rates import as_flown
 from .real import assorted
 from .receiver import Picture
 from .seeing import Eyes
@@ -49,6 +50,7 @@ class SimulatedAir65:
         sticks_late: int = 1,
         off_m: float = 0.03,  # typical error in where it was put down, each way
         off_deg: float = 2.0,
+        has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
     ):
         told = race.sim
         random = torch.Generator().manual_seed(seed)
@@ -75,6 +77,7 @@ class SimulatedAir65:
         self.video_late, self.sticks_late = video_late, sticks_late
         self.late_s = video_late * sim.stick_dt
         self.board = betaflight.Receiver()
+        self.has_computers_rates = has_computers_rates
         self.on_the_way = [betaflight.channels(CENTRED, armed=False)] * (sticks_late + 1)
         self.frames = 0
         self.arriving: list[tuple[int, Picture]] = []
@@ -133,6 +136,7 @@ class SimulatedAir65:
         self.on_the_way = [self.on_the_way[0], *self.on_the_way[:-1]]
         sim = self.race.sim
         sticks = self.board.sticks if self.board.armed else CENTRED
+        sticks = as_flown(sticks, self.board.rate_profile if self.has_computers_rates else 0)
         if 3 * self.frames % 5 < 3:  # 60 pictures for 100 frames
             self.arriving.append((self.frames + self.video_late, self._picture()))
         self.crashed_into_something |= bool(
