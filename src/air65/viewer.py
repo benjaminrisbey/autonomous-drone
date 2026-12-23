@@ -1,24 +1,8 @@
-"""Watch the simulator fly, live, in a browser.
-
-    uv run python -m air65.viewer            then open http://localhost:8765
-    uv run python -m air65.viewer --record flight.html --seconds 20
-
-The simulation runs here, in real time. A trained policy steers, or the scripted pilot.
-The page only draws it. --record writes one file that replays a flight with no server.
-Drawing uses three.js from a CDN, so the browser needs the internet.
-"""
+"""The flights that solo.py shows: a few drones on one track, live, flown by a policy or a script."""
 
 import argparse
-import contextlib
-import json
 import math
-import threading
-import time
-import traceback
-from base64 import b64encode
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
 
 import torch
 from torch import Tensor
@@ -27,14 +11,13 @@ from .course import Room, Tracks, random_tracks
 from .landing import gentle
 from .mapping import LOOP_PATIENCE_S
 from .params import AIR65
-from .paths import DETECTOR, SAVED
+from .paths import SAVED
 from .pilot import ScriptedPilot
 from .policy import Policy
 from .race import PATIENCE_S, Race
 from .real import EXACT, REAL, LearnedPilot, assorted
 from .sim import Sim
 
-PAGE = Path(__file__).with_name("viewer.html")
 MODEL = Path(__file__).with_name("air65.glb")
 POLICIES = {
     "finding": SAVED / "seeing.pt",
@@ -46,9 +29,9 @@ BY_CAMERA = ("finding", "seeing")  # the first is not told where the gates are
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 LAPS = 10  # by camera, before it lands
-BOARD = 10  # how many of a drone's latest laps the page is sent
+BOARD = 10  # how many of a drone's latest laps are in a picture
 AGAIN_S, LANDED_S = 2.0, 8.0  # how long a drone lies there after a crash, and stands after landing
-# What a drone is doing, by its place here, and what the page is told about each drone, in order.
+# What a drone is doing, by its place here, and what a picture tells about each drone, in order.
 PHASES = ("look", "slow", "race", "landing", "landed", "crashed")
 LOOK, SLOW, RACE, LANDING, LANDED, CRASHED = range(len(PHASES))
 STATE = (
@@ -103,7 +86,7 @@ class Flight:
 
     def __init__(self, drones: int, speed: float, tracks: Tracks, want: tuple[int, str, bool]):
         self.tracks, self.drones, self.speed = tracks, drones, speed
-        # What the page asked for last: the track (0 is the oval), who flies, and whether with
+        # What was asked for last: the track (0 is the oval), who flies, and whether with
         # real-life delays, errors and differences.
         self.want = want
         self.frame = 0
@@ -311,169 +294,6 @@ class Flight:
         return [(believed - sight.truth[0][0]).norm()[None], *parts]
 
 
-def record(path: Path, flight: Flight, seconds: float) -> None:
-    pictures, laps = [], None
-    for _ in range(int(seconds / flight.picture_s)):
-        flight.advance()
-        picture = flight.picture()
-        if picture["laps"] == laps:  # the page keeps the last ones it was sent
-            del picture["laps"], picture["best"]
-        else:
-            laps = picture["laps"]
-        pictures.append(picture)
-    data = json.dumps({"setup": flight.setup(), "pictures": pictures}, separators=(",", ":"))
-    model = "data:model/gltf-binary;base64," + b64encode(MODEL.read_bytes()).decode()
-    page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))
-    path.write_text(page.replace("/*RECORDING*/ null", data))
-
-
-def serve(flight: Flight, port: int) -> None:
-    feed = None
-    if DETECTOR.exists() and torch.cuda.is_available():
-        from .feed import Feed, packed
-
-        feed = Feed(DETECTOR)
-    print("Getting ready, which can take a minute...", flush=True)
-    for _ in range(5):
-        flight.advance()
-    latest = {"id": 0, "text": "", "watching": 0}  # and how many pages are open
-    changed = threading.Condition()
-    # Setting up a pilot records what the GPU does, and anything else asked of it meanwhile breaks
-    # that. So whoever draws a camera picture or sets up a pilot holds this.
-    alone = threading.Lock()
-
-    def look() -> tuple[bytes, str]:
-        eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
-        if eyes and eyes.latest:  # the very picture it is flying on
-            return packed(*eyes.latest)
-        return feed.picture(flight.race, flight.track)
-
-    def fly() -> None:
-        due = time.perf_counter()
-        while True:
-            with changed:
-                if not latest["watching"]:  # rest, and leave the GPU to others
-                    changed.wait_for(lambda: latest["watching"])
-                    due = time.perf_counter()
-            if flight.want != flight.now:
-                with alone:
-                    flight.advance()
-            else:
-                flight.advance()
-            text = json.dumps(flight.picture(), separators=(",", ":"))
-            with changed:
-                latest.update(id=latest["id"] + 1, text=text)
-                changed.notify_all()
-            due += flight.picture_s
-            wait = due - time.perf_counter()
-            if wait > 0:
-                time.sleep(wait)
-            elif wait < -0.5:
-                due = time.perf_counter()  # too far behind to catch up: run slow instead
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args) -> None:
-            pass
-
-        def reply(self, kind: str, body: bytes, status: int = 200, corners: str = "") -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", kind)
-            self.send_header("Content-Length", str(len(body)))
-            if corners:
-                self.send_header("X-Corners", corners)
-            try:
-                self.end_headers()
-                self.wfile.write(body)
-            except ConnectionError:
-                pass  # the page was closed
-
-        def do_GET(self) -> None:
-            path = urlparse(self.path).path
-            if path == "/":
-                self.reply("text/html; charset=utf-8", PAGE.read_bytes())
-            elif path == "/air65.glb":
-                self.reply("model/gltf-binary", MODEL.read_bytes())
-            elif path == "/setup":
-                self.reply(
-                    "application/json",
-                    json.dumps(flight.setup() | {"video": feed is not None}).encode(),
-                )
-            elif path == "/camera" and feed:
-                if not alone.acquire(timeout=5.0):
-                    self.reply("text/plain", b"getting ready", 503)
-                    return
-                try:
-                    picture, corners = look()
-                finally:
-                    alone.release()
-                self.reply("application/octet-stream", picture, corners=corners)
-            elif path == "/live":
-                self.live()
-            else:
-                self.reply("text/plain", b"not found", 404)
-
-        def do_POST(self) -> None:
-            url = urlparse(self.path)
-            track, who, real = flight.want
-            if url.path == "/pilot" and (
-                url.query == "script" or (url.query in POLICIES and can_fly(url.query))
-            ):
-                flight.want = (track, url.query, real)
-            elif url.path == "/conditions":
-                flight.want = (track, who, url.query == "real")
-            elif url.path == "/track":
-                track = 0 if url.query == "oval" else track % (len(flight.tracks) - 1) + 1
-                flight.want = (track, who, real)
-            if url.path in ("/pilot", "/conditions", "/track"):
-                self.reply("text/plain", b"ok")
-                return
-            try:
-                speed = float(parse_qs(url.query)["mps"][0])
-            except (KeyError, ValueError):
-                speed = math.nan
-            if url.path != "/speed" or not math.isfinite(speed):
-                self.reply("text/plain", b"bad request", 400)
-                return
-            flight.speed = min(max(speed, SPEEDS[0]), SPEEDS[1])
-            self.reply("text/plain", b"ok")
-
-        def live(self) -> None:
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            seen = 0
-            with changed:
-                latest["watching"] += 1
-                changed.notify_all()
-            try:
-                while True:
-                    with changed:
-                        changed.wait_for(lambda seen=seen: latest["id"] != seen)
-                        seen, text = latest["id"], latest["text"]
-                    self.wfile.write(f"data: {text}\n\n".encode())
-            except OSError:
-                pass  # the page was closed
-            finally:
-                with changed:
-                    latest["watching"] -= 1
-
-    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.daemon_threads = True
-
-    def fly_or_stop() -> None:
-        try:
-            fly()
-        except Exception:  # without this the page would just stand still
-            traceback.print_exc()
-            server.shutdown()
-
-    threading.Thread(target=fly_or_stop, daemon=True).start()
-    print(f"Flying at http://localhost:{port}  (Ctrl+C stops it)", flush=True)
-    server.serve_forever()
-    raise SystemExit("The flight stopped because of the error above.")
-
-
 def add_options(parser: argparse.ArgumentParser) -> None:
     """What can be chosen about a flight, for flight_from()."""
     parser.add_argument("--drones", type=int, default=12)
@@ -495,24 +315,3 @@ def flight_from(args: argparse.Namespace) -> Flight:
     pilot = args.pilot or ("finding" if can_fly("finding") else "real")
     want = (1 if args.random else 0, pilot, not args.exact)
     return Flight(args.drones, args.speed, tracks, want)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    add_options(parser)
-    parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
-    parser.add_argument("--seconds", type=float, default=20.0, help="length of the recording")
-    args = parser.parse_args()
-    torch.set_num_threads(1)
-    torch.set_grad_enabled(False)
-    flight = flight_from(args)
-    if args.record:
-        record(args.record, flight, args.seconds)
-        return
-    with contextlib.suppress(KeyboardInterrupt):
-        serve(flight, args.port)
-
-
-if __name__ == "__main__":
-    main()

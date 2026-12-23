@@ -1,4 +1,4 @@
-"""The 3D model of the drone that the viewers draw, against BETAFPV's published sizes."""
+"""The 3D model of the drone in full and as the windows draw it, against BETAFPV's published sizes."""
 
 import json
 import struct
@@ -10,7 +10,7 @@ from air65.params import AIR65
 from air65.viewer import MODEL
 
 
-def test_the_browsers_model_has_its_motors_where_the_simulator_does():
+def test_the_full_model_has_its_motors_where_the_simulator_does():
     data = MODEL.read_bytes()
     size = struct.unpack("<I", data[12:16])[0]
     nodes = json.loads(data[20 : 20 + size])["nodes"]

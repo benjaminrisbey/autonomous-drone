@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pyray as rl
 
-FONTS = (  # the first is the browser viewer's, from Windows
+FONTS = (  # the first is from Windows
     "/mnt/c/Windows/Fonts/bahnschrift.ttf",
     "C:/Windows/Fonts/bahnschrift.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",

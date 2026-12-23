@@ -2,8 +2,8 @@
 
     uv run --group live python -m air65.solo
 
-The same flights as in the browser viewer, with the first drone's video, every drone's laps and the
-map that the first drone makes. The look is that of live.py.
+It shows the first drone's video and the map it makes, and every drone's laps. The look is that of
+live.py.
 """
 
 import argparse
@@ -67,7 +67,7 @@ class Shot:
     """One moment of the flight, with all that is shown about it."""
 
     moment: Moment
-    picture: dict  # as the browser viewer's page gets it
+    picture: dict  # from Flight.picture()
     setup: dict
     video: tuple[bytes, str] | None  # the first drone's, as from feed.packed()
 
@@ -76,7 +76,7 @@ class Shot:
 
 
 class Poses:
-    """Turns the viewer's pictures into Moments: numbers the flights, and notes who is down."""
+    """Turns a Flight's pictures into Moments: numbers the flights, and notes who is down."""
 
     def __init__(self):
         self.flights = self.times = self.down_s = None
