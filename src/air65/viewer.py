@@ -45,7 +45,24 @@ DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 LAPS = 10  # by camera, before it lands
-OFF = 10  # where picture() keeps the position error among its parts
+BOARD = 10  # how many of a drone's latest laps the page is sent
+AGAIN_S, LANDED_S = 2.0, 8.0  # how long a drone lies there after a crash, and stands after landing
+# What a drone is doing, by its place here, and what the page is told about each drone, in order.
+PHASES = ("look", "slow", "race", "landing", "landed", "crashed")
+LOOK, SLOW, RACE, LANDING, LANDED, CRASHED = range(len(PHASES))
+STATE = (
+    "phase",
+    "time",  # s since its start
+    "speed",  # m/s
+    "height",  # m
+    "volts",
+    "charge",  # 0 to 1
+    "laps",  # finished; the slow one doesn't count
+    "part",  # gates passed in this lap
+    "next",  # the gate it is due at
+    "last",  # s, its latest lap, or null
+    *("rear right", "front right", "rear left", "front left"),  # motor commands, 0 to 1
+)
 SAME_GATE_M = 1.5  # a gate on its map this near to a real one is meant to be that one
 
 
@@ -105,6 +122,7 @@ class Flight:
             self.know()
         self.down_since = torch.zeros(n, device=self.sim.device)
         self.landed = torch.zeros(n, dtype=torch.bool, device=self.sim.device)
+        self.lap_times: list[list[float]] = [[] for _ in range(n)]
         self.restart(torch.ones(n, dtype=torch.bool, device=self.sim.device))
 
     def see(self) -> None:
@@ -145,6 +163,8 @@ class Flight:
             self.pilot = LearnedPilot(self.race, Policy.load(POLICIES[self.who]), conditions)
 
     def restart(self, mask: torch.Tensor) -> None:
+        for i in mask.nonzero()[:, 0].tolist():
+            self.lap_times[i] = []
         self.race.start_on_floor(mask, torch.full_like(self.race.next_gate, self.track), self.start)
         if self.who == "script":
             self.pilot.restart(mask)
@@ -164,9 +184,9 @@ class Flight:
                 new = s.crashed & ~before[3] & self.pilot.lander.down
                 self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
             self.frame += 1
-        # Start again two seconds after a crash, or with a fresh battery when it runs low.
+        # Start again a while after a crash or a landing, or with a fresh battery when it runs low.
         self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
-        again = self.down_since > 2.0
+        again = self.down_since > torch.where(self.landed, LANDED_S, AGAIN_S)
         if again.any():
             self.restart(again)
 
@@ -188,73 +208,114 @@ class Flight:
             "speeds": SPEEDS,
             "speed": self.speed,
             "dt": 0.01 * SHOW_EVERY,
+            "phases": PHASES,
+            "state": STATE,
+            "laps": LAPS if self.who in BY_CAMERA else None,
         }
+
+    def progress(self) -> tuple[Tensor, Tensor, Tensor]:
+        """For each drone: what it is doing, how many laps it has finished, and how many gates it
+        has passed since."""
+        s, race = self.sim, self.race
+        passed, count = race.gates_passed, race.mine.count
+        phase = torch.full_like(passed, RACE)
+        if self.who == "finding":  # its fast laps are counted from the end of the slow one
+            sight = self.pilot.sight
+            explorer = sight.explorer
+            racing = explorer.done & ~sight.fresh
+            looking = sight.fresh | ((explorer.count == 0) & (explorer.target < 0))
+            phase = torch.where(racing, RACE, torch.where(looking, LOOK, SLOW))
+            passed, count = sight.passed * racing, explorer.count.clamp(min=1)
+        since = (passed - 1).clamp(min=0)
+        laps, part = since // count, since % count
+        if self.who == "finding":
+            part = torch.where(phase == SLOW, explorer.count, part)
+        if self.who in BY_CAMERA:
+            phase = torch.where(self.pilot.lander.down, LANDING, phase)
+        phase = torch.where(s.crashed, torch.where(self.landed, LANDED, CRASHED), phase)
+        return phase, laps, part
 
     def picture(self) -> dict:
         s, race = self.sim, self.race
-        parts = [
-            torch.cat((s.position, s.attitude), -1).flatten(),
-            s.velocity[0].norm()[None],
-            s.voltage[:1],
-            s.charge[:1],
-            race.laps[:1],
-            race.gates_passed[:1],
-            race.lap_time[:1],  # nan before the first lap
-            s.crashed[:1],
-            self.landed[:1],
-            s.commands[0],
-        ]
+        phase, laps, part = self.progress()
+        columns = (
+            phase,
+            race.time,
+            s.velocity.norm(dim=-1),
+            -s.position[:, 2],
+            s.voltage,
+            s.charge,
+            laps,
+            part,
+            race.next_gate,
+            race.lap_time,  # nan before the first lap
+        )
+        state = torch.cat((torch.stack([c.float() for c in columns], -1), s.commands.float()), -1)
+        parts = [s.position, s.attitude, state]
         if self.who in BY_CAMERA:
-            sight = self.pilot.sight
-            f, believed = sight.filter, sight.filter.position[0]
-            if self.who == "finding":
-                own = torch.cat((f.middles[0], f.headings[0, :, None]), -1)
-                firm = f.firm[0].clone()
-                used = race.mine.middles[0, : int(race.mine.count[0])]
-                shown = torch.zeros_like(own)
-                shown[firm], believed = laid_over(own[firm], used, believed)
-                own = torch.cat((shown, firm[:, None]), -1)
-                parts += [sight.explorer.done[:1], own.flatten()]
-            parts.insert(OFF, (believed - sight.truth[0][0]).norm()[None])
+            parts += self.beliefs()
         # All at once: every trip to the GPU takes a while.
-        numbers = torch.cat([p.float() for p in parts]).tolist()
-        poses = [[round(v, 4) for v in numbers[7 * i : 7 * i + 7]] for i in range(s.n)]
-        speed, volts, charge, laps, gates, lap, crashed, landed, *rest = numbers[7 * s.n :]
-        lead = {
-            "speed": speed,
-            "height": -poses[0][2],
-            "volts": volts,
-            "charge": charge,
-            "motors": [round(v, 3) for v in rest[:4]],
-            "laps": int(laps),
-            "gates": int(gates),
-            "lap": None if math.isnan(lap) else round(lap, 2),
-            "crashed": bool(crashed) and not landed,
-            "landed": bool(landed),
+        numbers = torch.cat([p.float().flatten() for p in parts]).tolist()
+
+        def rows(width: int, digits: int) -> list[list[float]]:
+            nonlocal numbers
+            size = width * s.n
+            taken, numbers = numbers[:size], numbers[size:]
+            return [
+                [None if math.isnan(v) else round(v, digits) for v in taken[i : i + width]]
+                for i in range(0, size, width)
+            ]
+
+        places, attitudes = rows(3, 4), rows(4, 4)
+        states = rows(len(STATE), 3)
+        for times, now in zip(self.lap_times, states, strict=True):
+            done = int(now[STATE.index("laps")])
+            if done > len(times):
+                times.append(now[STATE.index("last")])
+        picture = {
+            "t": round(self.frame * 0.01, 2),
+            "now": self.now,
+            "poses": [p + q for p, q in zip(places, attitudes, strict=True)],
+            "state": states,
+            "laps": [times[-BOARD:] for times in self.lap_times],
+            "best": [min(times, default=None) for times in self.lap_times],
         }
         if self.who in BY_CAMERA:
-            lead["off"] = round(100 * rest[4], 1)  # cm
+            picture["off"] = round(100 * numbers.pop(0), 1)  # cm
         if self.who == "finding":
-            lead["mapping"] = not rest[5]
-            own = [rest[i : i + 5] for i in range(6, len(rest), 5)]
+            own = [numbers[i : i + 5] for i in range(0, len(numbers), 5)]
             # By their place on its map, so that the page can tell which is which.
-            lead["map"] = {
+            picture["map"] = {
                 i: [round(v, 3) for v in gate[:4]] for i, gate in enumerate(own) if gate[4]
             }
-        time_s = round(self.frame * 0.01, 2)
-        return {
-            "t": time_s,
-            "now": self.now,
-            "poses": poses,
-            "lead": lead,
-        }
+        return picture
+
+    def beliefs(self) -> list[Tensor]:
+        """How far the first drone is from where it thinks it is, in metres. If it makes its own map,
+        also that map: x, y, z, heading, and whether it is sure of the gate."""
+        sight, mine = self.pilot.sight, self.race.mine
+        f, believed = sight.filter, sight.filter.position[0]
+        parts = []
+        if self.who == "finding":
+            own = torch.cat((f.middles[0], f.headings[0, :, None]), -1)
+            firm = f.firm[0].clone()
+            used = mine.middles[0, : int(mine.count[0])]
+            shown = torch.zeros_like(own)
+            shown[firm], believed = laid_over(own[firm], used, believed)
+            parts.append(torch.cat((shown, firm[:, None]), -1))
+        return [(believed - sight.truth[0][0]).norm()[None], *parts]
 
 
 def record(path: Path, flight: Flight, seconds: float) -> None:
-    pictures = []
+    pictures, laps = [], None
     for _ in range(int(seconds / (0.01 * SHOW_EVERY))):
         flight.advance()
-        pictures.append(flight.picture())
+        picture = flight.picture()
+        if picture["laps"] == laps:  # the page keeps the last ones it was sent
+            del picture["laps"], picture["best"]
+        else:
+            laps = picture["laps"]
+        pictures.append(picture)
     data = json.dumps({"setup": flight.setup(), "pictures": pictures}, separators=(",", ":"))
     model = "data:model/gltf-binary;base64," + b64encode(MODEL.read_bytes()).decode()
     page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))

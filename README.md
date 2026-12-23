@@ -34,7 +34,8 @@ Watch it fly at <http://localhost:8765>, steered by the trained policy or by a s
 uv run python -m air65.viewer
 ```
 
-The page can change the pilot and the track. `--room 6.5 5 2.4` sets the room's length, width and height.
+The page can change the pilot and the track, and shows every lap of every drone. Click a drone in the
+list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
 
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
@@ -78,7 +79,7 @@ More about that [below](#watching-it-learn).
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `src/air65/live.py` | The Raylib window with many drones |
-| `src/air65/crowd.py`, `swarm.py` | Flying them for it, and drawing them |
+| `src/air65/crowd.py`, `swarm.py`, `panels.py` | Flying them for it, drawing them, and its panels |
 | `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 they draw, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
 | `policies/learning.pt` | Those copies, for one training |
@@ -194,8 +195,8 @@ them with what the camera can work out.
 
 `live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
 falling over to racing. All drones share a track and start again after a crash. Their routes are blue
-where they are slow and yellow where they are fast, and red if they end in a crash. The keys are
-listed in the window.
+where they are slow and yellow where they are fast, and red if they end in a crash. Every button in
+the window shows its key. Click a stage in the chart to go there.
 
 These are real flights, with the delays, errors and differences above, but not by camera. In training
 the policy also tries things at random, which is left out here.
@@ -366,8 +367,22 @@ code had never been tried on (`--set 3`). On the first 64 it was 61, but the rul
 made while looking at those, so that number is too kind. The filter's typical position error was
 8.2 cm, against 6.3 cm when it is told where the gates are.
 
+Looking from a loop round the room works better than turning on the spot. These are the same tracks
+and drones, and both may take 60 s from gate to gate:
+
+| Set | On the spot, landed | With `--loop`, landed |
+| --- | ---: | ---: |
+| 0 | 863 | 905 |
+| 1 | 868 | 920 |
+| 2 | 875 | 899 |
+| 3, 64 drones, every picture drawn | 52 | 55 |
+
+The drawn set is too small to tell them apart by itself, and there turning on the spot had 30 s. The
+loop takes about 20 s longer, and only works if the room's size and the starting place are known.
+
 ```bash
 uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector
+uv run python -m air65.seeing policies/seeing.pt --loop                # and a loop round the room first
 uv run python -m air65.seeing policies/seeing.pt --find-gates --draw   # every picture drawn
 ```
 

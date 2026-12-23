@@ -23,19 +23,33 @@ vec3 up_is_y(vec3 ned) { return vec3(ned.x, -ned.z, ned.y); }
 const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);  // outside the picture, so nothing is drawn
 """
 
+# A route's colour by its speed: from the share of FULL_COLOUR_MPS to red, green and blue.
+ROUTE_COLOURS = ((0.0, (0.25, 0.47, 1.0)), (0.6, (0.10, 0.90, 0.80)), (1.0, (1.0, 0.80, 0.30)))
+FULL_COLOUR_MPS = 6.0
+CRASHED = (1.0, 0.24, 0.18)
+
 SPEED_COLOUR = """
 vec3 speed_colour(float mps) {
-    vec3 slow = vec3(0.16, 0.36, 1.0), middle = vec3(0.10, 0.90, 0.80), fast = vec3(1.0, 0.78, 0.25);
-    float x = clamp(mps / 6.0, 0.0, 1.0);
-    return x < 0.6 ? mix(slow, middle, x / 0.6) : mix(middle, fast, (x - 0.6) / 0.4);
+    vec3 slow = SLOW, middle = MIDDLE, fast = FAST;
+    float x = clamp(mps / FULL, 0.0, 1.0);
+    return x < TURN ? mix(slow, middle, x / TURN) : mix(middle, fast, (x - TURN) / (1.0 - TURN));
 }
 """
+for _name, _value in (
+    ("SLOW", f"vec3{ROUTE_COLOURS[0][1]}"),
+    ("MIDDLE", f"vec3{ROUTE_COLOURS[1][1]}"),
+    ("FAST", f"vec3{ROUTE_COLOURS[2][1]}"),
+    ("FULL", f"{FULL_COLOUR_MPS}"),
+    ("TURN", f"{ROUTE_COLOURS[1][0]}"),
+):
+    SPEED_COLOUR = SPEED_COLOUR.replace(_name, _value)
 
 # One instance is one piece of a route: a thin strip that always faces the viewer.
 ROUTE_VS = (
-    COMMON
-    + SPEED_COLOUR
-    + """
+    (
+        COMMON
+        + SPEED_COLOUR
+        + """
 uniform sampler2D routes;  // a row for each drone, a column for each moment
 uniform sampler2D poses;
 uniform mat4 mvp;
@@ -71,11 +85,14 @@ void main() {
     float fade = 1.0 - (float(age) + corner.x) / float(shown);
     vec4 now = texelFetch(poses, ivec2(0, drone), 0);
     bool crashed = texelFetch(poses, ivec2(2, drone), 0).w > 0.0 && floor(now.w) == floor(a.w);
-    vec3 colour = crashed ? vec3(1.0, 0.16, 0.12) : speed_colour(fract(a.w) * FASTEST);
+    vec3 colour = crashed ? vec3(CRASHED) : speed_colour(fract(a.w) * FASTEST);
     tint = vec4(lead ? vec3(1.0) : colour, fade * (lead ? 1.0 : strength * (crashed ? 2.0 : 1.0)));
 }
 """
-).replace("FASTEST", f"{FASTEST_MPS:.1f}")
+    )
+    .replace("FASTEST", f"{FASTEST_MPS:.1f}")
+    .replace("vec3(CRASHED)", f"vec3{CRASHED}")
+)
 
 FLAT_FS = """#version 330
 in vec4 tint;
@@ -115,6 +132,36 @@ void main() {
 }
 """
 )
+
+# One instance is one drone's shadow, straight below it: wider and fainter the higher it flies.
+SHADOW_VS = (
+    COMMON
+    + """
+uniform sampler2D poses;
+uniform mat4 mvp;
+uniform float dark;
+out vec2 spot;
+out vec4 tint;
+const vec2 CORNERS[6] = vec2[6](
+    vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
+
+void main() {
+    vec3 place = texelFetch(poses, ivec2(0, gl_InstanceID), 0).xyz;
+    float high = max(0.0, -place.z);
+    spot = CORNERS[gl_VertexID];
+    vec2 at = place.xy + spot * (0.06 + 0.05 * high);
+    gl_Position = mvp * vec4(at.x, 0.008, at.y, 1.0);
+    tint = vec4(0.0, 0.0, 0.0, dark / (1.0 + high));
+}
+"""
+)
+
+BLOB_FS = """#version 330
+in vec2 spot;
+in vec4 tint;
+out vec4 colour;
+void main() { colour = vec4(tint.rgb, tint.a * (1.0 - smoothstep(0.2, 1.0, length(spot)))); }
+"""
 
 # One instance is one crash: a small ring that grows and fades.
 MARK_VS = (
@@ -226,6 +273,7 @@ class Swarm:
         self.route_program = Program(ROUTE_VS, FLAT_FS)
         self.drone_program = Program(DRONE_VS, FLAT_FS)
         self.mark_program = Program(MARK_VS, RING_FS)
+        self.shadow_program = Program(SHADOW_VS, BLOB_FS)
 
         mesh = np.load(MODEL)
         self.corners = len(mesh)
@@ -282,6 +330,12 @@ class Swarm:
         # Routes hide nothing, but gates and drones hide them.
         rl.begin_blend_mode(rl.BlendMode.BLEND_ALPHA)
         rl.rl_disable_depth_mask()
+        self._begin(self.shadow_program, view, self.no_mesh)
+        self.shadow_program.look_up(poses=self.poses.id)
+        # Many of them lie on top of each other, and together they shouldn't be black.
+        self.shadow_program.set(dark=min(0.5, 2.5 / self.drones**0.5))
+        rl.rl_draw_vertex_array_instanced(0, 6, self.drones)
+
         shown = max(1, min(shown, self.points - 1))
         self._begin(self.route_program, view, self.no_mesh)
         self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)
