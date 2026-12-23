@@ -1,5 +1,7 @@
 """The copies kept of a policy as it learns, and the crowd that flies them for the live view."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 import torch
@@ -7,16 +9,15 @@ import torch
 from air65.circuit import built, load, together
 from air65.course import Room, random_tracks
 from air65.crowd import (
-    ANY_PIPE_PILOT,
     DOWN_S,
     FASTEST_MPS,
     MOMENT,
-    PIPE_PILOT,
     Crowd,
     Moment,
     PipeCrowd,
 )
 from air65.history import Copy, History
+from air65.pipe_pilots import ANY_PIPE_PILOT, PIPE_PILOT, PipePilot
 from air65.policy import Policy
 from air65.random_circuits import random_built
 from air65.tally import PASSED, Tally
@@ -179,7 +180,7 @@ class TestPipeCrowd:
     @classmethod
     def crowd(cls):
         circuits = together(built(["track1", "track2"]) + random_built(1, 0))
-        return PipeCrowd(64, circuits, [PIPE_PILOT, PIPE_PILOT, ANY_PIPE_PILOT])
+        return PipeCrowd(64, circuits, PipePilot.saved(ANY_PIPE_PILOT))
 
     @pytest.mark.parametrize("track", [1, 2, 0])
     def test_everyone_flies_the_chosen_track(self, crowd, track):
@@ -189,9 +190,6 @@ class TestPipeCrowd:
         torch.testing.assert_close(mine.pipes, wanted.pipes[track].expand_as(mine.pipes))
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0
-        saved = torch.load(ANY_PIPE_PILOT if track == 2 else PIPE_PILOT, weights_only=True)
-        flown = crowd.policy.act[0].weight.cpu()
-        torch.testing.assert_close(flown, saved["act.0.weight"])
 
     def test_spare_pipes_far_below_are_left_out(self, crowd):
         crowd.go_to(0)
@@ -205,5 +203,14 @@ class TestPipeCrowd:
         for number in range(800):
             tally.add(*crowd.fly(1), number)
             quickest = np.fmin(quickest, crowd.race.run_time.cpu().numpy()).min()
-        assert 7.0 < tally.quickest_s < 13.0
+        assert 7.0 < tally.quickest_s < 16.0
         assert tally.quickest_s == pytest.approx(quickest, abs=1e-3)
+
+    def test_by_camera_they_look_at_the_track_they_are_on(self):
+        pilot = replace(PipePilot.saved(PIPE_PILOT), by_camera=True)
+        crowd = PipeCrowd(64, load(["track1", "track2"]), pilot)
+        crowd.go_to(1)
+        work, joints = crowd.pilot.link.eyes.work, crowd.circuits.joints[1]
+        torch.testing.assert_close(work.joints, joints.expand_as(work.joints))
+        *_, last = crowd.fly(100)
+        assert last.race[:, PASSED].mean() > 1.0

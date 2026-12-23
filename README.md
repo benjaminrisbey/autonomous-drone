@@ -42,6 +42,11 @@ The keys 1 to 4 switch between RaceGOW's Track 1 and Track 2, made-up pipe track
 4 again gives another one. The made-up ones are flown by `policies/any-pipes.pt`, which practised on
 1,000 other made-up tracks. More about the window [below](#the-window).
 
+Tracks 1 and 2 are flown by the newest pilot, if a training has left one in `runs/latest/`: `pipes.pt`,
+and `pipes.json` with the drone and the delays it learned with, which the window then uses as well.
+Otherwise, or if the window can't give it all that, `policies/pipes.pt` flies them. The window says
+which pilot it is.
+
 Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
 
 ```bash
@@ -95,6 +100,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `src/air65/live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
 | `src/air65/tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
+| `src/air65/pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
 | `src/air65/film.py` | Its last half minute, for winding back and replays |
 | `src/air65/flown.py`, `pair.py` | The Raylib window with a logged flight beside another, and putting them on one clock |
 | `src/air65/solo.py` | The Raylib window with a few that fly by camera |
