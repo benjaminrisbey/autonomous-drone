@@ -264,7 +264,8 @@ Take-off, ten laps and landing, by camera with the stand-in detector, 1,000 dron
 | 1 | 959 | 958 |
 | 2 | 943 | 943 |
 
-@DRAWN@
+With every picture really drawn and the real detector, 60 of 64 drones flew ten clean laps and 59 of
+those landed. The filter's errors were the same as with the stand-in.
 
 ```bash
 uv run python -m air65.seeing policies/seeing.pt            # 1,000 drones, stand-in detector
