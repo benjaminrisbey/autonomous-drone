@@ -80,6 +80,11 @@ def test_random_pipes_are_one_length_and_every_end_has_a_joint():
     assert (gap < 1e-4).float().mean() > 0.95  # the list has room for most
 
 
+def test_the_same_seed_makes_the_same_pipes():
+    first, again = (random_pipework(20, torch.Generator().manual_seed(4)) for _ in range(2))
+    assert torch.equal(first.pipes, again.pipes) and torch.equal(first.joints, again.joints)
+
+
 def test_known_circuits_can_be_drawn():
     circuits = load(names())
     work = of_circuits(circuits, torch.Generator().manual_seed(0))

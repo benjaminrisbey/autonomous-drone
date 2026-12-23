@@ -18,6 +18,7 @@ from .params import AIR65
 from .policy import Policy
 from .race import Race
 from .real import REAL, LearnedPilot, assorted
+from .sim import STICK_HZ
 
 # The policy is kept after these many updates, and at the end. Most of the learning happens early
 # on, so most of the copies are from then.
@@ -63,9 +64,9 @@ class History:
         self.copies = [c for c in self.copies if c.updates < updates]
         self.copies.append(Copy(updates, elapsed_s, act))
 
-    def flown_s(self, copy: Copy, stick_dt: float = 0.01) -> float:
+    def flown_s(self, copy: Copy) -> float:
         """How long the drones had flown by then, all added up."""
-        return copy.updates * self.frames * self.drones * stick_dt
+        return copy.updates * self.frames * self.drones / STICK_HZ
 
 
 def write_whole(what: dict, path: Path) -> None:

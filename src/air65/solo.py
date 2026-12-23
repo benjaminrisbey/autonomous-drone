@@ -53,6 +53,7 @@ PILOTS = {
     "first": "The first policy",
     "script": "A script, not a policy",
 }
+EXACTLY = "No delays, errors or differences"
 DOING = dict(
     zip(
         PHASES,
@@ -66,6 +67,7 @@ DOING = dict(
 class Shot:
     """One moment of the flight, with all that is shown about it."""
 
+    flight: int  # another one for each choice of track, pilot and conditions
     moment: Moment
     picture: dict  # from Flight.picture()
     setup: dict
@@ -101,7 +103,8 @@ class Poses:
 
 
 class Pilots(threading.Thread):
-    """Flies a little ahead of what is shown. Only this thread asks anything of the simulator."""
+    """Flies a little ahead of what is shown. Only this thread asks anything of the simulator. It
+    only ever adds to `shots`, and only the window takes from them."""
 
     def __init__(self, make: Callable[[], Flight]):
         super().__init__(daemon=True)
@@ -126,7 +129,7 @@ class Pilots(threading.Thread):
             from .feed import Feed
 
             feed = Feed(DETECTOR)
-        poses, wait = Poses(), 0
+        poses, wait, number = Poses(), 0, 0
         while not self.stopped:
             while self.changes:
                 self.changes.popleft()(flight)
@@ -145,10 +148,9 @@ class Pilots(threading.Thread):
                 wait = min(max(wait, VIDEO_EVERY), VIDEO_SELDOM)
             picture = flight.picture()
             if changed:
-                poses = Poses()
-                self.shots.clear()
+                poses, number = Poses(), number + 1
             moment = poses.moment(picture, flight.picture_s)
-            self.shots.append(Shot(moment, picture, flight.setup(), video))
+            self.shots.append(Shot(number, moment, picture, flight.setup(), video))
             self.settling = False
 
     @staticmethod
@@ -190,8 +192,11 @@ class Solo(Scene):
         self.pilots.changes.append(ask)
 
     def change_track(self) -> None:
-        most = 200 - 1  # the oval is the first of viewer.flight_from()'s tracks
-        self._want(lambda want: ((want[0] + 1) % most, *want[1:]))
+        def ask(flight: Flight) -> None:
+            track, *others = flight.want
+            flight.want = ((track + 1) % len(flight.tracks), *others)
+
+        self.pilots.changes.append(ask)
 
     def change_pilot(self) -> None:
         ways = [who for who in PILOTS if who == "script" or (who in POLICIES and can_fly(who))]
@@ -233,15 +238,17 @@ class Solo(Scene):
 
     def advance(self, dt: float) -> None:
         shots = self.pilots.shots
-        if self.shot is None or (shots and shots[0].setup["now"] != self.shot.setup["now"]):
-            if shots:
-                self._begin(shots.popleft())
+        if shots and (self.shot is None or shots[-1].flight != self.shot.flight):
+            newest = shots[-1].flight
+            while shots[0].flight != newest:  # flown ahead before the change, and not wanted now
+                shots.popleft()
+            self._begin(shots.popleft())
             return
-        if self.paused:
+        if self.paused or self.shot is None:
             return
         picture_s = self.shot.setup["dt"]
         self.share += dt / picture_s
-        while self.share >= 1.0 and len(shots) > 1:
+        while self.share >= 1.0 and len(shots) > 1 and shots[0].flight == self.shot.flight:
             self.share -= 1.0
             self.now_s += picture_s
             self._pass(shots.popleft())
@@ -290,7 +297,7 @@ class Solo(Scene):
             return
         shots = self.pilots.shots
         poses = self.shot.moment.poses
-        if shots and shots[0].setup["now"] == self.shot.setup["now"]:
+        if shots and shots[0].flight == self.shot.flight:
             poses = self.shot.moment.towards(shots[0].moment, self.share)
         self.swarm.place(poses)
         now, was = poses[self.followed, 0, :3], self.trail[0][self.followed]
@@ -351,7 +358,8 @@ class Solo(Scene):
         _, who, real = self.shot.setup["now"]
         ui.words(PILOTS[who], left, 132, 22, FAINT)
         if not real:
-            ui.words("No delays, errors or differences", left, 160, 22, FAINT)
+            words = "No delays, and all drones alike" if who in BY_CAMERA else EXACTLY
+            ui.words(words, left, 160, 22, FAINT)
         laps, best = self._laps_of(self.followed)
         if laps:
             x = left + ui.words(f"{laps[-1]:.2f} s", left - 3, base - 38, 80, INK) + 16

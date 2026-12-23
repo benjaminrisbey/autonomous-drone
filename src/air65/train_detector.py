@@ -238,10 +238,11 @@ def train(
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
+    settings = [minutes, b, seed, kind.__name__, carry_on and str(carry_on)]
     saved = None
     if resume and progress.exists():
         saved = torch.load(progress, map_location="cpu", weights_only=True)
-        if saved["settings"] != [minutes, b, seed]:
+        if saved["settings"] != settings:
             raise ValueError(f"{progress} was trained with other settings: {saved['settings']}")
     updates = saved["updates"] if saved else 0
     torch.manual_seed(seed + updates)
@@ -262,7 +263,7 @@ def train(
         write_whole({k: v.cpu() for k, v in steady.state_dict().items()}, out)
         write_whole(
             {
-                "settings": [minutes, b, seed],
+                "settings": settings,
                 "detector": detector.state_dict(),
                 "steady": steady.state_dict(),
                 "adam": adam.state_dict(),
@@ -280,7 +281,7 @@ def train(
         # Drawing is the slow part, so each picture is used twice, with different faults.
         for x, c in ((light, corners), mirrored(light, corners)):
             for group in adam.param_groups:
-                group["lr"] = 2e-3 * min(1, (updates + 1) / 300) * (0.01 + 0.99 * (1 - done) ** 1.0)
+                group["lr"] = 2e-3 * min(1, (updates + 1) / 300) * (0.01 + 0.99 * (1 - done))
             video = analog(x, pictures.random).to(memory_format=torch.channels_last)
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 answer = learner(video)

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from air65.params import AIR65
-from air65.viewer import MODEL
+from air65.paths import MODEL
 
 
 def test_the_full_model_has_its_motors_where_the_simulator_does():

@@ -2,7 +2,6 @@
 
 import argparse
 import math
-from pathlib import Path
 
 import torch
 from torch import Tensor
@@ -10,7 +9,7 @@ from torch import Tensor
 from .course import Room, Tracks, random_tracks
 from .landing import gentle
 from .mapping import LOOP_PATIENCE_S
-from .params import AIR65
+from .params import AIR65, Drone
 from .paths import SAVED
 from .pilot import ScriptedPilot
 from .policy import Policy
@@ -18,7 +17,6 @@ from .race import PATIENCE_S, Race
 from .real import EXACT, REAL, LearnedPilot, assorted
 from .sim import Sim
 
-MODEL = Path(__file__).with_name("air65.glb")
 POLICIES = {
     "finding": SAVED / "seeing.pt",
     "seeing": SAVED / "seeing.pt",
@@ -114,35 +112,38 @@ class Flight:
         self.lap_times: list[list[float]] = [[] for _ in range(n)]
         self.restart(torch.ones(n, dtype=torch.bool, device=self.sim.device))
 
+    def drone(self) -> Drone:
+        return assorted(AIR65, self.drones, seed=1) if self.real else AIR65
+
     def see(self) -> None:
         """Sets up flying by camera. The filter is too slow for real time without the GPU."""
         from .fast import FastSim
         from .seeing import SeeingPilot
 
         self.start = self.start.cuda()
-        if self.who not in self.by_camera:
+        if (self.who, self.real) not in self.by_camera:
             finding = self.who == "finding"
             t = self.tracks
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
-            sim = FastSim(assorted(AIR65, self.drones, seed=1), self.drones)
+            sim = FastSim(self.drone(), self.drones)
             race = Race(sim, tracks, patience_s=LOOP_PATIENCE_S if finding else PATIENCE_S)
             pilot = SeeingPilot(
                 race,
                 Policy.load(POLICIES[self.who]),
+                REAL if self.real else EXACT,
                 laps=LAPS,
                 draw="first",
                 find_gates=finding,
                 loop=finding,
             )
-            self.by_camera[self.who] = race, pilot
+            self.by_camera[self.who, self.real] = race, pilot
             pilot.warm_up()
-        self.race, self.pilot = self.by_camera[self.who]
+        self.race, self.pilot = self.by_camera[self.who, self.real]
         self.sim = self.race.sim
 
     def know(self) -> None:
         """Sets up flying with everything known."""
-        n = self.drones
-        self.sim = Sim(assorted(AIR65, n, seed=1) if self.real else AIR65, n)
+        self.sim = Sim(self.drone(), self.drones)
         self.race = Race(self.sim, self.tracks)
         if self.who == "script":
             self.pilot = ScriptedPilot(self.sim, self.race.mine, self.start, self.speed)

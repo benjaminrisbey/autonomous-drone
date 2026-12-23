@@ -13,7 +13,6 @@ simulated one shows what is normal.
 """
 
 import argparse
-import json
 import math
 from itertools import pairwise
 from pathlib import Path
@@ -27,6 +26,7 @@ from .course import FAR_BELOW_M, MAX_GATES, Room, Tracks
 from .detector import Found
 from .estimator import Filter
 from .flightlog import Flight, read
+from .pages import filled
 from .params import AIR65
 from .policy import to_sticks
 from .sim import Sim
@@ -41,6 +41,12 @@ SHOW_EVERY = 2  # frames for each one on the page
 
 def column(rows: list[dict], name: str) -> Tensor:
     return torch.tensor([r[name] for r in rows], dtype=torch.float32)
+
+
+def times(rows: list[dict]) -> Tensor:
+    """In float64, because a real flight's clock may have run for days, and float32 would then lose
+    the 10 ms from one frame to the next."""
+    return torch.tensor([r["t"] for r in rows], dtype=torch.float64)
 
 
 def _middle(values: Tensor) -> float:
@@ -78,7 +84,7 @@ def against_simulator(flight: Flight) -> dict[str, float]:
     start = torch.arange(WARM_UP, len(frames) - AHEAD, EVERY)
     up = -place[:, 2] > FLYING_M
     # A gap in the log would look like a slow drone.
-    steady = column(frames, "t").diff() < 1.5 * dt
+    steady = times(frames).diff() < 1.5 * dt
     steady = torch.cat((steady, steady[-1:])) if len(frames) > 1 else up
     fine = torch.tensor(
         [bool((up & steady)[i - WARM_UP : i + AHEAD + 1].all()) for i in start.tolist()],
@@ -147,7 +153,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
     frames, pictures = flight.frames, flight.pictures
     if not frames:
         raise ValueError(f"{flight.path} ends before the flight begins")
-    t = column(frames, "t")
+    t = times(frames)
     dt = flight.start["stick_dt"]
     seconds = (t[-1] - t[0]).item()
     speed = column(frames, "velocity").norm(dim=-1)
@@ -319,8 +325,7 @@ def page(flight: Flight) -> str:
             for k, v in numbers(flight).items()
         ],
     }
-    text = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
-    return PAGE.read_text(encoding="utf-8").replace("/*FLIGHT*/ null", text)
+    return filled(PAGE, FLIGHT=data)
 
 
 def main() -> None:

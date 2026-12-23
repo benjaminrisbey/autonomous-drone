@@ -301,6 +301,7 @@ class Show(Scene):
         # waiting while it is busy. Everything that changes the crowd has to happen there.
         self.pilots = ThreadPoolExecutor(1, initializer=torch.set_grad_enabled, initargs=(False,))
         self.coming: Future[list[Moment]] | None = None
+        self.orders: deque[Future[None]] = deque()  # only kept to hear if one goes wrong
         self.stage = min(max(stage, 0), len(history.copies) - 1)
         self.wanted_track = (choice, 0)
         self.arriving = self._send_to(*self.wanted_track)
@@ -339,7 +340,7 @@ class Show(Scene):
             return
         self.stage = min(max(stage, 0), len(self.history.copies) - 1)
         self.shown_s = 0.0
-        self.pilots.submit(self.crowd.fly_like, self.copy)
+        self.orders.append(self.pilots.submit(self.crowd.fly_like, self.copy))
 
     def _send_to(self, choice: str, number: int) -> Future[Place]:
         return self.pilots.submit(self.grounds.go, choice, number, self.copy)
@@ -378,6 +379,8 @@ class Show(Scene):
 
     def advance(self, dt: float) -> None:
         """Shows the flight dt seconds further on. This never waits for the GPU."""
+        while self.orders and self.orders[0].done():
+            self.orders.popleft().result()
         if self.arriving:
             if self.arriving.done():
                 self._arrive()

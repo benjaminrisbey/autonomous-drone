@@ -17,6 +17,7 @@ from . import quat
 from .controller import FORWARD, RIGHT, SPIN, RateController
 from .params import AIR_DENSITY, GRAVITY, Drone, to_tensors
 
+STICK_HZ = 100.0  # new sticks a second, over the radio
 VORTEX_RING_SINK_MPS = 3.0
 
 # Resting voltage of one LiHV cell against the charge left. A typical shape, not a measurement.
@@ -40,7 +41,7 @@ class Sim:
         self,
         drone: Drone,
         n: int = 1,
-        stick_hz: float = 100.0,
+        stick_hz: float = STICK_HZ,
         substeps: int = 10,
         device: str | torch.device = "cpu",
         dtype: torch.dtype = torch.float32,

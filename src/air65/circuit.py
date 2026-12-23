@@ -11,6 +11,7 @@ rough line to fly, the guide, which says which way round everything goes.
 
 import json
 from dataclasses import dataclass, fields
+from functools import cache
 from pathlib import Path
 
 import torch
@@ -130,14 +131,19 @@ class Circuits:
         return crossed, share
 
 
+@cache
+def _layouts() -> dict[str, dict]:
+    return json.loads(LAYOUTS.read_text(encoding="utf-8"))
+
+
 def names() -> list[str]:
-    return list(json.loads(LAYOUTS.read_text()))
+    return list(_layouts())
 
 
 def about(name: str) -> dict:
     """Its title, and its records: the best times known for three laps in a row, s, by who flew
     them."""
-    layout = json.loads(LAYOUTS.read_text())[name]
+    layout = _layouts()[name]
     return {"title": layout["title"], "records": layout["records"]}
 
 
@@ -147,8 +153,7 @@ def load(chosen: list[str]) -> Circuits:
 
 
 def built(chosen: list[str]) -> list[dict[str, Tensor]]:
-    layouts = json.loads(LAYOUTS.read_text())
-    return [build(name, layouts[name]) for name in chosen]
+    return [build(name, _layouts()[name]) for name in chosen]
 
 
 def world(points) -> Tensor:

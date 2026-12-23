@@ -10,7 +10,6 @@ three.js from a CDN, so the browser needs the internet.
 
 import argparse
 import base64
-import json
 from pathlib import Path
 
 import torch
@@ -19,9 +18,11 @@ from torch import Tensor
 from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
 from .circuit_race import LAPS_TIMED, CircuitLink
 from .joint_sight import JointSight
+from .pages import filled
+from .paths import MODEL
 from .random_circuits import random_circuits
+from .sim import STICK_HZ
 from .train_circuit import Racers
-from .viewer import MODEL
 
 PAGE = Path(__file__).with_name("replay.html")
 SAVE_EVERY = 2  # radio frames for each picture: 50 a second
@@ -76,13 +77,12 @@ def replay(
         "guide": circuits.guide[0, ::4].tolist(),
         "low": circuits.low[0].tolist(),
         "high": circuits.high[0].tolist(),
-        "dt": 0.01 * SAVE_EVERY,
+        "dt": SAVE_EVERY / STICK_HZ,
         "drones": drones,
         "teams": [fly(policy, circuits, drones, seconds, sight) for policy in policies],
     }
     model = "data:model/gltf-binary;base64," + base64.b64encode(MODEL.read_bytes()).decode()
-    page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))
-    return page.replace("/*RACE*/ null", json.dumps(race, separators=(",", ":")))
+    return filled(PAGE, MODEL=model, RACE=race)
 
 
 def main() -> None:
@@ -98,7 +98,7 @@ def main() -> None:
     sight = JointSight if args.by_camera else CircuitLink
     circuit = args.circuit if args.random is None else args.random
     page = replay(args.policies, circuit, args.drones, args.seconds, sight)
-    args.out.write_text(page)
+    args.out.write_text(page, encoding="utf-8")
     print(f"Open {args.out} in a browser.")
 
 

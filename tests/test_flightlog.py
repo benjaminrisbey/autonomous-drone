@@ -12,7 +12,7 @@ import torch
 
 from air65 import flightlog
 from air65.course import Room, random_tracks
-from air65.debrief import again, column, in_force, numbers, page
+from air65.debrief import again, column, in_force, numbers, page, times
 from air65.flightlog import FlightLog, read
 from air65.params import AIR65
 from air65.paths import SAVED
@@ -62,6 +62,22 @@ def test_it_notices_lost_video_and_lost_gates(tmp_path):
     ]  # fmt: skip
     assert [e["t"] for e in events] == pytest.approx([1.1, 1.5, 2.5, 3.0], abs=0.011)
     assert events[1]["after_s"] == pytest.approx(0.51)
+
+
+def test_it_notices_that_it_never_saw_a_gate(tmp_path):
+    with FlightLog(tmp_path / "a.jsonl") as log:
+        for i in range(200):
+            log.picture(i / 100, [], fitted=int(i >= 150))
+            log.frame(i / 100, "race", 0)
+    events = [e for e in read(log.path).events if e["what"] != "phase"]
+    assert [e["what"] for e in events] == ["no gates seen", "gates seen"]
+    assert events[1]["after_s"] == pytest.approx(1.5)
+
+
+def test_frames_keep_their_10_ms_after_days_on_the_clock():
+    a_month = 30 * 86400.0
+    steps = times([{"t": a_month + i / 100} for i in range(5)]).diff()
+    assert steps.tolist() == pytest.approx([0.01] * 4, abs=1e-6)
 
 
 def test_a_program_that_dies_leaves_its_log(tmp_path):
