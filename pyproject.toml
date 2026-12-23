@@ -6,10 +6,14 @@ requires-python = ">=3.12"
 license = "MIT"
 dependencies = ["torch>=2.6", "numpy>=2"]
 
+[project.scripts]
+air65 = "air65.cli:main"
+
 [dependency-groups]
 dev = [
     { include-group = "real" },
-    "pytest>=8",
+    "import-linter>=2.18",
+    "pytest>=9",
     "pytest-xdist>=3.9.0",
     "ruff>=0.9",
 ]
@@ -27,12 +31,75 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/air65"]
 
-[tool.pytest.ini_options]
+[tool.pytest]
+# A misspelt option or marker is an error, and so are two cases of a test with one name.
+strict = true
 testpaths = ["tests"]
-addopts = "--dist loadgroup"  # keeps the GPU tests on one worker when run with -n
+# No test can import another: what several of them use is in tests/shared.py.
+pythonpath = ["tests"]
+# loadgroup keeps the GPU tests on one worker when run with -n.
+addopts = ["--import-mode=importlib", "--dist=loadgroup"]
 
 [tool.ruff]
 line-length = 100
+src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "UP", "B", "C4", "SIM", "RET", "PERF", "ARG", "PLE", "PLW", "SLF", "RUF"]
+select = [
+    "E", "W", "F", "I", "UP", "B", "C4", "SIM", "RET", "PERF", "ARG", "PLE", "PLW", "SLF", "RUF",
+    "TID",  # another folder is named in full, never as `..`
+    "EXE",  # only what can be run is executable
+]
+
+# What `lint-imports` checks. The folders of src/air65 are in an order, the highest first, and
+# each may import only from those after it. A new folder has to be given its place here.
+[tool.importlinter]
+root_package = "air65"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Each folder needs only the ones below it"
+type = "layers"
+containers = ["air65"]
+exhaustive = true
+layers = [
+    "__main__",
+    "cli",
+    "windows",
+    "flight",
+    "training",
+    "trials",
+    "records",
+    "navigation",
+    "pilots",
+    "hardware",
+    "vision",
+    "tracks",
+    "physics",
+    "paths",
+]
+
+[[tool.importlinter.contracts]]
+name = "Only the windows need Raylib"
+type = "forbidden"
+source_modules = [
+    "air65.cli",
+    "air65.flight",
+    "air65.training",
+    "air65.trials",
+    "air65.records",
+    "air65.navigation",
+    "air65.pilots",
+    "air65.hardware",
+    "air65.vision",
+    "air65.tracks",
+    "air65.physics",
+    "air65.paths",
+]
+forbidden_modules = ["pyray", "raylib"]
+
+[[tool.importlinter.contracts]]
+name = "The process that sends the sticks starts without torch or numpy"
+type = "forbidden"
+source_modules = ["air65.hardware.radio"]
+forbidden_modules = ["torch", "numpy"]

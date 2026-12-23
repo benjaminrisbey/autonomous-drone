@@ -1,0 +1,105 @@
+"""Races a trained policy round circuits of pipes, and says how it did."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+
+from air65.physics.fast import quickest
+from air65.physics.params import AIR65, Drone
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
+from air65.pilots.policy import Policy
+from air65.pilots.real import REAL, Conditions, LearnedPilot, fleet
+from air65.tracks.circuit import Circuits, load
+from air65.tracks.circuit_race import LAPS_TIMED, CircuitRace, Starts
+from air65.tracks.race import Outcome
+
+from .evaluate import UNSEEN
+
+
+@dataclass(frozen=True)
+class Raced:
+    circuit: str
+    drones: int
+    laps: int
+    finished: int
+    run_s: float  # LAPS_TIMED laps in a row: the middle one of the finishers' best
+    best_run_s: float  # and the quickest of all
+    best_lap_s: float
+    fastest_mps: float
+
+    def __str__(self) -> str:
+        return (
+            f"{self.circuit}: {self.finished} of {self.drones} flew {self.laps} clean laps. "
+            f"{LAPS_TIMED} laps in a row take {self.run_s:.2f} s, {self.best_run_s:.2f} s at best. "
+            f"Best lap {self.best_lap_s:.2f} s, top speed {self.fastest_mps:.1f} m/s."
+        )
+
+
+class Racers:
+    """A policy flying drones unlike any it trained with, from a standstill with full batteries."""
+
+    def __init__(
+        self,
+        path: Path,
+        circuits: Circuits,
+        n: int,
+        conditions: Conditions = REAL,
+        seed: int = UNSEEN,
+        drone: Drone = AIR65,
+        sight: type = CircuitLink,  # what stands between it and the drones
+        device: str = "cuda",
+        **more,  # for that
+    ):
+        sim = quickest(fleet(drone, n, conditions, seed), n, device)
+        self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
+        policy = Policy.load(path, CIRCUIT_LOOK)
+        self.pilot = LearnedPilot(self.race, policy, conditions, seed, sight, **more)
+        everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
+        self.race.restart(everyone)
+        sim.reset(position=sim.position, attitude=sim.attitude)  # battery full
+        self.pilot.forget(everyone)
+
+    def step(self) -> Outcome:
+        """Flies one radio frame."""
+        return self.race.step(self.pilot.sticks())
+
+
+@torch.no_grad()
+def test(
+    path: Path,
+    circuit: str,
+    n: int = 1000,
+    laps: int = 10,
+    conditions: Conditions = REAL,
+    seed: int = UNSEEN,
+    circuits: Circuits | None = None,
+    **more,  # for Racers
+) -> Raced:
+    racers = Racers(path, circuits or load([circuit]), n, conditions, seed, **more)
+    race = racers.race
+    device = race.sim.device
+    finished, failed = (torch.zeros(n, dtype=torch.bool, device=device) for _ in range(2))
+    best_run, best_lap = (torch.full((n,), torch.inf, device=device) for _ in range(2))
+    fastest = torch.zeros((), device=device)
+    for frame in range(12000):
+        out = racers.step()
+        going = ~finished & ~failed & ~out.done
+        for best, new in ((best_run, race.run_time), (best_lap, race.lap_time)):
+            torch.where(going, torch.fmin(best, new), best, out=best)
+        fastest = torch.maximum(fastest, (race.sim.velocity.norm(dim=-1) * going).max())
+        finished |= going & (race.laps >= laps)
+        failed |= out.done & ~finished
+        if frame % 100 == 0 and (finished | failed).all():
+            break
+    run = best_run[finished].median().item() if finished.any() else float("nan")
+    return Raced(
+        circuit,
+        n,
+        laps,
+        int(finished.sum()),
+        run,
+        best_run.min().item(),
+        best_lap.min().item(),
+        fastest.item(),
+    )
