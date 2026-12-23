@@ -10,7 +10,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 import torch
 from torch import Tensor
@@ -260,11 +260,11 @@ class Student:
         self.updates = 0
         self.answer = torch.compile(self.detector)
 
-    def state(self) -> dict:
+    def state(self) -> dict[str, Any]:
         parts = {name: getattr(self, name).state_dict() for name in ("detector", "steady", "adam")}
         return parts | {"updates": self.updates}
 
-    def load(self, state: dict) -> None:
+    def load(self, state: dict[str, Any]) -> None:
         for name in ("detector", "steady", "adam"):
             getattr(self, name).load_state_dict(state[name])
         self.updates = state["updates"]

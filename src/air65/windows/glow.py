@@ -5,6 +5,8 @@ is squeezed into what a screen can show, with a soft glow around the bright part
 routes on top of each other turn pale instead of flat, and a single one can still be seen.
 """
 
+from collections.abc import Sequence
+
 import numpy as np
 import pyray as rl
 
@@ -196,7 +198,9 @@ def pipe_lines(pipes: np.ndarray, joints: np.ndarray) -> np.ndarray:
     return np.concatenate((ends, light), -1).astype(np.float32)
 
 
-def gate_lines(gates: list, opening_m: float, board_m: float) -> np.ndarray:
+def gate_lines(
+    gates: Sequence[tuple[Sequence[float], float]], opening_m: float, board_m: float
+) -> np.ndarray:
     """The outlines of gates (middle, heading), for Lines: the hole bright, the board's edge dim."""
     lines = []
     for (north, east, down), heading in gates:

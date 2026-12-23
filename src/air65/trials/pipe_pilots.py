@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 from air65.navigation.joint_sight import JointSight
 from air65.paths import SAVED
@@ -70,6 +71,6 @@ class PipePilot:
             raise ValueError(f"pipes.pt is another kind of policy: {error}") from error
 
 
-def _pairs(settings: dict) -> dict:
+def _pairs(settings: dict[str, Any]) -> dict[str, Any]:
     """JSON has no tuples, and the settings have no lists."""
     return {k: tuple(v) if isinstance(v, list) else v for k, v in settings.items()}

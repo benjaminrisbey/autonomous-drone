@@ -160,7 +160,9 @@ def film_area(ui: Panels) -> tuple[float, float, float, float]:
     return left, ui.height - FILM - 14, ui.width - MARGIN - 90 - left, 28
 
 
-def film(ui: Panels, at: float, words: str, where: str, runs: bool, tell: Callable) -> bool:
+def film(
+    ui: Panels, at: float, words: str, where: str, runs: bool, tell: Callable[[float], str]
+) -> bool:
     """The film: `at` is the share of it before what is shown, `where` the words for that, and
     tell() makes words of any other share. Whether its button was clicked."""
     left, _, wide, _ = film_area(ui)

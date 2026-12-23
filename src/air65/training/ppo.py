@@ -116,8 +116,8 @@ class Progress:
     """Everything needed to go on with a training that was interrupted, beside the policy file."""
 
     settings: str
-    policy: dict
-    adam: dict
+    policy: dict[str, Any]
+    adam: dict[str, Any]
     rate: float
     updates: int
     elapsed_s: float

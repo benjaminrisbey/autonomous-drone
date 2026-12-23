@@ -63,8 +63,9 @@ def recording(path: Path, fields: str) -> Path:
     return path
 
 
-def everything(receiver: Receiver) -> list:
-    pictures, end = [], time.monotonic() + 20
+def everything(receiver: Receiver) -> list[Picture]:
+    pictures: list[Picture] = []
+    end = time.monotonic() + 20
     while not receiver.over and time.monotonic() < end:
         pictures += receiver.new()
         time.sleep(0.002)

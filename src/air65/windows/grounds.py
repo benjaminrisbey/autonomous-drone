@@ -3,6 +3,7 @@
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -43,7 +44,7 @@ class Place:
         return f"{'Gates' if self.choice == 'gates' else 'Random track'} {self.number + 1}"
 
     @property
-    def about(self) -> dict:
+    def about(self) -> dict[str, Any]:
         real = self.choice in REAL_TRACKS
         return about(self.choice) if real else {"title": "Made-up pipes", "records": {}}
 
