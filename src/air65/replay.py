@@ -17,6 +17,7 @@ from torch import Tensor
 from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
 from .circuit_race import LAPS_TIMED
 from .train_circuit import Racers
+from .viewer import with_model
 
 PAGE = Path(__file__).with_name("replay.html")
 SAVE_EVERY = 2  # radio frames for each picture: 50 a second
@@ -65,7 +66,7 @@ def replay(policies: list[Path], circuit: str, drones: int, seconds: float) -> s
         "drones": drones,
         "teams": [fly(policy, circuits, drones, seconds) for policy in policies],
     }
-    return PAGE.read_text().replace("/*RACE*/ null", json.dumps(race, separators=(",", ":")))
+    return with_model(PAGE).replace("/*RACE*/ null", json.dumps(race, separators=(",", ":")))
 
 
 def main() -> None:

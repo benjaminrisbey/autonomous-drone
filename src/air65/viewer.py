@@ -317,9 +317,13 @@ def record(path: Path, flight: Flight, seconds: float) -> None:
             laps = picture["laps"]
         pictures.append(picture)
     data = json.dumps({"setup": flight.setup(), "pictures": pictures}, separators=(",", ":"))
+    path.write_text(with_model(PAGE).replace("/*RECORDING*/ null", data))
+
+
+def with_model(page: Path) -> str:
+    """A page that carries the model of the drone, so that it works as a file by itself."""
     model = "data:model/gltf-binary;base64," + b64encode(MODEL.read_bytes()).decode()
-    page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))
-    path.write_text(page.replace("/*RECORDING*/ null", data))
+    return page.read_text().replace("/*MODEL*/ null", json.dumps(model))
 
 
 def serve(flight: Flight, port: int) -> None:
