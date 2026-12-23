@@ -32,19 +32,19 @@ from .render import Renderer, find_corners, random_scenes
 from .video import Settings, analog
 
 READOUT_S = 0.009
+LAND_WITHIN_S = 10.0  # of the last lap, or it doesn't count
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 ORANGE = (1.0, 0.18, 0.02)
 
-# The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how large the opening
-# looks in pixels, the share of corners found, and the typical error of a corner and of the way to
-# the gate's middle, in pixels.
+# The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how
+# large the opening looks in pixels, the share of corners found, and the typical error of a corner
+# and of the way to the gate's middle, in pixels.
 SIZES = (2.0, 5.0, 7.5, 11.0, 19.0, 37.0, 75.0, 200.0)
 FOUND = (0.10, 0.66, 0.84, 0.935, 0.963, 0.97, 0.977, 0.87)
 OFF = (1.40, 0.72, 0.51, 0.39, 0.35, 0.38, 0.42, 0.63)
 OFF_MIDDLE = (1.4, 1.1, 0.9, 0.8, 0.9, 1.3, 2.0, 6.4)
 WILD = 0.08  # share of errors that are five times as large
 INVENTED = 0.21  # answers in each picture that belong to nothing
-LAND_WITHIN_S = 10.0
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
 
 
@@ -352,11 +352,21 @@ class SeeingPilot:
         self.sight.forget(mask)
         self.lander.forget(mask)
 
+    @property
+    def late_s(self) -> float:
+        """How much older what the filter believes is than the moment the sticks take effect."""
+        return self.sight.expected * self.sight.filter.model.stick_dt
+
+    @torch.no_grad()
+    def warm_up(self) -> None:
+        """Compiles the landing now, and not in the middle of the first one."""
+        self.lander.action(self.sight.filter, self.sight.map(), self.late_s)
+
     @torch.no_grad()
     def sticks(self) -> Tensor:
         sight, lander = self.sight, self.lander
         action = self.policy.act(sight.see())
-        late = sight.expected * sight.filter.model.stick_dt
+        late = self.late_s
         if (explorer := sight.explorer) and not (was := explorer.done).all():
             slowly = explorer.action(sight.filter, late)
             sight.filter.keep(explorer.been())
