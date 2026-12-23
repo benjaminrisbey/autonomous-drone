@@ -1,0 +1,410 @@
+"""Flying by camera: pictures in, corners found, position worked out, sticks sent.
+
+    python -m air65.seeing policies/real.pt            1,000 drones, with a stand-in detector
+    python -m air65.seeing policies/real.pt --draw     64 drones, with every picture really drawn
+
+Drawing all the pictures for 1,000 drones would take over an hour. The stand-in works out where the
+corners are and then misses, shifts and invents as many as the real detector was measured to.
+"""
+
+import argparse
+import math
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+from . import quat
+from .camera import HEIGHT, WIDTH, Lens, View
+from .course import Room, Tracks, random_tracks
+from .detector import Detector, Found, corners_in
+from .estimator import Filter
+from .evaluate import UNSEEN
+from .fast import FastSim
+from .params import AIR65
+from .policy import Policy, look, policy_input
+from .race import Race
+from .real import REAL, Conditions, Link, assorted
+from .render import Renderer, find_corners, random_scenes
+from .video import analog
+
+DETECTOR = Path(__file__).parents[2] / "policies" / "detector.pt"
+READOUT_S = 0.009
+ORANGE = (1.0, 0.18, 0.02)
+
+# The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how large the opening
+# looks in pixels, the share of corners found, and the typical error of a corner and of the way to
+# the gate's middle, in pixels.
+SIZES = (2.0, 5.0, 7.5, 11.0, 19.0, 37.0, 75.0, 200.0)
+FOUND = (0.10, 0.66, 0.84, 0.935, 0.963, 0.97, 0.977, 0.87)
+OFF = (1.40, 0.72, 0.51, 0.39, 0.35, 0.38, 0.42, 0.63)
+OFF_MIDDLE = (1.4, 1.1, 0.9, 0.8, 0.9, 1.3, 2.0, 6.4)
+WILD = 0.08  # share of errors that are five times as large
+INVENTED = 0.21  # answers in each picture that belong to nothing
+UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
+
+
+def _between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
+    """Straight lines between the points of a table."""
+    a, b = (torch.tensor(v, device=x.device, dtype=x.dtype) for v in (xs, ys))
+    i = torch.searchsorted(a, x.contiguous()).clamp(1, len(a) - 1)
+    share = ((x - a[i - 1]) / (a[i] - a[i - 1])).clamp(0, 1)
+    return b[i - 1] + (b[i] - b[i - 1]) * share
+
+
+class Eyes:
+    """Takes 60 pictures a second from each drone and says what was found in them, late."""
+
+    def __init__(self, race: Race, seed: int, draw: bool):
+        self.race, sim = race, race.sim
+        n, device = sim.n, sim.device
+        self.random = torch.Generator(device=device).manual_seed(seed + 1)
+        self.kept: Tensor | None = None  # (n, frames, 13), newest first
+
+        def near(middle: float, error: float) -> Tensor:
+            wrong = 2 * torch.rand(n, generator=self.random, device=device) - 1
+            return middle + error * wrong
+
+        # The filter believes in the plain Lens(); a real one is measured with small errors.
+        self.lens = Lens(
+            near(160, 1.6), near(0, 0.005), near(WIDTH / 2, 1), near(HEIGHT / 2, 1), near(32, 0.5)
+        )
+        self.readout = near(READOUT_S, 0.002)
+        self.scene = random_scenes(n, race.room, self.random, testing=True)
+        self.edges = torch.tensor([float(WIDTH), float(HEIGHT)], device=device)
+        self.hard = torch.rand(n, race.mine.middles.shape[1], generator=self.random, device=device)
+        self._stand_in = torch.compile(self._stand_in) if sim.position.is_cuda else self._stand_in
+        self.draw = draw
+        if draw:
+            paint = (
+                self.scene.gate_colours.clone()
+            )  # the numbers above are for gates that stand out
+            paint[:, 0] = torch.tensor(ORANGE)
+            stripe = torch.zeros_like(self.scene.gate_stripe)
+            self.scene = replace(self.scene, gate_colours=paint, gate_stripe=stripe)
+            self.detector = Detector.load(DETECTOR).to(device)
+            self.renderer = Renderer(compile=False)
+
+    def then(self, delay: Tensor, fresh: Tensor) -> tuple[Tensor, ...]:
+        """Position, attitude, velocity and rate `delay` frames ago, also keeping today's."""
+        sim = self.race.sim
+        now = torch.cat((sim.position, sim.attitude, sim.velocity, sim.rate), -1)[:, None]
+        if self.kept is None:
+            self.kept = now.expand(-1, 8, -1).clone()
+        older = torch.where(fresh[:, None, None], now, self.kept[:, :-1])
+        self.kept = torch.cat((now, older), 1)
+        old = self.kept.gather(1, delay[:, None, None].expand(-1, 1, 13))[:, 0]
+        return old[:, :3], old[:, 3:7], old[:, 7:10], old[:, 10:]
+
+    @torch.no_grad()
+    def picture(self, state: tuple[Tensor, ...], mask: Tensor) -> Found:
+        """What is found in a picture taken from this state, for the drones in `mask`."""
+        view = View(*state, self.readout)
+        if self.draw:
+            return self._drawn(view, mask)
+        n, g = self.hard.shape
+        like = {"generator": self.random, "device": self.hard.device}
+        chance = torch.rand(n, g + 3, 8, **like)
+        normal = torch.randn(n, g + 1, 4, 4, **like)
+        mine = self.race.mine
+        return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
+
+    def _stand_in(
+        self, view: View, middles, headings, count, chance: Tensor, normal: Tensor
+    ) -> Found:
+        g = headings.shape[1]
+        tracks = Tracks(self.race.room, middles, headings, count)
+        c = find_corners(self.scene, tracks, view, self.lens)
+        size = c.size.clamp(0, 400)[..., None].expand(-1, -1, 4)
+        share = _between(size, SIZES, FOUND) / (1 - UNSEEABLE)
+        share = torch.where(self.hard[..., None] < UNSEEABLE, 0.05, share)
+        found = c.seen & (chance[:, :g, :4] < share)
+        wild = 1 + 4 * (chance[:, :g, 4:, None] < WILD)
+        spot = c.spot + _between(size, SIZES, OFF)[..., None] * wild * normal[:, :g, :, :2]
+        near = _between(size, SIZES, OFF_MIDDLE)[..., None] * normal[:, :g, :, 2:]
+        made_up = chance[:, g : g + 2, :2] * self.edges
+        return Found(
+            torch.cat((spot.flatten(1, 2), made_up), 1),
+            torch.cat(
+                ((c.middle[:, :, None] + near).flatten(1, 2), made_up + 20 * normal[:, g, :2, :2]),
+                1,
+            ),
+            torch.cat((found.flatten(1).float(), (chance[:, g + 2, :2] < INVENTED / 2).float()), 1),
+        )
+
+    def _drawn(self, view: View, mask: Tensor) -> Found:
+        n, device, most = len(mask), mask.device, 32
+        spot, middle = (torch.zeros(n, most, 2, device=device) for _ in range(2))
+        sure = torch.zeros(n, most, device=device)
+        exposure = torch.full((n,), 0.004, device=device)
+        for some in mask.nonzero()[:, 0].split(64):
+
+            def pick(thing, some=some):
+                values = (getattr(thing, f) for f in thing.__dataclass_fields__)
+                return type(thing)(*(v[some] for v in values))
+
+            light = self.renderer.draw(
+                pick(self.scene),
+                self.race.mine.pick(some),
+                pick(view),
+                pick(self.lens),
+                exposure[some],
+                self.random,
+            )
+            found = corners_in(self.detector(analog(light, self.random, badness=0.15)), most)
+            spot[some], middle[some], sure[some] = found.spot, found.middle, found.sure
+        return Found(spot, middle, sure)
+
+
+@dataclass
+class _Belief:
+    """What look() needs of a race, but as the filter sees it."""
+
+    sim: object
+    next_gate: Tensor
+
+
+class Sight:
+    """Stands where Link does, between the policy and the drones, but tells the policy only what can be
+    worked out from pictures, the sticks sent, the battery's voltage, a map of the gates and a rough
+    idea of where it starts."""
+
+    def __init__(
+        self,
+        race: Race,
+        history: int,
+        conditions: Conditions = REAL,
+        seed: int = 0,
+        draw: bool = False,
+        on_truth: bool = False,  # let the policy fly on the truth and the filter only watch
+    ):
+        self.race, sim = race, race.sim
+        self.history = history
+        self.link = Link(race, history, conditions, seed)
+        self.eyes = Eyes(race, seed, draw)
+        self.filter = Filter(sim.n, sim.device, race.room, Lens(), READOUT_S)
+        self.on_truth = on_truth
+        # Every picture has arrived after this many frames, even the latest ones.
+        self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
+        self.expected = self.wait + sum(conditions.stick_frames) / 2
+        self.sent = torch.zeros(sim.n, 12, 4, device=sim.device, dtype=sim.dtype)
+        self.tick = 0
+        self.age = torch.zeros(sim.n, device=sim.device)
+        self.next_gate = race.next_gate.clone()
+        self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
+        self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
+
+    @torch.no_grad()
+    def forget(self, mask: Tensor) -> None:
+        """Call for drones that have been put back."""
+        self.link.forget(mask)
+        self.fresh = self.fresh | mask
+
+    def _begin(self) -> None:
+        sim, some, random = self.race.sim, self.fresh, self.eyes.random
+
+        def wrong(size: float) -> Tensor:
+            like = sim.position
+            return size * torch.randn(like.shape, generator=random, device=like.device)
+
+        flying = (~sim.on_ground)[:, None]
+        flat = torch.tensor([1.0, 1.0, 0.0], device=sim.device)
+        turn = math.radians(3) * wrong(1.0) * torch.where(flying, 1.0, 1 - flat)
+        self.filter.reset(
+            some,
+            sim.position + wrong(0.05) * torch.where(flying, 1.0, flat),
+            sim.velocity + wrong(0.05) * flying,
+            quat.integrate(sim.attitude, turn, 1.0),
+            sim.charge,
+        )
+        self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
+        self.age = self.age.masked_fill(some, 0.0)
+        self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
+
+    def _map(self) -> Tracks:
+        mine, link = self.race.mine, self.link
+        return Tracks(
+            self.race.room,
+            mine.middles + link.gate_off,
+            mine.headings + link.gate_turned,
+            mine.count,
+        )
+
+    @torch.no_grad()
+    def see(self) -> Tensor:
+        """What the policy is told now."""
+        if self.fresh.any():
+            self._begin()
+        delay = self.link.video_delay + 1
+        self.truth = self.eyes.then(delay, self.fresh)
+        self.fresh = torch.zeros_like(self.fresh)
+        gates, f = self._map(), self.filter
+
+        before = f.position.clone()
+        if (self.age > self.wait).all():
+            f.predict(self.sent, self.expected)
+        else:  # nothing it was sent has had any effect yet
+            still = self.age <= self.wait
+            kept = [x.clone() for x in (f.position, f.velocity, f.attitude, f.rate, f.cov)]
+            rotor, ground = f.model.rotor.clone(), f.model.on_ground.clone()
+            f.predict(self.sent, self.expected)
+            m = f.model
+            for name, old in zip(("position", "velocity", "attitude", "rate"), kept, strict=False):
+                setattr(m, name, torch.where(still[:, None], old, getattr(m, name)))
+            f.cov = torch.where(still[:, None, None], kept[4], f.cov)
+            m.rotor = torch.where(still[:, None], rotor, m.rotor)
+            m.on_ground = torch.where(still, ground, m.on_ground)
+        self.age = self.age + 1
+
+        taken = (3 * (self.tick - delay)) % 5 < 3  # 60 pictures for 100 radio frames
+        self.tick += 1
+        if taken.any():
+            f.correct(self.eyes.picture(self.truth, taken), gates, taken)
+        self._count(before, gates)
+
+        f.voltage = self.race.sim.voltage + 0.02 * torch.randn(
+            self.race.sim.n, generator=self.eyes.random, device=before.device
+        )
+        if self.on_truth:
+            return self.link.see()
+        return policy_input(
+            look(_Belief(f, self.next_gate), gates), self.actions[:, : self.history]
+        )
+
+    def _count(self, before: Tensor, gates: Tracks) -> None:
+        """Moves on to the next gate when it believes it has flown through this one."""
+        i = self.next_gate[:, None, None]
+        middle = gates.middles.gather(1, i.expand(-1, 1, 3))[:, 0]
+        ahead = gates.ahead.gather(1, i.expand(-1, 1, 2))[:, 0]
+        was = ((before - middle)[:, :2] * ahead).sum(-1)
+        off = self.filter.position - middle
+        now = (off[:, :2] * ahead).sum(-1)
+        through = (was < 0) & (now >= 0) & (off.norm(dim=-1) < 0.6)
+        self.next_gate = (self.next_gate + through) % gates.count
+
+    @torch.no_grad()
+    def send(self, action: Tensor) -> Tensor:
+        """Takes the policy's action and returns the sticks that reach the drones now."""
+        self.sent = torch.cat((action.clamp(-2.0, 2.0)[:, None], self.sent[:, :-1]), 1)
+        return self.link.send(action)
+
+    @property
+    def actions(self) -> Tensor:
+        """The last actions, newest first."""
+        return self.link.actions
+
+
+class SeeingPilot:
+    """Flies a race with a trained policy, by camera."""
+
+    def __init__(self, race: Race, policy: Policy, conditions: Conditions = REAL, seed=0, **sight):
+        self.policy = policy.to(race.sim.device, race.sim.dtype)
+        self.sight = Sight(race, policy.history, conditions, seed, **sight)
+
+    def forget(self, mask: Tensor) -> None:
+        """Call for drones that have been put back."""
+        self.sight.forget(mask)
+
+    @torch.no_grad()
+    def sticks(self) -> Tensor:
+        return self.sight.send(self.policy.act(self.sight.see()))
+
+
+@dataclass(frozen=True)
+class Flown:
+    drones: int
+    laps: int
+    finished: int
+    crashed: int
+    lap_s: float
+    place_cm: tuple[float, float]  # error of the filter's position: the middle one, and 95 in 100
+    speed_mps: tuple[float, float]
+    tilt_deg: tuple[float, float]
+
+    def __str__(self) -> str:
+        def two(name: str, pair: tuple[float, float], unit: str) -> str:
+            return f"{name} {pair[0]:.2f} {unit} (95 % under {pair[1]:.2f})"
+
+        errors = ", ".join(
+            (
+                two("position", self.place_cm, "cm"),
+                two("speed", self.speed_mps, "m/s"),
+                two("tilt", self.tilt_deg, "degrees"),
+            )
+        )
+        return (
+            f"{self.finished} of {self.drones} flew {self.laps} clean laps, {self.crashed} crashed, "
+            f"typical lap {self.lap_s:.2f} s. Typical errors: {errors}."
+        )
+
+
+@torch.no_grad()
+def fly(
+    path: Path,
+    n: int = 1000,
+    laps: int = 10,
+    draw: bool = False,
+    on_truth: bool = False,
+    seed: int = UNSEEN,
+    conditions: Conditions = REAL,
+    room: Room | None = None,
+) -> Flown:
+    """Ten laps from a standstill on the floor, each drone on its own unseen track."""
+    device = "cuda"
+    course = random_tracks(room or Room(), n + 1, seed, device, oval_share=0.0)
+    race = Race(
+        FastSim(assorted(AIR65, n, seed), n), course.pick(torch.arange(1, n + 1, device=device))
+    )
+    everyone = torch.ones(n, dtype=torch.bool, device=device)
+    race.start_on_floor(
+        everyone, torch.arange(n, device=device), torch.full((n,), 0.4, device=device)
+    )
+    pilot = SeeingPilot(race, Policy.load(path), conditions, seed, draw=draw, on_truth=on_truth)
+    finished, failed, crashed = (torch.zeros_like(everyone) for _ in range(3))
+    lap_time = race.lap_time.clone()
+    errors = []
+    for frame in range(20000):
+        sticks = pilot.sticks()
+        flying = ~finished & ~failed
+        if frame % 7 == 0:
+            f, (place, attitude, velocity, _) = pilot.sight.filter, pilot.sight.truth
+            turn = quat.multiply(attitude * attitude.new_tensor([1, -1, -1, -1]), f.attitude)
+            tilt = 2 * torch.rad2deg(torch.atan2(turn[:, 1:].norm(dim=-1), turn[:, 0].abs()))
+            off = (f.position - place).norm(dim=-1) * 100, (f.velocity - velocity).norm(dim=-1)
+            errors.append(torch.stack((*off, tilt), -1)[flying])
+        out = race.step(sticks)
+        new = (race.laps >= laps) & flying
+        lap_time = torch.where(new, race.lap_time, lap_time)
+        finished |= new
+        crashed |= out.crashed & ~finished & ~failed
+        failed |= out.done & ~finished
+        if frame % 100 == 0 and (finished | failed).all():
+            break
+    every = torch.cat(errors)
+    middle, most = (every.kthvalue(int(q * len(every)) + 1, 0)[0].tolist() for q in (0.5, 0.95))
+    return Flown(
+        n,
+        laps,
+        int(finished.sum()),
+        int(crashed.sum()),
+        lap_time[finished].median().item() if finished.any() else math.nan,
+        *((a, b) for a, b in zip(middle, most, strict=True)),
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("policy", type=Path)
+    parser.add_argument("--draw", action="store_true", help="draw every picture, for 64 drones")
+    parser.add_argument("--drones", type=int)
+    parser.add_argument("--laps", type=int, default=10)
+    parser.add_argument("--on-truth", action="store_true", help="the filter only watches")
+    parser.add_argument("--set", type=int, default=0, help="another set of tracks and drones")
+    args = parser.parse_args()
+    n = args.drones or (64 if args.draw else 1000)
+    print(fly(args.policy, n, args.laps, args.draw, args.on_truth, UNSEEN + args.set))
+
+
+if __name__ == "__main__":
+    main()

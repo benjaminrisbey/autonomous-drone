@@ -21,6 +21,7 @@ from .params import AIR65
 from .policy import LOOK, Policy, look
 from .race import Race
 from .real import EXACT, REAL, Conditions, Link, assorted
+from .seeing import Sight, fly
 
 FRAMES = 32  # flown between updates
 PASSES = 4  # over those frames, each update
@@ -53,7 +54,7 @@ LOOK_AWAY = -0.01  # each frame, times 0 facing the gate to 2 facing away: the c
 class Env:
     """Many races at once, as PPO wants them."""
 
-    def __init__(self, race: Race, link: Link, speed_limit_mps: float):
+    def __init__(self, race: Race, link: Link | Sight, speed_limit_mps: float):
         self.race, self.link = race, link
         self.speed_limit = speed_limit_mps
         self.crash = torch.tensor(CRASH_FIRST, device=race.sim.device)
@@ -119,10 +120,12 @@ def train(
     carry_on: Path | None = None,
     conditions: Conditions = REAL,
     resume: bool = False,
+    by_camera: bool = False,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
-    cost for a crash. `resume` picks up a training that was interrupted, if there is one."""
-    settings = repr((minutes, drones, seed, speed_limit_mps, carry_on, conditions))
+    cost for a crash. `resume` picks up a training that was interrupted, if there is one. `by_camera`
+    tells it only what the filter in estimator.py works out from the gates it sees."""
+    settings = repr((minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera))
     saved = load_progress(out, settings) if resume else None
     updates = saved["updates"] if saved else 0
     device = "cuda"
@@ -137,7 +140,8 @@ def train(
         floor_starts=FLOOR_STARTS,
         seed=fresh_seed,
     )
-    env = Env(race, Link(race, policy.history, conditions, fresh_seed), speed_limit_mps)
+    link = (Sight if by_camera else Link)(race, policy.history, conditions, fresh_seed)
+    env = Env(race, link, speed_limit_mps)
     rate = 1e-3
     adam = torch.optim.Adam(policy.parameters(), lr=rate, fused=True)
     if saved:
@@ -300,6 +304,7 @@ def main() -> None:
     parser.add_argument("--speed-limit", type=float, default=5.0, help="m/s")
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
+    parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
@@ -313,8 +318,9 @@ def main() -> None:
         args.carry_on,
         conditions,
         args.resume,
+        args.by_camera,
     )
-    print(evaluate(args.out, conditions=conditions))
+    print(fly(args.out) if args.by_camera else evaluate(args.out, conditions=conditions))
 
 
 if __name__ == "__main__":
