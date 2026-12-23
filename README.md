@@ -80,6 +80,7 @@ More about that [below](#watching-it-learn).
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
 | `src/air65/stand_in.py` | A simulated drone behind the same connections |
+| `src/air65/station.py`, `station.html` | The ground station: one window to check, start, watch and stop a flight |
 | `real.example.toml` | What has to be said about the hardware |
 | `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
@@ -471,6 +472,38 @@ What is still missing or unknown:
 - The mode switches are as BETAFPV sets them. Compare them with the Modes tab in Betaflight first.
 - WSL doesn't see USB devices by itself. Running it on Windows itself should work, but hasn't been tried.
 - There is no landing among pipes, only motors off, and no way yet to say where real gates stand.
+
+### The ground station
+
+```bash
+uv run python -m air65.station                                           # a simulated drone
+uv run python -m air65.station --track track1 --setup my-drone.toml      # the real one
+```
+
+Then open http://localhost:8770 in a browser on the same computer. It is `remote.py` with a window in
+front of it: the same pilot, the same limits and the same flight logs. **Like the rest of this section,
+it has only ever flown the stand-in.**
+
+- **Fly** shows the drone's state in one big word, its video with what the detector found, the track
+  from above and from the side, lap times and splits, battery, tilt and sticks. Before take-off it
+  lists what is still missing: radio, video, a drone that answers with its motors off, a full enough
+  battery, the track in view, and your word that nobody is near it (`R`).
+- Hold `Space` for a second to start. `Esc` stops the motors at any time. `L` lands, among gates.
+  `Enter` clears a flight that is over.
+- **Flights** reads the log folder: how each flight ended, its laps, and speed, position error and
+  battery over the whole flight.
+- **Setup** chooses the track, the laps and the limits for the next flight.
+
+Three things to know before trusting it with a real drone:
+
+- A browser only hears keys while its window is in front. Keep it in front during a flight.
+- If the page is closed or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
+  program itself dies, the radio process stops the motors, as above.
+- Only the ground station's own page can start a flight, and only from the same computer. Any other
+  web page that tries is refused; it could stop the motors and nothing more.
+
+Drawing the stand-in's video (`--draw`, or in Setup) takes a graphics card. Without one a picture takes
+over a second, and the window shows only where the stand-in says the corners are.
 
 ### Its factory settings
 

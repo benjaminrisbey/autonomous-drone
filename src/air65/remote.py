@@ -424,10 +424,11 @@ def fly(
     logs: Path | None = None,
     limits: Limits | None = None,
     asked_to_stop: Callable[[], bool] = lambda: False,
+    each_frame: Callable[[float, Heard, Sticks], None] = lambda *_: None,
     **about: object,  # for the log
 ) -> str:
     """One flight, from the floor until it says why it is over. The motors are off after it, however
-    it ends."""
+    it ends. `each_frame` is told the time, what the drone said and the sticks it was sent."""
     if pilot.sight.wait > LONGEST_WAIT:
         print(
             f"The video is {aircraft.late_s * 1000:.0f} ms late. The policies learned with at most "
@@ -453,6 +454,7 @@ def fly(
                 recorder.frame()
             frame += 1
             why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
+            each_frame(due, heard, sticks)
             if asked_to_stop():
                 why = "stopped by hand"
     finally:
