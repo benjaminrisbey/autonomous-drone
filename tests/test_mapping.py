@@ -104,6 +104,27 @@ def test_it_turns_round_a_gate_it_took_for_its_mirror_image():
     assert (turned < math.radians(6)).float().mean() > 0.9
 
 
+def test_a_gate_has_to_be_seen_a_few_times_and_goes_if_it_is_not_there():
+    n = 20
+    tracks, position, heading, f = hanging(n, 2.0, 0.5)
+    everyone = torch.ones(n, dtype=torch.bool)
+    found = seen_from(tracks, position, heading)
+    nothing = Found(found.spot, found.middle, torch.zeros_like(found.sure))
+    f.correct(found, None, everyone)
+    assert f.known.any(-1).float().mean() > 0.8 and not f.firm.any()
+    once = [x.clone() for x in (f.known, f.middles)]
+    for _ in range(8):
+        f.correct(nothing, None, everyone)
+    assert not f.known.any() and f.cov.isfinite().all()  # seen once, and then never again
+    for _ in range(10):
+        f.correct(found, None, everyone)
+    assert (f.firm.any(-1) | ~once[0].any(-1)).all()
+    f.needed = f.firm.clone()
+    for _ in range(40):
+        f.correct(nothing, None, everyone)
+    assert (f.known >= f.needed).all()  # one it has flown through stays
+
+
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_it_flies_a_track_nobody_told_it_about():

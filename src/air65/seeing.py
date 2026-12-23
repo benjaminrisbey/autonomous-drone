@@ -153,6 +153,8 @@ class Eyes:
         sure = torch.zeros(n, most, device=device)
         exposure = torch.full((n,), 0.004, device=device)
         wanted = (mask & ~self.race.sim.crashed).nonzero()[:, 0]  # those on the floor need none
+        if not len(wanted):
+            return Found(spot, middle, sure)
         spare = -len(wanted) % self.at_once
         for some in torch.cat((wanted, wanted[:1].expand(spare))).split(self.at_once):
 

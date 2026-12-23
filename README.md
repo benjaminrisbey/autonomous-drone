@@ -301,19 +301,27 @@ From far off, a gate turned a little to the left looks like one turned as much t
 filter keeps count of which of the two fits better, and changes its mind when it has to. Without
 that, one drone in six lost its way on the slow lap.
 
+The detector also takes a poster or a spot on a wall for a gate now and then. So a gate only counts
+once a handful of pictures have shown it, and it is dropped again if it should be in clear view and
+isn't seen. The stand-in makes no such mistakes, so only the test with every picture drawn showed
+the need for it.
+
 All of it, 1,000 drones in each set, each on its own unseen track:
 
 | Set | Slow lap, ten fast laps, landed | Of the tracks the detector can see all of |
 | --- | ---: | ---: |
-| 0 | 861 | 861 of 946 |
-| 1 | 882 | 882 of 956 |
-| 2 | 882 | 882 of 947 |
+| 0 | 859 | 859 of 946 |
+| 1 | 868 | 868 of 956 |
+| 2 | 875 | 875 of 947 |
 
 The detector is blind to about 1.5 % of gates, such as those before a wall of the same colour. The
 stand-in copies that. A track with such a gate can't be mapped, so the last column leaves those
 tracks out.
 
-@DRAWN9@
+With every picture drawn and the real detector, 53 of 64 drones flew it all and landed on tracks the
+code had never been tried on (`--set 3`). On the first 64 it was 61, but the rule about posters was
+made while looking at those, so that number is too kind. The filter's typical position error was
+7.7 cm, against 6.3 cm when it is told where the gates are.
 
 ```bash
 uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector
