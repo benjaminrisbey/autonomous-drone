@@ -1,0 +1,238 @@
+"""Fills flight logs from a pilot that flies by camera.
+
+What the pilot believed, saw and sent comes from the pilot alone, so that part stays the same with a
+real drone. outcome() and everything under "truth" need the simulator.
+"""
+
+import math
+from dataclasses import asdict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import torch
+from torch import Tensor
+
+from .flightlog import FlightLog
+from .landing import gentle
+from .policy import to_sticks
+from .race import Outcome, Race
+from .seeing import READOUT_S, SeeingPilot
+
+PHASES = ("look", "slow lap", "race", "landing", "motors off")
+LOOK, SLOW, RACE, LANDING, OFF = range(len(PHASES))
+FAINT = 0.1  # corners the detector is less sure of than this are left out
+MOVED_M, TURNED_RAD = 0.01, 0.02  # the map is written again when a gate moves this much
+
+# What each frame holds, and how many numbers.
+BELIEF = {
+    "position": 3,  # m, world
+    "velocity": 3,  # m/s, world
+    "attitude": 4,  # body to world
+    "rate": 3,  # rad/s, body
+    "strength": 1,  # log of how much stronger than a typical Air65
+    "delay": 1,  # radio frames more than expected
+    "doubt": 1,  # m, typical error of the position, by its own reckoning
+    "charge": 1,  # of the filter's own battery, 0 to 1
+    "volts": 1,  # as the drone reported it
+    "next_gate": 1,
+    "action": 4,  # what the policy said, before it became sticks
+    "sticks": 4,  # roll, pitch, yaw, throttle
+}
+TRUTH = {"position": 3, "attitude": 4, "velocity": 3, "rate": 3}  # at the time of the belief
+BEGAN = {"position": 3, "velocity": 3, "attitude": 4, "charge": 1}
+
+
+def _named(numbers: list[float], names: dict[str, int]) -> dict[str, Any]:
+    """Takes these from the front of `numbers`."""
+    out = {}
+    for name, size in names.items():
+        taken = numbers[:size]
+        del numbers[:size]
+        out[name] = taken if size > 1 else taken[0]
+    return out
+
+
+class Recorder:
+    """Make it before the flight, then in every radio frame call frame() after pilot.sticks() and
+    outcome() after the race's step. Each drone in `which` gets a log of its own in `folder`."""
+
+    def __init__(self, pilot: SeeingPilot, folder: Path, which: list[int], **about: Any):
+        self.pilot, self.which = pilot, which
+        self.row = torch.tensor(which, device=pilot.sight.race.sim.device)
+        self.logs: dict[int, FlightLog] = {}  # those still being written
+        self.paths: list[Path] = []
+        self.maps: dict[int, list] = {}
+        self.video_delay: dict[int, float] = {}  # s, for each drone
+        self.folder, self.about = folder, about
+        self.frames = 0
+
+    @property
+    def time(self) -> float:
+        """Seconds since the start, at the frame that comes next."""
+        return self.frames * self.pilot.sight.race.sim.stick_dt
+
+    def _begin(self) -> None:
+        sight, row = self.pilot.sight, self.row
+        race, f, link = sight.race, sight.filter, sight.link
+        began = torch.cat([x[row].view(len(row), -1) for x in sight.began], 1).tolist()
+        true = torch.cat((race.mine.middles, race.mine.headings[..., None]), -1)[row].tolist()
+        count, seen_late, sticks_late = (
+            x[row].tolist() for x in (race.mine.count, link.video_delay, link.stick_delay)
+        )
+        written = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
+        for i, drone in enumerate(self.which):
+            path = self.folder / f"{written}_simulated_drone{drone}.jsonl"
+            self.paths.append(path)
+            self.video_delay[drone] = (seen_late[i] + 1) * race.sim.stick_dt
+            self.logs[drone] = FlightLog(
+                path,
+                source="simulated",
+                drone=drone,
+                **self.about,
+                room=asdict(race.room),
+                stick_dt=race.sim.stick_dt,
+                laps=self.pilot.laps,
+                filter={
+                    "began": _named(began[i], BEGAN),
+                    "wait": sight.wait,
+                    "expected": sight.expected,
+                    "readout_s": READOUT_S,
+                    "own_map": f.own_map,
+                },
+                truth={
+                    "gates": true[i][: count[i]],
+                    "video_delay": seen_late[i] + 1,
+                    "stick_delay": sticks_late[i],
+                },
+            )
+
+    @torch.no_grad()
+    def frame(self) -> None:
+        """Writes down what the pilot has just seen, thought and sent."""
+        if not self.frames:
+            self._begin()
+        if self.logs:
+            self._note()
+        self.frames += 1
+
+    def _note(self) -> None:
+        sight, lander, row, k = self.pilot.sight, self.pilot.lander, self.row, len(self.row)
+        f, t = sight.filter, self.time
+        phase = torch.full_like(sight.passed, RACE)
+        if explorer := sight.explorer:
+            looking = (explorer.count == 0) & (explorer.target < 0)
+            phase = torch.where(explorer.done, RACE, torch.where(looking, LOOK, SLOW))
+        phase = torch.where(lander.down, LANDING, phase)
+        phase = torch.where(lander.off, OFF, phase)
+        action = sight.sent[:, 0]
+        doubt = f.cov.diagonal(dim1=1, dim2=2)[:, :3].sum(-1).clamp(min=0).sqrt()
+        found, taken = sight.found or (None, torch.zeros_like(lander.down))
+
+        parts = [phase, sight.passed, f.used, taken]
+        parts += [f.position, f.velocity, f.attitude, f.rate, f.strength, f.delay, doubt]
+        parts += [f.model.charge, f.voltage, sight.next_gate, action, to_sticks(action)]
+        parts += sight.truth
+        gates, sure = self._map()
+        parts += [gates, sure]
+        if found is not None:
+            parts += [found.spot, found.middle, found.sure]
+        # All at once: every trip to the GPU takes a while.
+        rows = torch.cat([p[row].reshape(k, -1).float() for p in parts], 1).tolist()
+
+        for drone, numbers in zip(self.which, rows, strict=True):
+            if not (log := self.logs.get(drone)):
+                continue
+            now, passed, used, has_picture = (int(v) for v in numbers[:4])
+            del numbers[:4]
+            belief, truth = _named(numbers, BELIEF), _named(numbers, TRUTH)
+            belief["next_gate"] = int(belief["next_gate"])
+            g = gates.shape[1]
+            places = [numbers[4 * i : 4 * i + 4] for i in range(g)]
+            marks = [bool(v) for v in numbers[4 * g : 4 * g + sure.shape[1]]]
+            del numbers[: 4 * g + sure.shape[1]]
+            if has_picture:
+                n = len(numbers) // 5
+                spot, middle, certain = numbers[: 2 * n], numbers[2 * n : 4 * n], numbers[4 * n :]
+                corners = [
+                    [*spot[2 * i : 2 * i + 2], *middle[2 * i : 2 * i + 2], certain[i]]
+                    for i in range(n)
+                    if certain[i] > FAINT
+                ]
+                log.picture(t, corners, used, truth={"taken": t - self.video_delay[drone]})
+            log.frame(t, PHASES[now], passed, **belief, truth=truth)
+            self._note_map(drone, log, t, places, marks)
+
+    def _map(self) -> tuple[Tensor, Tensor]:
+        """Its map (n, g, 4), and what it knows of it: with a map of its own, which gates are on
+        it, which it is sure of, which it has flown through, and then whether that is all of them.
+        With a map it was given, only which are used."""
+        sight, f = self.pilot.sight, self.pilot.sight.filter
+        if sight.explorer:
+            gates = torch.cat((f.middles, f.headings[..., None]), -1)
+            return gates, torch.cat((f.known, f.firm, f.needed, f.whole[:, None]), 1)
+        told = sight.map()
+        slots = torch.arange(told.middles.shape[1], device=told.count.device)
+        used = slots < told.count[:, None]
+        return torch.cat((told.middles, told.headings[..., None]), -1), used
+
+    def _note_map(self, drone: int, log: FlightLog, t: float, places: list, marks: list) -> None:
+        g = len(places)
+        old = self.maps.get(drone)
+        if (
+            old
+            and old[1] == marks
+            and not any(
+                math.dist(a[:3], b[:3]) > MOVED_M or abs(a[3] - b[3]) > TURNED_RAD
+                for a, b, there in zip(places, old[0], marks, strict=False)
+                if there
+            )
+        ):
+            return
+        self.maps[drone] = [places, marks]
+        # By their slots, with nothing in the empty ones.
+        gates = [p if there else None for p, there in zip(places, marks, strict=False)]
+        if self.pilot.sight.explorer:
+            log.map(t, gates, firm=marks[g : 2 * g], flown=marks[2 * g : 3 * g], whole=marks[-1])
+        else:
+            log.map(t, gates[: sum(marks)])
+
+    @torch.no_grad()
+    def outcome(self, out: Outcome, before: tuple[Tensor, Tensor, Tensor]) -> None:
+        """Ends the logs of drones that crashed, landed or gave up. `before` is their true position,
+        velocity and attitude just before the step."""
+        over = out.done[self.row]
+        if not self.logs or not over.any():
+            return
+        soft = gentle(*before) & self.pilot.lander.down
+        race, t = self.pilot.sight.race, self.time
+        for drone, ended in zip(self.which, over.tolist(), strict=True):
+            if not ended or drone not in self.logs:
+                continue
+            log = self.logs.pop(drone)
+            place, velocity = before[0][drone].tolist(), before[1][drone].tolist()
+            facts = {"position": place, "speed": math.hypot(*velocity)}
+            if not out.crashed[drone]:
+                log.event(t, "gave up", **facts)
+            elif soft[drone]:
+                log.event(t, "landed", **facts)
+            else:
+                log.event(t, "crash", into=_hit(race, drone), **facts)
+            log.close()
+
+    def close(self) -> None:
+        """Ends the logs of drones that are still flying."""
+        for log in self.logs.values():
+            log.event(self.time, "end of recording")
+            log.close()
+        self.logs = {}
+
+
+def _hit(race: Race, drone: int) -> str:
+    """What this drone, which has crashed, flew into."""
+    place = race.sim.position[drone].tolist()
+    if place[2] >= -race.radius / 2:
+        return "the floor"
+    if any(abs(p) > w - race.radius for p, w in zip(place, race.walls.tolist(), strict=False)):
+        return "a wall"
+    return "the ceiling" if place[2] < race.radius - race.room.ceiling_m else "a gate"
