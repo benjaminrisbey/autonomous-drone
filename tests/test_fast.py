@@ -5,9 +5,9 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.fast import _SIM_STATE, FastSim
+from air65.fast import FastSim
 from air65.params import AIR65
-from air65.sim import Sim
+from air65.sim import STATE, Sim
 
 # One worker runs all the GPU tests: at the same time, they can run out of the driver's memory.
 pytestmark = [
@@ -45,7 +45,7 @@ def check(n: int, substeps: int, gain: float) -> None:
         sim.reset(position=start)
 
     def compare():
-        for name in _SIM_STATE:
+        for name in STATE:
             a, b = getattr(plain, name), getattr(fast, name)
             if a.dtype == torch.bool:
                 assert (a != b).sum() == 0, name
