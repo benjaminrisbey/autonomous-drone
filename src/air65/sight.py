@@ -70,7 +70,7 @@ class Sight:
         self.eyes = self.eyes_type(race, seed, draw, conditions)
         self.lens = Lens(tilt_deg=conditions.camera_deg)  # as the filter believes it is
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
-        self.on_truth = on_truth
+        self.on_truth, self.measured_to = on_truth, conditions.measured_to
         self._set_up()
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
@@ -138,6 +138,10 @@ class Sight:
             sim.charge.clone(),
         )
         self.filter.reset(some, *self.began)
+        if self.measured_to is not None:
+            off = 2 * torch.rand(sim.n, generator=random, device=sim.device) - 1
+            own = self.link.video_delay + 1 + self.link.stick_delay + self.measured_to * off
+            self.filter.delay = torch.where(some, own - self.expected, self.filter.delay)
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
