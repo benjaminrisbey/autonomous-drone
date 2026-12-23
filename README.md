@@ -129,6 +129,10 @@ loops round the room, either way round, with gates at different heights and angl
 `course.py` throws out any that are too tight or pass too near a wall or another gate. The scripted
 pilot flies a lap of 200 of them in each of two room sizes, at 1.8 m/s, without a crash.
 
+**The room is a placeholder.** It is 10 m long, 7 m wide and 2.5 m high, which are made-up sizes. They
+will change once there is a real room to race in. Then measure it, put the sizes in `Room` in
+`course.py`, and run the tests and measurements below again, as the results may change with them.
+
 Not in there yet: figures of eight, gates above each other, and the gates' legs.
 
 ## The first policy
@@ -370,8 +374,23 @@ code had never been tried on (`--set 3`). On the first 64 it was 61, but the rul
 made while looking at those, so that number is too kind. The filter's typical position error was
 8.2 cm, against 6.3 cm when it is told where the gates are.
 
+Looking from a loop round the room works better than turning on the spot. These are the same tracks
+and drones, and both may take 60 s from gate to gate:
+
+| Set | On the spot, landed | With `--loop`, landed |
+| --- | ---: | ---: |
+| 0 | 863 | 905 |
+| 1 | 868 | 920 |
+| 2 | 875 | 899 |
+| 3, 64 drones, every picture drawn | 52 | 55 |
+
+The drawn set is too small to tell them apart by itself, and there turning on the spot had 30 s. The
+loop takes about 20 s longer, and only works if the room's size and the starting place are known.
+The viewer flies the loop.
+
 ```bash
 uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector
+uv run python -m air65.seeing policies/seeing.pt --loop                # and a loop round the room first
 uv run python -m air65.seeing policies/seeing.pt --find-gates --draw   # every picture drawn
 ```
 
