@@ -170,9 +170,10 @@ class LearnedPilot:
         conditions: Conditions = EXACT,
         seed: int = 0,
         link: type[Link] = Link,
+        **more,  # for the link
     ):
         self.policy = policy.to(race.sim.device, race.sim.dtype)
-        self.link = link(race, policy.history, conditions, seed)
+        self.link = link(race, policy.history, conditions, seed, **more)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""

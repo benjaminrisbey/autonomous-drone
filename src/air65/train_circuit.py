@@ -48,7 +48,7 @@ class CircuitEnv(Env):
 
     def truth(self) -> Tensor:
         sim = self.race.sim
-        return self._look(self.race, sim.position, sim.velocity)
+        return self._look(self.race.mine, sim, self.race.next_gate, sim.position, sim.velocity)
 
     def before(self) -> tuple[Tensor, ...]:
         return (self.race.to_go,)
@@ -135,12 +135,14 @@ class Racers:
         n: int,
         conditions: Conditions = REAL,
         seed: int = UNSEEN,
+        sight: type = CircuitLink,  # what stands between it and the drones
+        **more,  # for that
     ):
         drone = AIR65 if conditions == EXACT else assorted(AIR65, n, seed)
         sim = FastSim(drone, n)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
         policy = Policy.load(path, CIRCUIT_LOOK)
-        self.pilot = LearnedPilot(self.race, policy, conditions, seed, CircuitLink)
+        self.pilot = LearnedPilot(self.race, policy, conditions, seed, sight, **more)
         everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
         self.race.restart(everyone)
         sim.reset(position=sim.position, attitude=sim.attitude)  # battery full
@@ -160,8 +162,9 @@ def test(
     conditions: Conditions = REAL,
     seed: int = UNSEEN,
     circuits: Circuits | None = None,
+    **more,  # for Racers
 ) -> Raced:
-    racers = Racers(path, circuits or load([circuit]), n, conditions, seed)
+    racers = Racers(path, circuits or load([circuit]), n, conditions, seed, **more)
     race = racers.race
     device = race.sim.device
     finished, failed = (torch.zeros(n, dtype=torch.bool, device=device) for _ in range(2))

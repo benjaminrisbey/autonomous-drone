@@ -129,7 +129,7 @@ def test_starts_fly_along_the_guide_or_stand_before_the_first_gate():
 def test_what_it_is_told_does_not_depend_on_where_north_is():
     race = racing("track1", n=64, standing=0.0)
     race.sim.voltage[:] = 3.8
-    told = circuit_look(race, race.sim.position, race.sim.velocity)
+    told = circuit_look(race.mine, race.sim, race.next_gate, race.sim.position, race.sim.velocity)
     assert told.shape == (64, CIRCUIT_LOOK)
 
     turn = torch.tensor([math.cos(0.4), 0.0, 0.0, math.sin(0.4)])
@@ -140,7 +140,12 @@ def test_what_it_is_told_does_not_depend_on_where_north_is():
     q = turn.expand(64, 4)
     sim.attitude = quat.multiply(q, sim.attitude)
     position, velocity = quat.rotate(q, sim.position), quat.rotate(q, sim.velocity)
-    torch.testing.assert_close(circuit_look(race, position, velocity), told, atol=2e-4, rtol=0)
+    torch.testing.assert_close(
+        circuit_look(race.mine, race.sim, race.next_gate, position, velocity),
+        told,
+        atol=2e-4,
+        rtol=0,
+    )
 
 
 def test_the_link_tells_the_truth_a_little_late_and_wrong():
@@ -149,6 +154,6 @@ def test_the_link_tells_the_truth_a_little_late_and_wrong():
     link.forget(torch.ones(500, dtype=torch.bool))
     seen = link.see()
     assert seen.shape == (500, CIRCUIT_LOOK + 32)
-    truth = circuit_look(race, race.sim.position, race.sim.velocity)
+    truth = circuit_look(race.mine, race.sim, race.next_gate, race.sim.position, race.sim.velocity)
     height = seen[:, 9] - truth[:, 9]
     assert 0.01 < height.std() < 0.04

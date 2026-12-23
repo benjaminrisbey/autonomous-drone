@@ -16,6 +16,8 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
+from .course import Room
+
 LAYOUTS = Path(__file__).with_name("circuits.json")
 PIPE_M = 0.6096  # from joint to joint
 PIPE_RADIUS_M = 0.0107  # half-inch PVC pipe
@@ -31,6 +33,21 @@ _AXES = {
     "y": ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
     "z": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
 }
+
+
+def nearest_on(point: Tensor, start: Tensor, end: Tensor) -> tuple[Tensor, Tensor]:
+    """The nearest place to `point` on the straight line from `start` to `end`, and how far along
+    the line it is, from 0 to 1. All (..., 3)."""
+    line = end - start
+    share = ((point - start) * line).sum(-1) / line.square().sum(-1).clamp(min=1e-12)
+    share = share.clamp(0.0, 1.0)
+    return start + line * share[..., None], share
+
+
+def at_gate(values: Tensor, gate: Tensor) -> Tensor:
+    """values[i, gate[i]] for each drone i."""
+    shape = (-1, 1, *values.shape[2:])
+    return values.gather(1, gate.view(-1, *[1] * (values.dim() - 1)).expand(shape))[:, 0]
 
 
 @dataclass(frozen=True)
@@ -65,6 +82,11 @@ class Circuits:
     def to(self, device) -> "Circuits":
         return Circuits(*(getattr(self, f.name).to(device) for f in fields(self)))
 
+    def room(self) -> Room:
+        """One that all of them fit in."""
+        reach = torch.maximum(self.high, -self.low).amax(0)
+        return Room(2 * reach[0].item(), 2 * reach[1].item(), CEILING_M)
+
     def on_guide(self, along_m: Tensor) -> Tensor:
         """Where the guide is this far into a lap: (c, k) metres to (c, k, 3)."""
         place = along_m / self.lap_m[:, None] * GUIDE_POINTS
@@ -76,6 +98,35 @@ class Circuits:
 
         start, end = at(first), at((first + 1) % GUIDE_POINTS)
         return start + (end - start) * (place - whole)[..., None]
+
+    # For these, circuit i is the one that drone i flies.
+
+    def left(self, position: Tensor, gate: Tensor) -> Tensor:
+        """Metres to go along the guide to this gate, from the nearest place on its last leg."""
+        leg = at_gate(self.legs, gate)
+        pieces = leg.shape[1] - 1
+        near, share = nearest_on(position[:, None], leg[:, :-1], leg[:, 1:])
+        distance = (near - position[:, None]).square().sum(-1)
+        piece = distance.argmin(-1, keepdim=True)
+        done = (piece + share.gather(1, piece))[:, 0] / pieces
+        return (1 - done) * at_gate(self.leg_m, gate)
+
+    def through(
+        self, gate: Tensor, before: Tensor, after: Tensor, slack_m: float = 0.0
+    ) -> tuple[Tensor, Tensor]:
+        """Whether a move goes through this gate the right way, or past it by less than `slack_m`,
+        and what share of the move comes before that."""
+        middle, front = at_gate(self.middle, gate), at_gate(self.front, gate)
+        was = ((before - middle) * front).sum(-1)
+        now = ((after - middle) * front).sum(-1)
+        crossed = (was < 0) & (now >= 0)
+        share = torch.where(crossed, was / torch.where(crossed, was - now, 1.0), 0.0)
+        there = before + (after - before) * share[:, None] - middle
+        for side in (self.across, self.upright):
+            half = at_gate(side, gate)
+            size = half.norm(dim=-1)
+            crossed = crossed & ((there * half).sum(-1).abs() <= size * (size + slack_m))
+        return crossed, share
 
 
 def names() -> list[str]:

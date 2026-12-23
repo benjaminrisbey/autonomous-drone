@@ -34,6 +34,14 @@ class Pipework:
     def pick(self, index: Tensor) -> "Pipework":
         return Pipework(*(getattr(self, f.name)[index] for f in fields(self)))
 
+    def nearest(self, start: Tensor, way: Tensor) -> Tensor:
+        """The first thing that meet() says, but all at once: quicker for a few rays, and too large
+        for whole pictures."""
+        start, way = start[:, :, None], way[:, :, None]
+        pipe = _on_pipe(self.pipes[:, None], start, way)[0].amin(-1)
+        joint = _round(start - self.joints[:, None], way, JOINT_RADIUS_M)[0].amin(-1)
+        return torch.minimum(pipe, joint)
+
     def meet(self, start: Tensor, way: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """How far rays (b, k, 3) get before they meet a pipe or joint, in lengths of `way`, its
         normal there and its colour."""
@@ -52,6 +60,20 @@ class Pipework:
         return best, normal, colour
 
 
+def _on_pipe(pipe: Tensor, start: Tensor, way: Tensor) -> tuple[Tensor, ...]:
+    """When rays first meet pipes (..., 2, 3), FAR if never, where that is from the pipe's middle
+    line, how far along the pipe, and the pipe's length."""
+    end = pipe[..., 0, :]
+    line = pipe[..., 1, :] - end
+    length = line.norm(dim=-1, keepdim=True)
+    line = line / length
+    off = start - end
+    along, speed = ((v * line).sum(-1, keepdim=True) for v in (off, way))
+    t, spot = _round(off - along * line, way - speed * line, PIPE_RADIUS_M)
+    place, length = along[..., 0] + speed[..., 0] * t, length[..., 0]
+    return torch.where((place > 0) & (place < length), t, FAR), spot, place, length
+
+
 # How far each ray gets, the normal there, and whether that is a joint.
 Met = tuple[Tensor, Tensor, Tensor]
 
@@ -59,16 +81,9 @@ Met = tuple[Tensor, Tensor, Tensor]
 @torch.compile
 def _meet_pipe(met: Met, pipe: Tensor, sleeve_m: Tensor, start: Tensor, way: Tensor) -> Met:
     best, normal, painted = met
-    end = pipe[:, None, 0]
-    line = pipe[:, None, 1] - end
-    length = line.norm(dim=-1, keepdim=True)
-    line = line / length
-    off = start - end
-    along, speed = ((v * line).sum(-1, keepdim=True) for v in (off, way))
-    t, spot = _round(off - along * line, way - speed * line, PIPE_RADIUS_M)
-    place = along[..., 0] + speed[..., 0] * t
-    length, sleeve = length[..., 0], sleeve_m[:, None]
-    hit = (place > 0) & (place < length) & (t < best)
+    t, spot, place, length = _on_pipe(pipe[:, None], start, way)
+    sleeve = sleeve_m[:, None]
+    hit = t < best
     return (
         torch.where(hit, t, best),
         torch.where(hit[..., None], spot / PIPE_RADIUS_M, normal),

@@ -317,8 +317,9 @@ def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) 
 def nearest(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
     """How far each ray gets before it meets anything."""
     far = torch.minimum(_room(scene, start, way)[0], _boxes(scene, start, way)[0])
-    met = _gates(gates, start, way) if isinstance(gates, Tracks) else gates.meet(start, way)
-    return torch.minimum(far, met[0])
+    if isinstance(gates, Tracks):
+        return torch.minimum(far, _gates(gates, start, way)[0])
+    return torch.minimum(far, gates.nearest(start, way))
 
 
 class Renderer:

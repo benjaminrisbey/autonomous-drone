@@ -47,7 +47,7 @@ INVENTED = 0.21  # answers in each picture that belong to nothing
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
 
 
-def _between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
+def between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
     """Straight lines between the points of a table."""
     a, b = (torch.tensor(v, device=x.device, dtype=x.dtype) for v in (xs, ys))
     i = torch.searchsorted(a, x.contiguous()).clamp(1, len(a) - 1)
@@ -57,6 +57,8 @@ def _between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
 
 class Eyes:
     """Takes 60 pictures a second from each drone and says what was found in them, late."""
+
+    detector_path = DETECTOR
 
     def __init__(self, race: Race, seed: int, draw: bool | str):
         self.race, sim = race, race.sim
@@ -75,23 +77,40 @@ class Eyes:
         self.readout = near(READOUT_S, 0.002)
         self.scene = random_scenes(n, race.room, self.random, testing=True)
         self.edges = torch.tensor([float(WIDTH), float(HEIGHT)], device=device)
-        self.hard = torch.rand(n, race.mine.middles.shape[1], generator=self.random, device=device)
-        self._stand_in = torch.compile(self._stand_in) if sim.position.is_cuda else self._stand_in
+        self._prepare()
         self.draw = draw
         # The first drone's last drawn picture and what was found in it.
         self.latest: tuple[Tensor, Found] | None = None
         if draw:
-            paint = (
-                self.scene.gate_colours.clone()
-            )  # the numbers above are for gates that stand out
-            paint[:, 0] = torch.tensor(ORANGE)
-            stripe = torch.zeros_like(self.scene.gate_stripe)
-            self.scene = replace(self.scene, gate_colours=paint, gate_stripe=stripe)
-            self.detector = Detector.load(DETECTOR).to(device)
+            self.detector = Detector.load(self.detector_path).to(device)
             if n == 1 or draw == "first":
                 self.detector = torch.compile(self.detector)
             self.renderer = Renderer()
             self.at_once = 1 if n == 1 or draw == "first" else 16  # always as many: it is compiled
+
+    # What there is to see. A subclass can change these three.
+
+    def _prepare(self) -> None:
+        scene, gates = self.scene, self.race.mine.headings
+        paint = scene.gate_colours.clone()  # the numbers above are for gates that stand out
+        paint[:, 0] = torch.tensor(ORANGE)
+        stripe = torch.zeros_like(scene.gate_stripe)
+        self.scene = replace(scene, gate_colours=paint, gate_stripe=stripe)
+        self.hard = torch.rand(gates.shape, generator=self.random, device=gates.device)
+        self._stand_in = torch.compile(self._stand_in) if gates.is_cuda else self._stand_in
+
+    def _gates(self) -> Tracks:
+        """What stands round each drone, for the renderer."""
+        return self.race.mine
+
+    def _guess(self, view: View) -> Found:
+        """What the detector might find in these pictures, without drawing them."""
+        n, g = self.hard.shape
+        like = {"generator": self.random, "device": self.hard.device}
+        chance = torch.rand(n, g + 3, 8, **like)
+        normal = torch.randn(n, g + 1, 4, 4, **like)
+        mine = self.race.mine
+        return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
 
     def then(self, delay: Tensor, fresh: Tensor) -> tuple[Tensor, ...]:
         """Position, attitude, velocity and rate `delay` frames ago, also keeping today's."""
@@ -110,12 +129,7 @@ class Eyes:
         view = View(*state, self.readout)
         if self.draw is True:
             return self._drawn(view, mask)
-        n, g = self.hard.shape
-        like = {"generator": self.random, "device": self.hard.device}
-        chance = torch.rand(n, g + 3, 8, **like)
-        normal = torch.randn(n, g + 1, 4, 4, **like)
-        mine = self.race.mine
-        found = self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
+        found = self._guess(view)
         if self.draw == "first" and mask[0]:
             only = torch.zeros_like(mask)
             only[0] = True
@@ -131,12 +145,12 @@ class Eyes:
         tracks = Tracks(self.race.room, middles, headings, count)
         c = find_corners(self.scene, tracks, view, self.lens)
         size = c.size.clamp(0, 400)[..., None].expand(-1, -1, 4)
-        share = _between(size, SIZES, FOUND) / (1 - UNSEEABLE)
+        share = between(size, SIZES, FOUND) / (1 - UNSEEABLE)
         share = torch.where(self.hard[..., None] < UNSEEABLE, 0.05, share)
         found = c.seen & (chance[:, :g, :4] < share)
         wild = 1 + 4 * (chance[:, :g, 4:, None] < WILD)
-        spot = c.spot + _between(size, SIZES, OFF)[..., None] * wild * normal[:, :g, :, :2]
-        near = _between(size, SIZES, OFF_MIDDLE)[..., None] * normal[:, :g, :, 2:]
+        spot = c.spot + between(size, SIZES, OFF)[..., None] * wild * normal[:, :g, :, :2]
+        near = between(size, SIZES, OFF_MIDDLE)[..., None] * normal[:, :g, :, 2:]
         made_up = chance[:, g : g + 2, :2] * self.edges
         return Found(
             torch.cat((spot.flatten(1, 2), made_up), 1),
@@ -164,7 +178,7 @@ class Eyes:
 
             light = self.renderer.draw(
                 pick(self.scene),
-                self.race.mine.pick(some),
+                self._gates().pick(some),
                 pick(view),
                 pick(self.lens),
                 exposure[some],
@@ -205,6 +219,8 @@ class Sight:
     worked out from pictures, the sticks sent, the battery's voltage, a map of the gates and a rough
     idea of where it starts."""
 
+    link_type, eyes_type = Link, Eyes
+
     def __init__(
         self,
         race: Race,
@@ -217,12 +233,11 @@ class Sight:
     ):
         self.race, sim = race, race.sim
         self.history = history
-        self.link = Link(race, history, conditions, seed)
-        self.eyes = Eyes(race, seed, draw)
-        own = GATES if find_gates else 0
-        self.filter = Filter(sim.n, sim.device, race.room, Lens(), READOUT_S, own_map=own)
+        self.link = self.link_type(race, history, conditions, seed)
+        self.eyes = self.eyes_type(race, seed, draw)
         self.explorer = Explorer(sim.n, sim.position) if find_gates else None
         self.on_truth = on_truth
+        self._set_up()
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
         self.expected = self.wait + sum(conditions.stick_frames) / 2
@@ -232,10 +247,28 @@ class Sight:
         self.next_gate = race.next_gate.clone()
         self.passed = torch.zeros_like(self.next_gate)  # gates it believes it has flown through
         self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
+        self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
+
+    # What depends on the kind of track. A subclass can change these, and map().
+
+    def _set_up(self) -> None:
+        sim, own = self.race.sim, GATES if self.explorer else 0
+        self.filter = Filter(sim.n, sim.device, self.race.room, Lens(), READOUT_S, own_map=own)
         self._tell, self._through = _tell, _through
         if sim.position.is_cuda:
             self._tell, self._through = torch.compile(_tell), torch.compile(_through)
-        self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
+
+    def _take_in(self, found: Found, gates: Tracks, taken: Tensor) -> None:
+        self.filter.correct(found, gates, taken)
+
+    def _count_of(self, gates: Tracks) -> Tensor:
+        """How many gates there are in a lap."""
+        return gates.count
+
+    def _told(self, gates: Tracks) -> Tensor:
+        """What the policy is told, by what the filter believes."""
+        belief = _Belief(self.filter, self.next_gate)
+        return self._tell(belief, gates, self.actions[:, : self.history])
 
     @torch.no_grad()
     def forget(self, mask: Tensor) -> None:
@@ -311,7 +344,7 @@ class Sight:
         taken = (3 * (self.tick - delay)) % 5 < 3  # 60 pictures for 100 radio frames
         self.tick += 1
         if taken.any():
-            f.correct(self.eyes.picture(self.truth, taken), gates, taken)
+            self._take_in(self.eyes.picture(self.truth, taken), gates, taken)
         self._count(before, gates)
 
         f.voltage = self.race.sim.voltage + 0.02 * torch.randn(
@@ -319,14 +352,14 @@ class Sight:
         )
         if self.on_truth:
             return self.link.see()
-        return self._tell(_Belief(f, self.next_gate), gates, self.actions[:, : self.history])
+        return self._told(gates)
 
     def _count(self, before: Tensor, gates: Tracks) -> None:
         """Moves on to the next gate when it believes it has flown through this one."""
         through = self._through(before, self.filter.position, gates, self.next_gate)
         if self.explorer:
             through = through & self.explorer.done
-        self.next_gate = (self.next_gate + through) % gates.count
+        self.next_gate = (self.next_gate + through) % self._count_of(gates)
         self.passed = self.passed + through
 
     @torch.no_grad()

@@ -99,11 +99,12 @@ class Filter:
         self,
         n: int,
         device,
-        room: Room,
+        room: Room | None,  # with the size of the gates, if there are any
         lens: Lens,
         readout_s: float,
         drone: Drone = AIR65,
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
+        map_m: float = MAP_M,  # typical error of the places it is given
     ):
         self.n, self.room, self.lens = n, room, lens
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
@@ -121,7 +122,7 @@ class Filter:
         size = SIZE + 4 * own_map  # each gate has a place and a heading
         self.cov = torch.zeros(n, size, size).to(like)
         self.eye = torch.eye(size).to(like)
-        self.own_map = own_map
+        self.own_map, self.map_m = own_map, map_m
         self.middles = torch.zeros(n, own_map, 3).to(like)
         self.headings = torch.zeros(n, own_map).to(like)
         self.known = torch.zeros(n, own_map, dtype=torch.bool, device=like.device)
@@ -140,6 +141,7 @@ class Filter:
 
         if self.model.position.is_cuda:
             self._doubt, self._correct = torch.compile(self._doubt), torch.compile(self._correct)
+            self._correct_by_points = torch.compile(self._correct_by_points)
             self._find_gate = torch.compile(self._find_gate)
             self._mirror = torch.compile(self._mirror)
             self._weigh = torch.compile(self._weigh)
@@ -216,11 +218,16 @@ class Filter:
         drift[:, RATE] += rising[:, None] * TAKE_OFF_RATE**2
         return f @ self.cov @ f.transpose(1, 2) + torch.diag_embed(drift), flown
 
-    def _expected(self, corners: Tensor, tracks: Tracks) -> tuple[Tensor, Tensor, Tensor]:
-        """Where the corners and the gates' middles should be in the picture, and inside it."""
+    def _in_picture(self, places: Tensor) -> tuple[Tensor, Tensor]:
+        """Where these should be in the picture, and whether inside it."""
         m = self.model
         view = View(m.position, m.attitude, m.velocity, m.rate, self.readout)
-        spot, inside, _ = view.find(torch.cat((corners, tracks.middles), 1), self.lens)
+        spot, inside, _ = view.find(places, self.lens)
+        return spot, inside
+
+    def _expected(self, corners: Tensor, tracks: Tracks) -> tuple[Tensor, Tensor, Tensor]:
+        """Where the corners and the gates' middles should be in the picture, and inside it."""
+        spot, inside = self._in_picture(torch.cat((corners, tracks.middles), 1))
         g = tracks.middles.shape[1]
         return spot[:, :-g], spot[:, -g:], inside[:, :-g]
 
@@ -261,18 +268,36 @@ class Filter:
             ) = self._weigh(shown, clear)
             self.middles, self.headings, self.known, self.cov = self._find_gate(found, spare)
 
-    def _correct(
-        self, found: Found, middles: Tensor, headings: Tensor, count: Tensor, mask: Tensor, whole
-    ):
-        m, tracks = self.model, Tracks(self.room, middles, headings, count)
-        corners = gate_corners(tracks)
-        spot, middle, inside = self._expected(corners, tracks)
-        gate = torch.arange(corners.shape[1], device=corners.device) // 4
-        own = middle[:, gate]
+    @torch.no_grad()
+    def correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> None:
+        """Takes in a picture of single points (n, k, 3), such as the joints of pipes."""
+        m = self.model
+        (
+            m.position,
+            m.velocity,
+            m.attitude,
+            m.rate,
+            self.strength,
+            self.delay,
+            self.cov,
+            self.unfit,
+            self.used,
+        ) = self._correct_by_points(found, points, mask)
 
-        # How the corners would move in the picture if the drone were elsewhere or turned.
+    def _correct_by_points(self, found: Found, points: Tensor, mask: Tensor):
+        spot, inside = self._in_picture(points)
+        _, _, far, h, blur = self._moves(points)
+        noise = CORNER_PX**2 + self.map_m**2 * blur
+        new, *_ = self._take_in(
+            found, spot, torch.zeros_like(spot), inside, far, h, noise, mask, mask
+        )
+        return new
+
+    def _moves(self, points: Tensor) -> tuple[Tensor, ...]:
+        """How the points would move in the picture if the drone were elsewhere or turned."""
+        m = self.model
         turned = _rotation(m.attitude)
-        body = quat.rotate_inverse(m.attitude[:, None], corners - m.position[:, None])
+        body = quat.rotate_inverse(m.attitude[:, None], points - m.position[:, None])
         far = body.norm(dim=-1).clamp(min=0.15)
         step = 0.01 * far[..., None]
         base, _ = self.lens.pixels(body)
@@ -281,8 +306,20 @@ class Filter:
             [(self.lens.pixels(body + step * axes[i])[0] - base) / step for i in range(3)], -1
         )  # (n, k, 2, 3)
         by_world = by_body @ turned.transpose(1, 2)[:, None]
-        h = torch.zeros(*spot.shape, len(self.eye)).to(spot)
+        h = torch.zeros(*base.shape, len(self.eye)).to(base)
         h[..., PLACE] = -by_world
+        h[..., TILT] = by_body @ _cross_matrix(body)
+        blur = by_body.square().sum((-1, -2)) / 2  # (pixels per metre)^2
+        return by_body, by_world, far, h, blur
+
+    def _correct(
+        self, found: Found, middles: Tensor, headings: Tensor, count: Tensor, mask: Tensor, whole
+    ):
+        tracks = Tracks(self.room, middles, headings, count)
+        corners = gate_corners(tracks)
+        spot, middle, inside = self._expected(corners, tracks)
+        gate = torch.arange(corners.shape[1], device=corners.device) // 4
+        _, by_world, far, h, blur = self._moves(corners)
         if self.own_map:
             each = torch.nn.functional.one_hot(gate, self.own_map).to(h)[None, :, None, :, None]
             side = torch.cat((-tracks.ahead, torch.zeros_like(tracks.ahead[..., :1])), -1)[:, gate]
@@ -290,18 +327,48 @@ class Filter:
             side = side * half.repeat(self.own_map)[None, :, None]  # how it moves as the gate turns
             to_gate = torch.cat((by_world, by_world @ side[..., None]), -1)
             h[..., SIZE:] = (to_gate[..., None, :] * each).flatten(-2)
-        h[..., TILT] = by_body @ _cross_matrix(body)
-        blur = by_body.square().sum((-1, -2)) / 2  # (pixels per metre)^2
-        noise = CORNER_PX**2 + MAP_M**2 * blur
+        noise = CORNER_PX**2 + self.map_m**2 * blur
         if self.own_map:
             noise = OWN_CORNER_PX**2 + OWN_MAP_M**2 * blur
+        new, move, paired, which = self._take_in(
+            found, spot, middle[:, gate] - spot, inside, far, h, noise, mask, whole
+        )
+        spare = (found.sure > SURE) & mask[:, None]
+        # Which gates this picture shows, and which it clearly should.
+        shown = paired.unflatten(1, (-1, 4)).sum(-1) >= 3
+        four = spot.unflatten(1, (-1, 4))
+        wide = (four[:, :, 1] - four[:, :, 0]).norm(dim=-1)
+        high = (four[:, :, 3] - four[:, :, 0]).norm(dim=-1)
+        clear = inside.unflatten(1, (-1, 4)).all(-1) & mask[:, None]
+        clear = clear & (wide > CLEAR_WIDE_PX) & (high > CLEAR_PX)
+        if self.own_map:
+            step = move[:, SIZE:].unflatten(-1, (-1, 4))
+            middles, headings = middles + step[..., :3], headings + step[..., 3]
+            taken = torch.zeros_like(found.sure).scatter_add(1, which, paired.to(found.sure))
+            spare = spare & (taken == 0)
+        return *new, middles, headings, spare, shown, clear
+
+    def _take_in(
+        self,
+        found: Found,
+        spot: Tensor,  # where the points should be in the picture
+        to_middle: Tensor,  # and from there to the middles of their gates
+        inside: Tensor,
+        far: Tensor,
+        h: Tensor,
+        noise: Tensor,
+        mask: Tensor,
+        whole: Tensor,
+    ) -> tuple[tuple[Tensor, ...], Tensor, Tensor, Tensor]:
+        """What it believes after a picture, all the changes that made, which points were seen, and
+        in which answers."""
+        m = self.model
         doubt = ((h @ self.cov[:, None]) * h).sum(-1).amax(-1)  # pixels^2, from its own error
 
         # Which answer belongs to which corner: near it, and with its gate's middle the same way and
         # as far off. That second part hardly depends on where the drone thinks it is, and tells
         # the corners of one gate apart.
         gap = (found.spot[:, :, None] - spot[:, None]).norm(dim=-1)
-        to_middle = own - spot
         aim = ((found.middle - found.spot)[:, :, None] - to_middle[:, None]).norm(dim=-1)
         reach = (TRUST_PX + 3 * torch.sqrt(noise + doubt)).clamp(max=60.0)
         aim_reach = AIM_PX + AIM_SHARE * to_middle.norm(dim=-1)
@@ -311,8 +378,8 @@ class Filter:
         cost = cost.masked_fill(never, 1e9)
         best, which = cost.min(1)  # for each corner
         back = cost.argmin(2).gather(1, which)  # and that answer's own first choice
-        paired = (best < 1e8) & (back == torch.arange(corners.shape[1], device=back.device))
-        paired &= mask[:, None] & (far > 0.2)
+        paired = (best < 1e8) & (back == torch.arange(spot.shape[1], device=back.device))
+        paired = paired & mask[:, None] & (far > 0.2)
 
         answers = (found.sure > SURE).sum(-1)
         fits = (paired.sum(-1) / answers.clamp(min=1)).clamp(max=1.0)
@@ -345,34 +412,21 @@ class Filter:
         new = torch.where(fine[..., None], new, self.cov)
         place = m.position + move[:, PLACE]
         held = m.on_ground[:, None]
-        spare = (found.sure > SURE) & mask[:, None]
-        # Which gates this picture shows, and which it clearly should.
-        shown = paired.unflatten(1, (-1, 4)).sum(-1) >= 3
-        four = spot.unflatten(1, (-1, 4))
-        wide = (four[:, :, 1] - four[:, :, 0]).norm(dim=-1)
-        high = (four[:, :, 3] - four[:, :, 0]).norm(dim=-1)
-        clear = inside.unflatten(1, (-1, 4)).all(-1) & mask[:, None]
-        clear = clear & (wide > CLEAR_WIDE_PX) & (high > CLEAR_PX)
-        if self.own_map:
-            step = move[:, SIZE:].unflatten(-1, (-1, 4))
-            middles, headings = middles + step[..., :3], headings + step[..., 3]
-            taken = torch.zeros_like(found.sure).scatter_add(1, which, paired.to(found.sure))
-            spare = spare & (taken == 0)
         return (
-            torch.cat((place[:, :2], place[:, 2:].clamp(max=-1e-6)), -1),
-            torch.where(held, m.velocity, m.velocity + move[:, SPEED]),
-            _turn(m.attitude, move[:, TILT]),
-            torch.where(held, m.rate, m.rate + move[:, RATE]),
-            (self.strength + move[:, STRENGTH]).clamp(-0.4, 0.4),
-            (self.delay + move[:, DELAY]).clamp(-2.0, 2.0),
-            0.5 * (new + new.transpose(1, 2)),
-            unfit,
-            paired.sum(-1),
-            middles,
-            headings,
-            spare,
-            shown,
-            clear,
+            (
+                torch.cat((place[:, :2], place[:, 2:].clamp(max=-1e-6)), -1),
+                torch.where(held, m.velocity, m.velocity + move[:, SPEED]),
+                _turn(m.attitude, move[:, TILT]),
+                torch.where(held, m.rate, m.rate + move[:, RATE]),
+                (self.strength + move[:, STRENGTH]).clamp(-0.4, 0.4),
+                (self.delay + move[:, DELAY]).clamp(-2.0, 2.0),
+                0.5 * (new + new.transpose(1, 2)),
+                unfit,
+                paired.sum(-1),
+            ),
+            move,
+            paired,
+            which,
         )
 
     def _weigh(self, shown: Tensor, clear: Tensor):

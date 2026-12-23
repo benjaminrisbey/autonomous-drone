@@ -85,3 +85,14 @@ def test_known_circuits_can_be_drawn():
     work = of_circuits(circuits, torch.Generator().manual_seed(0))
     assert work.pipes.shape[0] == work.plastic.shape[0] == len(circuits)
     assert work.pick(torch.tensor([1, 1, 0])).joints.shape[0] == 3
+
+
+def test_a_few_rays_at_once_or_a_picture_of_them_get_equally_far():
+    random = torch.Generator().manual_seed(2)
+    work = random_pipework(20, random)
+    start = torch.randn(20, 200, 3, generator=random) - torch.tensor([0.0, 0.0, 1.0])
+    pick = torch.randint(0, work.joints.shape[1], (20, 200, 1), generator=random).expand(-1, -1, 3)
+    way = work.joints.gather(1, pick) + 0.03 * torch.randn(20, 200, 3, generator=random) - start
+    far = work.nearest(start, way)
+    assert 0.2 < (far < FAR).float().mean() < 1
+    torch.testing.assert_close(far, work.meet(start, way)[0])

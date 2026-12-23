@@ -11,9 +11,8 @@ import torch
 from torch import Tensor
 
 from .camera import Lens, View
-from .circuit import CEILING_M, load, names
+from .circuit import load, names
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, Starts
-from .course import Room
 from .fast import FastSim
 from .params import AIR65
 from .pipework import Pipework, find_joints, of_circuits, random_pipework
@@ -32,8 +31,7 @@ class JointPictures(Pictures):
 
     def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot]:
         circuits = load(names())
-        reach = torch.maximum(circuits.high, -circuits.low).amax(0)
-        self.room = Room(2 * reach[0].item(), 2 * reach[1].item(), CEILING_M)
+        self.room = circuits.room()
         sim = FastSim(assorted(AIR65, flying, seed), flying)
         race = CircuitRace(sim, circuits.to("cuda"), starts=RACING, seed=seed)
         self.standing = of_circuits(race.mine, self.random)

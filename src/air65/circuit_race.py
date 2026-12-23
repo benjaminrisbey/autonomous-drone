@@ -7,7 +7,7 @@ import torch
 from torch import Tensor
 
 from . import quat
-from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits
+from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, at_gate, nearest_on
 from .fast import FastSim
 from .race import Outcome
 from .real import Conditions, Link
@@ -26,15 +26,6 @@ CIRCUIT_LOOK = MOTION + 12 * GATES_TOLD + 3 * PIPES_TOLD + 3 * len(GUIDE_TOLD_M)
 PLACE_OFF_M, PLACE_WANDERS_M = 0.02, 0.02  # for a whole flight, and coming and going
 SPEED_WANDERS_MPS = 0.15
 WANDERS_S = 0.3  # how quickly those come and go
-
-
-def nearest_on(point: Tensor, start: Tensor, end: Tensor) -> tuple[Tensor, Tensor]:
-    """The nearest place to `point` on the straight line from `start` to `end`, and how far along
-    the line it is, from 0 to 1. All (..., 3)."""
-    line = end - start
-    share = ((point - start) * line).sum(-1) / line.square().sum(-1).clamp(min=1e-12)
-    share = share.clamp(0.0, 1.0)
-    return start + line * share[..., None], share
 
 
 def apart(a0: Tensor, a1: Tensor, b0: Tensor, b1: Tensor) -> Tensor:
@@ -74,6 +65,7 @@ class CircuitRace:
         seed: int = 0,
     ):
         self.sim, self.circuits, self.radius = sim, circuits, radius_m
+        self.room = circuits.room()
         self.patience, self.starts = patience_s, starts or Starts()
         self.random = torch.Generator(device=sim.device).manual_seed(seed)
         n, device, like = sim.n, sim.device, sim.position[:, 0]
@@ -100,16 +92,6 @@ class CircuitRace:
         """The latest LAPS_TIMED full laps in a row, s; nan before that many."""
         return self.starts_of_laps[:, 0] - self.starts_of_laps[:, -1]
 
-    def left(self, position: Tensor, gate: Tensor) -> Tensor:
-        """Metres to go along the guide to this gate, from the nearest place on its last leg."""
-        leg = _row(self.mine.legs, gate)
-        pieces = leg.shape[1] - 1
-        near, share = nearest_on(position[:, None], leg[:, :-1], leg[:, 1:])
-        distance = (near - position[:, None]).square().sum(-1)
-        piece = distance.argmin(-1, keepdim=True)
-        done = (piece + share.gather(1, piece))[:, 0] / pieces
-        return (1 - done) * _row(self.mine.leg_m, gate)
-
     def step(self, sticks: Tensor) -> Outcome:
         """Flies one radio frame and applies the rules to it."""
         before = self.sim.position.clone()
@@ -123,15 +105,7 @@ class CircuitRace:
 
     def _judge(self, before: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         sim, mine, after = self.sim, self.mine, self.sim.position
-        middle, front = _row(mine.middle, self.next_gate), _row(mine.front, self.next_gate)
-        was = ((before - middle) * front).sum(-1)
-        now = ((after - middle) * front).sum(-1)
-        crossed = (was < 0) & (now >= 0)
-        share = torch.where(crossed, was / torch.where(crossed, was - now, 1.0), 0.0)
-        there = before + (after - before) * share[:, None] - middle
-        for side in (mine.across, mine.upright):
-            half = _row(side, self.next_gate)
-            crossed = crossed & ((there * half).sum(-1).abs() <= half.square().sum(-1))
+        crossed, share = mine.through(self.next_gate, before, after)
 
         pipes = mine.pipes
         gap = apart(before[:, None], after[:, None], pipes[:, :, 0], pipes[:, :, 1])
@@ -153,7 +127,7 @@ class CircuitRace:
         self.last_pass = torch.where(passed, when, self.last_pass)
         self.gates_passed = self.gates_passed + passed
         self.next_gate = (self.next_gate + passed) % mine.gates
-        self.to_go = self.left(after, self.next_gate)
+        self.to_go = self.mine.left(after, self.next_gate)
         self.time = self.time + sim.stick_dt
         bored = (self.time - self.last_pass > self.patience) | (sim.charge < 0.1)
         return passed, crashed.clone(), bored & ~crashed
@@ -175,7 +149,7 @@ class CircuitRace:
         self.time = self.time.masked_fill(mask, 0.0)
         self.last_pass = self.last_pass.masked_fill(mask, 0.0)
         self.starts_of_laps = self.starts_of_laps.masked_fill(mask[:, None], math.nan)
-        self.to_go = torch.where(mask, self.left(position, gate), self.to_go)
+        self.to_go = torch.where(mask, self.mine.left(position, gate), self.to_go)
 
     def _place(self, chance: Tensor) -> tuple[Tensor, ...]:
         mine = self.mine
@@ -200,16 +174,13 @@ class CircuitRace:
         return position, velocity, attitude, 0.3 + 0.7 * charge, gate
 
 
-def _row(values: Tensor, index: Tensor) -> Tensor:
-    """values[i, index[i]] for each drone i."""
-    shape = (-1, 1, *values.shape[2:])
-    return values.gather(1, index.view(-1, *[1] * (values.dim() - 1)).expand(shape))[:, 0]
-
-
-def circuit_look(race: CircuitRace, position: Tensor, velocity: Tensor) -> Tensor:
+def circuit_look(
+    mine: Circuits, sim: Sim, next_gate: Tensor, position: Tensor, velocity: Tensor
+) -> Tensor:
     """(n, CIRCUIT_LOOK), each scaled to be roughly between -1 and 1, from the drone's own point of
-    view, given where it is told it is and how fast it is told it moves."""
-    sim, mine, q = race.sim, race.mine, race.sim.attitude
+    view, given where it is told it is and how fast it is told it moves. `sim` says the rest: a
+    simulator, or a filter's idea of it."""
+    q = sim.attitude
 
     def seen(vectors: Tensor) -> Tensor:  # (n, k, 3) in world axes
         turned = quat.rotate_inverse(q[:, None].expand(-1, vectors.shape[1], -1), vectors)
@@ -225,16 +196,16 @@ def circuit_look(race: CircuitRace, position: Tensor, velocity: Tensor) -> Tenso
         (sim.voltage[:, None] - 3.8) * 2.0,
     ]
     for i in range(GATES_TOLD):
-        gate = (race.next_gate + i) % mine.gates
-        middle = _row(mine.middle, gate) - position
+        gate = (next_gate + i) % mine.gates
+        middle = at_gate(mine.middle, gate) - position
         parts.append(
             seen(
                 torch.stack(
                     (
                         middle / 2.0,
-                        _row(mine.front, gate),
-                        _row(mine.across, gate),
-                        _row(mine.upright, gate),
+                        at_gate(mine.front, gate),
+                        at_gate(mine.across, gate),
+                        at_gate(mine.upright, gate),
                     ),
                     1,
                 )
@@ -244,7 +215,7 @@ def circuit_look(race: CircuitRace, position: Tensor, velocity: Tensor) -> Tenso
     off = near - position[:, None]
     closest = off.square().sum(-1).topk(PIPES_TOLD, largest=False).indices
     parts.append(seen(off.gather(1, closest[..., None].expand(-1, -1, 3))))
-    at = _row(mine.gate_at, race.next_gate) - race.left(position, race.next_gate)
+    at = at_gate(mine.gate_at, next_gate) - mine.left(position, next_gate)
     ahead = mine.on_guide(at[:, None] + torch.tensor(GUIDE_TOLD_M).to(at))
     parts.append(seen(ahead - position[:, None]) / 2.0)
     return torch.cat(parts, -1)
@@ -281,4 +252,5 @@ class CircuitLink(Link):
     def _look(self) -> Tensor:
         sim = self.race.sim
         place = sim.position + self.off + PLACE_WANDERS_M * self.wander[:, :3]
-        return circuit_look(self.race, place, sim.velocity + SPEED_WANDERS_MPS * self.wander[:, 3:])
+        speed = sim.velocity + SPEED_WANDERS_MPS * self.wander[:, 3:]
+        return circuit_look(self.race.mine, sim, self.race.next_gate, place, speed)
