@@ -38,6 +38,17 @@ FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_CORNERS = 40
 SENT = 12  # actions the filter was shown, in logs that don't say
 SHOW_EVERY = 2  # frames for each one on the page
+# Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
+GOING_ON = (
+    "phase",
+    "gate",
+    "video lost",
+    "video back",
+    "no gates seen",
+    "gates seen",
+    "gates seen again",
+    "end of recording",
+)
 
 
 def column(rows: list[dict], name: str) -> Tensor:
@@ -124,10 +135,9 @@ def against_simulator(flight: Flight) -> dict[str, float]:
 
 
 def _ended(flight: Flight) -> str:
-    whats = [e for e in flight.events if e["what"] in ("crash", "landed", "gave up")]
-    if not whats:
+    last = flight.events[-1] if flight.events else {"what": "end of recording"}
+    if last["what"] in GOING_ON:
         return "still flying"
-    last = whats[-1]
     return f"hit {last['into']}" if "into" in last else last["what"]
 
 
@@ -200,7 +210,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
     return out
 
 
-def _tracks(room: Room, gates: list) -> Tracks:
+def tracks_of(room: Room, gates: list) -> Tracks:
     far = [0.0, 0.0, FAR_BELOW_M, 0.0]
     rows = torch.tensor([g or far for g in gates] + [far] * (MAX_GATES - len(gates)))
     return Tracks(room, rows[None, :, :3], rows[None, :, 3], torch.tensor([len(gates)]))
@@ -217,7 +227,7 @@ def again(flight: Flight) -> list[dict]:
     began = {k: torch.tensor(v)[None] for k, v in start["began"].items()}
     f.reset(one, began["position"], began["velocity"], began["attitude"], began["charge"])
     sent = torch.zeros(1, start.get("sent", SENT), 4)
-    gates = None if own else _tracks(room, flight.maps[0]["gates"])
+    gates = None if own else tracks_of(room, flight.maps[0]["gates"])
     out: list[dict] = []
     picture = None
     for record in flight.records:

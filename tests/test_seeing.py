@@ -8,16 +8,19 @@ import torch
 
 from air65 import quat
 from air65.camera import Lens, View
+from air65.circuit import load
+from air65.circuit_race import CircuitRace
 from air65.course import Room, random_tracks
 from air65.detector import Found
 from air65.estimator import DELAY, STRENGTH, Filter
 from air65.eyes import READOUT_S
-from air65.params import AIR65
+from air65.joint_sight import JointSight
+from air65.params import AIR65, RACING_II_TUNE
 from air65.policy import Policy
 from air65.race import Race
 from air65.real import EXACT, REAL, LearnedPilot
 from air65.seeing import fly
-from air65.sight import SeeingPilot
+from air65.sight import SeeingPilot, Sight
 from air65.sim import Sim
 
 POLICIES = Path(__file__).parents[1] / "policies"
@@ -192,3 +195,26 @@ def test_a_fall_is_not_a_landing():
     assert not gentle(floor, torch.tensor([[2.0, 0, 0.4]]), level)
     assert not gentle(floor - torch.tensor([0, 0, 1.0]), torch.tensor([[0.0, 0, 0.4]]), level)
     assert not gentle(floor, torch.tensor([[0.0, 0, 0.4]]), torch.tensor([[0.0, 1, 0, 0]]))
+
+
+@pytest.mark.parametrize("measured_to", [None, 1.0])
+def test_starts_with_the_delay_that_was_measured(measured_to):
+    n = 200
+    race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
+    race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
+    late = replace(REAL, video_frames=(3, 6), stick_frames=(1, 3), measured_to=measured_to)
+    sight = Sight(race, 8, late)
+    sight.see()
+    true = sight.link.video_delay + 1 + sight.link.stick_delay
+    off = (sight.expected + sight.filter.delay - true).abs()
+    if measured_to is None:
+        assert off.max() > 2
+    else:
+        assert off.max() < measured_to + 0.3  # the first picture has already had a say
+
+
+def test_the_filter_knows_the_drones_settings_but_not_its_weight():
+    drone = replace(AIR65, controller=RACING_II_TUNE, quad=replace(AIR65.quad, mass_kg=0.03))
+    sight = JointSight(CircuitRace(Sim(drone, 2), load(["track1"])), 8)
+    assert sight.filter.model.controller.cfg == RACING_II_TUNE
+    assert (sight.filter.model.quad.mass_kg == AIR65.quad.mass_kg).all()

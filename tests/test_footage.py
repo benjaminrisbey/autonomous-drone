@@ -8,10 +8,10 @@ import time
 import numpy as np
 import pytest
 
-from air65 import film
+from air65 import footage
 from air65.camera import HEIGHT, WIDTH
-from air65.film import Film, by_hand, pictures
 from air65.flightlog import FILM_ENDING, FlightLog, read
+from air65.footage import Footage, by_hand, pictures
 from air65.receiver import Picture, Receiver, Source
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
@@ -31,7 +31,7 @@ def scenes(n: int) -> list[Picture]:
 
 def recorded(folder, shown: list[Picture], filmed: bool = True) -> tuple[FlightLog, str | None]:
     with FlightLog.new(folder, "test", filmed=filmed) as log:
-        video = Film(log.path.with_suffix(FILM_ENDING), log.filmed)
+        video = Footage(log.path.with_suffix(FILM_ENDING), log.filmed)
         for picture in shown:
             video.add(picture, picture.taken)
             time.sleep(0.002)
@@ -53,14 +53,14 @@ def test_what_goes_in_comes_out(tmp_path):
 
 def test_a_slow_ffmpeg_costs_pictures_and_no_time(tmp_path, monkeypatch):
     held = threading.Event()
-    monkeypatch.setattr(film, "KEPT", 5)
+    monkeypatch.setattr(footage, "KEPT", 5)
     with FlightLog.new(tmp_path, "test", filmed=True) as log:
 
         def note(number, taken):
             held.wait(10)
             log.filmed(number, taken)
 
-        video = Film(log.path.with_suffix(FILM_ENDING), note)
+        video = Footage(log.path.with_suffix(FILM_ENDING), note)
         began = time.monotonic()
         for picture in scenes(30):
             video.add(picture, picture.taken)
@@ -74,7 +74,7 @@ def test_a_slow_ffmpeg_costs_pictures_and_no_time(tmp_path, monkeypatch):
 def test_an_ffmpeg_that_dies_is_reported_and_nothing_breaks(tmp_path):
     shown = scenes(40)
     with FlightLog.new(tmp_path, "test", filmed=True) as log:
-        video = Film(log.path.with_suffix(FILM_ENDING), log.filmed)
+        video = Footage(log.path.with_suffix(FILM_ENDING), log.filmed)
         for i, picture in enumerate(shown):
             video.add(picture, picture.taken)
             time.sleep(0.005)
@@ -88,7 +88,7 @@ def test_it_never_writes_over_a_video(tmp_path):
     path = tmp_path / f"a{FILM_ENDING}"
     path.write_text("a flight")
     with pytest.raises(FileExistsError):
-        Film(path, lambda *_: None)
+        Footage(path, lambda *_: None)
     assert path.read_text() == "a flight"
 
 
@@ -121,7 +121,7 @@ def test_logs_that_start_together_have_names_of_their_own(tmp_path):
 
 def test_a_flight_by_hand_is_recorded(tmp_path):
     path = tmp_path / "video.nut"
-    raw = [*film.RAW, "-s", f"{WIDTH}x{HEIGHT}", "-r", "30", "-i", "-", "-c:v", "rawvideo"]
+    raw = [*footage.RAW, "-s", f"{WIDTH}x{HEIGHT}", "-r", "30", "-i", "-", "-c:v", "rawvideo"]
     whole = b"".join(p.seen.tobytes() for p in scenes(30))
     subprocess.run(["ffmpeg", "-loglevel", "error", *raw, str(path)], input=whole, check=True)
     with Receiver(Source(str(path), frames_hz=30, fields="", live=False)) as receiver:

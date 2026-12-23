@@ -1,15 +1,18 @@
 """The tracks that can be watched in the window of live.py, and the drones that fly on them."""
 
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
-from .circuit import about, built, together
+from .circuit import about, load, together
 from .course import Room, random_tracks
-from .crowd import ANY_PIPE_PILOT, PIPE_PILOT, Crowd, Flock, Moment, PipeCrowd
+from .crowd import Crowd, Flock, Moment, PipeCrowd
 from .evaluate import UNSEEN  # training never uses these seeds
 from .glow import gate_lines, pipe_lines
 from .history import Copy
+from .pipe_pilots import ANY_PIPE_PILOT, NEWEST, PIPE_PILOT, PipePilot
 from .random_circuits import random_built
 
 # What can be flown on, by the keys 1 to 4. Of the last two there are many.
@@ -29,7 +32,8 @@ class Place:
     moments: list[Moment]
     lines: np.ndarray  # what stands there, for Lines
     spots: np.ndarray  # (k, 3), all of which should be in the picture
-    labels: dict[tuple[float, float, float], str]  # the gates' numbers, by where they are written
+    labels: dict[tuple[float, float, float], list[int]]  # which gates, by where to write it
+    pilot: str  # its name
 
     @property
     def title(self) -> str:
@@ -46,10 +50,11 @@ class Place:
 class Grounds:
     """Every track there is. What flies on them is only made once somebody wants to see it."""
 
-    def __init__(self, drones: int, seed: int):
-        self.drones, self.seed = drones, seed
+    def __init__(self, drones: int, seed: int, newest: Path = NEWEST):
+        self.drones, self.seed, self.newest = drones, seed, newest
         self.gates: Crowd | None = None
-        self.pipes: PipeCrowd | None = None
+        self.real: tuple[PipeCrowd, str] | None = None  # and the name of the pilot
+        self.made_up: tuple[PipeCrowd, str] | None = None
 
     def go(self, choice: str, number: int, copy: Copy) -> Place:
         """Takes a while the first time. `copy` is the policy to fly among gates like."""
@@ -71,23 +76,22 @@ class Grounds:
             crowd.fly(BATCH),
             gate_lines(gates, room.gate_opening_m, room.gate_board_m),
             np.array([middle for middle, _ in gates]),
-            {(n, e, d - above): str(i) for i, ((n, e, d), _) in enumerate(gates, 1)},
+            {(n, e, d - above): [i] for i, ((n, e, d), _) in enumerate(gates)},
+            "",
         )
 
     def _pipes(self, choice: str, number: int) -> Place:
-        if not self.pipes:
-            circuits = together(
-                built(list(REAL_TRACKS)) + random_built(MADE_UP, UNSEEN + self.seed)
-            )
-            pilots = [PIPE_PILOT] * len(REAL_TRACKS) + [ANY_PIPE_PILOT] * MADE_UP
-            self.pipes = PipeCrowd(self.drones, circuits, pilots, self.seed)
-        crowd = self.pipes
-        real = choice in REAL_TRACKS
-        crowd.go_to(REAL_TRACKS.index(choice) if real else len(REAL_TRACKS) + number)
-        labels: dict[tuple[float, float, float], str] = {}
-        for i, middle in enumerate(crowd.gates(), 1):  # some are flown through twice
-            spot = tuple(round(v, 3) for v in middle)
-            labels[spot] = f"{labels[spot]}, {i}" if spot in labels else str(i)
+        if choice in REAL_TRACKS:
+            self.real = self.real or self._on_real_tracks()
+            crowd, pilot = self.real
+            crowd.go_to(REAL_TRACKS.index(choice))
+        else:
+            self.made_up = self.made_up or self._on_made_up_tracks()
+            crowd, pilot = self.made_up
+            crowd.go_to(number)
+        labels: dict[tuple[float, float, float], list[int]] = {}
+        for i, middle in enumerate(crowd.gates()):  # some are flown through twice
+            labels.setdefault(tuple(round(v, 3) for v in middle), []).append(i)
         pipes, joints = crowd.pipes(), crowd.joints()
         return Place(
             choice,
@@ -97,4 +101,18 @@ class Grounds:
             pipe_lines(pipes, joints),
             joints,
             labels,
+            pilot,
         )
+
+    def _on_real_tracks(self) -> tuple[PipeCrowd, str]:
+        try:
+            pilot = PipePilot.newest(REAL_TRACKS, self.newest)
+        except (OSError, ValueError) as error:
+            pilot = PipePilot.saved(PIPE_PILOT)
+            print(f"No newer pilot than {pilot.name}: {error}", file=sys.stderr)
+        return PipeCrowd(self.drones, load(list(REAL_TRACKS)), pilot, self.seed), pilot.name
+
+    def _on_made_up_tracks(self) -> tuple[PipeCrowd, str]:
+        pilot = PipePilot.saved(ANY_PIPE_PILOT)
+        circuits = together(random_built(MADE_UP, UNSEEN + self.seed))
+        return PipeCrowd(self.drones, circuits, pilot, self.seed), pilot.name

@@ -1,12 +1,13 @@
 """Flying by camera: pictures in, corners found, position worked out, sticks sent."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import Tensor
 
 from . import quat
+from .ahead import Ahead
 from .camera import Lens
 from .careful import Careful
 from .circuit_race import CircuitRace
@@ -16,6 +17,7 @@ from .estimator import Filter
 from .eyes import READOUT_S, Draw, Eyes
 from .landing import Lander
 from .mapping import GATES, Explorer
+from .params import AIR65, Drone
 from .policy import Policy, look, policy_input
 from .race import Race
 from .real import REAL, Conditions, Link
@@ -67,22 +69,24 @@ class Sight:
         find_gates: bool = False,  # no map: it has to make one on a slow first lap
         loop: bool = False,  # and before that, fly round the room rather than turn on the spot
         look_first: bool = False,  # work out from the first picture where it stands
+        drone: Drone = AIR65,  # what the filter takes each one to be, but for its settings
+        looks_ahead: bool = False,  # tell the policy where it will be when its action takes effect
     ):
-        self.race, sim = race, race.sim
+        self.race, sim, self.drone = race, race.sim, drone
         self.history = history
         self.link = self.link_type(race, history, conditions, seed)
         self.eyes = self.eyes_type(race, seed, draw, conditions)
         self.lens = Lens(tilt_deg=conditions.camera_deg)  # as the filter believes it is
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
         self.on_truth, self.look_first = on_truth, look_first
+        self.measured_to = conditions.measured_to
         self.placed = torch.zeros(sim.n, dtype=torch.bool, device=sim.device)
         self._set_up()
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
         self.expected = self.wait + sum(conditions.stick_frames) / 2
-        # The oldest one that may still be in force, and a few more, as the filter can be wrong.
-        kept = conditions.video_frames[1] + conditions.stick_frames[1] + 6
-        self.sent = torch.zeros(sim.n, kept, 4, device=sim.device, dtype=sim.dtype)
+        self.looks_ahead = looks_ahead
+        self._keep_sent(conditions.video_frames[1] + 1 + conditions.stick_frames[1])
         self.tick = 0
         self.age = torch.zeros(sim.n, device=sim.device)
         self.next_gate = race.next_gate.clone()
@@ -95,12 +99,23 @@ class Sight:
         self.began: tuple[Tensor, ...] | None = None
         self.found: tuple[Found, Tensor] | None = None
 
+    def typical(self) -> Drone:
+        """What the filter flies between two pictures."""
+        return replace(self.drone, controller=self.race.sim.controller.cfg)
+
+    def _keep_sent(self, latest: int) -> None:
+        """Makes room for the actions of the last `latest` frames, as many as may not have shown in
+        a picture yet, and a few more, as the filter can be wrong."""
+        like = self.race.sim.position
+        self.sent = like.new_zeros(len(like), latest + 5, 4)
+        self.ahead = Ahead(self.filter, latest) if self.looks_ahead else None
+
     # What depends on the kind of track. A subclass can change these, and map().
 
     def _set_up(self) -> None:
         sim, own = self.race.sim, GATES if self.explorer else 0
         self.filter = self.filter_type(
-            sim.n, sim.device, self.race.room, self.lens, READOUT_S, own_map=own
+            sim.n, sim.device, self.race.room, self.lens, READOUT_S, self.typical(), own_map=own
         )
         self._tell, self._through = _tell, _through
         if sim.position.is_cuda:
@@ -119,17 +134,29 @@ class Sight:
         new = ~self.placed & taken & ((found.sure > SURE).sum(-1) >= NEEDS)
         if new.any():
             place, attitude = find_place(found, marks, self.lens, f.position, f.attitude)
+            known = f.delay
             f.reset(new, place, torch.zeros_like(place), attitude, f.model.charge.clone())
+            f.delay = known
             self.placed = self.placed | new
 
     def gates_in(self, gates: Tracks) -> Tensor:
         """How many gates there are in a lap."""
         return gates.count
 
+    def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Tracks) -> Tensor:
+        """What the policy is told, by what is believed about the drones."""
+        return self._tell(_Belief(belief, next_gate), gates, self.actions[:, : self.history])
+
     def _told(self, gates: Tracks) -> Tensor:
-        """What the policy is told, by what the filter believes."""
-        belief = _Belief(self.filter, self.next_gate)
-        return self._tell(belief, gates, self.actions[:, : self.history])
+        if self.ahead is None:
+            return self._seen(self.filter, self.next_gate, gates)
+
+        def after(start: Tensor, end: Tensor, gate: Tensor) -> Tensor:
+            return (gate + self._through(start, end, gates, gate)) % self.gates_in(gates)
+
+        at, still = self.expected + self.filter.delay, self.wait + 1 - self.age
+        self.ahead.fly(self.sent, at, still, self.next_gate, after)
+        return self._seen(self.ahead, self.ahead.next_gate, gates)
 
     @torch.no_grad()
     def forget(self, mask: Tensor) -> None:
@@ -157,6 +184,10 @@ class Sight:
             sim.charge.clone(),
         )
         self.filter.reset(some, *self.began)
+        if self.measured_to is not None:
+            off = 2 * torch.rand(sim.n, generator=random, device=sim.device) - 1
+            own = self.link.video_delay + 1 + self.link.stick_delay + self.measured_to * off
+            self.filter.delay = torch.where(some, own - self.expected, self.filter.delay)
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
@@ -250,8 +281,8 @@ class SeeingPilot:
         self.laps, self.hover_s = laps, hover_s
         self.lander = lander_for(race, policy)
         self.policy = policy.to(race.sim.device, race.sim.dtype) if policy else None
-        history = policy.history if policy else 1
-        self.sight = sight_type(race, history, conditions, seed, **sight)
+        history, ahead = (policy.history, bool(policy.looks_ahead)) if policy else (1, False)
+        self.sight = sight_type(race, history, conditions, seed, looks_ahead=ahead, **sight)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""

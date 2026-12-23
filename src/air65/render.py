@@ -314,12 +314,13 @@ def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) 
     return colour * light + glow[..., None]
 
 
-def nearest(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
-    """How far each ray gets before it meets anything."""
+def nearest(scene: Scene | None, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
+    """How far each ray gets before it meets anything: only gates or pipes, without a scene."""
+    own = _gates(gates, start, way)[0] if isinstance(gates, Tracks) else gates.nearest(start, way)
+    if scene is None:
+        return own
     far = torch.minimum(_room(scene, start, way)[0], _boxes(scene, start, way)[0])
-    if isinstance(gates, Tracks):
-        return torch.minimum(far, _gates(gates, start, way)[0])
-    return torch.minimum(far, gates.nearest(start, way))
+    return torch.minimum(far, own)
 
 
 class Renderer:
@@ -391,7 +392,7 @@ class Corners:
 
 
 @torch.no_grad()
-def find_corners(scene: Scene, tracks: Tracks, view: View, lens: Lens) -> Corners:
+def find_corners(scene: Scene | None, tracks: Tracks, view: View, lens: Lens) -> Corners:
     b, g = tracks.headings.shape
     points = tracks.corners()
     spot, inside, time = view.find(points.view(b, -1, 3), lens)

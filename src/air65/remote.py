@@ -3,10 +3,11 @@
     python -m air65.remote policies/seeing.pt --simulate            practise without a drone
     python -m air65.remote --setup my-drone.toml --video-only       look at the real one's video
     python -m air65.remote --setup my-drone.toml --log logs         take off, hover and land
+    python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml   how late it obeys, and more
     python -m air65.remote --setup my-drone.toml --log logs --laps 1                  a slow lap
     python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
 
-THE LAST THREE HAVE NEVER BEEN TRIED ON A REAL DRONE. Take the propellers off for the first runs.
+THE REAL FLIGHTS HAVE NEVER BEEN TRIED ON A REAL DRONE. Take the propellers off for the first runs.
 Press Enter to stop the motors at any time.
 
 An Aircraft is anything that gives pictures and takes sticks. RealAir65 has a video receiver and a
@@ -20,7 +21,7 @@ import threading
 import time
 import tomllib
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -39,7 +40,7 @@ from .detector import SURE, Detector, Found, corners_in
 from .ground import Place, stand
 from .joint_sight import DETECTOR as JOINT_DETECTOR
 from .joint_sight import JointSight
-from .params import AIR65
+from .params import AIR65, Drone
 from .paths import DETECTOR
 from .policy import LOOK, Policy, to_sticks
 from .race import Race
@@ -47,12 +48,12 @@ from .radio import Heard, Phase, Radio, StoppedByHandError, never
 from .receiver import Picture, Receiver, Source
 from .recorder import Recorder
 from .rehearsal import HOVER_S, Plan
-from .settings import Settings
+from .settings import Settings, built
 from .sight import SeeingPilot, Sight, lander_for
 from .sim import Sim
 
 DT = 0.01  # s between sticks
-STICKS_LATE = 1.5  # frames from sending sticks until the drone obeys, as in training
+STICKS_LATE_S = 0.015  # from sending sticks until the drone obeys, as in training
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
@@ -64,6 +65,7 @@ class Aircraft(Protocol):
 
     kind: str  # for the flight log: real or stand-in
     late_s: float  # from the camera until its oldest picture is here
+    stamped_late_s: float  # and what its pictures' `taken` takes a newest one's way to be
     pictures_hz: float | None  # None if what it sees isn't pictures, but only what is in them
 
     def now(self) -> float: ...
@@ -95,6 +97,7 @@ class RealAir65:
     def __init__(self, receiver: Receiver, radio: Radio):
         self.receiver, self.radio = receiver, radio
         self.late_s = receiver.source.oldest_s
+        self.stamped_late_s = receiver.source.late_s
         self.pictures_hz = receiver.source.pictures_hz
 
     def now(self) -> float:
@@ -155,10 +158,10 @@ class Live(Sight):
 
     link_type, eyes_type = _Straight, _FromOutside
 
-    def connect(self, detector: Detector, lens: Lens, wait: int) -> None:
+    def connect(self, detector: Detector, lens: Lens, wait: int, sticks_late_s: float) -> None:
         self.detector, self.filter.lens, self.lens = detector, lens, lens
-        self.wait, self.expected = wait, wait + STICKS_LATE
-        self.sent = self.sent.new_zeros(1, math.ceil(self.expected) + 6, 4)
+        self.wait, self.expected = wait, max(0.0, wait + sticks_late_s / DT)
+        self._keep_sent(math.ceil(self.expected) + 1)
         self.waiting: deque[Picture] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
         self.too_late = 0
@@ -236,10 +239,10 @@ class LiveJointSight(Live, JointSight):
 
 
 def put_down(
-    course: Tracks | Circuits, device: str, place: Place | None = None
+    course: Tracks | Circuits, device: str, place: Place | None = None, drone: Drone = AIR65
 ) -> Race | CircuitRace:
     """The course with one drone standing on its floor, as stand() puts it."""
-    return stand(course, Sim(AIR65, 1, device=device), place)
+    return stand(course, Sim(drone, 1, device=device), place)
 
 
 class RemotePilot(SeeingPilot):
@@ -256,6 +259,7 @@ class RemotePilot(SeeingPilot):
         hover_s: float = 0.0,
         find_gates: bool = False,
         look_on: str | None = None,  # the detector's device, if not the course's
+        sticks_late_s: float = STICKS_LATE_S,  # more than the pictures are said to be
     ):
         pipes, sim = isinstance(race, CircuitRace), race.sim
         if pipes and find_gates:
@@ -267,13 +271,18 @@ class RemotePilot(SeeingPilot):
             self.policy = self.policy.to(sim.device, sim.dtype)
         self.lander = lander_for(race, self.policy)
         kind = LiveJointSight if pipes else LiveSight
-        history = self.policy.history if self.policy else 1
-        self.sight = kind(race, history, find_gates=find_gates, look_first=True)
+        own = {"find_gates": find_gates, "look_first": True}
+        own["drone"] = Drone(sim.quad, sim.controller.cfg, sim.battery)
+        history = 1
+        if self.policy:
+            history, own["looks_ahead"] = self.policy.history, bool(self.policy.looks_ahead)
+        self.sight = kind(race, history, **own)
         detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR)
         detector = detector.to(look_on or sim.device)
         if next(detector.parameters()).is_cuda:
             detector = torch.compile(detector)
-        self.sight.connect(detector, lens or Lens(), max(3, math.ceil(late_s / DT - 1e-6)))
+        wait = max(3, math.ceil(late_s / DT - 1e-6))
+        self.sight.connect(detector, lens or Lens(), wait, sticks_late_s)
 
     @property
     def everyone(self) -> Tensor:
@@ -282,8 +291,9 @@ class RemotePilot(SeeingPilot):
     @torch.no_grad()
     def warm_up(self) -> None:
         """Flies a moment in its imagination, on black pictures, so that everything is compiled."""
-        if not self.sight.age.is_cuda:
-            self.sight.filter.model.compile()
+        sight = self.sight
+        if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
+            sight.ahead.compile()
         super().warm_up()
         for frame in range(WARM_UP):
             now = frame * DT
@@ -432,7 +442,8 @@ def fly(
         guard, frame, why = Guard(limits or Limits(), began), 0, None
         if logs:
             film_hz = aircraft.pictures_hz
-            recorder = Recorder(pilot, logs, [0], source=aircraft.kind, film_hz=film_hz, **about)
+            about |= {"source": aircraft.kind, "late_s": aircraft.stamped_late_s}
+            recorder = Recorder(pilot, logs, [0], film_hz=film_hz, **about)
         while not why:
             due = began + frame * DT
             aircraft.wait_until(due)
@@ -471,14 +482,27 @@ class Setup:
     place: Place | None
     settings: Path | None  # what the drone's `diff all` printed
     gates: Tracks | None = None  # those that stand in the room
+    loop_s: float | None = None  # from sending sticks to seeing what they did, once fit.py says
+    numbers: Mapping[str, float] = field(default_factory=dict)  # and what it found of the drone
+
+    @property
+    def drone(self) -> Drone:
+        return built(self.numbers, Settings.load(self.settings) if self.settings else None)
+
+    @property
+    def sticks_late_s(self) -> float:
+        """What the loop takes beyond the video, or the usual if nobody has measured it."""
+        return STICKS_LATE_S if self.loop_s is None else self.loop_s - self.source.late_s
 
     @classmethod
     def read(cls, path: Path) -> "Setup":
         told = tomllib.loads(path.read_text(encoding="utf-8"))
         radio, place, gates = told["radio"], told.get("start"), told.get("gates")
+        video = dict(told["video"])
+        loop_s = video.pop("loop_s", None)
         room = Room(**told.get("room", {}))
         return cls(
-            Source(**told["video"]),
+            Source(**video),
             radio["port"],
             radio["baud"],
             Lens(**told.get("lens", {})),
@@ -486,6 +510,8 @@ class Setup:
             (place["north_m"], place["east_m"], place["heading_deg"]) if place else None,
             path.parent / told["settings"] if "settings" in told else None,
             placed(room, [tuple(gate[name] for name in GATE) for gate in gates]) if gates else None,
+            loop_s,
+            told.get("drone", {}),
         )
 
 
@@ -525,8 +551,10 @@ def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:
         sys.exit("Say in the setup file where the drone's settings are. See real.example.toml.")
     settings = Settings.load(setup.settings)
     wrong = preflight.complaints(settings)
-    how = setup.source.oldest_s, setup.lens.tilt_deg
-    if not wrong and (failed := preflight.rehearsed(settings, plan, course, *how, setup.place)):
+    sticks_late_s = None if setup.loop_s is None else setup.sticks_late_s
+    delays = setup.source.oldest_s, sticks_late_s
+    how = preflight.like_it(*delays, setup.lens.tilt_deg), setup.place
+    if not wrong and (failed := preflight.rehearsed(setup.drone, plan, course, *how)):
         wrong = [failed]
     if wrong:
         sys.exit("The pilot can't fly this drone yet:\n" + "\n".join(f"- {w}" for w in wrong))
@@ -555,7 +583,7 @@ def main() -> None:
     if args.policy and laps < 1:
         parser.error("a policy flies at least one lap")
     plan = Plan(args.policy, laps, args.hover)
-    about = {"policy": args.policy.name if args.policy else "none"}
+    about = {"policy": args.policy.name if args.policy else "none", "circuit": args.circuit}
     # Only pictures are worth a graphics card.
     card = "cuda" if torch.cuda.is_available() else "cpu"
     args.device = args.device or (card if args.draw else "cpu")
@@ -579,7 +607,7 @@ def main() -> None:
     if not args.video_only:
         check_fit(setup, plan, course)
     torch.set_num_threads(1)
-    race = put_down(course, args.device, setup.place)
+    race = put_down(course, args.device, setup.place, setup.drone)
     with Receiver(setup.source) as receiver:
         if args.video_only:
             finds = JOINT_DETECTOR if args.circuit else DETECTOR
@@ -588,7 +616,8 @@ def main() -> None:
         with Radio(setup.port, setup.baud) as radio:
             aircraft = RealAir65(receiver, radio)
             how = aircraft.late_s, setup.lens, plan.hover_s
-            pilot = RemotePilot(race, plan.policy, laps, *how, look_on=card)
+            late = {"sticks_late_s": setup.sticks_late_s}
+            pilot = RemotePilot(race, plan.policy, laps, *how, look_on=card, **late)
             pilot.warm_up()
             radio.open()
             print(f"Battery: {radio.heard().volts:.1f} V. {watch(receiver, pilot.sight.detector)}")

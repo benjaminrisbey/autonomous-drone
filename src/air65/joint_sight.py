@@ -10,10 +10,12 @@ from typing import override
 import torch
 from torch import Tensor
 
+from .ahead import Ahead
 from .camera import View
 from .circuit import Circuits
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
 from .detector import Found
+from .estimator import Filter
 from .eyes import READOUT_S, Eyes, between
 from .paths import SAVED
 from .pipework import Pipework, find_joints, of_circuits
@@ -32,7 +34,6 @@ WILD = 0.07  # share of errors that are five times as large
 INVENTED = 0.33  # answers in each picture that belong to nothing
 
 JOINT_OFF_M = 0.01  # how far each joint is from where the plan has it
-SLACK_M = 0.2  # it may think it flew past a gate by this much when it went through
 
 
 class JointEyes(Eyes):
@@ -77,7 +78,7 @@ class JointSight(Sight):
     def _set_up(self) -> None:
         mine, sim = self.race.mine, self.race.sim
         self.filter = self.filter_type(
-            sim.n, sim.device, None, self.lens, READOUT_S, map_m=JOINT_OFF_M
+            sim.n, sim.device, None, self.lens, READOUT_S, self.typical(), map_m=JOINT_OFF_M
         )
         self.joints = mine.joints.clone()
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
@@ -98,12 +99,11 @@ class JointSight(Sight):
         self.filter.correct_by_points(found, self.joints, taken)
 
     def _through(self, before: Tensor, after: Tensor, gates: Circuits, gate: Tensor) -> Tensor:
-        return self._cross(gates, gate, before, after, SLACK_M)[0]
+        return self._cross(gates, gate, before, after)[0]
 
     def gates_in(self, gates: Circuits) -> Tensor:
         return gates.gates
 
-    def _told(self, gates: Circuits) -> Tensor:
-        f = self.filter
-        seen = self._look(gates, f, self.next_gate, f.position, f.velocity)
+    def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Circuits) -> Tensor:
+        seen = self._look(gates, belief, next_gate, belief.position, belief.velocity)
         return policy_input(seen, self.actions[:, : self.history])

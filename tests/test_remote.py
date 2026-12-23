@@ -14,11 +14,13 @@ import numpy as np
 import pytest
 import torch
 
-from air65 import film
+from air65 import footage
 from air65.camera import HEIGHT, WIDTH
 from air65.circuit import load
+from air65.circuit_race import CIRCUIT_LOOK
 from air65.flightlog import read
 from air65.paths import SAVED
+from air65.policy import Policy
 from air65.radio import Phase, Radio, never
 from air65.receiver import Receiver, Source
 from air65.remote import RealAir65, RemotePilot, Setup, fly, put_down, watch
@@ -273,6 +275,26 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     assert flight.events[-1]["what"] == "landed"
 
 
+def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    policy.looks_ahead |= True
+    torch.save(policy.state_dict(), tmp_path / "ahead.pt")
+    race = put_down(load(["track1"]), "cpu")
+    aircraft = SimulatedAir65(race)
+    pilot = RemotePilot(race, tmp_path / "ahead.pt", 2, aircraft.late_s)
+    sight, off = pilot.sight, []
+
+    def stop() -> bool:
+        true, now, ahead = aircraft.race.sim.position, sight.filter.position, sight.ahead.position
+        off.append([(place - true).norm().item() for place in (now, ahead)])
+        return aircraft.now() > 2.5
+
+    fly(aircraft, pilot, asked_to_stop=stop)
+    believed, foreseen = np.array(off[-100:]).mean(0)
+    print(f"{believed:.3f} m behind, {foreseen:.3f} m off looking ahead")
+    assert foreseen < believed / 2
+
+
 def test_it_flies_among_pipes():
     race = put_down(load(["track1"]), "cpu")
     aircraft = SimulatedAir65(race)
@@ -295,7 +317,7 @@ def test_the_detector_reads_whole_pictures(tmp_path):
 
     fly(aircraft, pilot, tmp_path, asked_to_stop=look)
     [log] = tmp_path.glob("*.jsonl")
-    kept = list(film.pictures(read(log)))
+    kept = list(footage.pictures(read(log)))
     assert len(kept) > 30
     # What is in the video is what the pilot saw: the detector finds the same corners in it.
     seen = {round(p["taken"], 4): p["corners"] for p in read(log).pictures}
@@ -343,5 +365,5 @@ def test_the_real_thing_as_far_as_that_goes(tmp_path):
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
-    kept = list(film.pictures(flight))
+    kept = list(footage.pictures(flight))
     assert len(kept) == len(flight.films) >= 1  # without a graphics card it soon gives up

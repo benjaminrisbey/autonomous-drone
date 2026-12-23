@@ -74,7 +74,7 @@ def rehearse(
     policy = Policy.load(plan.policy, CIRCUIT_LOOK if pipes else LOOK) if plan.policy else None
     kind = JointSight if pipes else Sight
     how = plan.laps, plan.hover_s, kind
-    pilot = SeeingPilot(race, policy, conditions, seed, *how, look_first=True)
+    pilot = SeeingPilot(race, policy, conditions, seed, *how, look_first=True, drone=drone)
 
     # A policy crosses the first gate once more, and its lap time ends there.
     count = race.mine.gates if pipes else race.mine.count

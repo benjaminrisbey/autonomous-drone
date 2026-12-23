@@ -5,6 +5,7 @@ to be known too. Those, and what each number means, are from the source of Betaf
 """
 
 import re
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -149,3 +150,24 @@ class Settings:
         least = int(self.master["dshot_idle_value"]) / 10000
         speed = 100 * int(self.tuning["dyn_idle_min_rpm"]) / drone.quad.full_rotor_speed_rpm
         return max(least, speed ** (1 / drone.quad.command_exponent))
+
+
+def built(numbers: Mapping[str, float], settings: Settings | None) -> Drone:
+    """An Air65 with these settings, and with the numbers that fit.py found for this very one."""
+    quad, battery = AIR65.quad, AIR65.battery
+    for name, value in numbers.items():
+        if name in vars(quad):
+            quad = replace(quad, **{name: float(value)})
+        elif name in vars(battery):
+            battery = replace(battery, **{name: float(value)})
+        else:
+            raise ValueError(f"a drone has no {name}")
+    drone = replace(AIR65, quad=quad, battery=battery)
+    return replace(drone, controller=settings.controller()) if settings else drone
+
+
+def described(path: Path) -> Drone:
+    """The drone that a setup file for remote.py describes."""
+    told = tomllib.loads(path.read_text(encoding="utf-8"))
+    settings = Settings.load(path.parent / told["settings"]) if "settings" in told else None
+    return built(told.get("drone", {}), settings)

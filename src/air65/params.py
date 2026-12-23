@@ -186,6 +186,7 @@ RACING_II_TUNE = replace(
     kf=(47 * 0.00013754e-3, 52 * 0.00013754e-3, 47 * 0.00013754e-3),
     tpa_rate=0.60,
     tpa_breakpoint=0.21,
+    motor_idle=0.014,  # its dynamic idle, 3,000 rpm
 )
 
 TUNES = {
