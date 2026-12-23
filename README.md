@@ -651,7 +651,17 @@ Tried on drawn video of simulated flights, where the truth is known, with furnit
 | Two slow laps | 85 and 73 % | 0.5 and 1.6 px | 178 and 180, to 916 and 801 found |
 | Two fast laps | 19 and 17 % | 0.5 and 1.5 px | 19 and 8, to 114 and 121 found |
 
-So fly slowly. For a track with home-made gates, leave out `--circuit` and use `train_detector`. It also prints
+So fly slowly. Whether it helps was tried with the two slow laps, washed out, greenish and blurred so that they
+looked like nothing the detector knew. It trained for 4 minutes, and was tested on the last fifth of each:
+
+| Joints found | In that video | In drawn pictures |
+|---|---|---|
+| `joints.pt` as it is | 45.7 % | 63.6 % |
+| After 4 minutes without the video | 43.9 % | 63.0 % |
+| After 4 minutes with it | 84.5 % | 61.7 % |
+
+That is the same flight in the same room, so it says that the detector gets used to a camera, not how well it
+does in another room. For a track with home-made gates, leave out `--circuit` and use `train_detector`. It also prints
 what it found out about the lens, except for the camera's tilt, which a video alone can't tell. **It hasn't seen
 a real video yet**, and whether the detector finds enough in one to begin with is the open question.
 
