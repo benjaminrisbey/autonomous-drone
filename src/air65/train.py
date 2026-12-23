@@ -17,6 +17,7 @@ from torch import Tensor
 from .course import Room, random_tracks
 from .evaluate import evaluate
 from .fast import FastSim
+from .history import KEEP_AFTER, History, write_whole
 from .params import AIR65
 from .policy import LOOK, Policy, look
 from .race import Race
@@ -122,10 +123,12 @@ def train(
     resume: bool = False,
     by_camera: bool = False,
     entropy: float = ENTROPY,
+    keep_history: Path | None = None,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash. `resume` picks up a training that was interrupted, if there is one. `by_camera`
-    tells it only what the filter in estimator.py works out from the gates it sees."""
+    tells it only what the filter in estimator.py works out from the gates it sees. `keep_history`
+    is a file for copies of the policy along the way, for live.py to show."""
     settings = repr(
         (minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera, entropy)
     )
@@ -160,11 +163,22 @@ def train(
     ended = torch.zeros(FRAMES, drones, dtype=torch.bool, device=device)
     tally = torch.zeros(4, device=device)  # reward, gates, crashes, give-ups
 
+    history = History(drones, FRAMES)
+    if saved and keep_history and keep_history.exists():
+        history = History.load(keep_history)
+
+    def keep() -> None:
+        if keep_history:
+            history.keep(policy, updates, time.perf_counter() - start)
+            history.save(keep_history)
+
     now = env.observe()
     shown = time.perf_counter()
     start = shown - (saved["elapsed_s"] if saved else 0.0)
     since = 0
     while time.perf_counter() - start < minutes * 60:
+        if updates in KEEP_AFTER:
+            keep()
         done = (time.perf_counter() - start) / (minutes * 60)
         fade = 1.0 - max(0.0, (done - FADES_FROM) / (1.0 - FADES_FROM))
         rise = (done - CRASH_RISES[0]) / (CRASH_RISES[1] - CRASH_RISES[0])
@@ -250,19 +264,12 @@ def train(
             save_progress(out, settings, policy, adam, rate, updates, shown - start)
     save(policy, out)
     save_progress(out, settings, policy, adam, rate, updates, time.perf_counter() - start)
+    keep()
     return policy
 
 
-def _write(what: dict, out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # Written beside it first, so that a crash can't leave half a file.
-    part = out.with_suffix(out.suffix + ".part")
-    torch.save(what, part)
-    part.replace(out)
-
-
 def save(policy: Policy, out: Path) -> None:
-    _write({k: v.cpu() for k, v in policy.state_dict().items()}, out)
+    write_whole({k: v.cpu() for k, v in policy.state_dict().items()}, out)
 
 
 def save_progress(
@@ -275,7 +282,7 @@ def save_progress(
     elapsed_s: float,
 ) -> None:
     """Everything needed to go on training, beside the policy itself."""
-    _write(
+    write_whole(
         {
             "settings": settings,
             "policy": policy.state_dict(),
@@ -310,6 +317,7 @@ def main() -> None:
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
     parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
+    parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
     conditions = EXACT if args.exact else REAL
@@ -324,6 +332,7 @@ def main() -> None:
         args.resume,
         args.by_camera,
         args.entropy,
+        args.keep_history,
     )
     print(fly(args.out) if args.by_camera else evaluate(args.out, conditions=conditions))
 
