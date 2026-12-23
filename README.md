@@ -34,7 +34,8 @@ Watch it fly at <http://localhost:8765>, steered by the trained policy or by a s
 uv run python -m air65.viewer
 ```
 
-The page can change the pilot and the track. `--room 6.5 5 2.4` sets the room's length, width and height.
+The page can change the pilot and the track, and shows every lap of every drone. Click a drone in the
+list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
 
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
@@ -78,7 +79,7 @@ More about that [below](#watching-it-learn).
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `src/air65/live.py` | The Raylib window with many drones |
-| `src/air65/crowd.py`, `swarm.py` | Flying them for it, and drawing them |
+| `src/air65/crowd.py`, `swarm.py`, `panels.py` | Flying them for it, drawing them, and its panels |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
 | `policies/learning.pt` | Those copies, for one training |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
@@ -193,8 +194,8 @@ them with what the camera can work out.
 
 `live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
 falling over to racing. All drones share a track and start again after a crash. Their routes are blue
-where they are slow and yellow where they are fast, and red if they end in a crash. The keys are
-listed in the window.
+where they are slow and yellow where they are fast, and red if they end in a crash. Every button in
+the window shows its key. Click a stage in the chart to go there.
 
 These are real flights, with the delays, errors and differences above, but not by camera. In training
 the policy also tries things at random, which is left out here.
