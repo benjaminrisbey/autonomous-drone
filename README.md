@@ -34,11 +34,13 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 Watch 4,000 drones at once, at every stage of the training, in a Raylib window:
 
 ```bash
-uv run --group live python -m air65.live              # from the first try to the finished policy
-uv run --group live python -m air65.live --trained    # start with the finished one
+uv run --group live python -m air65.live                  # on RaceGOW Track 1, built from pipes
+uv run --group live python -m air65.live --track gates    # learning, from the first try on
 ```
 
-More about that [below](#watching-it-learn).
+The keys 1 to 4 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks and gates, and 3 or
+4 again gives another one. The pipe pilot has only practised on Tracks 1 and 2, so it crashes a lot on
+the made-up ones. More about that [below](#watching-it-learn).
 
 Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
 
@@ -216,7 +218,7 @@ minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tra
 ```bash
 uv run python -m air65.train --minutes 8 --out runs/mine.pt --keep-history runs/history.pt
 uv run python -m air65.history runs/history.pt        # measures each copy, for the chart
-uv run --group live python -m air65.live --history runs/history.pt
+uv run --group live python -m air65.live --track gates --history runs/history.pt
 ```
 
 ## The camera and the gate detector

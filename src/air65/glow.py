@@ -174,6 +174,15 @@ class Lines:
             rl.rl_draw_vertex_array_instanced(0, 6, self.count)
 
 
+def pipe_lines(pipes: np.ndarray, joints: np.ndarray) -> np.ndarray:
+    """Pipes (p, 2, 3) for Lines, with a bright spot at each joint (j, 3)."""
+    half = np.array([0.0, 0.0, 0.02])
+    ends = np.concatenate((pipes, np.stack((joints - half, joints + half), 1)))
+    bright = np.concatenate((np.full(len(pipes), 2.0), np.full(len(joints), 6.0)))
+    light = np.broadcast_to(bright[:, None, None], (len(ends), 2, 1))
+    return np.concatenate((ends, light), -1).astype(np.float32)
+
+
 def gate_lines(gates: list, opening_m: float, board_m: float) -> np.ndarray:
     """The outlines of gates (middle, heading), for Lines: the hole bright, the board's edge dim."""
     lines = []
