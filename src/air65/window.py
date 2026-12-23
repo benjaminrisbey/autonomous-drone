@@ -14,6 +14,7 @@ PICTURES_A_SECOND = 60  # more would only take the graphics card from the drones
 BEHIND_S = 0.26  # how far the camera flies behind a drone
 NUMBERS_EVERY_S = 0.25  # quicker than this, nobody could read them
 HINT_S = 3.0  # how long the keys are shown after the mouse has moved
+FAR_M = 10.0  # from the middle of the room, where there is nothing left to look at
 
 
 def use_the_graphics_card() -> None:
@@ -52,26 +53,45 @@ class Eye:
     turn: float = 0.6  # rad
     lift: float = 0.36
     away: float = 6.0  # m
-    middle: tuple[float, float] = (0.0, 0.0)  # m north and east, what it turns round
+    north: float = 0.0  # m, what it turns round
+    east: float = 0.0
+    height: float = 1.0
     drifts: bool = True  # turns slowly until somebody drags
 
     def look_at(self, places: np.ndarray) -> None:
         """Goes as near as it can with all these places (k, 3) in the picture."""
-        places = places[:, :2]
         lowest, highest = places.min(0), places.max(0)
-        self.middle = tuple((lowest + highest) / 2)
-        self.away = float(np.clip(1.05 * np.linalg.norm(highest - lowest), 3.0, 12.0))
+        self.north, self.east, down = map(float, (lowest + highest) / 2)
+        self.height = min(max(-down, 0.4), 1.5)
+        across = np.linalg.norm((highest - lowest)[:2])
+        self.away = float(np.clip(1.05 * across, 3.0, 12.0))
 
     def next(self) -> None:
         self.way = self.ways[(self.ways.index(self.way) + 1) % len(self.ways)]
 
+    def move(self, right: float, ahead: float, up: float = 0.0) -> None:
+        """Moves what it looks at by so many metres, as seen from where it is."""
+        if not (right or ahead or up):
+            return
+        self.drifts = False
+        north, east = -math.cos(self.turn), -math.sin(self.turn)
+        if self.way == "above":
+            north, east = 0.0, -1.0
+        self.north = min(max(self.north + ahead * north - right * east, -FAR_M), FAR_M)
+        self.east = min(max(self.east + ahead * east + right * north, -FAR_M), FAR_M)
+        self.height = min(max(self.height + up, 0.0), FAR_M / 2)
+
     def handle_mouse(self, on_panel: bool) -> None:
+        """The left button turns it, the right one moves it, and the wheel goes nearer."""
         if rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_LEFT) and not on_panel:
             moved = rl.get_mouse_delta()
             if moved.x or moved.y:
                 self.drifts = False
             self.turn += 0.005 * moved.x
             self.lift = min(max(self.lift + 0.005 * moved.y, 0.05), 1.5)
+        if rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_RIGHT) and not on_panel:
+            moved, metres = rl.get_mouse_delta(), self.away / rl.get_screen_height()
+            self.move(-metres * moved.x, metres * moved.y)
         self.away = min(max(self.away * 0.9 ** rl.get_mouse_wheel_move(), 1.5), 30.0)
 
     def camera(self, now: np.ndarray, was: np.ndarray, dt: float, old):
@@ -81,18 +101,16 @@ class Eye:
         if self.way == "around":
             self.turn += 0.06 * dt * self.drifts
             flat = self.away * math.cos(self.lift)
-            north, east = self.middle
-            middle = rl.Vector3(north, 1.0, east)
+            middle = rl.Vector3(self.north, self.height, self.east)
             place = rl.Vector3(
-                north + flat * math.cos(self.turn),
-                1.0 + self.away * math.sin(self.lift),
-                east + flat * math.sin(self.turn),
+                self.north + flat * math.cos(self.turn),
+                self.height + self.away * math.sin(self.lift),
+                self.east + flat * math.sin(self.turn),
             )
         elif self.way == "above":
-            north, east = self.middle
             # A little to one side: straight down would leave "up" undefined.
-            place = rl.Vector3(north, 1.0 + 1.25 * self.away, east + 0.01)
-            middle = rl.Vector3(north, 0, east)
+            place = rl.Vector3(self.north, self.height + 1.25 * self.away, self.east + 0.01)
+            middle = rl.Vector3(self.north, 0, self.east)
             up = rl.Vector3(0, 0, -1)
         else:
             # It flies the drone's own route a moment later, so it goes through the gates as well.
@@ -140,10 +158,16 @@ class Scene:
     def _on_screen(self, x: float, y: float, z: float) -> tuple[float, float] | None:
         """Where a place in the room is in the window, or None if it is behind the camera or under a
         panel."""
-        right, up, _, depth = self.view @ (x, y, z, 1.0)
-        if depth < 0.05:
-            return None
+        across, down = self._all_on_screen(np.array([[x, z, -y]]))[0].tolist()
+        return None if math.isnan(across) else (across, down)
+
+    def _all_on_screen(self, places: np.ndarray) -> np.ndarray:
+        """The same for many places (k, 3) in the simulator's axes: (k, 2), nan for None."""
+        ones = np.ones(len(places))
+        spots = np.column_stack((places[:, 0], -places[:, 2], places[:, 1], ones)) @ self.view.T
+        depth = np.where(spots[:, 3] < 0.05, math.nan, spots[:, 3])
         ui, (left, top, wide, high) = self.panels, self._stage_area()
-        at = (1 + right / depth) / 2 * ui.width, (1 - up / depth) / 2 * ui.height
-        inside = left < at[0] < left + wide and top < at[1] < top + high
-        return at if inside else None
+        x = (1 + spots[:, 0] / depth) / 2 * ui.width
+        y = (1 - spots[:, 1] / depth) / 2 * ui.height
+        inside = (left < x) & (x < left + wide) & (top < y) & (y < top + high)
+        return np.where(inside[:, None], np.column_stack((x, y)), math.nan)
