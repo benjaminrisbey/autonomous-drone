@@ -10,7 +10,7 @@ import torch
 
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Tracks
-from .detector import Detector, corners_in
+from .detector import Detector, Found, corners_in
 from .race import Race
 from .render import Renderer, random_scenes
 from .train_detector import SURE
@@ -55,9 +55,15 @@ class Feed:
             self.random.manual_seed(int(race.time[0].item() * 100) % 4 + 1)
             video = analog(light, self.random, badness=0.1)
             found = corners_in(self.detector(video))
-            good = found.sure[0] > SURE
-            corners = torch.cat((found.spot[0][good], found.middle[0][good]), -1)
-            rgba = torch.ones(HEIGHT, WIDTH, 4, device="cuda")
-            rgba[..., :3] = video[0].permute(1, 2, 0)
-            data = (rgba * 255).round().byte().cpu().numpy().tobytes()
-            return data, json.dumps([[round(v, 1) for v in row] for row in corners.tolist()])
+            return packed(video[0], Found(found.spot[0], found.middle[0], found.sure[0]))
+
+
+@torch.no_grad()
+def packed(video: torch.Tensor, found: Found) -> tuple[bytes, str]:
+    """One picture (3, HEIGHT, WIDTH) and what was found in it, as the page wants them."""
+    good = found.sure > SURE
+    corners = torch.cat((found.spot[good], found.middle[good]), -1)
+    rgba = torch.ones(HEIGHT, WIDTH, 4, device="cuda")
+    rgba[..., :3] = video.permute(1, 2, 0)
+    data = (rgba * 255).round().byte().cpu().numpy().tobytes()
+    return data, json.dumps([[round(v, 1) for v in row] for row in corners.tolist()])

@@ -16,8 +16,8 @@ anything runs on the real drone.
 | 5 | Delays, and a different drone every time | done |
 | 6 | Simulated camera and the gate detector | done |
 | 7 | Position from the detected gates | done |
-| 8 | Ten laps from pictures, told where the gates are | next |
-| 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | |
+| 8 | Ten laps from pictures, told where the gates are | done |
+| 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | next |
 
 ## Set up
 
@@ -61,6 +61,8 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `policies/detector.pt` | The trained detector |
 | `src/air65/estimator.py` | The filter that works out position, speed and tilt |
 | `src/air65/seeing.py` | Flying by camera, and testing it |
+| `src/air65/landing.py` | Braking after the last gate, and landing |
+| `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
@@ -246,6 +248,36 @@ uv run python -m air65.seeing policies/seeing.pt --draw
 
 Gates have to stand out from the walls. In rooms where they may have any colour, the detector hardly
 ever finds 3.6 % of them, against 1.5 % of orange ones.
+
+## The whole flight
+
+After its last lap the drone brakes along the track's line, stops before the next gate, sinks at
+0.35 m/s until it must be standing on the floor, and stops its motors. `landing.py` does that with a
+simple controller, not the policy, on what the filter works out. It counts as landed if it touches
+the floor at under 1.2 m/s down and 0.6 m/s sideways, less than 25° from level.
+
+Take-off, ten laps and landing, by camera with the stand-in detector, 1,000 drones in each set:
+
+| Set | Ten clean laps | And landed |
+| --- | ---: | ---: |
+| 0 | 944 | 942 |
+| 1 | 959 | 958 |
+| 2 | 943 | 943 |
+
+@DRAWN@
+
+```bash
+uv run python -m air65.seeing policies/seeing.pt            # 1,000 drones, stand-in detector
+uv run python -m air65.seeing policies/seeing.pt --draw     # 64 drones, every picture drawn
+uv run python -m air65.realtime policies/seeing.pt          # is the computer quick enough?
+```
+
+It is, on an RTX 4090. For one drone, a picture takes 4.3 ms from the receiver to new sticks, and 99
+in 100 take under 12.1 ms. There are 16.7 ms between pictures. Between pictures, new sticks take
+1.4 ms of the 10 ms there are. Capturing real video and sending to a real radio come on top.
+
+In the viewer, the lead drone flies on the corners the detector finds in the video that is shown.
+The others use the stand-in.
 
 ## How close it is
 

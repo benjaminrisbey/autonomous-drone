@@ -119,3 +119,46 @@ def test_the_seeing_policy_flies_by_camera():
     result = fly(POLICIES / "seeing.pt", n=500, laps=5)
     print(f"\n{result}")
     assert result.finished >= 0.9 * result.drones
+    assert result.landed >= 0.98 * result.finished
+
+
+def test_it_brakes_before_the_next_gate_and_lands_softly():
+    """With a filter that is right about everything, from racing speed just past a gate."""
+    from air65.landing import STOPS, Lander, gentle
+    from air65.policy import to_sticks
+
+    n = 40
+    tracks = random_tracks(Room(), n, 3, oval_share=0.0)
+    position, first, _ = tracks.line(torch.full((n,), 0.03))
+    along = first / first.norm(dim=-1, keepdim=True)
+    half = torch.atan2(along[:, 1], along[:, 0]) / 2
+    zero = torch.zeros(n)
+    f = Filter(n, "cpu", Room(), Lens(), READOUT_S)
+    everyone = torch.ones(n, dtype=torch.bool)
+    attitude = torch.stack((half.cos(), zero, zero, half.sin()), -1)
+    f.reset(everyone, position, 4.5 * along, attitude, torch.ones(n))
+    race = Race(f.model, tracks)
+    race.begin(everyone, torch.arange(n), torch.full((n,), 0.03))
+    lander = Lander(n, position)
+    lander.begin(everyone, f, tracks, torch.zeros(n, dtype=torch.long))
+    assert (lander.stop <= STOPS[-1] + 0.02).all()  # none flies on to another gate
+    soft, over = torch.zeros(n, dtype=torch.bool), torch.zeros(n, dtype=torch.bool)
+    for _ in range(800):
+        sticks = to_sticks(lander.action(f, tracks, 0.0))
+        before = [x.clone() for x in (f.position, f.velocity, f.attitude)]
+        down = race.step(sticks).crashed & ~over
+        soft |= down & gentle(*before)
+        over |= down
+    assert soft.all()
+
+
+def test_a_fall_is_not_a_landing():
+    from air65.landing import gentle
+
+    level = torch.tensor([[1.0, 0, 0, 0]])
+    floor = torch.zeros(1, 3)
+    assert gentle(floor, torch.tensor([[0.0, 0, 0.4]]), level)
+    assert not gentle(floor, torch.tensor([[0.0, 0, 3.0]]), level)
+    assert not gentle(floor, torch.tensor([[2.0, 0, 0.4]]), level)
+    assert not gentle(floor - torch.tensor([0, 0, 1.0]), torch.tensor([[0.0, 0, 0.4]]), level)
+    assert not gentle(floor, torch.tensor([[0.0, 0, 0.4]]), torch.tensor([[0.0, 1, 0, 0]]))

@@ -331,6 +331,14 @@ class Renderer:
             torch.arange(HEIGHT, device=device), torch.arange(WIDTH, device=device), indexing="ij"
         )
         corner = torch.stack((x, y), -1).view(1, -1, 2).float()
+        if b == 1:  # small enough to send all the rays at once, which is quicker
+            shift = torch.rand(1, self.samples, HEIGHT * WIDTH, 3, generator=random, device=device)
+            pixels = (corner[:, None] + shift[..., :2]).flatten(1, 2)
+            turn = torch.arange(self.samples, device=device)[:, None]
+            moment = ((turn + shift[..., 2]) / self.samples - 0.5).flatten(1) * exposure_s[:, None]
+            start, way = view.looking(lens.rays(pixels), view.line_time(pixels[..., 1]) + moment)
+            light = self._colours(scene, tracks, start, way).clamp(max=4.0)
+            return light.view(self.samples, HEIGHT, WIDTH, 3).mean(0).permute(2, 0, 1)[None]
         total = torch.zeros(b, HEIGHT * WIDTH, 3, device=device)
         for i in range(self.samples):
             shift = torch.rand(b, HEIGHT * WIDTH, 3, generator=random, device=device)

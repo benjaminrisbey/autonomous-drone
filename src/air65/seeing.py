@@ -57,7 +57,7 @@ def _between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
 class Eyes:
     """Takes 60 pictures a second from each drone and says what was found in them, late."""
 
-    def __init__(self, race: Race, seed: int, draw: bool):
+    def __init__(self, race: Race, seed: int, draw: bool | str):
         self.race, sim = race, race.sim
         n, device = sim.n, sim.device
         self.random = torch.Generator(device=device).manual_seed(seed + 1)
@@ -77,6 +77,8 @@ class Eyes:
         self.hard = torch.rand(n, race.mine.middles.shape[1], generator=self.random, device=device)
         self._stand_in = torch.compile(self._stand_in) if sim.position.is_cuda else self._stand_in
         self.draw = draw
+        # The first drone's last drawn picture and what was found in it.
+        self.latest: tuple[Tensor, Found] | None = None
         if draw:
             paint = (
                 self.scene.gate_colours.clone()
@@ -85,7 +87,11 @@ class Eyes:
             stripe = torch.zeros_like(self.scene.gate_stripe)
             self.scene = replace(self.scene, gate_colours=paint, gate_stripe=stripe)
             self.detector = Detector.load(DETECTOR).to(device)
-            self.renderer = Renderer(compile=False)
+            if n == 1 or draw == "first":
+                self.detector = torch.compile(self.detector)
+            self.renderer = Renderer(
+                compile=n == 1 or draw == "first"
+            )  # the number of pictures varies otherwise
 
     def then(self, delay: Tensor, fresh: Tensor) -> tuple[Tensor, ...]:
         """Position, attitude, velocity and rate `delay` frames ago, also keeping today's."""
@@ -102,14 +108,21 @@ class Eyes:
     def picture(self, state: tuple[Tensor, ...], mask: Tensor) -> Found:
         """What is found in a picture taken from this state, for the drones in `mask`."""
         view = View(*state, self.readout)
-        if self.draw:
+        if self.draw is True:
             return self._drawn(view, mask)
         n, g = self.hard.shape
         like = {"generator": self.random, "device": self.hard.device}
         chance = torch.rand(n, g + 3, 8, **like)
         normal = torch.randn(n, g + 1, 4, 4, **like)
         mine = self.race.mine
-        return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
+        found = self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
+        if self.draw == "first" and mask[0]:
+            only = torch.zeros_like(mask)
+            only[0] = True
+            drawn = self._drawn(view, only, found.sure.shape[1])
+            for name in ("spot", "middle", "sure"):
+                getattr(found, name)[0] = getattr(drawn, name)[0]
+        return found
 
     def _stand_in(
         self, view: View, middles, headings, count, chance: Tensor, normal: Tensor
@@ -134,8 +147,8 @@ class Eyes:
             torch.cat((found.flatten(1).float(), (chance[:, g + 2, :2] < INVENTED / 2).float()), 1),
         )
 
-    def _drawn(self, view: View, mask: Tensor) -> Found:
-        n, device, most = len(mask), mask.device, 32
+    def _drawn(self, view: View, mask: Tensor, most: int = 32) -> Found:
+        n, device = len(mask), mask.device
         spot, middle = (torch.zeros(n, most, 2, device=device) for _ in range(2))
         sure = torch.zeros(n, most, device=device)
         exposure = torch.full((n,), 0.004, device=device)
@@ -153,7 +166,9 @@ class Eyes:
                 exposure[some],
                 self.random,
             )
-            found = corners_in(self.detector(analog(light, self.random, badness=0.15)), most)
+            video = analog(light, self.random, badness=0.15)
+            found = corners_in(self.detector(video), most)
+            self.latest = video[0], Found(found.spot[0], found.middle[0], found.sure[0])
             spot[some], middle[some], sure[some] = found.spot, found.middle, found.sure
         return Found(spot, middle, sure)
 
@@ -164,6 +179,21 @@ class _Belief:
 
     sim: object
     next_gate: Tensor
+
+
+def _tell(belief: _Belief, gates: Tracks, actions: Tensor) -> Tensor:
+    return policy_input(look(belief, gates), actions)
+
+
+def _through(before: Tensor, after: Tensor, gates: Tracks, next_gate: Tensor) -> Tensor:
+    """Whether a move from `before` to `after` goes through the next gate."""
+    i = next_gate[:, None, None]
+    middle = gates.middles.gather(1, i.expand(-1, 1, 3))[:, 0]
+    ahead = gates.ahead.gather(1, i.expand(-1, 1, 2))[:, 0]
+    was = ((before - middle)[:, :2] * ahead).sum(-1)
+    off = after - middle
+    now = (off[:, :2] * ahead).sum(-1)
+    return (was < 0) & (now >= 0) & (off.norm(dim=-1) < 0.6)
 
 
 class Sight:
@@ -177,7 +207,7 @@ class Sight:
         history: int,
         conditions: Conditions = REAL,
         seed: int = 0,
-        draw: bool = False,
+        draw: bool | str = False,  # every picture, or with "first" only the first drone's
         on_truth: bool = False,  # let the policy fly on the truth and the filter only watch
     ):
         self.race, sim = race, race.sim
@@ -195,6 +225,9 @@ class Sight:
         self.next_gate = race.next_gate.clone()
         self.passed = torch.zeros_like(self.next_gate)  # gates it believes it has flown through
         self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
+        self._tell, self._through = _tell, _through
+        if sim.position.is_cuda:
+            self._tell, self._through = torch.compile(_tell), torch.compile(_through)
         self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
 
     @torch.no_grad()
@@ -272,19 +305,11 @@ class Sight:
         )
         if self.on_truth:
             return self.link.see()
-        return policy_input(
-            look(_Belief(f, self.next_gate), gates), self.actions[:, : self.history]
-        )
+        return self._tell(_Belief(f, self.next_gate), gates, self.actions[:, : self.history])
 
     def _count(self, before: Tensor, gates: Tracks) -> None:
         """Moves on to the next gate when it believes it has flown through this one."""
-        i = self.next_gate[:, None, None]
-        middle = gates.middles.gather(1, i.expand(-1, 1, 3))[:, 0]
-        ahead = gates.ahead.gather(1, i.expand(-1, 1, 2))[:, 0]
-        was = ((before - middle)[:, :2] * ahead).sum(-1)
-        off = self.filter.position - middle
-        now = (off[:, :2] * ahead).sum(-1)
-        through = (was < 0) & (now >= 0) & (off.norm(dim=-1) < 0.6)
+        through = self._through(before, self.filter.position, gates, self.next_gate)
         self.next_gate = (self.next_gate + through) % gates.count
         self.passed = self.passed + through
 

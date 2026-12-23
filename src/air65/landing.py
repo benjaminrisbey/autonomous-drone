@@ -43,6 +43,9 @@ class Lander:
             torch.zeros(n).to(like) for _ in range(5)
         )
 
+        if like.is_cuda:
+            self.action = torch.compile(self.action)
+
     def forget(self, mask: Tensor) -> None:
         self.down, self.off = self.down & ~mask, self.off & ~mask
 

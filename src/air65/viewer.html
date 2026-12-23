@@ -111,7 +111,7 @@ function layOut(setup) {
   $("realBox").style.display = RECORDING || who === "seeing" ? "none" : "";
   for (const e of document.querySelectorAll("[data-off]")) e.hidden = who !== "seeing";
   $("who").textContent = who === "seeing"
-    ? "Flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates. To keep up live, these drones use a stand-in that finds, misses and misplaces corners as often as the real detector. The detector itself is at work in the video window."
+    ? "Flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates. The lead drone flies on the corners that the detector finds in the video you see. To keep up live, the others use a stand-in that finds, misses and misplaces corners about as often. They land after ten laps."
     : who === "script"
     ? "Steered by a simple script that knows its exact position. Nothing here is learned." + (real ? " Each drone is slightly different." : "")
     : (who === "real" ? "Steered by a network trained with real-life delays." : "Steered by the first network, trained without delays.")
@@ -221,7 +221,7 @@ function show(picture) {
   $("height").textContent = lead.height.toFixed(2) + " m";
   $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
   if (lead.off !== undefined) $("off").textContent = lead.off.toFixed(0) + " cm";
-  $("time").textContent = Math.floor(picture.t) + " s" + (lead.crashed ? ", crashed" : "");
+  $("time").textContent = Math.floor(picture.t) + " s" + (lead.landed ? ", landed" : lead.crashed ? ", crashed" : "");
   document.querySelectorAll("#motors i").forEach((bar, i) => { bar.style.height = lead.motors[i] * 100 + "%"; });
   const at = drones[0].position;
   const last = trailPoints.at(-1);

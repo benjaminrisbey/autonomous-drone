@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 import torch
 
 from .course import Room, Tracks, random_tracks
+from .landing import gentle
 from .params import AIR65
 from .pilot import ScriptedPilot
 from .policy import Policy
@@ -33,6 +34,7 @@ POLICIES = {"seeing": SAVED / "seeing.pt", "real": SAVED / "real.pt", "first": S
 DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
+LAPS = 10  # by camera, before it lands
 
 
 def can_fly(who: str) -> bool:
@@ -63,6 +65,7 @@ class Flight:
         else:
             self.know()
         self.down_since = torch.zeros(n, device=self.sim.device)
+        self.landed = torch.zeros(n, dtype=torch.bool, device=self.sim.device)
         self.restart(torch.ones(n, dtype=torch.bool, device=self.sim.device))
 
     def see(self) -> None:
@@ -75,7 +78,13 @@ class Flight:
             t = self.tracks
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
             race = Race(FastSim(assorted(AIR65, self.drones, seed=1), self.drones), tracks)
-            self.by_camera = race, SeeingPilot(race, Policy.load(POLICIES["seeing"]))
+            self.by_camera = (
+                race,
+                SeeingPilot(race, Policy.load(POLICIES["seeing"]), laps=LAPS, draw="first"),
+            )
+            # Built the first time it is used; better now than when the first drone comes down.
+            pilot = self.by_camera[1]
+            pilot.lander.action(pilot.sight.filter, pilot.sight.map(), 0.05)
         self.race, self.pilot = self.by_camera
         self.sim = self.race.sim
 
@@ -103,7 +112,12 @@ class Flight:
         if self.who == "script":
             self.pilot.speed = self.speed
         for _ in range(SHOW_EVERY):
-            done = self.race.step(self.pilot.sticks()).done
+            sticks, s = self.pilot.sticks(), self.sim
+            before = s.position.clone(), s.velocity.clone(), s.attitude.clone(), s.crashed.clone()
+            done = self.race.step(sticks).done
+            if self.who == "seeing":
+                new = s.crashed & ~before[3] & self.pilot.lander.down
+                self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
             self.frame += 1
         # Start again two seconds after a crash, or with a fresh battery when it runs low.
         self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
@@ -142,6 +156,7 @@ class Flight:
             race.gates_passed[:1],
             race.lap_time[:1],  # nan before the first lap
             s.crashed[:1],
+            self.landed[:1],
             s.commands[0],
         ]
         if self.who == "seeing":
@@ -150,7 +165,7 @@ class Flight:
         # All at once: every trip to the GPU takes a while.
         numbers = torch.cat([p.float() for p in parts]).tolist()
         poses = [[round(v, 4) for v in numbers[7 * i : 7 * i + 7]] for i in range(s.n)]
-        speed, volts, charge, laps, gates, lap, crashed, *rest = numbers[7 * s.n :]
+        speed, volts, charge, laps, gates, lap, crashed, landed, *rest = numbers[7 * s.n :]
         lead = {
             "speed": speed,
             "height": -poses[0][2],
@@ -160,7 +175,8 @@ class Flight:
             "laps": int(laps),
             "gates": int(gates),
             "lap": None if math.isnan(lap) else round(lap, 2),
-            "crashed": bool(crashed),
+            "crashed": bool(crashed) and not landed,
+            "landed": bool(landed),
         }
         if self.who == "seeing":
             lead["off"] = round(100 * rest[4], 1)  # cm
@@ -185,7 +201,7 @@ def record(path: Path, flight: Flight, seconds: float) -> None:
 def serve(flight: Flight, port: int) -> None:
     feed = None
     if DETECTOR.exists() and torch.cuda.is_available():
-        from .feed import Feed
+        from .feed import Feed, packed
 
         feed = Feed(DETECTOR)
     print("Getting ready, which can take a minute...", flush=True)
@@ -232,7 +248,11 @@ def serve(flight: Flight, port: int) -> None:
                     json.dumps(flight.setup() | {"video": feed is not None}).encode(),
                 )
             elif path == "/camera" and feed:
-                picture, corners = feed.picture(flight.race, flight.track)
+                eyes = flight.pilot.sight.eyes if flight.who == "seeing" else None
+                if eyes and eyes.latest:  # the very picture it is flying on
+                    picture, corners = packed(*eyes.latest)
+                else:
+                    picture, corners = feed.picture(flight.race, flight.track)
                 self.reply("application/octet-stream", picture, corners=corners)
             elif path == "/live":
                 self.live()
