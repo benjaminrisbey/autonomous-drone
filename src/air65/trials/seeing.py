@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from air65.navigation.eyes import UNSEEABLE, Draw, Eyes
+from air65.navigation.eyes import UNSEEABLE, Draw
 from air65.navigation.landing import gentle
 from air65.navigation.mapping import LOOP_PATIENCE_S, SLOW_LAP_PATIENCE_S
 from air65.navigation.sight import SeeingPilot, Sight
@@ -27,8 +27,6 @@ from air65.tracks.course import Room
 from air65.tracks.race import PATIENCE_S, Outcome, Race
 
 from .evaluate import LONGEST_S, UNSEEN, unseen_race
-
-__all__ = ["Eyes", "Flown", "SeeingPilot", "Sight", "fly"]
 
 LAND_WITHIN_S = 10.0  # of the last lap, or it doesn't count
 CHECK_EVERY = 7  # frames, between looks at how wrong the filter is
