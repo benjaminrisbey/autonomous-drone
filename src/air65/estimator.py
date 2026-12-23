@@ -36,6 +36,7 @@ HELD = ("position", "velocity", "attitude", "rate", "rotor", "on_ground")
 RATE_LAG_S = 0.03  # roughly how long the flight controller takes to reach a new rate
 # How far the model may be out after each radio frame.
 DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25, STRENGTH: 0.002, DELAY: 0.01}
+MOST_LATE = 4.0  # radio frames that the delay may be from the expected one, either way
 START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1, STRENGTH: 0.12, DELAY: 0.9}
 
 # The first moments off the floor are the hardest to foresee.
@@ -474,7 +475,7 @@ class Filter:
             attitude=_turn(m.attitude, move[:, TILT]),
             rate=torch.where(held, m.rate, m.rate + move[:, RATE]),
             strength=(self.strength + move[:, STRENGTH]).clamp(-0.4, 0.4),
-            delay=(self.delay + move[:, DELAY]).clamp(-2.0, 2.0),
+            delay=(self.delay + move[:, DELAY]).clamp(-MOST_LATE, MOST_LATE),
             cov=0.5 * (new + new.transpose(1, 2)),
             unfit=unfit,
             used=paired.sum(-1),

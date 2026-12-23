@@ -30,6 +30,9 @@ class Conditions:
     gate_off_m: float = 0.03  # typical error in each measured gate position, each way
     gate_turned_deg: float = 3.0
     camera_deg: float = Lens.tilt_deg  # how far up the camera looks
+    # How far out a drone's own delay may have been measured, from the sticks to the video, in
+    # frames either way. None: nobody measured it, and the filter takes it to be the middling one.
+    measured_to: float | None = None
 
 
 REAL = Conditions()

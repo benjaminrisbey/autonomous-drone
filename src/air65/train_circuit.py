@@ -280,6 +280,11 @@ def add_drone_options(parser: argparse.ArgumentParser) -> None:
             metavar=("LEAST", "MOST"),
             help="how late they may be, in frames of 10 ms",
         )
+    parser.add_argument(
+        "--measured-to",
+        type=float,
+        help="how far out the measured delay of each drone may be, in frames; else it is unknown",
+    )
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
     parser.add_argument(
         "--camera-deg", type=float, default=REAL.camera_deg, help="how far up its camera looks"
@@ -294,6 +299,7 @@ def conditions_from(args: argparse.Namespace) -> Conditions:
         video_frames=tuple(args.video),
         stick_frames=tuple(args.sticks),
         camera_deg=args.camera_deg,
+        measured_to=args.measured_to,
     )
 
 

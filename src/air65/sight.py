@@ -75,6 +75,7 @@ class Sight:
         self.lens = Lens(tilt_deg=conditions.camera_deg)  # as the filter believes it is
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
         self.on_truth, self.look_first = on_truth, look_first
+        self.measured_to = conditions.measured_to
         self.placed = torch.zeros(sim.n, dtype=torch.bool, device=sim.device)
         self._set_up()
         # Every picture has arrived after this many frames, even the latest ones.
@@ -119,7 +120,9 @@ class Sight:
         new = ~self.placed & taken & ((found.sure > SURE).sum(-1) >= NEEDS)
         if new.any():
             place, attitude = find_place(found, marks, self.lens, f.position, f.attitude)
+            known = f.delay
             f.reset(new, place, torch.zeros_like(place), attitude, f.model.charge.clone())
+            f.delay = known
             self.placed = self.placed | new
 
     def gates_in(self, gates: Tracks) -> Tensor:
@@ -157,6 +160,10 @@ class Sight:
             sim.charge.clone(),
         )
         self.filter.reset(some, *self.began)
+        if self.measured_to is not None:
+            off = 2 * torch.rand(sim.n, generator=random, device=sim.device) - 1
+            own = self.link.video_delay + 1 + self.link.stick_delay + self.measured_to * off
+            self.filter.delay = torch.where(some, own - self.expected, self.filter.delay)
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
