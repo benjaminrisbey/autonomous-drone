@@ -27,8 +27,12 @@ RACING = Starts(standing=0.05, fastest_mps=8.0)
 
 
 class JointPictures(Pictures):
-    """Half are seen from drones racing round known circuits, and the rest from anywhere round
-    random pipes."""
+    """The first half are seen from drones racing round known circuits, and the rest from anywhere
+    round random pipes."""
+
+    @property
+    def racing(self) -> int:
+        return self.b // 2
 
     def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot]:
         circuits = load(names())
@@ -40,7 +44,7 @@ class JointPictures(Pictures):
 
     def _gates(self, pick: Tensor) -> Pipework:
         known, other = self.standing.pick(pick), random_pipework(self.b, self.random)
-        racing = torch.arange(self.b, device="cuda") < self.b // 2
+        racing = torch.arange(self.b, device="cuda") < self.racing
 
         def either(name: str) -> Tensor:
             a, b = getattr(known, name), getattr(other, name)

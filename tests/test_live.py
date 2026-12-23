@@ -19,6 +19,7 @@ from air65.crowd import (
 from air65.history import Copy, History
 from air65.policy import Policy
 from air65.random_circuits import random_built
+from air65.tally import PASSED, Tally
 
 on_gpu = [
     pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU"),
@@ -63,7 +64,7 @@ def test_practice_counts_every_drone():
 def moment(north: float, flight: float) -> Moment:
     poses = np.zeros((1, 3, 4), dtype=np.float32)
     poses[0, 0, 0], poses[0, 0, 3] = north, flight
-    return Moment(poses, 0.0, 0.0)
+    return Moment(poses)
 
 
 def test_flying_time_in_words():
@@ -73,6 +74,34 @@ def test_flying_time_in_words():
     assert live.duration(480.0) == ("8", "minutes")
     assert live.duration(31.6 * 86400) == ("32", "days")
     assert live.duration(360 * 86400) == ("1", "year")
+
+
+def test_only_gates_with_clearly_more_crashes_are_pointed_out():
+    live = pytest.importorskip("air65.live", reason="needs the live group", exc_type=ImportError)
+    assert live.worst_gates(np.array([10, 90, 12, 60, 8])) == [1, 3]
+    assert live.worst_gates(np.array([25, 26, 24, 25])) == []
+    assert live.worst_gates(np.array([0, 9, 0, 0])) == []  # too few to say
+
+
+def test_shares_are_only_round_when_they_are_exact():
+    insight = pytest.importorskip(
+        "air65.insight", reason="needs the live group", exc_type=ImportError
+    )
+    shares = (0.0, 0.004, 0.33, 0.998, 1.0)
+    assert [insight.percent(s) for s in shares] == ["0 %", "0.4 %", "33 %", "99.8 %", "100 %"]
+
+
+def test_the_view_turns_round_the_middle_of_the_track():
+    window = pytest.importorskip(
+        "air65.window", reason="needs the live group", exc_type=ImportError
+    )
+    eye = window.Eye(north=5.0, east=5.0)
+    eye.look_at(np.array([[0.0, -1.0, 0.0], [4.0, 1.0, -1.6]]))
+    assert (eye.north, eye.east, eye.height) == (2.0, 0.0, pytest.approx(0.8))
+    eye.turn = 0.0  # from the north, so that east is on the left
+    eye.move(right=1.0, ahead=0.5)
+    assert (eye.north, eye.east) == pytest.approx((1.5, -1.0))
+    assert not eye.drifts
 
 
 def test_gates_are_drawn_as_two_squares_across_the_way_through():
@@ -159,7 +188,7 @@ class TestPipeCrowd:
         assert (mine.gates == wanted.gates[track]).all()
         torch.testing.assert_close(mine.pipes, wanted.pipes[track].expand_as(mine.pipes))
         *_, last = crowd.fly(100)
-        assert last.gates_per_s > 1.0
+        assert last.race[:, PASSED].mean() > 1.0
         saved = torch.load(ANY_PIPE_PILOT if track == 2 else PIPE_PILOT, weights_only=True)
         flown = crowd.policy.act[0].weight.cpu()
         torch.testing.assert_close(flown, saved["act.0.weight"])
@@ -170,12 +199,11 @@ class TestPipeCrowd:
         np.testing.assert_allclose(crowd.pipes(), alone.pipes[0], atol=1e-6)
         np.testing.assert_allclose(crowd.joints(), alone.joints[0], atol=1e-6)
 
-    def test_the_quickest_laps_are_kept_until_the_track_changes(self, crowd):
+    def test_the_quickest_run_is_as_quick_as_the_race_says(self, crowd):
         crowd.go_to(0)
-        *_, last = crowd.fly(1)
-        assert last.best_run_s == np.inf
-        for _ in range(8):
-            *_, last = crowd.fly(100)
-        assert 7.0 < last.best_run_s < 13.0
-        crowd.go_to(1)
-        assert crowd.fly(1)[0].best_run_s == np.inf
+        tally, quickest = Tally(len(crowd), len(crowd.gates())), np.inf
+        for number in range(800):
+            tally.add(*crowd.fly(1), number)
+            quickest = np.fmin(quickest, crowd.race.run_time.cpu().numpy()).min()
+        assert 7.0 < tally.quickest_s < 13.0
+        assert tally.quickest_s == pytest.approx(quickest, abs=1e-3)

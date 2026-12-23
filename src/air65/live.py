@@ -4,8 +4,11 @@
 
 The keys 1 to 4 choose the track: two real race tracks built from pipes, made-up ones, or gates. The
 pipes are flown by the finished pipe pilot. On the gates it flies copies of one policy that were
-kept while it was learning, from the first try to the finished one. Nothing is recorded: the drones
-really fly while you watch.
+kept while it was learning, from the first try to the finished one.
+
+The drones really fly while you watch. The last half minute is kept, so it can be wound back, and
+any crash in it replayed. Around the picture stands what has happened on this track since then: who
+gets round, how fast, and which gates cost crashes and time.
 """
 
 import argparse
@@ -13,6 +16,7 @@ import math
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -21,38 +25,38 @@ import numpy as np
 import pyray as rl
 import torch
 
+from . import insight
 from .circuit_race import LAPS_TIMED
 from .crowd import FASTEST_MPS, MOMENT, Flock, Moment
-from .glow import Glow, Lines
+from .film import Film
+from .glow import MAX_LINES, Glow, Lines, route_lines
 from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds, Place
 from .history import Copy, History
-from .panels import (
-    BAD,
-    DOCK,
-    FAINT,
-    GOOD,
-    HALL,
-    INK,
-    LINE,
-    QUIET,
-    RAISED,
-    SLOW,
-)
+from .insight import FASTEST, MARGIN
+from .panels import BAD, FAINT, GOOD, HALL, INK, QUIET, SLOW
 from .paths import SAVED
-from .swarm import FULL_LIGHT_MPS, MAGENTA, PIPE_WHITE, Swarm
+from .swarm import MAGENTA, PIPE_WHITE, Swarm
+from .tally import DRONE, DUE, GATE, NUMBER, PLACE, Tally
 from .window import BEHIND_S, HINT_S, NUMBERS_EVERY_S, Scene, open_window
 
 LEARNING = SAVED / "learning.pt"
 STAGE_S = 10.0  # each stage is shown this long, while they play by themselves
 SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)
 LONGEST_ROUTE_S, SHORTEST_ROUTE_S = 6.0, 0.1
+FILM_S = 30.0  # how far it can be wound back
 # The GPU flies this far ahead of what is shown, so that the picture runs on while it is busy with
 # other work. Below the second number, the film slows down until the GPU has caught up.
 AHEAD_S, SHORT_S = 0.4, 0.15
 MARKS_LAST_S = 0.7
-TOP, DOCK_WIDE, CHART_HIGH = 52, 340, 206  # sizes of the panels
-
 AMONG_PIPES = 0.3  # how bright the routes are there, where they lie close together
+FASTEST_LIGHT = (0.1, 0.62, 1.0)  # of the quickest drone's lap
+
+# A crash is replayed from so long before it to so long after, at this speed.
+BEFORE_S, AFTER_S, REPLAY_SPEED = 1.6, 0.5, 0.25
+SKIP_S = 0.5  # what the arrow keys wind
+NEAR, NEAR_FLYING = 14.0, 40.0  # how close to something a click has to be
+CLICK = 6.0  # if the mouse moves further before the button is let go, it was no click
+ENOUGH_CRASHES = 50  # before the worst gates are pointed out
 
 
 def duration(seconds: float) -> tuple[str, str]:
@@ -71,6 +75,37 @@ def duration(seconds: float) -> tuple[str, str]:
     return number, unit if number == "1" else unit + "s"
 
 
+def worst_gates(crashed: np.ndarray) -> list[int]:
+    """At most two gates that cost clearly more crashes than the others."""
+    total = crashed.sum()
+    if total < ENOUGH_CRASHES:
+        return []
+    worst = np.argsort(-crashed, kind="stable")[:2]
+    return [int(gate) for gate in worst if crashed[gate] > 1.5 * total / len(crashed)]
+
+
+@dataclass(frozen=True)
+class Replay:
+    """A part of the film to look at, and how it was before."""
+
+    drone: int
+    begin: float  # moments
+    end: float
+    words: str
+    way: str  # of Eye
+    speed: float
+
+
+@dataclass(frozen=True)
+class Found:
+    """What is under the mouse."""
+
+    spot: tuple[float, float]
+    words: str
+    choose: Callable[[], None]
+    ringed: bool = True
+
+
 class Show(Scene):
     """The window: what is flying, what it looks like, and what the keys do."""
 
@@ -86,19 +121,19 @@ class Show(Scene):
         self.arriving = self._send_to(*self.wanted_track)
         first = self.arriving.result()
         self.moment_s = MOMENT * first.flock.stick_dt
-        points = round(LONGEST_ROUTE_S / self.moment_s) + 1
+        self.film_length = round(FILM_S / self.moment_s)
+        points = self.film_length + round(LONGEST_ROUTE_S / self.moment_s) + 1
         self.swarm = Swarm(len(first.flock), points)
         super().__init__()
-        self.panelled = False
-        self.glow, self.lines, self.hint_s = Glow(), Lines(), 2 * HINT_S
-        self.plays, self.paused = plays, False
-        self.speed, self.route_s, self.followed = 1.0, 0.16, 0
-        self.shown_s = self.now_s = 0.0
-        self.numbers_s = 0.0  # until the numbers in the panels are read again
-        self.numbers: dict[str, float] = {}
+        self.glow, self.lines, self.fastest_lap = Glow(), Lines(), Lines()
+        self.hint_s = 3 * HINT_S
+        self.plays, self.paused, self.maps = plays, False, True
+        self.speed, self.route_s = 1.0, 0.16
+        self.shown_s = 0.0  # this stage
+        self.numbers_s = 0.0  # until the slower numbers are read again
+        self.pressed: rl.Vector2 | None = None  # where the mouse button went down on the track
+        self.winding = False  # the mouse holds the film
         self.wanted: list[Callable[[], None]] = []  # by clicks, for when the picture is finished
-        # Where everyone was lately, oldest first.
-        self.trail: deque[np.ndarray] = deque(maxlen=round(BEHIND_S / self.moment_s))
         self._arrive()
 
     @property
@@ -114,12 +149,19 @@ class Show(Scene):
     def copy(self) -> Copy:
         return self.history.copies[self.stage]
 
+    @property
+    def followed(self) -> int:
+        return self.drone or 0
+
     def go_to(self, stage: int) -> None:
         if not self.learns:
             return
+        self.go_live()
         self.stage = min(max(stage, 0), len(self.history.copies) - 1)
         self.shown_s = 0.0
         self.orders.append(self.pilots.submit(self.crowd.fly_like, self.copy))
+        # What has been flown up to now, or is on its way, is still from the stage before.
+        self.counts_from = self.film.last + 1 + BATCH * (self.coming is not None)
 
     def _send_to(self, choice: str, number: int) -> Future[Place]:
         return self.pilots.submit(self.grounds.go, choice, number, self.copy)
@@ -141,20 +183,36 @@ class Show(Scene):
         """Shows the track that was asked for, now that everybody is there."""
         self.place, self.arriving = self.arriving.result(), None
         self.coming = None  # what was still on its way is of no use now
-        # What is shown is `share` of the way from the first of these moments to the second.
-        self.moments = deque(self.place.moments)
+        self.film = Film(self.place.moments, self.film_length)
+        self.counts_from = 0
+        self.replay: Replay | None = None
+        self.gate: int | None = None  # chosen by a click
+        self.drone: int | None = None
         self.swarm.forget()
         self.eye.look_at(self.place.spots)
         self.lines.place(self.place.lines)
-        self.trail.clear()
         self.shown_s = self.numbers_s = 0.0
-        self.share, self.rate = 0.0, self.speed
-        self._pass()
+        self.rate, self.paused, self.winding = self.speed, False, False
+        self._pass(0)
 
-    def _pass(self) -> None:
-        """The first moment is now."""
-        self.swarm.pass_moment(self.moments[0], self.now_s)
-        self.trail.append(self.moments[0].poses[:, 0, :3])
+    def _pass(self, number: int) -> None:
+        """This moment is shown for the first time."""
+        moment = self.film[number]
+        self.swarm.pass_moment(moment, number * self.moment_s)
+        if number == self.counts_from:
+            self.tally = Tally(len(self.crowd), len(self.crowd.gates()))
+            self.fastest_lap.place(np.zeros((0, 2, 4), dtype=np.float32))
+        self.tally.add(moment, number)
+        if self.tally.quickest_at == number:
+            self._draw_fastest_lap()
+
+    def _draw_fastest_lap(self) -> None:
+        """The last lap of the quickest run, which has just ended."""
+        tally = self.tally
+        begin = tally.quickest_at - round(tally.quickest_lap_s / self.moment_s)
+        route = self.film.route(tally.quickest_drone, begin, tally.quickest_at)
+        route = route[:: len(route) // MAX_LINES + 1]
+        self.fastest_lap.place(route_lines(route, np.full(len(route), 1.6)))
 
     def advance(self, dt: float) -> None:
         """Shows the flight dt seconds further on. This never waits for the GPU."""
@@ -165,36 +223,118 @@ class Show(Scene):
                 self._arrive()
             return
         if self.coming and self.coming.done():
-            self.moments.extend(self.coming.result())
+            self.film.add(self.coming.result())
             self.coming = None
-        ready_s = (len(self.moments) - 1 - self.share) * self.moment_s
+        ready_s = self.film.ahead * self.moment_s
         if self.coming is None and ready_s < AHEAD_S * max(self.speed, 1.0):
             self.coming = self.pilots.submit(self.crowd.fly, BATCH)
-        if self.paused:
+        if self.paused or self.winding:
             return
         self._play_stages(dt)
         enough_s = SHORT_S * max(self.speed, 1.0)
         self.rate = self.speed * min(max(ready_s, 0.0) / enough_s, 1.0)
-        self.share += dt * self.rate / self.moment_s
-        while self.share >= 1.0 and len(self.moments) > 2:
-            self.share -= 1.0
-            self.now_s += self.moment_s
-            self.moments.popleft()
-            self._pass()
-        self.share = min(self.share, 1.0)
+        goal = self.film.at + dt * self.rate / self.moment_s
+        if self.replay and goal >= self.replay.end:
+            goal, self.paused = self.replay.end, True
+        self.wind_to(goal)
 
     def _play_stages(self, dt: float) -> None:
         self.shown_s += dt
-        if self.learns and self.plays and self.shown_s > STAGE_S:
+        if self.learns and self.plays and self.shown_s > STAGE_S and not self.behind_s:
             if self.stage == len(self.history.copies) - 1:
                 self.plays = False
             else:
                 self.go_to(self.stage + 1)
 
+    # Winding the film.
+
+    @property
+    def behind_s(self) -> float:
+        """How long ago it was live, s."""
+        return max(self.film.seen - self.film.at, 0.0) * self.moment_s
+
+    def wind_to(self, number: float) -> None:
+        for new in self.film.go_to(number):
+            self._pass(new)
+
+    def wind(self, seconds: float) -> None:
+        """Goes back or on, but not past what has been live."""
+        self._stop_replay()
+        goal = self.film.at + seconds / self.moment_s
+        self.wind_to(min(goal, max(self.film.seen, self.film.at)))
+
+    def step(self, moments: int) -> None:
+        self._stop_replay()
+        self.paused = True
+        self.wind_to(round(self.film.at) + moments)
+
+    def go_live(self) -> None:
+        self._stop_replay()
+        self.paused = False
+        self.wind_to(self.film.seen)
+
+    def play_part(self, drone: int, begin: float, end: float, words: str, speed: float) -> None:
+        """Shows this drone from one moment to another, from right behind it."""
+        before = self.replay or self
+        way = before.way if self.replay else self.eye.way
+        self.replay = Replay(drone, begin, end, words, way, before.speed)
+        self.drone, self.eye.way, self.speed = drone, "behind", speed
+        self._again()
+
+    def _again(self) -> None:
+        self.paused = False
+        self.wind_to(self.replay.begin)
+
+    def _stop_replay(self) -> None:
+        if self.replay:
+            self.eye.way, self.speed = self.replay.way, self.replay.speed
+            self.replay = None
+            if self.gate is not None:
+                self.drone = None  # back to the gate
+
+    def replay_crash(self, crash: np.ndarray) -> None:
+        number, drone, gate = (int(crash[i]) for i in (NUMBER, DRONE, GATE))
+        words = f"Drone {drone + 1} crashes on the way to gate {gate + 1}"
+        begin, end = (number + s / self.moment_s for s in (-BEFORE_S, AFTER_S))
+        self.play_part(drone, begin, end, words, REPLAY_SPEED)
+
+    def _crashes(self, gate: int | None = None) -> np.ndarray:
+        """The crashes that can be replayed, as in Tally.crashes, before this gate or any."""
+        # Its run-up must still be there a few seconds from now.
+        crashes = self.tally.crashes_since(self.film.first + round(2 * BEFORE_S / self.moment_s))
+        crashes = crashes[crashes[:, NUMBER] <= self.film.at] if self.behind_s else crashes
+        return crashes if gate is None else crashes[crashes[:, GATE] == gate]
+
+    def replay_last_crash(self) -> None:
+        """The latest before what is shown, at the chosen gate if there is one."""
+        crashes = self._crashes(self.gate)
+        if len(crashes):
+            self.replay_crash(crashes[crashes[:, NUMBER].argmax()])
+
+    def _fastest(self) -> tuple[int, int, float] | None:
+        """The quickest run that can still be replayed, as in Tally.recent."""
+        there = (
+            (number, drone, run_s)
+            for number, drone, run_s in self.tally.recent
+            if number - run_s / self.moment_s >= self.film.first
+        )
+        return min(there, key=lambda run: run[2], default=None)
+
+    def replay_fastest(self) -> None:
+        if fastest := self._fastest():
+            number, drone, run_s = fastest
+            words = f"Drone {drone + 1} flies the fastest {LAPS_TIMED} laps, {run_s:.2f} s"
+            if run_s > self.tally.quickest_s:
+                words += f", of the last {FILM_S:.0f} s"
+            self.play_part(drone, number - run_s / self.moment_s, number, words, 1.0)
+
     # What the keys and the buttons do.
 
     def pause(self) -> None:
-        self.paused = not self.paused
+        if self.replay and self.paused and self.film.at >= self.replay.end:
+            self._again()
+        else:
+            self.paused = not self.paused
 
     def pick_stage(self, stage: int) -> None:
         self.plays = False
@@ -208,9 +348,27 @@ class Show(Scene):
         if self.plays and self.stage == len(self.history.copies) - 1:
             self.go_to(0)
 
-    def follow_next(self) -> None:
-        self.followed = (self.followed + 1) % len(self.crowd)
-        self.numbers_s = 0.0
+    def follow(self, drone: int | None) -> None:
+        self._stop_replay()
+        self.drone, self.gate = drone, None
+
+    def choose_gate(self, gate: int) -> None:
+        """Choosing it again lets go of it."""
+        self.gate, self.drone = None if gate == self.gate else gate, None
+
+    def change_view(self) -> None:
+        self.eye.next()
+
+    def fly_behind(self) -> None:
+        self.eye.way = "behind"
+
+    def reset_view(self) -> None:
+        self._stop_replay()
+        self.eye = type(self.eye)()
+        self.eye.look_at(self.place.spots)
+
+    def show_map(self) -> None:
+        self.maps = not self.maps
 
     def change_speed(self, step: int) -> None:
         place = SPEEDS.index(self.speed) + step
@@ -219,20 +377,25 @@ class Show(Scene):
     def change_routes(self, factor: float) -> None:
         self.route_s = min(max(self.route_s * factor, SHORTEST_ROUTE_S), LONGEST_ROUTE_S)
 
-    def handle_keys(self) -> None:
+    def handle_keys(self, dt: float) -> None:
         key, pressed = rl.KeyboardKey, rl.is_key_pressed
         for keys, action in (
             ((key.KEY_SPACE,), self.pause),
-            ((key.KEY_RIGHT,), lambda: self.pick_stage(self.stage + 1)),
-            ((key.KEY_LEFT,), lambda: self.pick_stage(self.stage - 1)),
-            ((key.KEY_A,), self.play),
+            ((key.KEY_L, key.KEY_END), self.go_live),
+            ((key.KEY_X,), self.replay_last_crash),
+            ((key.KEY_F,), self.replay_fastest),
+            ((key.KEY_M,), self.show_map),
+            ((key.KEY_P,), self.play),
+            ((key.KEY_RIGHT_BRACKET,), lambda: self.pick_stage(self.stage + 1)),
+            ((key.KEY_LEFT_BRACKET,), lambda: self.pick_stage(self.stage - 1)),
             ((key.KEY_T,), self.next_track),
             *(
                 ((key.KEY_ONE + i, key.KEY_KP_1 + i), partial(self.pick_track, choice))
                 for i, choice in enumerate(CHOICES)
             ),
-            ((key.KEY_C,), self.eye.next),
-            ((key.KEY_N,), self.follow_next),
+            ((key.KEY_C,), self.change_view),
+            ((key.KEY_R,), self.reset_view),
+            ((key.KEY_N,), lambda: self.follow((self.followed + 1) % len(self.crowd))),
             ((key.KEY_EQUAL, key.KEY_KP_ADD), lambda: self.change_speed(1)),
             ((key.KEY_MINUS, key.KEY_KP_SUBTRACT), lambda: self.change_speed(-1)),
             ((key.KEY_H,), self.hide_panels),
@@ -240,155 +403,312 @@ class Show(Scene):
         ):
             if any(pressed(k) for k in keys):
                 action()
-        if rl.is_key_down(key.KEY_UP):
-            self.change_routes(1.02)
-        if rl.is_key_down(key.KEY_DOWN):
-            self.change_routes(1 / 1.02)
+        for name, action in (  # these go on while they are held
+            (key.KEY_LEFT, lambda: self.wind(-SKIP_S)),
+            (key.KEY_RIGHT, lambda: self.wind(SKIP_S)),
+            (key.KEY_COMMA, lambda: self.step(-1)),
+            (key.KEY_PERIOD, lambda: self.step(1)),
+        ):
+            if pressed(name) or rl.is_key_pressed_repeat(name):
+                action()
+        down = rl.is_key_down
+        if down(key.KEY_UP) or down(key.KEY_DOWN):
+            self.change_routes(1.02 if down(key.KEY_UP) else 1 / 1.02)
+        self.walk(dt)
+
+    # What the mouse does.
+
+    def handle_mouse(self) -> None:
+        ui, left = self.panels, rl.MouseButton.MOUSE_BUTTON_LEFT
+        if self.panelled and ui.clicked(*insight.film_area(ui)):
+            self._stop_replay()
+            self.winding = True
+        if self.winding:
+            x, _, wide, _ = insight.film_area(ui)
+            share = min(max((ui.mouse.x - x) / wide, 0.0), 1.0)
+            self.wind_to(self.film.first + share * (self.film.seen - self.film.first))
+            self.winding = rl.is_mouse_button_down(left)
+            return
+        on_track = ui.over(*self._stage_area())
+        self.eye.handle_mouse(on_panel=not on_track)
+        if on_track and rl.is_mouse_button_pressed(left):
+            self.pressed = ui.mouse
+        if self.pressed and rl.is_mouse_button_released(left):
+            still = rl.vector2_distance(self.pressed, ui.mouse) < CLICK
+            self.pressed = None
+            if still:
+                self.wanted.append(self._click)
+
+    def _click(self) -> None:
+        if found := self._found():
+            found.choose()
+        elif not self.replay:
+            self.drone = self.gate = None
+
+    def _found(self) -> Found | None:
+        """What the mouse points at: a gate's number, or else the nearest drone or crash."""
+        ui = self.panels
+        if not ui.over(*self._stage_area()):
+            return None
+        mouse = np.array([ui.mouse.x, ui.mouse.y])
+
+        def nearest(places: np.ndarray) -> tuple[float, int, tuple[float, float]]:
+            if not len(places):
+                return math.inf, -1, (0.0, 0.0)
+            spots = self._all_on_screen(places)
+            off = np.nan_to_num(np.linalg.norm(spots - mouse, axis=-1), nan=math.inf)
+            i = int(off.argmin())
+            return float(off[i]), i, tuple(spots[i])
+
+        if self._labelled:
+            off, i, spot = nearest(np.array(list(self.place.labels)))
+            if off < NEAR:
+                numbers = list(self.place.labels.values())[i]
+                # Where it is flown through more than once, clicks go from one time to the next.
+                after = numbers.index(self.gate) + 1 if self.gate in numbers else 0
+                gate = self.gate if after == len(numbers) else numbers[after]
+                words = "Let go" if gate == self.gate else f"Gate {gate + 1}"
+                return Found(spot, words, partial(self.choose_gate, gate), ringed=False)
+
+        crashes = self._crashes()
+        at_crash, i, crash_spot = nearest(crashes[:, PLACE])
+        at_drone, drone, drone_spot = nearest(self.film.poses()[:, 0, :3])
+        # Drones that fly are hard to hit, so there a crash goes first and a miss is close enough.
+        flying = not self.paused
+        if at_crash < NEAR and (flying or at_crash <= at_drone + 1.0):
+            words = f"Crash before gate {int(crashes[i, GATE]) + 1}. Click to replay"
+            return Found(crash_spot, words, partial(self.replay_crash, crashes[i]))
+        if at_drone >= (NEAR_FLYING if flying else NEAR):
+            return None
+        # Which one is nearest changes all the time while they fly, so it is not written there.
+        words = "" if flying or drone == self.drone else f"Drone {drone + 1}"
+        return Found(drone_spot, words, partial(self.follow, drone))
 
     # Drawing.
 
     def _stage_area(self) -> tuple[float, float, float, float]:
-        """Where the room is drawn, between the panels: left, top, width, height."""
-        ui = self.panels
-        if not self.panelled:
-            return super()._stage_area()
-        return 0, TOP, ui.width - DOCK_WIDE, ui.height - TOP - CHART_HIGH * self.learns
+        return insight.stage_area(self.panels) if self.panelled else super()._stage_area()
+
+    @property
+    def _labelled(self) -> bool:
+        return self.panelled and self.eye.way != "behind"
 
     def draw(self, dt: float) -> None:
-        poses = self.moments[0].towards(self.moments[1], self.share)
+        film, drone = self.film, self.followed
+        poses, close = film.poses(), self.eye.way == "behind"
         self.swarm.place(poses)
-        now, was = poses[self.followed, 0, :3], self.trail[0][self.followed]
+        now, was = poses[drone, 0, :3], film.earlier(drone, BEHIND_S / self.moment_s)
         self.camera = self.eye.camera(now, was, dt, self.camera)
-        picked = self.followed if self.eye.way == "behind" else -1
-        self._read_numbers(poses, dt)
-        close = picked >= 0  # then a few others are enough
-        every = max(len(self.crowd) // 40, 1) if close else 1
+        every = max(len(self.crowd) // 40, 1) if close else 1  # then a few others are enough
+        every = 0 if self.replay else every  # nobody else
         shown = round(self.route_s / self.moment_s)
         # The more routes lie on top of each other, the fainter each is.
         strength = 1.0 if close else min(1.5, 24.0 / math.sqrt(len(self.crowd) * self.route_s))
         if not self.learns and not close:
             strength *= AMONG_PIPES
+        picked = drone if close or self.drone is not None else -1
+        back = film.seen - math.floor(film.at)
         self.glow.begin()
         rl.begin_mode_3d(self.camera)
         self._aim()
-        self.swarm.draw(self.now_s, shown, strength, MARKS_LAST_S, picked, every, bodies=close)
+        self.swarm.draw(
+            film.at * self.moment_s,
+            shown,
+            strength,
+            MARKS_LAST_S,
+            picked,
+            every,
+            bodies=close,
+            back=back,
+        )
+        if self.maps and not close:
+            self.swarm.draw_crash_map()
         self.lines.draw(MAGENTA if self.learns else PIPE_WHITE)
+        if self.maps:
+            self.fastest_lap.draw(FASTEST_LIGHT, joined=True)
         rl.end_mode_3d()
         self.glow.end()
+
         rl.begin_drawing()
         rl.clear_background(HALL)
         self.glow.show()
         self.panels.begin()
         if self.panelled:
+            insight.edges(self.panels, self._stage_area())
+        self._captions()
+        self._notice(dt)
+        if self._labelled:
             self._labels(now)
-            self._toolbar()
-            self._dock()
-            if self.learns:
-                self._timeline()
-        else:
-            self._captions(dt)
+        if self.panelled:
+            self._numbers(poses)
         self.panels.end()
         rl.end_drawing()
         for action in self.wanted:
             action()
         self.wanted.clear()
 
-    def _labels(self, now: np.ndarray) -> None:
-        for (north, east, down), number in self.place.labels.items():
-            if at := self._on_screen(north, -down, east):
-                self.panels.text(number, at[0], at[1] - 11, 22, INK, 0.5)
-        if self.eye.way != "behind" and (at := self._on_screen(now[0], -now[2], now[1])):
-            rl.draw_ring(at, 13, 15, 0, 360, 36, INK)
-            self.panels.text(f"Drone {self.followed + 1}", at[0] + 21, at[1] - 9, 17, INK)
-
-    def _captions(self, dt: float) -> None:
-        """What they fly and how they do, in few words around the picture."""
+    def _captions(self) -> None:
+        """What is flown, and by whom."""
         ui = self.panels
-        left, right, base = 80, ui.width - 80, ui.height - 64
-        ui.words("SIMULATION", left, 100, 21, QUIET, gap=2.6)
-        self._choices(left + 180, 100)
+        ui.words("SIMULATION", MARGIN, 62, 20, QUIET, gap=2.6)
+        self._choices(MARGIN + 180, 62)
+        crowd = f"{len(self.crowd):,} drones at once"
         if self.learns:
-            self._practice(left, base)
+            flown = " ".join(duration(self.history.flown_s(self.copy)))
+            title = f"{flown} of practice" if self.copy.updates else "Before any practice"
+            below = f"{crowd}, after {' '.join(duration(self.copy.elapsed_s))} of training"
         else:
-            ui.words(self.place.title, left - 3, base - 38, 80, INK)
-            ui.words(f"{self.place.about['title']}. {self._pilot()}", left, base, 26, QUIET)
-
-        crashes = self.numbers["crashes"]
-        number = f"{crashes:.0f}" if crashes >= 9.5 or crashes < 0.05 else f"{crashes:.1f}"
-        ui.words(number, right, base - 172, 58, INK, 1.0)
-        ui.words("crashes a second", right, base - 138, 26, QUIET, 1.0)
-        if self.learns:
-            self._score(right - 462, base - 104, 462, 104)
-        else:
-            self._times(right, base)
-
-        if self.arriving:
-            name = CHOICES[self.wanted_track[0]]
-            words = f"Getting {name} ready. The first time takes up to half a minute"
-            ui.words(words, right, 100, 21, SLOW, 1.0)
-        elif self.paused or self.rate < 0.9 * self.speed or self.speed != 1.0:
-            words, colour = self._speed_in_words()
-            ui.words(words, right, 100, 21, colour, 1.0)
-        elif self.hint_s > 0:
-            shade = round(150 * min(self.hint_s, 1.0))
-            keys = "H  all numbers and buttons      C  view"
-            if self.learns:
-                keys += "      A  play the training"
+            title = self.place.title
+            below = f"{crowd}, flown by {self.place.pilot}"
             if self.place.choice not in REAL_TRACKS:
-                keys += f"      {list(CHOICES).index(self.place.choice) + 1}  another one"
-            ui.words(keys, right, 100, 21, (*FAINT[:3], shade), 1.0)
-        self.hint_s -= dt
-        moved = rl.get_mouse_delta()
-        if moved.x or moved.y:
-            self.hint_s = HINT_S
+                below += ", which never practised on this track"
+        ui.words(title, MARGIN - 2, 132, 48, INK)
+        ui.words(below, MARGIN, 160, 19, FAINT)
 
     def _choices(self, x: float, y: float) -> None:
         """The tracks and their keys. Clicking one goes there."""
         ui, here = self.panels, self.wanted_track[0]
         for i, (choice, name) in enumerate(CHOICES.items(), 1):
             start = x
-            x += ui.words(str(i), x, y, 21, FAINT) + 8
-            x += ui.words(name, x, y, 21, INK if choice == here else FAINT)
+            x += ui.words(str(i), x, y, 20, FAINT) + 8
+            x += ui.words(name, x, y, 20, INK if choice == here else FAINT)
             if choice == here:
                 ui.fill(start, y + 8, x - start, 1.5, GOOD)
             if ui.clicked(start - 8, y - 24, x - start + 16, 36):
                 self.wanted.append(partial(self.pick_track, choice))
             x += 30
 
-    def _pilot(self) -> str:
-        real = self.place.choice in REAL_TRACKS
-        return "Flown by the finished pilot" if real else "The pilot never practised on this one"
+    def _notice(self, dt: float) -> None:
+        """One line at the top right: what is going on, or else the keys."""
+        ui, right, y = self.panels, self.panels.width - MARGIN, 62
+        moved = rl.get_mouse_delta()
+        self.hint_s = HINT_S if moved.x or moved.y else self.hint_s - dt
+        if self.arriving:
+            name = CHOICES[self.wanted_track[0]]
+            words = f"Getting {name} ready. The first time takes up to half a minute"
+            ui.words(words, right, y, 20, SLOW, 1.0)
+        elif self.replay:
+            ended = self.film.at >= self.replay.end
+            words = f"{self.replay.words}.   Space  {'again' if ended else 'pause'}   L  live"
+            ui.words(words, right, y, 20, FASTEST, 1.0)
+        elif not self.paused and self.rate < 0.9 * self.speed:
+            words = f"{self.rate:.1f}x speed: the graphics card is busy"
+            ui.words(words, right, y, 20, SLOW, 1.0)
+        elif self.hint_s > 0:
+            keys = "Space  pause    Left, Right  wind    X  last crash    C  view    H  hide"
+            if self.learns:
+                keys = "P  play the training    [ ]  stage    " + keys
+            elif self.behind_s:
+                keys = "L  live    , .  step    " + keys
+            shade = round(170 * min(self.hint_s, 1.0))
+            ui.words(keys, right, y, 18, (*FAINT[:3], shade), 1.0)
 
-    def _practice(self, left: float, base: float) -> None:
-        """How much they had flown by this stage of the training."""
-        ui, copy = self.panels, self.copy
-        number, unit = duration(self.history.flown_s(copy))
-        x = left + ui.words(f"{number} {unit}", left - 3, base - 38, 80, INK) + 16
-        ui.words("of flight", x, base - 38, 36, QUIET)
-        after = f"after {' '.join(duration(copy.elapsed_s))} of training"
-        ui.words(after if copy.updates else "before any training", left, base, 26, QUIET)
+    def _labels(self, now: np.ndarray) -> None:
+        """The gates' numbers, the worst gates, and what the mouse or a click picked out."""
+        ui = self.panels
+        for (north, east, down), gates in self.place.labels.items():
+            if at := self._on_screen(north, -down, east):
+                colour = INK if self.gate in gates else QUIET
+                number = ", ".join(str(gate + 1) for gate in gates)
+                ui.note(number, at[0], at[1] + 7, 20, colour, 0.5)
+        if self.numbers_s <= 0:
+            self.places = self.tally.crash_places()
+        crashed = self.tally.crashed
+        worst = [self.gate] if self.gate is not None else worst_gates(crashed)
+        for gate in worst if self.maps else []:
+            north, east, down = self.places[gate].tolist()
+            if crashed[gate] and (at := self._on_screen(north, -down, east)):
+                share = insight.percent(crashed[gate] / crashed.sum())
+                title, below = f"Before gate {gate + 1}", f"{share} of the crashes"
+                insight.pointer(ui, at, self._stage_area(), title, below)
+        if self.drone is not None and (at := self._on_screen(now[0], -now[2], now[1])):
+            rl.draw_ring(at, 13, 14.5, 0, 360, 36, INK)
+            ui.note(f"Drone {self.drone + 1}", at[0] + 23, at[1] + 6, 18, INK)
+        held = rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_LEFT)
+        if not held and (found := self._found()) and found.words:
+            if found.ringed:
+                rl.draw_ring(found.spot, 9, 10.2, 0, 360, 30, QUIET)
+            ui.note(found.words, found.spot[0] + 18, found.spot[1] - 12, 17, INK)
 
-    def _runs(self) -> list[tuple[str, str, tuple[int, int, int, int]]]:
-        """Times for three laps in a row: the quickest so far here, then the records."""
-        best = self.moments[0].best_run_s
-        shown = f"{best:.2f} s" if math.isfinite(best) else "not yet"
-        rows = [("Quickest of these so far", shown, INK)]
-        return rows + [(who, f"{t:.2f} s", FAINT) for who, t in self.place.about["records"].items()]
+    def _numbers(self, poses: np.ndarray) -> None:
+        """Everything that has been counted, and the film."""
+        ui, tally = self.panels, self.tally
+        self.numbers_s = NUMBERS_EVERY_S if self.numbers_s <= 0 else self.numbers_s
+        self.numbers_s -= rl.get_frame_time()
+        insight.finish(ui, tally)
+        if self.learns:
+            self._score(ui.width - MARGIN - insight.COLUMN, 270, insight.COLUMN, 150)
+        else:
+            # At first only the quick runs have ended.
+            counted_s = (self.film.seen - self.counts_from) * self.moment_s
+            early = counted_s < 2.5 * tally.typical_s
+            insight.times(ui, tally, self.place.about["records"], early)
+        self._details(poses)
+        gate = insight.gates(ui, tally, self.gate)
+        if gate is not None:
+            self.wanted.append(partial(self.choose_gate, gate))
 
-    def _times(self, right: float, base: float) -> None:
-        ui, left = self.panels, right - 330
-        ui.words(f"{LAPS_TIMED} laps in a row", left, base - 88, 22, QUIET)
-        for i, (name, time, colour) in enumerate(self._runs()):
-            y = base - 58 + 29 * i
-            ui.words(name, left, y, 21, colour)
-            ui.words(time, right, y, 21, colour, 1.0)
+        film = self.film
+        length = max(film.seen - film.first, 1)
+        share = min((film.at - film.first) / length, 1.0)
+        words, length_s = f"{self.speed:g}x speed", length * self.moment_s
+        where = "live" if self.behind_s < 0.1 else f"{self.behind_s:.1f} s ago"
+
+        def tell(share: float) -> str:
+            return f"{(1 - share) * length_s:.1f} s back"
+
+        if insight.film(ui, share, words, where, not self.paused, tell):
+            self.wanted.append(self.pause)
+
+    def _details(self, poses: np.ndarray) -> None:
+        """What was picked out by a click, or else the fastest drone and a typical one."""
+        ui, tally, y = self.panels, self.tally, 560
+        button = None  # its words, its key, and what it does
+        if self.gate is not None and not self.replay:
+            gate = self.gate
+            tries = int(tally.passes[gate] + tally.crashed[gate])
+            usual, best = tally.typical_splits[gate], tally.quickest_splits[gate]
+            lines = [
+                ("Tries that end in a crash", insight.percent(tally.crashed[gate] / max(tries, 1))),
+                ("Usually takes, from the last gate", f"{usual:.2f} s"),
+                ("The fastest drone took", f"{best:.2f} s"),
+            ]
+            shown = [(name, value.replace("nan s", "not yet"), INK) for name, value in lines]
+            insight.rows(ui, y, shown, f"Gate {gate + 1}")
+            if len(self._crashes(gate)):
+                button = "Replay a crash", "X", self.replay_last_crash
+        elif self.drone is not None:
+            position, _, motion = poses[self.drone]
+            moment = self.film[math.floor(self.film.at)]
+            state = ("Crashed", BAD) if motion[3] > 0 else ("Flying", INK)
+            shown = [
+                ("Speed", f"{position[3] % 1.0 * FASTEST_MPS:.1f} m/s", INK),
+                ("Height", f"{max(-position[2], 0.0):.2f} m", INK),
+                ("Next gate", str(int(moment.race[self.drone, DUE]) + 1), INK),
+                ("Now", *state),
+            ]
+            insight.rows(ui, y, shown, f"Drone {self.drone + 1}")
+            if self.eye.way == "around" and not self.replay:
+                button = "Fly behind it", "C", self.fly_behind
+        else:
+            quickest = f"{tally.quickest_s:.2f} s" if math.isfinite(tally.quickest_s) else "not yet"
+            usual = f"{tally.typical_s:.2f} s" if tally.runs else "not yet"
+            shown = [("Fastest drone", quickest, FASTEST), ("Typical drone", usual, GOOD)]
+            insight.rows(ui, y, shown)
+            y += 27 * len(shown) + 30
+            if self._fastest():
+                button = "Replay the fastest", "F", self.replay_fastest
+        if button:
+            words, key, action = button
+            if ui.button(ui.width - MARGIN, y - 24, words, key, align=1.0)[1]:
+                self.wanted.append(action)
 
     def _score(self, x: float, y: float, wide: float, high: float) -> None:
         """How the score grew in training, up to the stage that flies. Clicking goes to a stage."""
         ui, copies = self.panels, self.history.copies
-        ui.words("Score", x, y - 6, 22, QUIET)
-        ui.words("gates a minute", x + 62, y - 6, 17, FAINT)
-        rl.draw_line_ex((x, y + high), (x + wide, y + high), 1.5, (92, 92, 96, 255))
+        ui.words("Score", x, y - 18, 20, QUIET)
+        ui.words("gates a minute, over the training", x + 56, y - 18, 17, FAINT)
+        rl.draw_line_ex((x, y + high), (x + wide, y + high), 1.5, insight.AXIS)
         last_s = copies[-1].elapsed_s or 1.0
         most = max(c.gates_per_s or 0.0 for c in copies) or 1.0
         points = [
@@ -411,206 +731,12 @@ class Show(Scene):
             near = min(range(len(points)), key=lambda i: abs(points[i].x - ui.mouse.x))
             self.wanted.append(partial(self.pick_stage, near))
 
-    def _toolbar(self) -> None:
-        ui = self.panels
-        ui.fill(0, 0, ui.width, TOP, DOCK)
-        ui.fill(0, TOP - 1, ui.width, 1, LINE)
-        x = 18 + ui.text("Drones racing", 18, 15, 22) + 26
-        for label, key, action in (
-            ("Carry on" if self.paused else "Pause", "Space", self.pause),
-            ("Slower", "-", lambda: self.change_speed(-1)),
-            ("Faster", "+", lambda: self.change_speed(1)),
-            (f"View: {self.eye.way}", "C", self.eye.next),
-            ("Next drone", "N", self.follow_next),
-            ("Next track", "T", self.next_track),
-            ("Full screen", "F11", rl.toggle_borderless_windowed),
-            ("Hide panels", "H", self.hide_panels),
-        ):
-            wide, clicked = ui.button(x, 10, label, key)
-            x += wide + 8
-            if clicked:
-                self.wanted.append(action)
-        words, colour = self._speed_in_words()
-        ui.text(words, 18, TOP + 46, 18, colour)
-        self._choices(18, TOP + 28)
-
-    def _speed_in_words(self) -> tuple[str, tuple[int, int, int, int]]:
-        if self.arriving:
-            return "Getting the track ready", SLOW
-        if self.paused:
-            return "Paused", INK
-        if self.rate < 0.9 * self.speed:
-            return f"{self.rate:.1f}x speed: the graphics card is busy", SLOW
-        return f"{self.speed:g}x speed", FAINT
-
-    def _read_numbers(self, poses: np.ndarray, dt: float) -> None:
-        self.numbers_s -= dt
-        if self.numbers_s > 0 and self.numbers:
-            return
-        self.numbers_s = NUMBERS_EVERY_S
-        flying = poses[:, 2, 3] == 0
-        speed = poses[:, 0, 3] % 1.0 * FASTEST_MPS
-        self.numbers = {
-            "crashes": self.moments[0].crashes_per_s * len(self.crowd),
-            "flying": int(flying.sum()),
-            "speed": float(speed[flying].mean()) if flying.any() else 0.0,
-            "its speed": float(speed[self.followed]),
-            "its height": max(0.0, -float(poses[self.followed, 0, 2])),
-            "it flies": bool(flying[self.followed]),
-        }
-
-    def _stage_in_words(self) -> str:
-        if self.copy.updates == 0:
-            return "Before any training"
-        if self.stage == len(self.history.copies) - 1:
-            return "Fully trained"
-        return f"After {self.copy.elapsed_s:.0f} s of training"
-
-    def _dock(self) -> None:
-        ui, copy, now = self.panels, self.copy, self.numbers
-        left, right = ui.width - DOCK_WIDE + 20, ui.width - 20
-        ui.fill(ui.width - DOCK_WIDE, TOP, DOCK_WIDE, ui.height - TOP, DOCK)
-        ui.fill(ui.width - DOCK_WIDE, TOP, 1, ui.height - TOP, LINE)
-
-        def line(y: float) -> None:
-            ui.fill(left - 20, y, DOCK_WIDE, 1, LINE)
-
-        def row(y: float, name: str, value: str, colour=INK) -> None:
-            ui.text(name, left, y, 18, FAINT)
-            ui.text(value, right, y, 18, colour, 1.0)
-
-        y = TOP + 20
-        if self.learns:
-            title = self._stage_in_words()
-            flown = " ".join(duration(self.history.flown_s(copy)))
-            below = f"{flown} of flying practice in all" if copy.updates else "It has never flown"
-        else:
-            title, below = self.place.title, self._pilot()
-        ui.text(title, left, y, 28)
-        ui.text(below, left, y + 36, 18, FAINT)
-
-        y += 80
-        line(y)
-        ui.text("Each drone, a minute", left, y + 16, 18, FAINT)
-        for x, name, value in (
-            (left, "gates passed", f"{60 * self.moments[0].gates_per_s:.0f}"),
-            (left + 160, "crashes", f"{60 * self.moments[0].crashes_per_s:.1f}"),
-        ):
-            ui.text(value, x, y + 42, 50)
-            ui.fill(x, y + 101, 10, 10, GOOD if x == left else BAD)
-            ui.text(name, x + 17, y + 96, 18, FAINT)
-
-        y += 138
-        line(y)
-        row(y + 16, "In the air", f"{now['flying']:,} of {len(self.crowd):,}")
-        wide = right - left
-        ui.fill(left, y + 44, wide, 6, RAISED)
-        ui.fill(left, y + 44, wide * now["flying"] / len(self.crowd), 6, INK)
-        row(y + 62, "Their average speed", f"{now['speed']:.1f} m/s")
-
-        y += 100
-        line(y)
-        ui.text(f"Drone {self.followed + 1}", left, y + 16, 20)
-        state = ("Flying", INK) if now["it flies"] else ("Crashed", BAD)
-        ui.text(state[0], right, y + 17, 18, state[1], 1.0)
-        row(y + 46, "Speed", f"{now['its speed']:.1f} m/s")
-        row(y + 72, "Height", f"{now['its height']:.2f} m")
-
-        y += 110
-        line(y)
-        self._routes(left, right, y)
-        if not self.learns:
-            y += 166
-            line(y)
-            ui.text(f"{LAPS_TIMED} laps in a row", left, y + 16, 20)
-            for i, (name, time, colour) in enumerate(self._runs()):
-                row(y + 46 + 26 * i, name, time, colour)
-
-    def _routes(self, left: float, right: float, y: float) -> None:
-        """What the colours of the routes mean, and how long they are."""
-        ui, wide = self.panels, right - left
-        ui.text("Routes", left, y + 16, 20)
-        ui.text(f"last {self.route_s:.1f} s", right, y + 17, 18, INK, 1.0)
-        dark, pale = (70, 12, 50, 255), (255, 190, 236, 255)
-        half = wide / 2
-        rl.draw_rectangle_gradient_ex((left, y + 48, half, 10), dark, dark, GOOD, GOOD)
-        rl.draw_rectangle_gradient_ex((left + half, y + 48, half, 10), GOOD, GOOD, pale, pale)
-        ui.text("Slow", left, y + 64, 17, FAINT)
-        ui.text(f"{FULL_LIGHT_MPS:.0f} m/s, or many together", right, y + 64, 17, FAINT, 1.0)
-        ui.fill(left, y + 95, 26, 4, BAD)
-        ui.text("ended in a crash", left + 36, y + 87, 18, FAINT)
-        step, clicked = ui.button(left, y + 118, "Shorter", "Down")
-        if clicked:
-            self.wanted.append(lambda: self.change_routes(1 / 1.5))
-        if ui.button(left + step + 8, y + 118, "Longer", "Up")[1]:
-            self.wanted.append(lambda: self.change_routes(1.5))
-
-    def _timeline(self) -> None:
-        """Two bars for each stage of the training. Clicking one goes there."""
-        ui, copies = self.panels, self.history.copies
-        top, wide = ui.height - CHART_HIGH, ui.width - DOCK_WIDE
-        ui.fill(0, top, wide, CHART_HIGH, DOCK)
-        ui.fill(0, top, wide, 1, LINE)
-        ui.text(f"Training, stage {self.stage + 1} of {len(copies)}", 18, top + 14, 20)
-        x = wide - 18
-        for label, key, action in reversed(
-            (
-                ("Earlier", "Left", lambda: self.pick_stage(self.stage - 1)),
-                ("Later", "Right", lambda: self.pick_stage(self.stage + 1)),
-                ("Stop playing" if self.plays else "Play all stages", "A", self.play),
-            )
-        ):
-            size = ui.text_width(label, 17) + ui.text_width(key, 14) + 43
-            x -= size
-            if ui.button(x, top + 9, label, key)[1]:
-                self.wanted.append(action)
-            x -= 8
-
-        labels, first = 196, top + 50
-        step = (wide - labels - 18) / len(copies)
-        rows = (
-            (
-                "Gates passed a minute",
-                first + 66,
-                GOOD,
-                [60 * (c.gates_per_s or 0) for c in copies],
-            ),
-            ("Crashes a minute", first + 116, BAD, [60 * (c.crashes_per_s or 0) for c in copies]),
-        )
-        talls = (44, 26)
-        for name, base, _, _ in rows:
-            ui.text(name, 18, base - 17, 16, FAINT)
-            ui.fill(labels, base, wide - labels - 18, 1, LINE)
-        ui.text("Trained for", 18, first + 126, 16, FAINT)
-        for i, copy in enumerate(copies):
-            left, here = labels + i * step, i == self.stage
-            box = (left, first, step, CHART_HIGH - 56)
-            over = ui.over(*box)
-            if here or over:
-                rl.draw_rectangle_rounded(box, 0.08, 6, LINE if here else RAISED)
-            if ui.clicked(*box):
-                self.wanted.append(partial(self.pick_stage, i))
-            for (_, base, colour, values), tall in zip(rows, talls, strict=True):
-                high = max(tall * values[i] / (max(values) or 1.0), 1.0)
-                bar = min(0.4 * step, 24)
-                ui.fill(left + step / 2 - bar / 2, base - high, bar, high, colour)
-                if here or over:
-                    digits = 0 if values[i] >= 10 else 1
-                    ui.text(
-                        f"{values[i]:.{digits}f}", left + step / 2, base - high - 17, 16, INK, 0.5
-                    )
-            when = f"{copy.elapsed_s:.0f} s" if copy.updates else "0 s"
-            ui.text(when, left + step / 2, first + 126, 16, INK if here else FAINT, 0.5)
-        if self.plays:
-            done = min(self.shown_s / STAGE_S, 1.0)
-            ui.fill(labels + self.stage * step, first + 146, step * done, 3, INK)
-
     def run(self) -> None:
         while not rl.window_should_close():
             dt = min(rl.get_frame_time(), 0.1)
             self.panels.measure()
-            self.handle_keys()
-            self.eye.handle_mouse(on_panel=not self.panels.over(*self._stage_area()))
+            self.handle_keys(dt)
+            self.handle_mouse()
             self.advance(dt)
             self.draw(dt)
         self.pilots.shutdown(cancel_futures=True)

@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from air65 import film
+from air65 import footage
 from air65.camera import HEIGHT, WIDTH
 from air65.circuit import load
 from air65.flightlog import read
@@ -295,7 +295,7 @@ def test_the_detector_reads_whole_pictures(tmp_path):
 
     fly(aircraft, pilot, tmp_path, asked_to_stop=look)
     [log] = tmp_path.glob("*.jsonl")
-    kept = list(film.pictures(read(log)))
+    kept = list(footage.pictures(read(log)))
     assert len(kept) > 30
     # What is in the video is what the pilot saw: the detector finds the same corners in it.
     seen = {round(p["taken"], 4): p["corners"] for p in read(log).pictures}
@@ -343,5 +343,5 @@ def test_the_real_thing_as_far_as_that_goes(tmp_path):
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
-    kept = list(film.pictures(flight))
+    kept = list(footage.pictures(flight))
     assert len(kept) == len(flight.films) >= 1  # without a graphics card it soon gives up

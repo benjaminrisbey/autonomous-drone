@@ -16,8 +16,8 @@ from torch import Tensor
 from .careful import Careful
 from .circuit import Circuits
 from .eyes import READOUT_S
-from .film import Film
 from .flightlog import FILM_ENDING, FlightLog
+from .footage import Footage
 from .landing import gentle
 from .policy import to_sticks
 from .race import Outcome, Race
@@ -132,7 +132,7 @@ class Recorder:
             )
             self.paths.append(log.path)
             if self.film_hz:
-                self.film = Film(log.path.with_suffix(FILM_ENDING), log.filmed, self.film_hz)
+                self.film = Footage(log.path.with_suffix(FILM_ENDING), log.filmed, self.film_hz)
 
     def show(self, pictures: list[Picture], began: float) -> None:
         """Those that have come in, for the video. `began` is when the flight did, on their clock.
