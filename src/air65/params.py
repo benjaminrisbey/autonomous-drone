@@ -82,9 +82,11 @@ class Drone:
 
 
 def to_tensors(params, n: int, device, dtype):
-    """Every field as a tensor of shape (n,)."""
+    """Every field as a tensor of shape (n,), each with memory of its own."""
     values = {
-        f.name: torch.as_tensor(getattr(params, f.name), device=device, dtype=dtype).expand(n)
+        f.name: torch.as_tensor(getattr(params, f.name), device=device, dtype=dtype)
+        .expand(n)
+        .clone()
         for f in fields(params)
     }
     return type(params)(**values)

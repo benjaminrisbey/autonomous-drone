@@ -25,6 +25,7 @@ LOOK_AHEAD_M, TURN_RPS = 0.7, 2.5
 CHANGE_MIND = 0.3  # share of the way to the next gate during which it may still pick another
 STOP_M = 0.7
 ROUNDS = 3  # slow laps at most
+SLOW_LAP_PATIENCE_S = 30.0  # looking round and flying slowly take longer than racing
 HAND_OVER = 0.2  # and how far beyond the first gate the fast laps begin
 
 

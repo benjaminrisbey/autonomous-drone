@@ -19,7 +19,7 @@ from .camera import Lens, View
 from .course import FAR_BELOW_M, Room, Tracks
 from .detector import Found
 from .fast import FastSim
-from .params import AIR65, GRAVITY, Drone
+from .params import AIR65, Drone
 from .policy import to_sticks
 from .sim import Sim
 
@@ -28,6 +28,9 @@ from .sim import Sim
 # (radio frames).
 PLACE, SPEED, TILT, RATE = slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12)
 STRENGTH, DELAY, SIZE = 12, 13, 14
+
+# What the model of a drone that isn't moving yet keeps from one radio frame to the next.
+HELD = ("position", "velocity", "attitude", "rate", "rotor", "on_ground")
 
 RATE_LAG_S = 0.03  # roughly how long the flight controller takes to reach a new rate
 # How far the model may be out after each radio frame.
@@ -112,10 +115,6 @@ class Filter:
         like = self.model.position
         self.readout = torch.full((n,), readout_s).to(like)
         self.mass = self.model.quad.mass_kg.clone()
-        for name in ("quad",):  # to_tensors may share one number between all drones
-            params = getattr(self.model, name)
-            object.__setattr__(params, "mass_kg", self.mass.clone())
-        self.model._weight = self.model.quad.mass_kg * GRAVITY
         self.strength = torch.zeros_like(self.mass)  # log of how much stronger than typical
         self.delay = torch.zeros_like(self.mass)  # frames more than expected
         size = SIZE + 4 * own_map  # each gate has a place and a heading
@@ -130,6 +129,8 @@ class Filter:
         self.needed = torch.zeros_like(self.known)  # not to be dropped, as it was flown through
         self.mirror = torch.zeros(n, own_map).to(like)  # how much speaks for its mirror image
         self.whole = torch.zeros(n, dtype=torch.bool, device=like.device)  # has every gate
+        self.used = torch.zeros(n, dtype=torch.long, device=like.device)  # corners, last picture
+        self.voltage = self.model.voltage.clone()  # as the drone last reported it
         self.unfit = torch.zeros_like(self.mass)  # share of late answers that fit nothing
         self.flown = torch.zeros_like(self.mass)  # frames since it left the floor
         self.drift, self.start = (torch.zeros(size).to(like) for _ in range(2))
@@ -166,11 +167,27 @@ class Filter:
         self.firm, self.needed = self.firm & ~mask[:, None], self.needed & ~mask[:, None]
         self.known, self.whole = self.known & ~mask[:, None], self.whole & ~mask
 
+    def read_voltage(self, voltage: Tensor) -> None:
+        """Takes in the battery voltage (n,) that the drones report."""
+        self.voltage = voltage
+
+    def keep(self, gates: Tensor) -> None:
+        """Never drops these gates (n, own_map) from the map, as they were flown through."""
+        self.needed = gates
+
+    def finish_map(self, mask: Tensor) -> None:
+        """Call for drones that have every gate on their map: no more are dropped."""
+        self.whole = self.whole | mask
+
     @torch.no_grad()
-    def predict(self, sent: Tensor, expected: float) -> None:
+    def predict(self, sent: Tensor, expected: float, moving: Tensor | None = None) -> None:
         """One radio frame on. `sent` (n, k, 4) are the actions sent lately, newest first, and
-        `expected` which of them we expect to have been in force: 5.5 is between 5 and 6."""
+        `expected` which of them we expect to have been in force: 5.5 is between 5 and 6. Drones
+        outside `moving` stay as they are, because nothing they were sent has had any effect yet."""
         m = self.model
+        held = None
+        if moving is not None and not moving.all():
+            held = {name: getattr(m, name).clone() for name in HELD}, self.cov.clone()
         at = (expected + self.delay).clamp(0, sent.shape[1] - 1.001)
         low = at.floor()
         share = (at - low)[:, None]
@@ -183,19 +200,24 @@ class Filter:
             for a in (newer, older)
         ]
 
-        m.quad.mass_kg.copy_(self.mass * torch.exp(-self.strength))
-        m._weight.copy_(m.quad.mass_kg * GRAVITY)
+        m.set_mass(self.mass * torch.exp(-self.strength))
         attitude, rate, before = m.attitude.clone(), m.rate.clone(), m.velocity.clone()
         m.step(sticks)
         # The model stops dead when it touches the floor. The filter may just have been too low.
         m.crashed = torch.zeros_like(m.crashed)
         self.cov, self.flown = self._doubt(attitude, rate, before, wants[1] - wants[0])
+        if held is not None:
+            state, cov = held
+            for name, old in state.items():
+                mask = moving.view(-1, *[1] * (old.dim() - 1))
+                setattr(m, name, torch.where(mask, getattr(m, name), old))
+            self.cov = torch.where(moving[:, None, None], self.cov, cov)
 
     def _doubt(self, attitude: Tensor, rate: Tensor, before: Tensor, change: Tensor):
         """The covariance one radio frame on, and how long each drone has been off the floor."""
         m, dt = self.model, self.model.stick_dt
         held, turned = m.on_ground[:, None], _rotation(attitude)
-        push = (m.velocity - before) / dt - m._gravity
+        push = (m.velocity - before) / dt - m.gravity
         push = torch.where(held, 0.0, push)  # what an accelerometer would feel, world axes
 
         f = self.eye.expand(self.n, -1, -1).clone()

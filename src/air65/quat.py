@@ -49,8 +49,3 @@ def integrate(q: Tensor, rate_rps: Tensor, dt: float) -> Tensor:
     step = torch.cat((torch.cos(angle), half * torch.sinc(angle / torch.pi)), -1)
     out = multiply(q, step)
     return out / out.norm(dim=-1, keepdim=True)
-
-
-def up_component(q: Tensor) -> Tensor:
-    """Cosine of the tilt: 1 level, 0 on its side, -1 upside down."""
-    return 1.0 - 2.0 * (q[..., 1] ** 2 + q[..., 2] ** 2)

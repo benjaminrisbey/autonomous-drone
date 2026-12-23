@@ -60,7 +60,7 @@ class Sim:
             return torch.tensor(values, device=self.device, dtype=dtype)
 
         self._forward, self._right, self._spin = vec(FORWARD), vec(RIGHT), vec(SPIN)
-        self._gravity = vec((0.0, 0.0, GRAVITY))
+        self.gravity = vec((0.0, 0.0, GRAVITY))
         self._inertia = torch.stack((p.inertia_x, p.inertia_y, p.inertia_z), -1)
         self._drag_area = torch.stack((p.drag_area_x, p.drag_area_y, p.drag_area_z), -1)
         self._weight = p.mass_kg * GRAVITY
@@ -118,6 +118,11 @@ class Sim:
         self.voltage = torch.where(mask, cell_voltage(self.charge), self.voltage)
         self.controller.reset(mask)
 
+    def set_mass(self, mass_kg: Tensor) -> None:
+        """Gives each drone another mass (n,). Written in place, as FastSim needs."""
+        self.quad.mass_kg.copy_(mass_kg)
+        self._weight.copy_(mass_kg * GRAVITY)
+
     def step(self, sticks: Tensor) -> None:
         """Flies every drone for one radio frame with `sticks` (n, 4)."""
         self.controller.take_sticks(sticks)
@@ -157,7 +162,7 @@ class Sim:
         force = -0.5 * AIR_DENSITY * speed * self._drag_area * v_body
         prop_drag = p.rotor_drag_ns_per_m * torch.sqrt(total / self._weight)
         force = force - torch.stack((prop_drag * v_body[:, 0], prop_drag * v_body[:, 1], total), -1)
-        accel = quat.rotate(self.attitude, force) / p.mass_kg[:, None] + self._gravity
+        accel = quat.rotate(self.attitude, force) / p.mass_kg[:, None] + self.gravity
         velocity = self.velocity + accel * dt
         position = self.position + velocity * dt
 

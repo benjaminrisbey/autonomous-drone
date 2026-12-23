@@ -13,6 +13,8 @@ from .course import MAX_GATES, Tracks, meet_gates
 from .fast import FastSim
 from .sim import Sim
 
+PATIENCE_S = 8.0  # without a gate, before a drone gives up
+
 
 @dataclass(frozen=True)
 class Outcome:
@@ -38,7 +40,7 @@ class Race:
         sim: Sim,
         tracks: Tracks,
         radius_m: float = 0.05,  # 65 mm between opposite motors, and 31 mm propellers
-        patience_s: float = 8.0,
+        patience_s: float = PATIENCE_S,
         floor_starts: float = 0.2,  # share of restarts from the floor; the rest are in the air
         start_speed_mps: float = 4.0,  # the most an air start begins with
         seed: int = 0,

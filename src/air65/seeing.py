@@ -23,16 +23,17 @@ from .estimator import Filter
 from .evaluate import UNSEEN
 from .fast import FastSim
 from .landing import Lander, gentle
-from .mapping import GATES, Explorer
+from .mapping import GATES, SLOW_LAP_PATIENCE_S, Explorer
 from .params import AIR65
 from .policy import Policy, look, policy_input
-from .race import Race
+from .race import PATIENCE_S, Race
 from .real import REAL, Conditions, Link, assorted
 from .render import Renderer, find_corners, random_scenes
 from .video import analog
 
 DETECTOR = Path(__file__).parents[2] / "policies" / "detector.pt"
 READOUT_S = 0.009
+VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 ORANGE = (1.0, 0.18, 0.02)
 
 # The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how large the opening
@@ -293,19 +294,7 @@ class Sight:
         gates, f = self.map(), self.filter
 
         before = f.position.clone()
-        if (self.age > self.wait).all():
-            f.predict(self.sent, self.expected)
-        else:  # nothing it was sent has had any effect yet
-            still = self.age <= self.wait
-            kept = [x.clone() for x in (f.position, f.velocity, f.attitude, f.rate, f.cov)]
-            rotor, ground = f.model.rotor.clone(), f.model.on_ground.clone()
-            f.predict(self.sent, self.expected)
-            m = f.model
-            for name, old in zip(("position", "velocity", "attitude", "rate"), kept, strict=False):
-                setattr(m, name, torch.where(still[:, None], old, getattr(m, name)))
-            f.cov = torch.where(still[:, None, None], kept[4], f.cov)
-            m.rotor = torch.where(still[:, None], rotor, m.rotor)
-            m.on_ground = torch.where(still, ground, m.on_ground)
+        f.predict(self.sent, self.expected, moving=self.age > self.wait)
         self.age = self.age + 1
 
         taken = (3 * (self.tick - delay)) % 5 < 3  # 60 pictures for 100 radio frames
@@ -314,9 +303,8 @@ class Sight:
             f.correct(self.eyes.picture(self.truth, taken), gates, taken)
         self._count(before, gates)
 
-        f.voltage = self.race.sim.voltage + 0.02 * torch.randn(
-            self.race.sim.n, generator=self.eyes.random, device=before.device
-        )
+        noise = torch.randn(self.race.sim.n, generator=self.eyes.random, device=before.device)
+        f.read_voltage(self.race.sim.voltage + VOLTAGE_ERROR_V * noise)
         if self.on_truth:
             return self.link.see()
         return self._tell(_Belief(f, self.next_gate), gates, self.actions[:, : self.history])
@@ -369,12 +357,12 @@ class SeeingPilot:
         late = sight.expected * sight.filter.model.stick_dt
         if (explorer := sight.explorer) and not (was := explorer.done).all():
             slowly = explorer.action(sight.filter, late)
-            sight.filter.needed = explorer.been()
+            sight.filter.keep(explorer.been())
             action = torch.where(was[:, None], action, slowly)
             new = explorer.done & ~was  # it is just past its first gate again
             sight.next_gate = torch.where(new, 1, sight.next_gate)
             sight.passed = torch.where(new, 1, sight.passed)
-            sight.filter.whole = sight.filter.whole | new
+            sight.filter.finish_map(new)
         if self.laps is not None:
             gates = sight.map()
             new = (sight.passed > self.laps * gates.count) & ~lander.down
@@ -441,10 +429,10 @@ def fly(
     device = "cuda"
     course = random_tracks(room or Room(), n + 1, seed, device, oval_share=0.0)
     race = Race(
-        FastSim(assorted(AIR65, n, seed), n), course.pick(torch.arange(1, n + 1, device=device))
+        FastSim(assorted(AIR65, n, seed), n),
+        course.pick(torch.arange(1, n + 1, device=device)),
+        patience_s=SLOW_LAP_PATIENCE_S if find_gates else PATIENCE_S,
     )
-    if find_gates:
-        race.patience = 30.0
     everyone = torch.ones(n, dtype=torch.bool, device=device)
     race.start_on_floor(
         everyone, torch.arange(n, device=device), torch.full((n,), 0.4, device=device)

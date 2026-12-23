@@ -30,9 +30,9 @@ class FastSim(Sim):
     """Used like Sim, with two differences.
 
     step() writes the new state into the same tensors, so clone any you want to keep. And the
-    recording reads the drones' numbers (quad, battery, controller) where they are: change them in
-    place, as in sim.quad.mass_kg[:] = ..., because assigning a new tensor has no effect. Those
-    that Sim.__init__ works out from them, such as _inertia, need the same.
+    recording reads the drones' numbers (quad, battery, controller) where they are, so assigning a
+    new tensor has no effect. Use set_mass() for the mass. Any other number has to be changed in
+    place, along with what Sim.__init__ works out from it, such as _inertia.
     """
 
     def __init__(self, drone: Drone, n: int, device: str | torch.device = "cuda", **kwargs):
