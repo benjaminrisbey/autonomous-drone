@@ -1,7 +1,7 @@
 """Flying by camera: pictures in, corners found, position worked out, sticks sent."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import Tensor
@@ -16,6 +16,7 @@ from .estimator import Filter
 from .eyes import READOUT_S, Draw, Eyes
 from .landing import Lander
 from .mapping import GATES, Explorer
+from .params import AIR65, Drone
 from .policy import Policy, look, policy_input
 from .race import Race
 from .real import REAL, Conditions, Link
@@ -67,8 +68,9 @@ class Sight:
         find_gates: bool = False,  # no map: it has to make one on a slow first lap
         loop: bool = False,  # and before that, fly round the room rather than turn on the spot
         look_first: bool = False,  # work out from the first picture where it stands
+        drone: Drone = AIR65,  # what the filter takes each one to be, but for its settings
     ):
-        self.race, sim = race, race.sim
+        self.race, sim, self.drone = race, race.sim, drone
         self.history = history
         self.link = self.link_type(race, history, conditions, seed)
         self.eyes = self.eyes_type(race, seed, draw, conditions)
@@ -96,12 +98,16 @@ class Sight:
         self.began: tuple[Tensor, ...] | None = None
         self.found: tuple[Found, Tensor] | None = None
 
+    def typical(self) -> Drone:
+        """What the filter flies between two pictures."""
+        return replace(self.drone, controller=self.race.sim.controller.cfg)
+
     # What depends on the kind of track. A subclass can change these, and map().
 
     def _set_up(self) -> None:
         sim, own = self.race.sim, GATES if self.explorer else 0
         self.filter = self.filter_type(
-            sim.n, sim.device, self.race.room, self.lens, READOUT_S, own_map=own
+            sim.n, sim.device, self.race.room, self.lens, READOUT_S, self.typical(), own_map=own
         )
         self._tell, self._through = _tell, _through
         if sim.position.is_cuda:

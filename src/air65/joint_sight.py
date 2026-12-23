@@ -5,7 +5,6 @@ As in eyes.py, a stand-in makes the same mistakes as the detector, for when draw
 would take too long.
 """
 
-from dataclasses import replace
 from typing import override
 
 import torch
@@ -16,7 +15,6 @@ from .circuit import Circuits
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
 from .detector import Found
 from .eyes import READOUT_S, Eyes, between
-from .params import AIR65
 from .paths import SAVED
 from .pipework import Pipework, find_joints, of_circuits
 from .policy import policy_input
@@ -78,10 +76,8 @@ class JointSight(Sight):
 
     def _set_up(self) -> None:
         mine, sim = self.race.mine, self.race.sim
-        # Between pictures it flies a typical drone, but with this one's own settings.
-        drone = replace(AIR65, controller=sim.controller.cfg)
         self.filter = self.filter_type(
-            sim.n, sim.device, None, self.lens, READOUT_S, drone, map_m=JOINT_OFF_M
+            sim.n, sim.device, None, self.lens, READOUT_S, self.typical(), map_m=JOINT_OFF_M
         )
         self.joints = mine.joints.clone()
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)

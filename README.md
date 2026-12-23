@@ -85,6 +85,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
 | `src/air65/rehearsal.py`, `ground.py` | The same flight by many simulated drones first, from where the real one stands |
 | `src/air65/footage.py` | Keeps that video next to the flight's log, and records flights by hand |
+| `src/air65/fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
 | `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
 | `src/air65/rates.py` | Prints the settings that give a drone turn rates for flights by computer |
@@ -513,7 +514,8 @@ uv run python -m air65.remote policies/seeing.pt --simulate --laps 3 --log logs 
 cp real.example.toml my-drone.toml                                                # then fill it in
 uv run python -m air65.remote --setup my-drone.toml --video-only                  # look, don't fly
 uv run python -m air65.remote --setup my-drone.toml --log logs                    # take off, hover, land
-uv run python -m air65.remote --setup my-drone.toml --log logs --laps 1           # and a slow lap
+uv run python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml --delay      # how late it obeys
+uv run python -m air65.remote --setup my-drone.toml --log logs --laps 1           # a slow lap
 uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
 ```
 
@@ -550,7 +552,8 @@ mattress under it.
 
 What is still missing or unknown:
 
-- How late the video really is. `late_s` has to be measured; the policies learned with at most 50 ms.
+- How late the drone really obeys. A first hover tells (see below); the policies learned with a video at
+  most 50 ms late.
 - The lens, which needs a calibration, and whether the detector finds anything in real video. It has
   only seen drawn pictures.
 - The serial speed. ExpressLRS 3 modules want CRSF on their own pins, and take it over USB only from
@@ -581,6 +584,34 @@ all differ a little. With an Air65 II Racing's settings:
 
 `remote.py` does the same with the real drone's settings before each flight, and doesn't start the motors
 if fewer than 80 % land.
+
+### What flights tell about the drone
+
+The pilot has to know how long it takes from sending the sticks to seeing in the video what they did. In
+the simulator, a pilot that knew this to 10 ms got round far more often than one that took it for the
+usual. `fit.py` works it out from the log of a hover, with `--delay`, and prints a line for the setup file:
+
+```bash
+uv run python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml --delay
+```
+
+Without `--delay` it also looks for the drone's thrust, drag, battery and motor lag, and for how the lens
+looks at the world. It wants a lap for that, and takes some minutes. It shows many copies of the filter the
+same pictures and sticks, each copy with slightly other numbers, and those win that best foresaw where
+things would be in the next picture. What it isn't sure of, it leaves out.
+
+The next rehearsal then flies that very drone, and so does `train_circuit.py --tune my-drone.toml`.
+
+Tried on simulated drones whose numbers are known, but which `fit.py` wasn't told:
+
+| Flight | What it found |
+|---|---|
+| A hover of 5 s, five drones | The delay, 0 to 3 ms off. Without having swayed on purpose: that didn't help |
+| Three fast laps, three drones, or one slow lap, two | The delay, 0 to 1 ms off, thrust 1 to 8 % and the camera's angle 0 to 1° |
+
+A sixth drone matched the wrong joints as it took off, lost its way and was no use. In a slow lap there is
+little wind, so it says nothing on drag, and a fast one not much. Only how strong a drone is for its weight
+can be seen, so weigh it, and put `mass_kg` under `[drone]`. **None of this has seen a real flight yet.**
 
 ### The video is kept
 

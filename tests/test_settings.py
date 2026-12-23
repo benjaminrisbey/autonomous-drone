@@ -1,6 +1,7 @@
 """Reading a real drone's settings, and refusing one that the pilot can't fly."""
 
 import re
+from dataclasses import replace
 
 import pytest
 from test_rates import DIFF
@@ -9,10 +10,11 @@ from air65 import preflight, remote
 from air65.circuit import load
 from air65.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.paths import SAVED
-from air65.preflight import complaints
+from air65.preflight import complaints, like_it
 from air65.rates import to_paste
+from air65.real import REAL
 from air65.rehearsal import Plan, Rehearsal
-from air65.settings import Settings
+from air65.settings import Settings, built
 from air65.train_circuit import Raced, _lesson, _parser, tuned
 
 # The rest of what an Air65 II Racing's listing says that has to do with flying.
@@ -147,7 +149,8 @@ def setup_with(settings) -> remote.Setup:
 def test_the_flight_program_refuses(tmp_path, monkeypatch):
     asked = []
 
-    def rehearsal(_settings, *flight):
+    def rehearsal(drone, *flight):
+        assert drone.controller == Settings.read(READY).controller()
         asked.append(flight)
         return "too few"
 
@@ -163,16 +166,18 @@ def test_the_flight_program_refuses(tmp_path, monkeypatch):
     path.write_text(READY)
     with pytest.raises(SystemExit, match="too few"):
         remote.check_fit(setup_with(path), *flight)
-    assert asked == [(*flight, pytest.approx(0.02 + 1 / 59.94), 32.0, None)]
+    assert asked == [(*flight, like_it(0.02 + 1 / 59.94, None, 32.0), None)]
 
 
 def test_a_rehearsal_counts_who_gets_round(monkeypatch):
     """Slowly, nearly all of these drones get round. Without gains, none."""
     monkeypatch.setattr(preflight, "REHEARSALS", 16)
-    how = Plan(None, 1, hover_s=0.5), load(["track1"]), 0.04, 32.0
+    how = Plan(None, 1, hover_s=0.5), load(["track1"]), like_it(0.04, None, 32.0)
     limp = Settings.read(re.sub(r"set (p|i|d|f|d_min)_(\w+) = \d+", r"set \1_\2 = 0", READY))
-    assert "only 0 of 16" in preflight.rehearsed(limp, *how)
-    assert preflight.rehearsed(Settings.read(READY), *how) is None
+    said = preflight.rehearsed(built({}, limp), *how)
+    assert "only 0 of 16" in said
+    assert "air65.fit" in said  # as nobody has measured the delay
+    assert preflight.rehearsed(built({}, Settings.read(READY)), *how) is None
 
 
 def test_steeper_camera_reaches_the_rehearsal(monkeypatch):
@@ -184,11 +189,41 @@ def test_steeper_camera_reaches_the_rehearsal(monkeypatch):
 
     monkeypatch.setattr(preflight, "rehearse", flown)
     plan = Plan(SAVED / "pipes.pt", 3)
-    how = plan, load(["track1"]), 0.052, 35.0
-    assert preflight.rehearsed(Settings.read(READY), *how) is None
+    drone = built({}, Settings.read(READY))
+    assert preflight.rehearsed(drone, plan, load(["track1"]), like_it(0.052, 0.02, 35.0)) is None
     assert seen["conditions"].video_frames == (5, 5)
     assert seen["conditions"].camera_deg == 35
-    assert seen["drone"].controller == Settings.read(READY).controller()
+    assert seen["drone"] == drone
+
+
+@pytest.mark.parametrize(
+    ("late_s", "sticks_late_s", "video", "sticks", "measured"),
+    [
+        (0.05, None, (2, 6), REAL.stick_frames, None),
+        (0.05, 0.02, (4, 4), (2, 2), 1.0),
+        (0.05, 0.015, (4, 4), (1, 2), 1.0),
+        (0.05, -0.01, (3, 3), (0, 0), 1.0),  # the video comes sooner than the setup file says
+    ],
+)
+def test_the_rehearsal_has_the_delays_that_were_measured(
+    late_s, sticks_late_s, video, sticks, measured
+):
+    like = like_it(late_s, sticks_late_s, 32.0)
+    assert (like.video_frames, like.stick_frames) == (video, sticks)
+    assert like.measured_to == measured
+
+
+def test_a_setup_file_describes_the_very_drone(tmp_path):
+    (tmp_path / "mine.txt").write_text(READY)
+    path = tmp_path / "my-drone.toml"
+    path.write_text('settings = "mine.txt"\n[drone]\nmax_thrust_n = 0.15\nresistance_ohm = 0.1\n')
+    drone = tuned(str(path))
+    assert drone.quad == replace(AIR65.quad, max_thrust_n=0.15)
+    assert drone.battery == replace(AIR65.battery, resistance_ohm=0.1)
+    assert drone.controller == Settings.read(READY).controller()
+    path.write_text("[drone]\nwings = 2\n")
+    with pytest.raises(ValueError, match="no wings"):
+        tuned(str(path))
 
 
 RACED = Raced("track1", 60, 3, 0, 0.0, 0.0, 0.0, 0.0)

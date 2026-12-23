@@ -43,7 +43,7 @@ from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
 from .random_circuits import random_built, random_circuits
 from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
-from .settings import Settings
+from .settings import Settings, described
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
@@ -125,9 +125,12 @@ class Lesson:
 
 
 def tuned(tune: str) -> Drone:
-    """An Air65 with these flight controller settings: of TUNES, or a file with a drone's own."""
+    """An Air65 with these flight controller settings: of TUNES, or a file with a drone's own. A
+    setup file for remote.py also has what else is known of it."""
     if tune in TUNES:
         return replace(AIR65, controller=TUNES[tune])
+    if tune.endswith(".toml"):
+        return described(Path(tune))
     return replace(AIR65, controller=Settings.load(Path(tune)).controller())
 
 
