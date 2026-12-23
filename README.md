@@ -34,7 +34,8 @@ Watch it fly at <http://localhost:8765>, steered by the trained policy or by a s
 uv run python -m air65.viewer
 ```
 
-The page can change the pilot and the track. `--room 6.5 5 2.4` sets the room's length, width and height.
+The page can change the pilot and the track, and shows every lap of every drone. Click a drone in the
+list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
 
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
@@ -78,7 +79,8 @@ More about that [below](#watching-it-learn).
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `src/air65/live.py` | The Raylib window with many drones |
-| `src/air65/crowd.py`, `swarm.py` | Flying them for it, and drawing them |
+| `src/air65/crowd.py`, `swarm.py`, `panels.py` | Flying them for it, drawing them, and its panels |
+| `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 they draw, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
 | `policies/learning.pt` | Those copies, for one training |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
@@ -193,8 +195,8 @@ them with what the camera can work out.
 
 `live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
 falling over to racing. All drones share a track and start again after a crash. Their routes are blue
-where they are slow and yellow where they are fast, and red if they end in a crash. The keys are
-listed in the window.
+where they are slow and yellow where they are fast, and red if they end in a crash. Every button in
+the window shows its key. Click a stage in the chart to go there.
 
 These are real flights, with the delays, errors and differences above, but not by camera. In training
 the policy also tries things at random, which is left out here.
@@ -298,8 +300,10 @@ Take-off, ten laps and landing, by camera with the stand-in detector, 1,000 dron
 | 1 | 959 | 958 |
 | 2 | 943 | 943 |
 
-With every picture really drawn and the real detector, 60 of 64 drones flew ten clean laps and 59 of
-those landed. The filter's errors were the same as with the stand-in.
+With every picture really drawn and the real detector, 60 of 64 drones flew ten clean laps, and all of
+those landed. The filter's errors were the same as with the stand-in. Each drone keeps its camera's
+exposure, colours and on-screen text for a whole flight. Only the radio's noise is new in each
+picture.
 
 ```bash
 uv run python -m air65.seeing policies/seeing.pt            # 1,000 drones, stand-in detector
@@ -312,20 +316,27 @@ in 100 take under 12.1 ms. There are 16.7 ms between pictures. Between pictures,
 1.4 ms of the 10 ms there are. Capturing real video and sending to a real radio come on top.
 
 In the viewer, the lead drone flies on the corners the detector finds in the video that is shown.
-The others use the stand-in.
+The others use the stand-in. The page runs 0.15 s behind and draws what lies between the pictures it
+is sent. The viewer rests while no page is open.
+
+The drone's own map, in green, is laid over the real gates as one piece. It has its own zero and
+north, which drift a little. That does no harm, as the drone flies by where things are from itself.
 
 ## A track nobody told it about
 
 With `--find-gates` the drone gets no map. It only knows that it stands on the floor, and how large
 the gates' openings are.
 
-1. It rises to 1.1 m and looks once all the way round.
+1. It rises to 1.1 m and looks once all the way round. With `--loop` it looks from a loop round the
+   whole room instead, 0.6 m from the walls. It then has to be told the room's size and where in it
+   it stands.
 2. When it sees four corners that make a gate, the gate goes on its map. How tall each edge looks
    gives where the gate is and which way it faces. From then on, the filter works out its own place
    and the gates' places together, and each picture improves both.
 3. It flies slowly, at 1.2 m/s, from gate to gate. The next gate is the one with the easiest path
    from here, which also gives the way through. On 4,000 random tracks that gives the right order for
-   all but one in 5,000. If it sees no gate to go to, it stops and looks round again.
+   all but one in 5,000. If it sees no gate to go to, it stops and looks round again. So which way
+   round it goes depends on how it is put down: facing the first gate, the way it should race.
 4. Back at the first gate, it goes over its choices again with the whole map. If it would now choose
    otherwise, it flies another slow lap.
 5. Then `policies/seeing.pt` flies ten fast laps on that map, and it lands.
@@ -351,10 +362,10 @@ The detector is blind to about 1.5 % of gates, such as those before a wall of th
 stand-in copies that. A track with such a gate can't be mapped, so the last column leaves those
 tracks out.
 
-With every picture drawn and the real detector, 53 of 64 drones flew it all and landed on tracks the
+With every picture drawn and the real detector, 52 of 64 drones flew it all and landed on tracks the
 code had never been tried on (`--set 3`). On the first 64 it was 61, but the rule about posters was
 made while looking at those, so that number is too kind. The filter's typical position error was
-7.7 cm, against 6.3 cm when it is told where the gates are.
+8.2 cm, against 6.3 cm when it is told where the gates are.
 
 ```bash
 uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector

@@ -10,7 +10,7 @@ from air65.camera import Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import Found
 from air65.estimator import Filter, gate_corners
-from air65.mapping import GATES, next_gate
+from air65.mapping import GATES, LOOP_MPS, WALLS_M, _loop_at, _loop_s, next_gate
 from air65.seeing import READOUT_S
 
 POLICIES = Path(__file__).parents[1] / "policies"
@@ -125,6 +125,29 @@ def test_a_gate_has_to_be_seen_a_few_times_and_goes_if_it_is_not_there():
     assert (f.known >= f.needed).all()  # one it has flown through stays
 
 
+def test_the_loop_goes_once_round_the_room_and_keeps_off_the_walls():
+    n, room = 60, Room()
+    tracks = random_tracks(room, n, 5, oval_share=0.0)
+    home, attitude = tracks.on_floor(torch.full((n,), 0.4))
+    heading = 2 * torch.atan2(attitude[:, 3], attitude[:, 0])
+    way = torch.stack((heading.cos(), heading.sin(), torch.zeros(n)), -1)
+    whole = _loop_s(room)
+    times = torch.linspace(0, whole, 1500)
+    path = torch.stack([_loop_at(t.expand(n), home, way, room) for t in times])  # (t, n, 3)
+    assert torch.allclose(path[0], home, atol=1e-5)
+    walls = torch.tensor([room.length_m, room.width_m]) / 2
+    assert (path[..., :2].abs() <= walls - WALLS_M + 1e-4).all()
+    speed = (path[1:] - path[:-1]).norm(dim=-1) / (times[1] - times[0])
+    assert speed.max() < 2 * LOOP_MPS and speed[-1].max() < 0.1
+    # Once round, the way it faced, and it ends outside the gates rather than back among them.
+    angle = torch.atan2(path[..., 1] / walls[1], path[..., 0] / walls[0])
+    turns = torch.remainder(angle[1:] - angle[:-1] + math.pi, 2 * math.pi) - math.pi
+    assert torch.allclose(turns.sum(0).abs(), torch.full((n,), 2 * math.pi), atol=0.02)
+    ahead = ((path[20] - path[0]) * way).sum(-1)
+    assert (ahead > 0).float().mean() > 0.95
+    assert ((path[-1, :, :2] / (walls - WALLS_M)).norm(dim=-1) - 1).abs().max() < 1e-3
+
+
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_it_flies_a_track_nobody_told_it_about():
@@ -133,3 +156,13 @@ def test_it_flies_a_track_nobody_told_it_about():
     result = fly(POLICIES / "seeing.pt", n=300, laps=3, find_gates=True)
     print(f"\n{result}")
     assert result.landed >= 0.8 * result.drones
+
+
+@pytest.mark.xdist_group("gpu")
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
+def test_it_can_look_at_the_room_from_a_loop():
+    from air65.seeing import fly
+
+    result = fly(POLICIES / "seeing.pt", n=200, laps=1, find_gates=True, loop=True)
+    print(f"\n{result}")
+    assert result.landed >= 0.85 * result.drones
