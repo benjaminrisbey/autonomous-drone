@@ -3,8 +3,9 @@
     uv run --group live python -m air65.live
 
 The keys 1 to 4 choose the track: two real race tracks built from pipes, made-up ones, or gates. The
-pipes are flown by the finished pipe pilot. On the gates it flies copies of one policy that were
-kept while it was learning, from the first try to the finished one.
+real tracks are flown by the newest pilot that was trained, if runs/latest/ has one. On the gates it
+flies copies of one policy that were kept while it was learning, from the first try to the finished
+one.
 
 The drones really fly while you watch. The last half minute is kept, so it can be wound back, and
 any crash in it replayed. Around the picture stands what has happened on this track since then: who
@@ -35,6 +36,7 @@ from .history import Copy, History
 from .insight import FASTEST, MARGIN
 from .panels import BAD, FAINT, GOOD, HALL, INK, QUIET, SLOW
 from .paths import SAVED
+from .pipe_pilots import NEWEST
 from .swarm import MAGENTA, PIPE_WHITE, Swarm
 from .tally import DRONE, DUE, GATE, NUMBER, PLACE, Tally
 from .window import BEHIND_S, HINT_S, NUMBERS_EVERY_S, Scene, open_window
@@ -750,13 +752,20 @@ def main() -> None:
     parser.add_argument(
         "--trained", action="store_true", help="gates: start with the finished policy"
     )
+    parser.add_argument(
+        "--newest",
+        type=Path,
+        default=NEWEST,
+        metavar="FOLDER",
+        help="where the pilot for tracks 1 and 2 is, if not the one in policies/",
+    )
     parser.add_argument("--seed", type=int, default=0, help="which tracks and drones")
     args = parser.parse_args()
     torch.set_grad_enabled(False)
     history = History.load(args.history)
     open_window("Drones racing")
     last = len(history.copies) - 1
-    grounds, stage = Grounds(args.drones, args.seed), last if args.trained else 0
+    grounds, stage = Grounds(args.drones, args.seed, args.newest), last if args.trained else 0
     Show(grounds, args.track, history, stage, plays=not args.trained).run()
     rl.close_window()
 
