@@ -22,7 +22,13 @@ ROOT = Path(__file__).parent.parent
 PROJECT = Path(os.environ.get("DRONE_PROJECT", Path.home() / "drone-project"))
 
 # Same model as the C++ one: no battery, straight throttle.
-AIR65_PLAIN = replace(AIR65, quad=replace(AIR65.quad, command_exponent=1.0), battery=None)
+# The C++ propellers only turn the usual way, which isn't the Air65's.
+AIR65_PLAIN = replace(
+    AIR65,
+    quad=replace(AIR65.quad, command_exponent=1.0),
+    battery=None,
+    controller=replace(AIR65.controller, props_out=False),
+)
 DRONES = {"five_inch": (FIVE_INCH, 1.0), "air65": (AIR65_PLAIN, 0.25)}
 
 

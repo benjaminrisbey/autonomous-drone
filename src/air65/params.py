@@ -67,6 +67,9 @@ class ControllerParams:
     tpa_breakpoint: float = 0.35
     stick_smoothing_factor: float = 30.0
     motor_idle: float = 0.055
+    # Betaflight's yaw_motors_reversed. Off, the front left motor turns clockwise from above, and the
+    # propellers' front edges move inwards. On, all four turn the other way.
+    props_out: bool = False
 
     def scaled(self, factor: float) -> "ControllerParams":
         """The same loop with every gain multiplied by `factor`."""
@@ -123,7 +126,9 @@ FIVE_INCH = Drone(
 #     rotor speed and battery resistance.
 #   fitted: command_exponent, so that the published thrust and hover throttle agree.
 # The controller is flight_core's with its gains scaled down, because a drone this small turns
-# about four times harder for the same command. The real tune comes from the drone's Betaflight.
+# about four times harder for the same command. FACTORY_TUNE has the real gains.
+#   from BETAFPV's settings: propellers out, 670 degrees a second at full stick and 70 round the
+#     middle, which are Betaflight's defaults, and its motor idle.
 AIR65 = Drone(
     quad=QuadParams(
         mass_kg=0.025,
@@ -143,7 +148,7 @@ AIR65 = Drone(
         full_rotor_speed_rpm=63000.0,
         command_exponent=0.71,
     ),
-    controller=ControllerParams().scaled(0.25),
+    controller=replace(ControllerParams().scaled(0.25), props_out=True),
     battery=BatteryParams(
         capacity_mah=300.0,
         resistance_ohm=0.025,
@@ -151,4 +156,20 @@ AIR65 = Drone(
         motor_full_current_a=3.9,
         idle_current_a=0.35,
     ),
+)
+
+# The flight controller settings that a new Air65 comes with, by the listing that Oscar Liang published
+# (intofpv.com/t-cli-dump-for-betafpv-air65-1s-65mm-whoop), in the units above: Betaflight's PTERM_SCALE,
+# ITERM_SCALE and DTERM_SCALE, over its mixer's 1000. Its filters are more elaborate than ours, and the
+# cutoffs here are only near to them. The policies learned with AIR65's own controller, which is as
+# quick in roll and pitch but takes three times as long to reach a yaw rate.
+FACTORY_TUNE = ControllerParams(
+    kp=(67 * 0.032029e-3, 77 * 0.032029e-3, 67 * 0.032029e-3),
+    ki=(119 * 0.244381e-3, 138 * 0.244381e-3, 119 * 0.244381e-3),
+    kd=(44 * 0.000529e-3, 50 * 0.000529e-3, 0.0),
+    kf=(0.0, 0.0, 0.0),
+    d_cutoff_hz=60.0,
+    gyro_cutoff_hz=300.0,
+    tpa_rate=0.55,
+    props_out=True,
 )

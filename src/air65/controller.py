@@ -18,7 +18,13 @@ from .params import ControllerParams
 # Per motor: 1 rear right, 2 front right, 3 rear left, 4 front left.
 FORWARD = (-1.0, 1.0, -1.0, 1.0)
 RIGHT = (1.0, 1.0, -1.0, -1.0)
-SPIN = (1.0, -1.0, -1.0, 1.0)  # +1 clockwise from above
+_PROPS_IN = (1.0, -1.0, -1.0, 1.0)  # +1 clockwise from above
+
+
+def spin(cfg: ControllerParams) -> tuple[float, ...]:
+    """Which way each motor turns: +1 is clockwise from above."""
+    return tuple(-s for s in _PROPS_IN) if cfg.props_out else _PROPS_IN
+
 
 RELAX_THRESHOLD_DPS = 40.0
 PT3_CORRECTION = 1.961459
@@ -65,7 +71,7 @@ class RateController:
         self.demand_sign = vec((1.0, -1.0, 1.0))  # pitch forward asks for nose down
         self.roll_row = -vec(RIGHT)
         self.pitch_row = vec(FORWARD)
-        self.yaw_row = -vec(SPIN)
+        self.yaw_row = -vec(spin(cfg))
 
         frames_hz = 1.0 / stick_dt
         cutoff = max(frames_hz * 1.5 / (1.0 + cfg.stick_smoothing_factor / 10), STICK_CUTOFF_MIN_HZ)

@@ -14,7 +14,7 @@ import torch
 from torch import Tensor
 
 from . import quat
-from .controller import FORWARD, RIGHT, SPIN, RateController
+from .controller import FORWARD, RIGHT, RateController, spin
 from .params import AIR_DENSITY, GRAVITY, Drone, to_tensors
 
 VORTEX_RING_SINK_MPS = 3.0
@@ -60,7 +60,11 @@ class Sim:
         def vec(values: Sequence[float]) -> Tensor:
             return torch.tensor(values, device=self.device, dtype=dtype)
 
-        self._forward, self._right, self._spin = vec(FORWARD), vec(RIGHT), vec(SPIN)
+        self._forward, self._right, self._spin = (
+            vec(FORWARD),
+            vec(RIGHT),
+            vec(spin(drone.controller)),
+        )
         self.gravity = vec((0.0, 0.0, GRAVITY))
         self._inertia = torch.stack((p.inertia_x, p.inertia_y, p.inertia_z), -1)
         self._drag_area = torch.stack((p.drag_area_x, p.drag_area_y, p.drag_area_z), -1)

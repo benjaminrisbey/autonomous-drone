@@ -8,12 +8,16 @@ dependencies = ["torch>=2.6", "numpy>=2"]
 
 [dependency-groups]
 dev = [
+    { include-group = "real" },
     "pytest>=8",
     "pytest-xdist>=3.9.0",
     "ruff>=0.9",
 ]
 live = [
     "raylib>=6.2.0.0",
+]
+real = [
+    "pyserial>=3.5",
 ]
 
 [build-system]
