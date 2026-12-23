@@ -49,6 +49,14 @@ uv run --group live python -m air65.live --trained    # start with the finished 
 
 More about that [below](#watching-it-learn).
 
+Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
+
+```bash
+uv run --group live python -m air65.solo              # P changes the pilot, T the track
+```
+
+It takes the same options as the browser viewer: `--room`, `--pilot`, `--drones`, `--random` and so on.
+
 ## What's here
 
 | Path | What |
@@ -82,6 +90,7 @@ More about that [below](#watching-it-learn).
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `src/air65/live.py` | The Raylib window with many drones |
+| `src/air65/solo.py` | The Raylib window with a few that fly by camera |
 | `src/air65/crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
 | `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 they draw, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |

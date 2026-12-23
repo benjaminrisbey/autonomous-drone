@@ -146,7 +146,49 @@ class Eye:
         return rl.Camera3D(place, middle, up, 50.0, rl.CameraProjection.CAMERA_PERSPECTIVE)
 
 
-class Show:
+class Scene:
+    """What every window has: panels that can be hidden, and somebody looking at the track."""
+
+    def __init__(self):
+        self.panels, self.panelled = Panels(), True
+        self.eye = Eye()
+        self.camera = rl.Camera3D(
+            rl.Vector3(8, 6, 6), rl.Vector3(0, 0, 0), rl.Vector3(0, 1, 0), 50.0, 0
+        )
+
+    def hide_panels(self) -> None:
+        self.panelled = not self.panelled
+
+    def _stage_area(self) -> tuple[float, float, float, float]:
+        """Where the track is drawn: left, top, width, height."""
+        return 0, 0, self.panels.width, 0.84 * self.panels.height  # the captions are below
+
+    def _aim(self) -> None:
+        """Fits what the camera sees between the panels rather than in the whole window."""
+        ui, (x, y, wide, high) = self.panels, self._stage_area()
+        lens = rl.matrix_perspective(math.radians(self.camera.fovy), wide / high, 0.05, 200.0)
+        # From the whole picture, which goes from -1 to 1 each way, to this part of it.
+        across, along = wide / ui.width, high / ui.height
+        right, up = (2 * x + wide) / ui.width - 1, 1 - (2 * y + high) / ui.height
+        part = rl.Matrix(across, 0, 0, right, 0, along, 0, up, 0, 0, 1, 0, 0, 0, 0, 1)
+        lens = rl.matrix_multiply(lens, part)
+        rl.rl_set_matrix_projection(lens)
+        both = rl.matrix_multiply(rl.rl_get_matrix_modelview(), lens)
+        self.view = np.array([getattr(both, f"m{i}") for i in range(16)]).reshape(4, 4).T
+
+    def _on_screen(self, x: float, y: float, z: float) -> tuple[float, float] | None:
+        """Where a place in the room is in the window, or None if it is behind the camera or under a
+        panel."""
+        right, up, _, depth = self.view @ (x, y, z, 1.0)
+        if depth < 0.05:
+            return None
+        ui, (left, top, wide, high) = self.panels, self._stage_area()
+        at = (1 + right / depth) / 2 * ui.width, (1 - up / depth) / 2 * ui.height
+        inside = left < at[0] < left + wide and top < at[1] < top + high
+        return at if inside else None
+
+
+class Show(Scene):
     """The window: what is flying, what it looks like, and what the keys do."""
 
     def __init__(self, crowd: Crowd, history: History, stage: int, plays: bool):
@@ -158,12 +200,9 @@ class Show:
         self.coming: Future[list[Moment]] | None = None
         points = round(LONGEST_ROUTE_S / self.moment_s) + 1
         self.swarm = Swarm(len(crowd), points)
-        self.panels, self.panelled = Panels(), False
+        super().__init__()
+        self.panelled = False
         self.glow, self.lines, self.hint_s = Glow(), Lines(), 2 * HINT_S
-        self.eye = Eye()
-        self.camera = rl.Camera3D(
-            rl.Vector3(8, 6, 6), rl.Vector3(0, 0, 0), rl.Vector3(0, 1, 0), 50.0, 0
-        )
         self.plays, self.paused = plays, False
         self.speed, self.route_s, self.followed = 1.0, 0.16, 0
         self.shown_s = self.now_s = 0.0
@@ -294,16 +333,13 @@ class Show:
         if rl.is_key_down(key.KEY_DOWN):
             self.change_routes(1 / 1.02)
 
-    def hide_panels(self) -> None:
-        self.panelled = not self.panelled
-
     # Drawing.
 
     def _stage_area(self) -> tuple[float, float, float, float]:
         """Where the room is drawn, between the panels: left, top, width, height."""
         ui = self.panels
         if not self.panelled:
-            return 0, 0, ui.width, 0.84 * ui.height  # the captions are below
+            return super()._stage_area()
         return 0, TOP, ui.width - DOCK_WIDE, ui.height - TOP - CHART_HIGH
 
     def draw(self, dt: float) -> None:
@@ -342,30 +378,6 @@ class Show:
         for action in self.wanted:
             action()
         self.wanted.clear()
-
-    def _aim(self) -> None:
-        """Fits what the camera sees between the panels rather than in the whole window."""
-        ui, (x, y, wide, high) = self.panels, self._stage_area()
-        lens = rl.matrix_perspective(math.radians(self.camera.fovy), wide / high, 0.05, 200.0)
-        # From the whole picture, which goes from -1 to 1 each way, to this part of it.
-        across, along = wide / ui.width, high / ui.height
-        right, up = (2 * x + wide) / ui.width - 1, 1 - (2 * y + high) / ui.height
-        part = rl.Matrix(across, 0, 0, right, 0, along, 0, up, 0, 0, 1, 0, 0, 0, 0, 1)
-        lens = rl.matrix_multiply(lens, part)
-        rl.rl_set_matrix_projection(lens)
-        both = rl.matrix_multiply(rl.rl_get_matrix_modelview(), lens)
-        self.view = np.array([getattr(both, f"m{i}") for i in range(16)]).reshape(4, 4).T
-
-    def _on_screen(self, x: float, y: float, z: float) -> tuple[float, float] | None:
-        """Where a place in the room is in the window, or None if it is behind the camera or under a
-        panel."""
-        right, up, _, depth = self.view @ (x, y, z, 1.0)
-        if depth < 0.05:
-            return None
-        ui, (left, top, wide, high) = self.panels, self._stage_area()
-        at = (1 + right / depth) / 2 * ui.width, (1 - up / depth) / 2 * ui.height
-        inside = left < at[0] < left + wide and top < at[1] < top + high
-        return at if inside else None
 
     def _labels(self, room: Room, now: np.ndarray) -> None:
         for number, ((north, east, down), _) in enumerate(self.gates, 1):
@@ -629,14 +641,14 @@ class Show:
         self.pilots.shutdown(cancel_futures=True)
 
 
-def open_window(width: int = 1600, height: int = 900) -> None:
+def open_window(title: str, width: int = 1600, height: int = 900) -> None:
     use_the_graphics_card()
     flags = rl.ConfigFlags
     rl.set_trace_log_level(rl.TraceLogLevel.LOG_WARNING)
     rl.set_config_flags(
         flags.FLAG_MSAA_4X_HINT | flags.FLAG_VSYNC_HINT | flags.FLAG_WINDOW_RESIZABLE
     )
-    rl.init_window(width, height, "Drones learning to race")
+    rl.init_window(width, height, title)
     for _ in range(2):  # the first picture may be lost while the window opens
         rl.begin_drawing()
         rl.clear_background(HALL)
@@ -653,7 +665,7 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_grad_enabled(False)
     history = History.load(args.history)
-    open_window()
+    open_window("Drones learning to race")
     tracks = random_tracks(Room(), 50, args.seed, "cuda", oval_share=0.0)
     crowd = Crowd(args.drones, tracks, args.seed)
     last = len(history.copies) - 1

@@ -474,9 +474,8 @@ def serve(flight: Flight, port: int) -> None:
     raise SystemExit("The flight stopped because of the error above.")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--port", type=int, default=8765)
+def add_options(parser: argparse.ArgumentParser) -> None:
+    """What can be chosen about a flight, for flight_from()."""
     parser.add_argument("--drones", type=int, default=12)
     parser.add_argument("--speed", type=float, default=3.5, help="m/s, for the script")
     parser.add_argument(
@@ -486,18 +485,28 @@ def main() -> None:
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--random", action="store_true", help="start on a random track")
     parser.add_argument("--seed", type=int, default=0, help="which random tracks")
-    parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
-    parser.add_argument("--seconds", type=float, default=20.0, help="length of the recording")
-    args = parser.parse_args()
-    torch.set_num_threads(1)
-    torch.set_grad_enabled(False)
+
+
+def flight_from(args: argparse.Namespace) -> Flight:
     room = Room()
     if args.room:  # in a small one the gates have to stand nearer the walls
         room = Room(*args.room, clearance_m=min(room.clearance_m, 0.2 * min(args.room[:2])))
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
     pilot = args.pilot or ("finding" if can_fly("finding") else "real")
     want = (1 if args.random else 0, pilot, not args.exact)
-    flight = Flight(args.drones, args.speed, tracks, want)
+    return Flight(args.drones, args.speed, tracks, want)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    add_options(parser)
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--record", type=Path, help="write a replay to this HTML file and stop")
+    parser.add_argument("--seconds", type=float, default=20.0, help="length of the recording")
+    args = parser.parse_args()
+    torch.set_num_threads(1)
+    torch.set_grad_enabled(False)
+    flight = flight_from(args)
     if args.record:
         record(args.record, flight, args.seconds)
         return
