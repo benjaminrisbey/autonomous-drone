@@ -23,11 +23,11 @@ DETECTOR = Path(__file__).parents[2] / "policies" / "joints.pt"
 
 # The trained detector, measured on pictures from racing drones with a fairly good link: by how large
 # a joint looks in pixels, the share found and the typical error in pixels.
-SIZES = (0.8, 1.2, 1.7, 2.4, 3.5, 5.5, 10.0, 25.0)
-FOUND = (0.10, 0.30, 0.55, 0.75, 0.85, 0.90, 0.90, 0.85)
-OFF = (1.0, 0.8, 0.6, 0.5, 0.5, 0.5, 0.7, 1.5)
-WILD = 0.08  # share of errors that are five times as large
-INVENTED = 0.2  # answers in each picture that belong to nothing
+SIZES = (2.8, 3.6, 5.4, 9.6, 16.5)
+FOUND = (0.72, 0.81, 0.86, 0.90, 0.84)
+OFF = (0.46, 0.40, 0.50, 0.68, 1.06)
+WILD = 0.07  # share of errors that are five times as large
+INVENTED = 0.33  # answers in each picture that belong to nothing
 
 JOINT_OFF_M = 0.01  # how far each joint is from where the plan has it
 SLACK_M = 0.2  # it may think it flew past a gate by this much when it went through

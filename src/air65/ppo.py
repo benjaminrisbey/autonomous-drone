@@ -21,7 +21,7 @@ from .policy import Policy
 FRAMES = 32  # flown between updates
 PASSES = 4  # over those frames, each update
 BATCHES = 4  # in each pass
-DISCOUNT, TRACE = 0.99, 0.95
+DISCOUNT, TRACE = 0.99, 0.95  # what a reward is worth a frame later, so it looks a second ahead
 CLIP = 0.2
 KL_TARGET = 0.02
 ENTROPY = 0.01  # reward for trying things out; fades to nothing by the end, as does the step size
@@ -156,9 +156,10 @@ class Learner:
         settings: str,
         saved: Progress | None = None,
         entropy: float = ENTROPY,
+        discount: float = DISCOUNT,
     ):
         self.env, self.policy, self.out, self.settings = env, policy, out, settings
-        self.entropy = entropy
+        self.entropy, self.discount = entropy, discount
         self.updates, self.rate = 0, FIRST_STEP
         self.adam = torch.optim.Adam(policy.parameters(), lr=self.rate, fused=True)
         elapsed = 0.0
@@ -240,7 +241,7 @@ class Learner:
             self.ended[t] = crashed | gave_up | cut
             self.tally += torch.stack((reward.sum(), passed.sum(), crashed.sum(), gave_up.sum()))
             # Nothing went wrong in a flight cut short: count what was still expected of it.
-            self.rewards[t] = reward + DISCOUNT * self.values[t] * cut
+            self.rewards[t] = reward + self.discount * self.values[t] * cut
             self.now = self.env.observe()
 
     @torch.no_grad()
@@ -251,8 +252,8 @@ class Learner:
         following = self.policy.judge(self.now)[:, 0]
         for t in reversed(range(FRAMES)):
             going = ~self.ended[t]
-            surprise = self.rewards[t] + DISCOUNT * following * going - self.values[t]
-            ahead = surprise + DISCOUNT * TRACE * going * ahead
+            surprise = self.rewards[t] + self.discount * following * going - self.values[t]
+            ahead = surprise + self.discount * TRACE * going * ahead
             better[t], following = ahead, self.values[t]
         targets = (better + self.values).flatten()
         return ((better - better.mean()) / (better.std() + 1e-8)).flatten(), targets

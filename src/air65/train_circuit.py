@@ -31,7 +31,7 @@ from .fast import FastSim
 from .joint_sight import JointSight
 from .params import AIR65
 from .policy import Policy
-from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
 from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 
@@ -86,11 +86,23 @@ def train(
     entropy: float = ENTROPY,
     resume: bool = False,
     by_camera: bool = False,
+    discount: float = DISCOUNT,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash."""
     settings = repr(
-        (circuits, budget, drones, seed, carry_on, conditions, last_crash, entropy, by_camera)
+        (
+            circuits,
+            budget,
+            drones,
+            seed,
+            carry_on,
+            conditions,
+            last_crash,
+            entropy,
+            by_camera,
+            discount,
+        )
     )
     saved = load_progress(out, settings) if resume else None
     device = "cuda"
@@ -110,7 +122,7 @@ def train(
     kind = JointSight if by_camera else CircuitLink
     link = kind(race, policy.history, conditions, fresh_seed)
     env = CircuitEnv(race, link, crashes.first)
-    Learner(env, policy, out, settings, saved, entropy).learn(budget, crashes)
+    Learner(env, policy, out, settings, saved, entropy, discount).learn(budget, crashes)
     return policy
 
 
@@ -211,6 +223,9 @@ def main() -> None:
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--crash", type=float, default=LAST_CRASH, help="reward for a crash")
     parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
+    parser.add_argument(
+        "--discount", type=float, default=DISCOUNT, help="what a reward is worth a frame later"
+    )
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
     parser.add_argument("--draw", action="store_true", help="test by drawing, with 64 drones")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
@@ -231,6 +246,7 @@ def main() -> None:
             args.entropy,
             args.resume,
             args.by_camera,
+            args.discount,
         )
     camera = {"sight": JointSight, "draw": args.draw} if args.by_camera or args.draw else {}
     n = 64 if args.draw else 1000
