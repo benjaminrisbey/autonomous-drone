@@ -55,6 +55,25 @@ def moment(north: float, flight: float) -> Moment:
     return Moment(poses, 0.0, 0.0)
 
 
+def test_flying_time_in_words():
+    live = pytest.importorskip("air65.live", reason="needs the live group", exc_type=ImportError)
+    assert live.duration(0.0) == ("0", "seconds")
+    assert live.duration(88.0) == ("88", "seconds")
+    assert live.duration(480.0) == ("8", "minutes")
+    assert live.duration(31.6 * 86400) == ("32", "days")
+    assert live.duration(360 * 86400) == ("1", "year")
+
+
+def test_gates_are_drawn_as_two_squares_across_the_way_through():
+    glow = pytest.importorskip("air65.glow", reason="needs the live group", exc_type=ImportError)
+    lines = glow.gate_lines([((1.0, 2.0, -1.5), 0.0)], 0.4, 0.6)  # flown through northwards
+    assert lines.shape == (8, 2, 4)
+    np.testing.assert_allclose(lines[..., 0], 1.0)
+    lengths = np.linalg.norm(lines[:, 0, :3] - lines[:, 1, :3], axis=-1)
+    np.testing.assert_allclose(sorted(lengths), [0.4] * 4 + [0.6] * 4, atol=1e-6)
+    np.testing.assert_allclose(lines[..., :3].mean((0, 1)), [1.0, 2.0, -1.5], atol=1e-6)
+
+
 def test_drones_are_drawn_between_two_moments():
     assert moment(1.0, 7.1).towards(moment(2.0, 7.4), 0.25)[0, 0, 0] == pytest.approx(1.25)
 
@@ -100,3 +119,21 @@ class TestCrowd:
         assert (crowd.race.mine.count == used).all()
         wanted = crowd.tracks.middles[crowd.track].expand(64, -1, -1)
         torch.testing.assert_close(crowd.race.mine.middles, wanted)
+
+
+def test_a_new_start_is_a_new_flight_in_the_solo_window():
+    solo = pytest.importorskip("air65.solo", reason="needs the live group", exc_type=ImportError)
+
+    def picture(time_s: float, phase: int) -> dict:
+        state = dict.fromkeys(solo.STATE, 0.0) | {"time": time_s, "phase": phase, "speed": 3.2}
+        state["last"] = None  # before the first lap
+        return {"poses": [[1.0, 2.0, -1.0, 1.0, 0.0, 0.0, 0.0]], "state": [list(state.values())]}
+
+    poses = solo.Poses()
+    race = solo.PHASES.index("race")
+    flying = poses.moment(picture(1.0, race), 0.02).poses[0]
+    down = [poses.moment(picture(1.02, solo.CRASHED), 0.02).poses[0] for _ in range(2)]
+    again = poses.moment(picture(0.02, race), 0.02).poses[0]
+    np.testing.assert_allclose(flying[0], [1.0, 2.0, -1.0, 3.2 / FASTEST_MPS])
+    assert [p[2, 3] for p in (flying, *down, again)] == pytest.approx([0.0, 0.02, 0.04, 0.0])
+    assert [int(p[0, 3]) for p in (flying, *down, again)] == [0, 0, 0, 1]

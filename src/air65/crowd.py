@@ -70,9 +70,10 @@ class Crowd:
         return self.race.sim.stick_dt
 
     def fly_like(self, copy: Copy) -> None:
-        """Lets this stage of the training take over, from a fresh start."""
+        """Lets this stage of the training take over, in full flight."""
         copy.load_into(self.policy)
-        self.begin()
+        self.lately.zero_()
+        self.frame = 0
 
     def change_track(self, step: int = 1) -> None:
         self.track = (self.track + step) % len(self.tracks)

@@ -7,21 +7,27 @@ from pathlib import Path
 
 import pyray as rl
 
-FONTS = (  # the first is the browser viewer's, from Windows
+FONTS = (  # the first is from Windows
     "/mnt/c/Windows/Fonts/bahnschrift.ttf",
     "C:/Windows/Fonts/bahnschrift.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
 )
+THIN_FONTS = (
+    "/mnt/c/Windows/Fonts/segoeuil.ttf",
+    "C:/Windows/Fonts/segoeuil.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-ExtraLight.ttf",
+    *FONTS,
+)
 FONT_SIZE = 64  # drawn smaller, so that it stays sharp
+THIN_SIZE = 144
 LETTERS = list(range(ord(" "), ord("z") + 1))
 
 INK, FAINT = (245, 245, 245, 255), (173, 173, 173, 255)
 DOCK, RAISED, LINE = (0, 0, 0, 255), (28, 28, 28, 255), (56, 56, 56, 255)
-GOOD, BAD, SLOW = (54, 214, 190, 255), (255, 125, 110, 255), (245, 196, 81, 255)
-HALL, WALL = (0, 0, 0, 255), (12, 12, 12, 255)
-FLOOR, METRES = (24, 24, 24, 255), (62, 62, 62, 255)
-GATE, LEG = (255, 129, 38, 255), (170, 170, 170, 255)
+GOOD, BAD, SLOW = (236, 64, 178, 255), (255, 150, 84, 255), (245, 196, 81, 255)
+HALL = (0, 0, 0, 255)
+QUIET = (205, 205, 210, 255)
 
 
 class Panels:
@@ -29,16 +35,17 @@ class Panels:
     window that is `width` by `height`."""
 
     def __init__(self):
-        self.font = self._font()
+        self.font = self._font(FONTS, FONT_SIZE)
+        self.thin = self._font(THIN_FONTS, THIN_SIZE)
         self.measure()
 
     @staticmethod
-    def _font() -> rl.Font:
-        for path in FONTS:
+    def _font(paths: tuple[str, ...], size: int) -> rl.Font:
+        for path in paths:
             if Path(path).exists():
                 letters = rl.ffi.new("int[]", LETTERS)
                 pointer = rl.ffi.cast("int *", letters)
-                font = rl.load_font_ex(path, FONT_SIZE, pointer, len(LETTERS))
+                font = rl.load_font_ex(path, size, pointer, len(LETTERS))
                 rl.gen_texture_mipmaps(font.texture)
                 rl.set_texture_filter(font.texture, rl.TextureFilter.TEXTURE_FILTER_TRILINEAR)
                 return font
@@ -73,6 +80,14 @@ class Panels:
         # On whole pixels of the real window, or the letters blur.
         place = [round(v * self.scale) / self.scale for v in (x - align * wide, y)]
         rl.draw_text_ex(self.font, text, place, size, 0, colour)
+        return wide
+
+    def words(self, text: str, x: float, y: float, size: float, colour=INK, align=0.0, gap=0.0):
+        """Like text(), in thin letters with a gap between them, and y is the line they stand on.
+        Returns the width."""
+        wide = rl.measure_text_ex(self.thin, text, size, gap).x
+        place = [round(v * self.scale) / self.scale for v in (x - align * wide, y - 0.81 * size)]
+        rl.draw_text_ex(self.thin, text, place, size, gap, colour)
         return wide
 
     def fill(self, x: float, y: float, wide: float, high: float, colour) -> None:

@@ -1,13 +1,12 @@
-"""What the viewer page is sent."""
+"""What solo.py is told about a flight."""
 
-import json
 import math
 
 import pytest
 import torch
 
 from air65.course import Room, random_tracks
-from air65.viewer import BOARD, CRASHED, PHASES, RACE, STATE, Flight, laid_over, record
+from air65.viewer import BOARD, CRASHED, PHASES, RACE, STATE, Flight, laid_over
 
 GATES = torch.tensor([[2.0, 0.0, -1.0], [0.0, 1.5, -1.2], [-2.0, 0.0, -0.8], [0.0, -1.5, -1.4]])
 
@@ -57,7 +56,7 @@ def flight():
     torch.set_grad_enabled(True)
 
 
-def test_the_page_is_told_every_lap_of_every_drone(flight):
+def test_a_picture_tells_every_lap_of_every_drone(flight):
     pictures = []
     while len(flight.lap_times[0]) < 2:
         flight.advance()
@@ -95,12 +94,3 @@ def test_a_crash_shows_and_a_new_start_clears_the_laps(flight):
     flight.restart(torch.tensor([False, False, True]))
     picture = flight.picture()
     assert picture["state"][2][phase] == RACE and picture["laps"][2] == []
-
-
-def test_a_recording_holds_what_the_page_needs(flight, tmp_path):
-    record(tmp_path / "flight.html", flight, 0.2)
-    page = (tmp_path / "flight.html").read_text()
-    start = "const RECORDING = "
-    data = json.JSONDecoder().raw_decode(page[page.index(start) + len(start) :])[0]
-    assert data["setup"]["state"] == list(STATE)
-    assert len(data["pictures"]) == 10 and "laps" in data["pictures"][0]
