@@ -515,6 +515,7 @@ def main() -> None:
     parser.add_argument("--laps", type=int, default=10)
     parser.add_argument("--on-truth", action="store_true", help="the filter only watches")
     parser.add_argument("--set", type=int, default=0, help="another set of tracks and drones")
+    parser.add_argument("--gate", type=float, default=Room().gate_opening_m, help="opening, m")
     parser.add_argument("--find-gates", action="store_true", help="fly without being given a map")
     args = parser.parse_args()
     n = args.drones or (64 if args.draw else 1000)
@@ -526,6 +527,7 @@ def main() -> None:
             args.draw,
             args.on_truth,
             UNSEEN + args.set,
+            room=Room().with_gates(args.gate),
             find_gates=args.find_gates,
         )
     )

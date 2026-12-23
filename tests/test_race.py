@@ -134,6 +134,14 @@ def test_is_fair_refuses_a_bad_track():
 def test_a_room_too_small_says_so():
     with pytest.raises(ValueError):
         Room(3.0, 2.0, 2.5)
+    with pytest.raises(ValueError, match="opening"):
+        Room(gate_opening_m=0.6, gate_board_m=0.6)
+
+
+def test_a_smaller_gate_keeps_its_border():
+    room = Room(6.5, 5.0, 2.4, clearance_m=1.0).with_gates(0.3)
+    assert (room.length_m, room.gate_opening_m) == (6.5, 0.3)
+    assert room.gate_board_m == pytest.approx(0.5)
 
 
 def test_restarts_somewhere_fair_and_only_those_asked():

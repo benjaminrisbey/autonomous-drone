@@ -122,12 +122,14 @@ def train(
     resume: bool = False,
     by_camera: bool = False,
     entropy: float = ENTROPY,
+    room: Room | None = None,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash. `resume` picks up a training that was interrupted, if there is one. `by_camera`
     tells it only what the filter in estimator.py works out from the gates it sees."""
+    room = room or Room()
     settings = repr(
-        (minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera, entropy)
+        (minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera, entropy, room)
     )
     saved = load_progress(out, settings) if resume else None
     updates = saved["updates"] if saved else 0
@@ -138,7 +140,7 @@ def train(
     policy = (Policy.load(carry_on) if carry_on else Policy()).to(device)
     race = Race(
         FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
-        random_tracks(Room(), 20000, seed, device),
+        random_tracks(room, 20000, seed, device),
         patience_s=PATIENCE_S,
         floor_starts=FLOOR_STARTS,
         seed=fresh_seed,
@@ -305,6 +307,7 @@ def main() -> None:
     parser.add_argument("--drones", type=int, default=16384)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--speed-limit", type=float, default=5.0, help="m/s")
+    parser.add_argument("--gate", type=float, default=Room().gate_opening_m, help="opening, m")
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
@@ -313,6 +316,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
     conditions = EXACT if args.exact else REAL
+    room = Room().with_gates(args.gate)
     train(
         args.minutes,
         args.drones,
@@ -324,8 +328,12 @@ def main() -> None:
         args.resume,
         args.by_camera,
         args.entropy,
+        room,
     )
-    print(fly(args.out) if args.by_camera else evaluate(args.out, conditions=conditions))
+    if args.by_camera:
+        print(fly(args.out, room=room))
+    else:
+        print(evaluate(args.out, conditions=conditions, room=room))
 
 
 if __name__ == "__main__":
