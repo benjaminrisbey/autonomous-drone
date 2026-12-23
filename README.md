@@ -17,7 +17,7 @@ anything runs on the real drone.
 | 6 | Simulated camera and the gate detector | done |
 | 7 | Position from the detected gates | done |
 | 8 | Ten laps from pictures, told where the gates are | done |
-| 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | next |
+| 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | done |
 
 ## Set up
 
@@ -61,6 +61,7 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `policies/detector.pt` | The trained detector |
 | `src/air65/estimator.py` | The filter that works out position, speed and tilt |
 | `src/air65/seeing.py` | Flying by camera, and testing it |
+| `src/air65/mapping.py` | The slow first lap: looking round, and which gate comes next |
 | `src/air65/landing.py` | Braking after the last gate, and landing |
 | `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
@@ -279,6 +280,45 @@ in 100 take under 12.1 ms. There are 16.7 ms between pictures. Between pictures,
 
 In the viewer, the lead drone flies on the corners the detector finds in the video that is shown.
 The others use the stand-in.
+
+## A track nobody told it about
+
+With `--find-gates` the drone gets no map. It only knows that it stands on the floor, and how large
+the gates' openings are.
+
+1. It rises to 1.1 m and looks once all the way round.
+2. When it sees four corners that make a gate, the gate goes on its map. How tall each edge looks
+   gives where the gate is and which way it faces. From then on, the filter works out its own place
+   and the gates' places together, and each picture improves both.
+3. It flies slowly, at 1.2 m/s, from gate to gate. The next gate is the one with the easiest path
+   from here, which also gives the way through. On 4,000 random tracks that gives the right order for
+   all but one in 5,000. If it sees no gate to go to, it stops and looks round again.
+4. Back at the first gate, it goes over its choices again with the whole map. If it would now choose
+   otherwise, it flies another slow lap.
+5. Then `policies/seeing.pt` flies ten fast laps on that map, and it lands.
+
+From far off, a gate turned a little to the left looks like one turned as much to the right. The
+filter keeps count of which of the two fits better, and changes its mind when it has to. Without
+that, one drone in six lost its way on the slow lap.
+
+All of it, 1,000 drones in each set, each on its own unseen track:
+
+| Set | Slow lap, ten fast laps, landed | Of the tracks the detector can see all of |
+| --- | ---: | ---: |
+| 0 | 861 | 861 of 946 |
+| 1 | 882 | 882 of 956 |
+| 2 | 882 | 882 of 947 |
+
+The detector is blind to about 1.5 % of gates, such as those before a wall of the same colour. The
+stand-in copies that. A track with such a gate can't be mapped, so the last column leaves those
+tracks out.
+
+@DRAWN9@
+
+```bash
+uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector
+uv run python -m air65.seeing policies/seeing.pt --find-gates --draw   # every picture drawn
+```
 
 ## How close it is
 

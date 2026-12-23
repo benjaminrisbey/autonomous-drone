@@ -347,7 +347,7 @@ def main() -> None:
     if args.room:  # in a small one the gates have to stand nearer the walls
         room = Room(*args.room, clearance_m=min(room.clearance_m, 0.2 * min(args.room[:2])))
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
-    pilot = args.pilot or ("seeing" if can_fly("seeing") else "real")
+    pilot = args.pilot or ("finding" if can_fly("finding") else "real")
     want = (1 if args.random else 0, pilot, not args.exact)
     flight = Flight(args.drones, args.speed, tracks, want)
     if args.record:

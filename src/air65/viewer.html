@@ -344,7 +344,14 @@ if (RECORDING) {
     }
   };
   $("random").onclick = () => fetch("/track?random", { method: "POST" });
-  $("pilot").onchange = () => fetch("/pilot?" + $("pilot").value, { method: "POST" });
+  $("pilot").onchange = () => {
+    fetch("/pilot?" + $("pilot").value, { method: "POST" });
+    setTimeout(() => {  // no pictures come while it gets ready, and the next one hides this
+      if (now.split(",")[1] === $("pilot").value) return;
+      $("note").textContent = "Getting this pilot ready, which can take a minute the first time…";
+      $("note").style.display = "";
+    }, 600);
+  };
   $("real").onchange = () => fetch("/conditions?" + ($("real").checked ? "real" : "exact"), { method: "POST" });
   $("oval").onclick = () => fetch("/track?oval", { method: "POST" });
   live.onerror = () => { $("note").textContent = "The simulator has stopped. Start it again and this page will carry on."; $("note").style.display = ""; };
