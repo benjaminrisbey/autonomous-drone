@@ -4,7 +4,7 @@ A gate is a square board with a square hole, standing upright. Its legs are not 
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import torch
@@ -73,7 +73,14 @@ class Room:
     gate_opening_m: float = 0.40
     gate_board_m: float = 0.60
 
+    def with_gates(self, opening_m: float) -> "Room":
+        """The same room with gates of this opening, and boards as wide around it as before."""
+        border = self.gate_board_m - self.gate_opening_m
+        return replace(self, gate_opening_m=opening_m, gate_board_m=opening_m + border)
+
     def __post_init__(self):
+        if not 0 < self.gate_opening_m < self.gate_board_m:
+            raise ValueError("a gate needs an opening, and a board around it")
         if min(self.length_m, self.width_m) <= 2 * self.clearance_m:
             raise ValueError("the room is too narrow for that clearance")
         if self.ceiling_m < 1.6:

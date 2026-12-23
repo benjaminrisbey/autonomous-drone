@@ -19,7 +19,6 @@ from .render import Corners
 CELL = 2  # pixels; the answers are on a grid this coarse, plus a finer correction
 TO_MIDDLE = 32.0  # pixels for 1 in the network's answer
 SURE = 0.4  # answers less sure than this are not used
-SMALL_PX = 5.0  # a gate that looks smaller than this isn't asked for, nor held against it
 
 
 def _block(into: int, out: int, stride: int = 1) -> nn.Sequential:
@@ -63,8 +62,8 @@ class Detector(nn.Module):
 
 
 def wanted(corners: Corners) -> tuple[Tensor, Tensor]:
-    """Which corners (b, g, 4) it should find, and which it may find or miss as it likes."""
-    clear = (corners.size >= SMALL_PX)[..., None]
+    """Which corners (b, g, c) it should find, and which it may find or miss as it likes."""
+    clear = corners.fair[..., None]
     return corners.seen & clear, corners.seen & ~clear
 
 

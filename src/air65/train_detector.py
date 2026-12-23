@@ -14,7 +14,7 @@ import torch
 from torch import Tensor
 
 from .camera import HEIGHT, WIDTH, Lens, View
-from .course import Room, random_tracks
+from .course import Room, Tracks, random_tracks
 from .detector import SURE, Detector, corners_in, loss, wanted
 from .evaluate import UNSEEN
 from .fast import FastSim
@@ -24,7 +24,7 @@ from .paths import SAVED
 from .policy import Policy
 from .race import Race
 from .real import REAL, LearnedPilot, assorted
-from .render import Corners, Renderer, find_corners, random_scenes
+from .render import Corners, Renderer, Scene, find_corners, random_scenes
 from .video import analog
 
 PILOT = SAVED / "real.pt"
@@ -38,13 +38,31 @@ class Pictures:
     def __init__(self, b: int, seed: int, testing: bool = False, flying: int = 2048):
         self.b, self.testing = b, testing
         self.random = torch.Generator(device="cuda").manual_seed(seed)
-        self.tracks = random_tracks(Room(), 5000, seed, "cuda")
-        self.race = Race(FastSim(assorted(AIR65, flying, seed), flying), self.tracks, seed=seed)
-        self.pilot = LearnedPilot(self.race, Policy.load(PILOT), REAL, seed)
+        self.race, self.pilot = self._race(flying, seed)
         self._put_back(torch.ones(flying, dtype=torch.bool, device="cuda"))
         self.renderer = Renderer()
         for _ in range(100):
             self._fly()
+
+    # What the pictures are of. A subclass can change these four.
+
+    def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot]:
+        self.room = Room()
+        tracks = random_tracks(self.room, 5000, seed, "cuda")
+        race = Race(FastSim(assorted(AIR65, flying, seed), flying), tracks, seed=seed)
+        return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed)
+
+    def _gates(self, pick: Tensor) -> Tracks:
+        """What stands round each of the drones picked."""
+        return self.race.mine.pick(pick)
+
+    def _goal(self, gates: Tracks) -> Tensor:
+        """A place (b, 3) for the cameras that aren't racing to face."""
+        gate = torch.floor(self._rand() * gates.count).long()
+        return gates.middles[torch.arange(self.b, device="cuda"), gate]
+
+    def _find(self, scene: Scene, gates: Tracks, view: View, lens: Lens) -> Corners:
+        return find_corners(scene, gates, view, lens)
 
     def _put_back(self, mask: Tensor) -> None:
         self.race.restart(mask)
@@ -64,16 +82,13 @@ class Pictures:
         """New pictures before the video link, and where the corners are in them."""
         for _ in range(3):
             self._fly()
-        b, race, sim = self.b, self.race, self.race.sim
-        room = self.tracks.room
+        b, room, sim = self.b, self.room, self.race.sim
         pick = torch.randperm(sim.n, generator=self.random, device="cuda")[:b]
-        tracks = race.mine.pick(pick)
+        gates = self._gates(pick)
 
         half = torch.tensor([room.length_m / 2, room.width_m / 2], device="cuda") - 0.2
         place = torch.cat((half * self._rand(2, low=-1), -self._rand(1, low=0.1, high=2.2)), -1)
-        # Mostly facing one of the gates, more or less.
-        gate = torch.floor(self._rand() * tracks.count).long()
-        to_gate = tracks.middles[torch.arange(b, device="cuda"), gate] - place
+        to_gate = self._goal(gates) - place  # mostly facing that, more or less
         yaw = torch.atan2(to_gate[:, 1], to_gate[:, 0]) + 0.6 * self._randn()
         roll, pitch = 0.2 * self._randn(), 0.2 * self._randn() - 0.1
         (cr, cp, cy), (sr, sp, sy) = (
@@ -105,8 +120,8 @@ class Pictures:
         )
         scene = random_scenes(b, room, self.random, self.testing)
         exposure = 0.012 * self._rand().square()
-        light = self.renderer.draw(scene, tracks, view, lens, exposure, self.random)
-        return light, find_corners(scene, tracks, view, lens)
+        light = self.renderer.draw(scene, gates, view, lens, exposure, self.random)
+        return light, self._find(scene, gates, view, lens)
 
     def next(self, badness: float | None = None) -> tuple[Tensor, Corners]:
         light, corners = self.light()
@@ -154,7 +169,7 @@ def test(
         found = corners_in(answer)
         sure = found.sure > SURE
         find, either = wanted(c)
-        b, g, _ = find.shape
+        b, g, each = find.shape  # corners to each gate
         spots, find = c.spot.flatten(1, 2), find.flatten(1)
         gap = (found.spot[:, :, None] - spots[:, None]).norm(dim=-1)  # (b, most, 4g)
         # Pair them off, nearest first, each only once.
@@ -164,9 +179,9 @@ def test(
         answered = torch.zeros_like(sure)
         said = torch.zeros_like(spots)
         rows = torch.arange(b, device=x.device)
-        for _ in range(4 * g):
+        for _ in range(each * g):
             least, at = open_gap.flatten(1).min(-1)
-            i, j = at // (4 * g), at % (4 * g)
+            i, j = at // (each * g), at % (each * g)
             ok = least < NEAR_PX
             if not ok.any():
                 break
@@ -176,8 +191,8 @@ def test(
             open_gap[r, i] = 1e9
             open_gap[r, :, j] = 1e9
         got = taken & find
-        own = torch.arange(g, device=x.device).repeat_interleave(4)
-        some = find.view(b, g, 4).any(-1)
+        own = torch.arange(g, device=x.device).repeat_interleave(each)
+        some = find.view(b, g, each).any(-1)
         nearest = (
             (said[:, :, None] - c.middle[:, None])
             .norm(dim=-1)
@@ -188,7 +203,7 @@ def test(
         real, named = real + (answered & sure).sum().item(), named + sure.sum().item()
         hits.append(off[got])
         misses.append(got[find])
-        misses_far.append(c.distance.repeat_interleave(4, -1)[find])
+        misses_far.append(c.distance.repeat_interleave(each, -1)[find])
     off, got, far = torch.cat(hits), torch.cat(misses).float(), torch.cat(misses_far)
     ranges = {"0-2": (0, 2), "2-4": (2, 4), "4-6": (4, 6), "6+": (6, 99)}
     detector.train()
@@ -203,14 +218,23 @@ def test(
     )
 
 
-def report(detector: Detector) -> None:
+def report(detector: Detector, kind: type[Pictures] = Pictures) -> None:
     """Rooms, patterns, light and tracks it never trained on, over better and worse radio links."""
-    pictures = Pictures(64, UNSEEN, testing=True)
+    pictures = kind(64, UNSEEN, testing=True)
     for name, badness in (("mixed", None), ("good", 0.05), ("poor", 0.3), ("awful", 0.8)):
         print(f"{name:>6} link: {test(detector, pictures, badness=badness)}", flush=True)
 
 
-def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detector:
+def train(
+    minutes: float,
+    b: int,
+    seed: int,
+    out: Path,
+    resume: bool,
+    kind: type[Pictures] = Pictures,
+    carry_on: Path | None = None,
+) -> Detector:
+    """Saves to `out` every 20 seconds. `carry_on` starts from a saved detector."""
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
@@ -221,8 +245,9 @@ def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detecto
             raise ValueError(f"{progress} was trained with other settings: {saved['settings']}")
     updates = saved["updates"] if saved else 0
     torch.manual_seed(seed + updates)
-    pictures = Pictures(b, seed + 7919 * updates)
-    detector = Detector().cuda().to(memory_format=torch.channels_last)
+    pictures = kind(b, seed + 7919 * updates)
+    detector = Detector.load(carry_on).train() if carry_on else Detector()
+    detector = detector.cuda().to(memory_format=torch.channels_last)
     steady = Detector().cuda()  # a running average of the one being trained: it does better
     steady.load_state_dict(detector.state_dict())
     adam = torch.optim.AdamW(detector.parameters(), lr=1e-3, weight_decay=1e-2, fused=True)
@@ -231,7 +256,7 @@ def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detecto
         steady.load_state_dict(saved["steady"])
         adam.load_state_dict(saved["adam"])
         print(f"resuming after {saved['elapsed_s']:.0f} s, update {updates}", flush=True)
-    run = torch.compile(detector)
+    learner = torch.compile(detector)
 
     def keep(elapsed: float) -> None:
         write_whole({k: v.cpu() for k, v in steady.state_dict().items()}, out)
@@ -258,7 +283,7 @@ def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detecto
                 group["lr"] = 2e-3 * min(1, (updates + 1) / 300) * (0.01 + 0.99 * (1 - done) ** 1.0)
             video = analog(x, pictures.random).to(memory_format=torch.channels_last)
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                answer = run(video)
+                answer = learner(video)
             miss = loss(answer, c)
             adam.zero_grad(set_to_none=True)
             miss.backward()
@@ -283,6 +308,8 @@ def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detecto
                 f"  loss {total.item() / since:.3f}",
                 flush=True,
             )
+            if not total.isfinite():
+                raise FloatingPointError(f"the training broke down; {out} is from before that")
             total.zero_()
             since = 0
             keep(shown - start)
@@ -290,20 +317,25 @@ def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detecto
     return steady
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+def run(about: str, kind: type[Pictures], out: Path) -> None:
+    """The command line, for training on this kind of pictures."""
+    parser = argparse.ArgumentParser(description=about.split("\n")[0])
     parser.add_argument("--minutes", type=float, default=15.0)
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--carry-on", type=Path, help="start from this saved detector")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
-    parser.add_argument("--out", type=Path, default=Path("runs/detector.pt"))
+    parser.add_argument("--out", type=Path, default=out)
     parser.add_argument("--test", type=Path, help="only test this one")
     args = parser.parse_args()
     if args.test:
-        report(Detector.load(args.test).cuda())
+        report(Detector.load(args.test).cuda(), kind)
         return
-    report(train(args.minutes, args.batch, args.seed, args.out, args.resume))
+    detector = train(
+        args.minutes, args.batch, args.seed, args.out, args.resume, kind, args.carry_on
+    )
+    report(detector, kind)
 
 
 if __name__ == "__main__":
-    main()
+    run(__doc__, Pictures, Path("runs/detector.pt"))

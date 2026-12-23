@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air65 pipe race</title>
+<style>
+  :root { color-scheme: dark; --ink: #f5f5f5; --dim: #adadad; --panel: #000; --raised: #1c1c1c; --line: #383838; --go: #59cdf5; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--ink);
+    font: 370 15px/1.4 Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif; }
+  canvas { display: block; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 12px 14px; }
+  #info { left: 16px; top: 16px; width: 250px; }
+  h1 { font-size: 16px; margin: 0 0 8px; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin: 0; }
+  dt { color: var(--dim); } dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+  #speed { font-size: 20px; font-weight: 600; }
+  #teams { margin-top: 10px; }
+  #teams i { display: inline-block; width: 10px; height: 10px; border-radius: 5px; margin-right: 7px; }
+  #controls { left: 16px; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+  #when { flex: 1; min-width: 160px; }
+  label { display: flex; gap: 8px; align-items: center; }
+  select, input, button { font: inherit; color: inherit; accent-color: var(--go); }
+  select, button { background: var(--raised); border: 1px solid var(--line); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  #play { width: 68px; }
+  #fpv { right: 16px; top: 16px; padding: 0; pointer-events: none; background: none; border-width: 2px; }
+  #fpv span { position: absolute; left: 8px; top: 5px; font-size: 12px; text-shadow: 0 1px 3px #000; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="info" class="panel">
+  <h1 id="title"></h1>
+  <dl>
+    <dt>Speed</dt><dd id="speed"></dd>
+    <dt>Lap</dt><dd id="lap"></dd>
+    <dt>This lap</dt><dd id="clock"></dd>
+    <dt>Best lap</dt><dd id="best"></dd>
+    <dt id="runName"></dt><dd id="run"></dd>
+  </dl>
+  <dl id="records" style="margin-top: 10px"></dl>
+  <div id="teams"></div>
+</div>
+<div id="fpv" class="panel"><span>From the drone</span></div>
+<div id="controls" class="panel">
+  <button id="play">Pause</button>
+  <label>Pace <select id="pace"><option value="1">Real time</option><option value="0.5">Half</option><option value="0.25">Quarter</option><option value="0.1">Tenth</option></select></label>
+  <input id="when" type="range" min="0" step="0.01" aria-label="Time in the race">
+  <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option><option value="eye">From the drone</option></select></label>
+  <label><input id="others" type="checkbox" checked> Other drones</label>
+  <label><input id="guide" type="checkbox"> The way round</label>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const RACE = /*RACE*/ null;
+const $ = (id) => document.getElementById(id);
+const COLOURS = [0x59cdf5, 0xffd23f, 0x7dff6a, 0xff7b3a];
+
+// The simulator's axes are north, east, down. Here x is north, y up, z east.
+const spot = (p) => new THREE.Vector3(p[0], -p[2], p[1]);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+scene.add(new THREE.HemisphereLight(0xdfeaf5, 0x39424b, 1.7));
+const middle = spot(RACE.low).add(spot(RACE.high)).multiplyScalar(0.5).setY(0);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.copy(middle).add(new THREE.Vector3(3, 8, 4));
+sun.target.position.copy(middle);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.normalBias = 0.01;
+Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5 });
+scene.add(sun, sun.target);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x101010, roughness: 1,
+  polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+const grid = new THREE.GridHelper(80, 80, 0x3a3a3a, 0x242424);
+grid.position.y = 0.002;
+scene.add(floor, grid);
+
+const UP = new THREE.Vector3(0, 1, 0);
+const plastic = new THREE.MeshStandardMaterial({ color: 0xf2f4f5, roughness: .45 });
+const magenta = new THREE.MeshStandardMaterial({ color: 0xff1fb4, roughness: .5, emissive: 0x5a0040 });
+for (const [a, b] of RACE.pipes) {
+  const start = spot(a), end = spot(b), along = end.clone().sub(start);
+  const pipe = new THREE.Mesh(new THREE.CylinderGeometry(RACE.pipeRadius, RACE.pipeRadius, along.length(), 14), plastic);
+  pipe.position.copy(start).add(end).multiplyScalar(0.5);
+  pipe.quaternion.setFromUnitVectors(UP, along.normalize());
+  pipe.castShadow = true;
+  scene.add(pipe);
+}
+for (const at of RACE.joints) {
+  const joint = new THREE.Mesh(new THREE.SphereGeometry(RACE.jointRadius * 1.3, 18, 12), magenta);
+  joint.position.copy(spot(at));
+  joint.castShadow = true;
+  scene.add(joint);
+}
+const guide = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(RACE.guide.map(spot)),
+  new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .35 }));
+guide.visible = false;
+scene.add(guide);
+
+// The Air65, made in Blender by model/air65.py. Forward is +x, up +y, right +z.
+const MODEL = /*MODEL*/ null;
+const shape = (await new GLTFLoader().loadAsync(MODEL)).scene;
+shape.traverse((o) => { if (o.isMesh) o.castShadow = !o.material.transparent; });
+function makeDrone() {
+  const drone = shape.clone();
+  scene.add(drone);
+  return drone;
+}
+
+const TRAIL = 30;  // pictures
+const drones = RACE.teams.flatMap((team, t) => {
+  const bytes = Uint8Array.from(atob(team.poses), (c) => c.charCodeAt(0));
+  const poses = new Int16Array(bytes.buffer);
+  return team.laps.map((laps, i) => {
+    const colour = COLOURS[t % COLOURS.length];
+    const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: .4 }));
+    trail.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(3 * (TRAIL + 1)), 3));
+    trail.frustumCulled = false;
+    scene.add(trail);
+    return { model: makeDrone(), trail, poses, i, laps, ended: team.ended[i] ?? Infinity };
+  });
+});
+const pictures = drones[0].poses.length / 7 / RACE.drones, length = (pictures - 1) * RACE.dt;
+
+const runs = (laps) => laps.slice(RACE.lapsTimed).map((end, k) => end - laps[k]);
+const least = (numbers) => Math.min(Infinity, ...numbers);
+// The one to watch: the quickest over a whole run, or failing that, whoever got furthest.
+const worth = (d) => least(runs(d.laps)) - (d.laps.length > RACE.lapsTimed ? 1e6 : 0);
+const lead = drones.reduce((a, b) => {
+  if (a.laps.length > RACE.lapsTimed || b.laps.length > RACE.lapsTimed) return worth(b) < worth(a) ? b : a;
+  return b.laps.length > a.laps.length || (b.laps.length === a.laps.length && b.ended > a.ended) ? b : a;
+});
+lead.trail.material.opacity = 1;
+
+function place(d, picture, position, attitude) {
+  const at = 7 * (picture * RACE.drones + d.i), p = d.poses;
+  position.set(p[at] / 1000, -p[at + 2] / 1000, p[at + 1] / 1000);
+  if (attitude) attitude.set(p[at + 4], -p[at + 6], p[at + 5], p[at + 3]).normalize();
+}
+const next = new THREE.Vector3(), turned = new THREE.Quaternion();
+function drawAt(t) {
+  const now = Math.min(t / RACE.dt, pictures - 1.001), first = Math.floor(now), share = now - first;
+  for (const d of drones) {
+    const { position, quaternion } = d.model;
+    place(d, first, position, quaternion);
+    place(d, first + 1, next, turned);
+    if (d === lead) $("speed").textContent = (position.distanceTo(next) / RACE.dt).toFixed(1) + " m/s";
+    position.lerp(next, share);
+    quaternion.slerp(turned, share);
+    const shown = d === lead || ($("others").checked && t < d.ended + 1);
+    d.model.visible = d.trail.visible = shown;
+    if (!shown) continue;
+    const line = d.trail.geometry.attributes.position;
+    for (let k = 0; k < TRAIL; k++) {
+      place(d, Math.max(0, first - TRAIL + 1 + k), next);
+      line.setXYZ(k, next.x, next.y, next.z);
+    }
+    line.setXYZ(TRAIL, position.x, position.y, position.z);
+    line.needsUpdate = true;
+  }
+  const laps = lead.laps.filter((end) => end <= t), seconds = (s) => Number.isFinite(s) ? s.toFixed(2) + " s" : "none yet";
+  $("lap").textContent = t > lead.ended ? "crashed" : laps.length || "taking off";
+  $("clock").textContent = laps.length ? seconds(t - laps.at(-1)) : "";
+  $("best").textContent = seconds(least(laps.slice(1).map((end, k) => end - laps[k])));
+  $("run").textContent = seconds(least(runs(laps)));
+}
+
+$("title").textContent = RACE.title;
+$("runName").textContent = `Best ${RACE.lapsTimed} laps in a row`;
+for (const [who, time] of Object.entries(RACE.records)) {
+  const name = document.createElement("dt"), value = document.createElement("dd");
+  name.textContent = who; value.textContent = time.toFixed(2) + " s";
+  $("records").append(name, value);
+}
+if (RACE.teams.length > 1) RACE.teams.forEach((team, t) => {
+  const row = document.createElement("div"), dot = document.createElement("i");
+  dot.style.background = "#" + COLOURS[t % COLOURS.length].toString(16).padStart(6, "0");
+  row.append(dot, team.name);
+  $("teams").append(row);
+});
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.02, 100);
+camera.position.copy(middle).add(new THREE.Vector3(-2.2, 2.8, 5.2));
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.target.copy(middle).setY(0.7);
+orbit.maxPolarAngle = Math.PI / 2 - 0.02;
+// The drone's camera: just in front of the model's lens, tilted up 32 degrees.
+const eye = new THREE.PerspectiveCamera(95, 4 / 3, 0.01, 60);
+eye.position.set(0.019, 0.0215, 0);
+eye.rotation.set(32 * Math.PI / 180, -Math.PI / 2, 0, "YXZ");
+lead.model.add(eye);
+
+let width = 0, height = 0, clock = 0, playing = true, drawn = performance.now();
+function resize() {
+  [width, height] = [innerWidth, innerHeight];
+  renderer.setSize(width, height);
+  const w = Math.round(Math.min(380, width * 0.34));
+  $("fpv").style.width = w + "px";
+  $("fpv").style.height = Math.round(w * 3 / 4) + "px";
+}
+addEventListener("resize", resize);
+resize();
+$("when").max = length;
+$("when").oninput = () => { clock = +$("when").value; };
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pause" : "Play"; };
+$("guide").onchange = () => { guide.visible = $("guide").checked; };
+
+const heading = new THREE.Vector3(1, 0, 0), before = new THREE.Vector3(), want = new THREE.Vector3();
+function follow(seconds) {  // from behind the way it moves, since it may well be upside down
+  const at = lead.model.position;
+  want.copy(at).sub(before).setY(0);
+  if (want.length() > 0.002 && want.length() < 0.5) heading.lerp(want.normalize(), 1 - Math.exp(-seconds / 0.15)).normalize();
+  before.copy(at);
+  want.copy(at).addScaledVector(heading, -0.75);
+  want.y += 0.3;
+  camera.position.lerp(want, 1 - Math.exp(-seconds / 0.1));
+  camera.lookAt(at);
+}
+function paint(from, x, y, w, h) {
+  from.aspect = w / h;
+  from.updateProjectionMatrix();
+  renderer.setScissorTest(true);
+  renderer.setScissor(x, y, w, h);
+  renderer.setViewport(x, y, w, h);
+  renderer.render(scene, from);
+}
+function draw() {
+  requestAnimationFrame(draw);
+  const seconds = Math.min(0.1, (performance.now() - drawn) / 1000), pace = +$("pace").value, view = $("view").value;
+  drawn = performance.now();
+  if (playing) { clock = (clock + seconds * pace) % length; $("when").value = clock; }
+  drawAt(clock);
+  orbit.enabled = view === "around";
+  if (view === "chase") follow(seconds * pace);
+  else if (view === "around") orbit.update();
+  const inside = (paintIt) => {  // each drone flies alone: the others are only drawn together
+    const hidden = [lead.trail, ...drones.filter((d) => d !== lead).flatMap((d) => [d.trail, d.model])].filter((o) => o.visible);
+    hidden.forEach((o) => { o.visible = false; });
+    paintIt();
+    hidden.forEach((o) => { o.visible = true; });
+  };
+  $("fpv").hidden = view === "eye";
+  if (view === "eye") return inside(() => paint(eye, 0, 0, width, height));
+  paint(camera, 0, 0, width, height);
+  const box = $("fpv").getBoundingClientRect();
+  inside(() => paint(eye, box.left, height - box.bottom, box.width, box.height));
+}
+draw();
+</script>
+</body>
+</html>

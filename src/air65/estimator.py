@@ -85,8 +85,8 @@ def _solve(a: Tensor, b: Tensor) -> Tensor:
     return torch.linalg.solve_ex(a, b)[0]
 
 
-class _Correction(NamedTuple):
-    """What a picture makes of the filter's beliefs, and what it says about the map."""
+class _Beliefs(NamedTuple):
+    """What the filter believes about each drone after a picture."""
 
     position: Tensor
     velocity: Tensor
@@ -97,6 +97,21 @@ class _Correction(NamedTuple):
     cov: Tensor
     unfit: Tensor
     used: Tensor  # (n,), corners that an answer was paired with
+
+
+class _Taken(NamedTuple):
+    """What came of comparing a picture with where some points should be in it."""
+
+    beliefs: _Beliefs
+    move: Tensor  # (n, size), all the changes to what it keeps track of
+    paired: Tensor  # (n, k), the points that were seen
+    which: Tensor  # (n, k), and in which answers
+
+
+class _Correction(NamedTuple):
+    """What a picture makes of the filter's beliefs, and what it says about the map."""
+
+    beliefs: _Beliefs
     middles: Tensor
     headings: Tensor
     spare: Tensor  # (n, answers), those that belong to nothing on the map
@@ -109,11 +124,12 @@ class Filter:
         self,
         n: int,
         device: str | torch.device,
-        room: Room,
+        room: Room | None,  # with the size of the gates, if there are any
         lens: Lens,
         readout_s: float,
         drone: Drone = AIR65,
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
+        map_m: float = MAP_M,  # typical error of the places it is given
     ):
         self.n, self.room, self.lens = n, room, lens
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
@@ -127,7 +143,7 @@ class Filter:
         size = SIZE + 4 * own_map  # each gate has a place and a heading
         self.cov = torch.zeros(n, size, size).to(like)
         self.eye = torch.eye(size).to(like)
-        self.own_map = own_map
+        self.own_map, self.map_m = own_map, map_m
         self.middles = torch.zeros(n, own_map, 3).to(like)
         self.headings = torch.zeros(n, own_map).to(like)
         self.known = torch.zeros(n, own_map, dtype=torch.bool, device=like.device)
@@ -148,6 +164,7 @@ class Filter:
 
         if self.model.position.is_cuda:
             self._doubt, self._correct = torch.compile(self._doubt), torch.compile(self._correct)
+            self._correct_by_points = torch.compile(self._correct_by_points)
             self._find_gate = torch.compile(self._find_gate)
             self._mirror = torch.compile(self._mirror)
             self._weigh = torch.compile(self._weigh)
@@ -249,11 +266,16 @@ class Filter:
         drift[:, RATE] += rising[:, None] * TAKE_OFF_RATE**2
         return f @ self.cov @ f.transpose(1, 2) + torch.diag_embed(drift), flown
 
-    def _expected(self, corners: Tensor, tracks: Tracks) -> tuple[Tensor, Tensor, Tensor]:
-        """Where the corners and the gates' middles should be in the picture, and inside it."""
+    def _in_picture(self, places: Tensor) -> tuple[Tensor, Tensor]:
+        """Where these should be in the picture, and whether inside it."""
         m = self.model
         view = View(m.position, m.attitude, m.velocity, m.rate, self.readout)
-        spot, inside, _ = view.find(torch.cat((corners, tracks.middles), 1), self.lens)
+        spot, inside, _ = view.find(places, self.lens)
+        return spot, inside
+
+    def _expected(self, corners: Tensor, tracks: Tracks) -> tuple[Tensor, Tensor, Tensor]:
+        """Where the corners and the gates' middles should be in the picture, and inside it."""
+        spot, inside = self._in_picture(torch.cat((corners, tracks.middles), 1))
         g = tracks.middles.shape[1]
         return spot[:, :-g], spot[:, -g:], inside[:, :-g]
 
@@ -261,14 +283,11 @@ class Filter:
     def correct(self, found: Found, tracks: Tracks | None, mask: Tensor) -> None:
         """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes its
         own. Drones outside `mask` have no new picture."""
-        m = self.model
         if self.own_map:
             self.headings, self.mirror, self.cov = self._mirror(found, mask)
             tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
         c = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask, self.whole)
-        m.position, m.velocity, m.attitude, m.rate = c.position, c.velocity, c.attitude, c.rate
-        self.strength, self.delay, self.cov = c.strength, c.delay, c.cov
-        self.unfit, self.used = c.unfit, c.used
+        self._believe(c.beliefs)
         if self.own_map:
             self.middles, self.headings = c.middles, c.headings
             (
@@ -282,12 +301,25 @@ class Filter:
             ) = self._weigh(c.shown, c.clear)
             self.middles, self.headings, self.known, self.cov = self._find_gate(found, c.spare)
 
-    def _slopes(
-        self, body: Tensor, far: Tensor, tracks: Tracks, gate: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        """How corners at `body` (n, k, 3) would move in the picture if what the filter believes were
-        a little different, (n, k, 2, size), and the squared error to expect in each, pixels^2."""
-        turned = _rotation(self.model.attitude)
+    @torch.no_grad()
+    def correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> None:
+        """Takes in a picture of single points (n, k, 3), such as the joints of pipes."""
+        self._believe(self._correct_by_points(found, points, mask))
+
+    def _believe(self, b: _Beliefs) -> None:
+        m = self.model
+        m.position, m.velocity, m.attitude, m.rate = b.position, b.velocity, b.attitude, b.rate
+        self.strength, self.delay, self.cov = b.strength, b.delay, b.cov
+        self.unfit, self.used = b.unfit, b.used
+
+    def _slopes(self, points: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+        """How points (n, k, 3) would move in the picture if what the filter believes were a little
+        different, (n, k, 2, size), or if they were elsewhere, (n, k, 2, 3), how far off they are,
+        and how much being elsewhere blurs them, (pixels per metre)^2."""
+        m = self.model
+        turned = _rotation(m.attitude)
+        body = quat.rotate_inverse(m.attitude[:, None], points - m.position[:, None])
+        far = body.norm(dim=-1).clamp(min=0.15)
         step = 0.01 * far[..., None]
         base, _ = self.lens.pixels(body)
         axes = torch.eye(3).to(body)
@@ -297,17 +329,18 @@ class Filter:
         by_world = by_body @ turned.transpose(1, 2)[:, None]
         h = torch.zeros(*base.shape, len(self.eye)).to(base)
         h[..., PLACE] = -by_world
-        if self.own_map:
-            each = torch.nn.functional.one_hot(gate, self.own_map).to(h)[None, :, None, :, None]
-            side = torch.cat((-tracks.ahead, torch.zeros_like(tracks.ahead[..., :1])), -1)[:, gate]
-            half = self.room.gate_opening_m / 2 * torch.tensor([-1.0, 1.0, 1.0, -1.0]).to(h)
-            side = side * half.repeat(self.own_map)[None, :, None]  # how it moves as the gate turns
-            to_gate = torch.cat((by_world, by_world @ side[..., None]), -1)
-            h[..., SIZE:] = (to_gate[..., None, :] * each).flatten(-2)
         h[..., TILT] = by_body @ _cross_matrix(body)
-        blur = by_body.square().sum((-1, -2)) / 2  # (pixels per metre)^2
-        corner_px, map_m = (OWN_CORNER_PX, OWN_MAP_M) if self.own_map else (CORNER_PX, MAP_M)
-        return h, corner_px**2 + map_m**2 * blur
+        return h, by_world, far, by_body.square().sum((-1, -2)) / 2
+
+    def _map_slopes(self, by_world: Tensor, tracks: Tracks, gate: Tensor) -> Tensor:
+        """The same for its own map: how corners would move if their gates were elsewhere or turned,
+        (n, k, 2, 4 * gates)."""
+        each = torch.nn.functional.one_hot(gate, self.own_map).to(by_world)[None, :, None, :, None]
+        side = torch.cat((-tracks.ahead, torch.zeros_like(tracks.ahead[..., :1])), -1)[:, gate]
+        half = self.room.gate_opening_m / 2 * torch.tensor([-1.0, 1.0, 1.0, -1.0]).to(by_world)
+        side = side * half.repeat(self.own_map)[None, :, None]  # how it moves as the gate turns
+        to_gate = torch.cat((by_world, by_world @ side[..., None]), -1)
+        return (to_gate[..., None, :] * each).flatten(-2)
 
     @staticmethod
     def _pair(
@@ -381,18 +414,49 @@ class Filter:
         mask: Tensor,
         whole: Tensor,
     ) -> _Correction:
-        m, tracks = self.model, Tracks(self.room, middles, headings, count)
+        tracks = Tracks(self.room, middles, headings, count)
         corners = tracks.corners().flatten(1, 2)
         spot, middle, inside = self._expected(corners, tracks)
         gate = torch.arange(corners.shape[1], device=corners.device) // 4
-        body = quat.rotate_inverse(m.attitude[:, None], corners - m.position[:, None])
-        far = body.norm(dim=-1).clamp(min=0.15)
-        h, noise = self._slopes(body, far, tracks, gate)
+        h, by_world, far, blur = self._slopes(corners)
+        noise = CORNER_PX**2 + self.map_m**2 * blur
+        if self.own_map:
+            h[..., SIZE:] = self._map_slopes(by_world, tracks, gate)
+            noise = OWN_CORNER_PX**2 + OWN_MAP_M**2 * blur
+        taken = self._take_in(found, spot, middle[:, gate], inside, far, h, noise, mask, whole)
+
+        spare = (found.sure > SURE) & mask[:, None]
+        if self.own_map:
+            step = taken.move[:, SIZE:].unflatten(-1, (-1, 4))
+            middles, headings = middles + step[..., :3], headings + step[..., 3]
+            used = torch.zeros_like(found.sure)
+            used = used.scatter_add(1, taken.which, taken.paired.to(found.sure))
+            spare = spare & (used == 0)
+        shown, clear = self._in_view(spot, inside, taken.paired, mask)
+        return _Correction(taken.beliefs, middles, headings, spare, shown, clear)
+
+    def _correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> _Beliefs:
+        spot, inside = self._in_picture(points)
+        h, _, far, blur = self._slopes(points)
+        noise = CORNER_PX**2 + self.map_m**2 * blur
+        return self._take_in(found, spot, spot, inside, far, h, noise, mask, mask).beliefs
+
+    def _take_in(
+        self,
+        found: Found,
+        spot: Tensor,  # where the points should be in the picture
+        own: Tensor,  # and the middles of their gates, or the points again if they have none
+        inside: Tensor,
+        far: Tensor,
+        h: Tensor,
+        noise: Tensor,  # the squared error to expect in each, pixels^2
+        mask: Tensor,
+        whole: Tensor,
+    ) -> _Taken:
         doubt = ((h @ self.cov[:, None]) * h).sum(-1).amax(-1)  # pixels^2, from its own error
         spread = torch.sqrt(noise + doubt)
-
-        which, paired = self._pair(found, spot, middle[:, gate], inside, spread)
-        paired &= mask[:, None] & (far > 0.2)
+        which, paired = self._pair(found, spot, own, inside, spread)
+        paired = paired & mask[:, None] & (far > 0.2)
         unfit, cov = self._lose_trust(found, paired, mask, whole)
 
         seen = found.spot.gather(1, which[..., None].expand(-1, -1, 2))
@@ -402,15 +466,9 @@ class Filter:
         weight = paired * (2.0 / strange.clamp(min=2.0)) / noise
         move, new = self._update(h, off, weight, cov)
 
-        spare = (found.sure > SURE) & mask[:, None]
-        if self.own_map:
-            step = move[:, SIZE:].unflatten(-1, (-1, 4))
-            middles, headings = middles + step[..., :3], headings + step[..., 3]
-            taken = torch.zeros_like(found.sure).scatter_add(1, which, paired.to(found.sure))
-            spare = spare & (taken == 0)
-        shown, clear = self._in_view(spot, inside, paired, mask)
+        m = self.model
         place, held = m.position + move[:, PLACE], m.on_ground[:, None]
-        return _Correction(
+        beliefs = _Beliefs(
             position=torch.cat((place[:, :2], place[:, 2:].clamp(max=-1e-6)), -1),
             velocity=torch.where(held, m.velocity, m.velocity + move[:, SPEED]),
             attitude=_turn(m.attitude, move[:, TILT]),
@@ -420,12 +478,8 @@ class Filter:
             cov=0.5 * (new + new.transpose(1, 2)),
             unfit=unfit,
             used=paired.sum(-1),
-            middles=middles,
-            headings=headings,
-            spare=spare,
-            shown=shown,
-            clear=clear,
         )
+        return _Taken(beliefs, move, paired, which)
 
     def _weigh(self, shown: Tensor, clear: Tensor) -> tuple[Tensor, ...]:
         """Keeps count of how sure each gate is, and drops those that turn out not to be there."""

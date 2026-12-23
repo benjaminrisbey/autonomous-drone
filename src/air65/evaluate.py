@@ -93,8 +93,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("policy", type=Path)
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
+    parser.add_argument("--gate", type=float, default=Room().gate_opening_m, help="opening, m")
     args = parser.parse_args()
-    print(evaluate(args.policy, conditions=EXACT if args.exact else REAL))
+    room = Room().with_gates(args.gate)
+    print(evaluate(args.policy, conditions=EXACT if args.exact else REAL, room=room))
 
 
 if __name__ == "__main__":

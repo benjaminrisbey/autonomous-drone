@@ -301,6 +301,7 @@ def add_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--room", type=float, nargs=3, metavar=("LENGTH", "WIDTH", "CEILING"), help="metres"
     )
+    parser.add_argument("--gate", type=float, default=Room().gate_opening_m, help="opening, m")
     parser.add_argument("--pilot", choices=[*POLICIES, "script"])
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--random", action="store_true", help="start on a random track")
@@ -311,6 +312,7 @@ def flight_from(args: argparse.Namespace) -> Flight:
     room = Room()
     if args.room:  # in a small one the gates have to stand nearer the walls
         room = Room(*args.room, clearance_m=min(room.clearance_m, 0.2 * min(args.room[:2])))
+    room = room.with_gates(args.gate)
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
     pilot = args.pilot or ("finding" if can_fly("finding") else "real")
     want = (1 if args.random else 0, pilot, not args.exact)
