@@ -565,14 +565,15 @@ The made-up picture has a clock in it. While `video-sender --test` runs, this te
 uv run python -m air65.clock_in_video --setup my-drone.toml
 ```
 
-| Measured on 2026-12-23, without an adapter | |
+| Measured on 2026-12-23, without an adapter, on a computer with little else to do | |
 |---|---|
 | Decoding, sending and ffmpeg, all in WSL | 1.7 ms, 5 to 7 ms at worst |
 | From Windows to WSL's own address | 0.2 ms, 0.9 ms at worst |
 | From Windows to `localhost` | 17 ms |
 
 A picture is only complete 8 ms after its middle line, which comes on top, as do the camera, the transmitter and
-the adapter. **It hasn't received a real drone yet.** To build it yourself, with Rust:
+the adapter. While the same computer ran tests and trained, single pictures came up to 80 ms late, so do neither
+during a flight. **It hasn't received a real drone yet.** To build it yourself, with Rust:
 `cargo build --release` in `video-sender/`.
 
 Any other program can send pictures in the same way: 320 x 240 x 3 bytes of red, green and blue each, with
