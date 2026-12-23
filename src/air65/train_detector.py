@@ -226,8 +226,15 @@ def report(detector: Detector, kind: type[Pictures] = Pictures) -> None:
 
 
 def train(
-    minutes: float, b: int, seed: int, out: Path, resume: bool, kind: type[Pictures] = Pictures
+    minutes: float,
+    b: int,
+    seed: int,
+    out: Path,
+    resume: bool,
+    kind: type[Pictures] = Pictures,
+    carry_on: Path | None = None,
 ) -> Detector:
+    """Saves to `out` every 20 seconds. `carry_on` starts from a saved detector."""
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
@@ -239,7 +246,8 @@ def train(
     updates = saved["updates"] if saved else 0
     torch.manual_seed(seed + updates)
     pictures = kind(b, seed + 7919 * updates)
-    detector = Detector().cuda().to(memory_format=torch.channels_last)
+    detector = Detector.load(carry_on).train() if carry_on else Detector()
+    detector = detector.cuda().to(memory_format=torch.channels_last)
     steady = Detector().cuda()  # a running average of the one being trained: it does better
     steady.load_state_dict(detector.state_dict())
     adam = torch.optim.AdamW(detector.parameters(), lr=1e-3, weight_decay=1e-2, fused=True)
@@ -313,6 +321,7 @@ def run(about: str, kind: type[Pictures], out: Path) -> None:
     parser.add_argument("--minutes", type=float, default=15.0)
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--carry-on", type=Path, help="start from this saved detector")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--out", type=Path, default=out)
     parser.add_argument("--test", type=Path, help="only test this one")
@@ -320,7 +329,9 @@ def run(about: str, kind: type[Pictures], out: Path) -> None:
     if args.test:
         report(Detector.load(args.test).cuda(), kind)
         return
-    detector = train(args.minutes, args.batch, args.seed, args.out, args.resume, kind)
+    detector = train(
+        args.minutes, args.batch, args.seed, args.out, args.resume, kind, args.carry_on
+    )
     report(detector, kind)
 
 

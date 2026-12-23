@@ -17,6 +17,7 @@ from .render import FAR, Corners, Scene, nearest
 MAGENTA = (0.85, 0.02, 0.42)  # of white light, how much it sends back
 FAIR_PX = 1.5  # a joint that looks smaller than this isn't asked for, nor held against the detector
 NEAREST_M = 0.02
+GROUP = 6  # pipes or joints drawn at once
 LATTICE = (4, 4, 3)  # places where random pipes can meet
 MOST_PIPES, MOST_JOINTS = 20, 24
 
@@ -50,11 +51,11 @@ class Pipework:
             torch.zeros_like(way),
             torch.zeros_like(way[..., 0], dtype=torch.bool),
         )
-        # One by one: as a single program these would take minutes to compile.
-        for pipe in self.pipes.unbind(1):
-            met = _meet_pipe(met, pipe, self.sleeve_m, start, way)
-        for joint in self.joints.unbind(1):
-            met = _meet_joint(met, joint, start, way)
+        # A few at a time: a single program for all of them would take minutes to compile.
+        for pipes in _in_groups(self.pipes):
+            met = _meet_pipes(met, pipes, self.sleeve_m, start, way)
+        for joints in _in_groups(self.joints):
+            met = _meet_joints(met, joints, start, way)
         best, normal, painted = met
         colour = torch.where(painted[..., None], self.paint[:, None], self.plastic[:, None])
         return best, normal, colour
@@ -78,7 +79,27 @@ def _on_pipe(pipe: Tensor, start: Tensor, way: Tensor) -> tuple[Tensor, ...]:
 Met = tuple[Tensor, Tensor, Tensor]
 
 
+def _in_groups(things: Tensor) -> tuple[Tensor, ...]:
+    """(b, k, ...) in parts of GROUP, repeating the last to fill them up."""
+    spare = -things.shape[1] % GROUP
+    last = things[:, -1:].expand(-1, spare, *things.shape[2:])
+    return torch.cat((things, last), 1).split(GROUP, 1)
+
+
 @torch.compile
+def _meet_pipes(met: Met, pipes: Tensor, sleeve_m: Tensor, start: Tensor, way: Tensor) -> Met:
+    for pipe in pipes.unbind(1):
+        met = _meet_pipe(met, pipe, sleeve_m, start, way)
+    return met
+
+
+@torch.compile
+def _meet_joints(met: Met, joints: Tensor, start: Tensor, way: Tensor) -> Met:
+    for joint in joints.unbind(1):
+        met = _meet_joint(met, joint, start, way)
+    return met
+
+
 def _meet_pipe(met: Met, pipe: Tensor, sleeve_m: Tensor, start: Tensor, way: Tensor) -> Met:
     best, normal, painted = met
     t, spot, place, length = _on_pipe(pipe[:, None], start, way)
@@ -91,7 +112,6 @@ def _meet_pipe(met: Met, pipe: Tensor, sleeve_m: Tensor, start: Tensor, way: Ten
     )
 
 
-@torch.compile
 def _meet_joint(met: Met, joint: Tensor, start: Tensor, way: Tensor) -> Met:
     best, normal, painted = met
     t, spot = _round(start - joint[:, None], way, JOINT_RADIUS_M)
