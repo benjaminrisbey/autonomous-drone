@@ -7,8 +7,8 @@
 <style>
   /* Orange is a gate, blue is the drone being followed, green is what that drone has found.
      Nothing else has these colours. */
-  :root { --hall: #1f313d; --dock: #14232d; --raised: #20343f; --line: #30485a;
-    --ink: #eff5f8; --dim: #a5b9c5; --gate: #ff8126; --drone: #59cdf5; --found: #45e07a;
+  :root { color-scheme: dark; --hall: #000; --dock: #000; --raised: #1c1c1c; --line: #383838;
+    --ink: #f5f5f5; --dim: #adadad; --gate: #ff8126; --drone: #59cdf5; --found: #45e07a;
     --bad: #ff7d6e; --low: #f5c451; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -216,7 +216,7 @@ sun.shadow.radius = 4;
 scene.add(sun);
 
 function addRoom([long, wide, high]) {
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(long, wide), new THREE.MeshStandardMaterial({ color: 0x56707f, roughness: 1,
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(long, wide), new THREE.MeshStandardMaterial({ color: 0x242424, roughness: 1,
     polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));  // a little back, so that lines on it don't flicker
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
@@ -225,13 +225,13 @@ function addRoom([long, wide, high]) {
   for (let x = Math.ceil(-a); x <= a; x++) ends.push(x, 0.002, -b, x, 0.002, b);
   for (let z = Math.ceil(-b); z <= b; z++) ends.push(-a, 0.002, z, a, 0.002, z);
   const metres = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(ends, 3)),
-    new THREE.LineBasicMaterial({ color: 0x7b95a3, transparent: true, opacity: .55 }));
+    new THREE.LineBasicMaterial({ color: 0x5a5a5a, transparent: true, opacity: .7 }));
   // Only the walls behind the track show, because each is seen from inside only.
   const box = new THREE.BoxGeometry(long, high, wide);
-  const wall = new THREE.MeshLambertMaterial({ color: 0x3f5868, side: THREE.BackSide });
+  const wall = new THREE.MeshLambertMaterial({ color: 0x141414, side: THREE.BackSide });
   const none = new THREE.MeshBasicMaterial({ visible: false });
   const walls = new THREE.Mesh(box, [wall, wall, none, none, wall, wall]);
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x86a0af, transparent: true, opacity: .45 }));
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x8c8c8c, transparent: true, opacity: .5 }));
   walls.position.y = edges.position.y = high / 2;
   scene.add(floor, metres, walls, edges);
   const reach = Math.hypot(long, wide) / 2 + 0.5;
@@ -377,7 +377,7 @@ trail.frustumCulled = plumb.frustumCulled = false;
 trail.visible = false;
 scene.add(ring, plumb, foot, trail);
 let trailPoints = [];
-const fresh = new THREE.Color(DRONE), faded = new THREE.Color(0x56707f), mixed = new THREE.Color();
+const fresh = new THREE.Color(DRONE), faded = new THREE.Color(0x242424), mixed = new THREE.Color();
 function growTrail(at) {
   const last = trailPoints.at(-1);
   if (last && last.distanceTo(at) > 0.5) trailPoints = [];  // put back at the start

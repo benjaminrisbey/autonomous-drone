@@ -16,12 +16,12 @@ FONTS = (  # the first is the browser viewer's, from Windows
 FONT_SIZE = 64  # drawn smaller, so that it stays sharp
 LETTERS = list(range(ord(" "), ord("z") + 1))
 
-INK, FAINT = (239, 245, 248, 255), (165, 185, 197, 255)
-DOCK, RAISED, LINE = (20, 35, 45, 255), (32, 52, 63, 255), (48, 72, 90, 255)
+INK, FAINT = (245, 245, 245, 255), (173, 173, 173, 255)
+DOCK, RAISED, LINE = (0, 0, 0, 255), (28, 28, 28, 255), (56, 56, 56, 255)
 GOOD, BAD, SLOW = (54, 214, 190, 255), (255, 125, 110, 255), (245, 196, 81, 255)
-HALL, WALL = (22, 36, 46, 255), (30, 47, 58, 255)
-FLOOR, METRES = (38, 57, 69, 255), (58, 82, 96, 255)
-GATE, LEG = (255, 129, 38, 255), (160, 178, 188, 255)
+HALL, WALL = (0, 0, 0, 255), (12, 12, 12, 255)
+FLOOR, METRES = (24, 24, 24, 255), (62, 62, 62, 255)
+GATE, LEG = (255, 129, 38, 255), (170, 170, 170, 255)
 
 
 class Panels:
