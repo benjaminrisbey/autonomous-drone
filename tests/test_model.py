@@ -6,8 +6,8 @@ import struct
 import numpy as np
 import pytest
 
-from air65.params import AIR65
-from air65.paths import MODEL
+from air65.paths import MODEL, SMALL_MODEL
+from air65.physics.params import AIR65
 
 
 def test_the_full_model_has_its_motors_where_the_simulator_does():
@@ -21,7 +21,7 @@ def test_the_full_model_has_its_motors_where_the_simulator_does():
 
 
 def test_the_swarms_model_is_as_big_as_the_real_one():
-    mesh = np.load(MODEL.with_suffix(".npy"))
+    mesh = np.load(SMALL_MODEL)
     assert mesh.dtype == np.float32 and mesh.shape[1] == 9 and len(mesh) % 3 == 0
     corners, normals, paint = mesh[:, :3], mesh[:, 3:6], mesh[:, 6:]
     # 65 mm between opposite motors, and ducts of 34.9 mm with walls of half a millimetre

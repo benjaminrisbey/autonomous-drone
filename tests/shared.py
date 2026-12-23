@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from air65.course import Room
+from air65.tracks.course import Room
 
 # The checkout, for what is in it besides the package.
 ROOT = Path(__file__).parents[1]

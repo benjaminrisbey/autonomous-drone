@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator
 import pytest
 import torch
 
-from air65 import betaflight, crsf
+from air65.hardware import betaflight, crsf
 
 # One or a few drones at a time: more threads only get in each other's way.
 torch.set_num_threads(1)
