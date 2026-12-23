@@ -68,10 +68,25 @@ WARM_UP = 30  # frames
 class Aircraft(Protocol):
     """One drone, seen from the computer. All times are s on its own clock."""
 
-    kind: str  # for the flight log: real or stand-in
-    late_s: float  # from the camera until its oldest picture is here
-    stamped_late_s: float  # and what its pictures' `taken` takes a newest one's way to be
-    pictures_hz: float | None  # None if what it sees isn't pictures, but only what is in them
+    @property
+    def kind(self) -> str:
+        """For the flight log: real or stand-in."""
+        ...
+
+    @property
+    def late_s(self) -> float:
+        """From the camera until its oldest picture is here."""
+        ...
+
+    @property
+    def stamped_late_s(self) -> float:
+        """And what its pictures' `taken` takes a newest one's way to be."""
+        ...
+
+    @property
+    def pictures_hz(self) -> float | None:
+        """None if what it sees isn't pictures, but only what is in them."""
+        ...
 
     def now(self) -> float: ...
 
@@ -279,12 +294,13 @@ class RemotePilot(SeeingPilot):
             self.policy = self.policy.to(sim.device, sim.dtype)
         self.lander = lander_for(race, self.policy)
         kind = LiveJointSight if pipes else LiveSight
-        own = {"find_gates": find_gates, "look_first": True}
-        own["drone"] = Drone(sim.quad, sim.controller.cfg, sim.battery)
-        history = 1
+        history, ahead = 1, False
         if self.policy:
-            history, own["looks_ahead"] = self.policy.history, bool(self.policy.looks_ahead)
-        self.sight = kind(race, history, **own)
+            history, ahead = self.policy.history, bool(self.policy.looks_ahead)
+        its = Drone(sim.quad, sim.controller.cfg, sim.battery)
+        self.sight = kind(
+            race, history, find_gates=find_gates, look_first=True, drone=its, looks_ahead=ahead
+        )
         detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR)
         detector = detector.to(look_on or sim.device)
         if next(detector.parameters()).is_cuda:
@@ -356,7 +372,7 @@ class Guard:
     passed: float = 0.0  # gates
     passed_at: float = field(init=False)
     off_at: float | None = None  # when it switched its motors off after landing
-    tilts: deque = field(default_factory=lambda: deque(maxlen=60))
+    tilts: deque[float] = field(default_factory=lambda: deque(maxlen=60))
     tilt_at: float = -math.inf
     odd_tilts: int = 0
     low_since: float = math.inf  # the battery
@@ -482,9 +498,10 @@ def fly(
             began = pilot.sight.start = aircraft.now()
             guard, frame, why = Guard(limits or Limits(), began), 0, None
             if logs:
-                film_hz = aircraft.pictures_hz
-                about |= {"source": aircraft.kind, "late_s": aircraft.stamped_late_s}
-                recorder = Recorder(pilot, logs, [0], film_hz=film_hz, **about)
+                source, late = aircraft.kind, aircraft.stamped_late_s
+                recorder = Recorder(
+                    pilot, logs, [0], source, aircraft.pictures_hz, **about, late_s=late
+                )
             while not why:
                 due = began + frame * DT
                 aircraft.wait_until(due)
@@ -570,7 +587,7 @@ def main() -> None:
     if args.policy and laps < 1:
         parser.error("a policy flies at least one lap")
     plan = Plan(args.policy, laps, args.hover)
-    about = {"policy": args.policy.name if args.policy else "none", "circuit": args.circuit}
+    policy_name = args.policy.name if args.policy else "none"
     # Only pictures are worth a graphics card.
     card = "cuda" if torch.cuda.is_available() else "cpu"
     args.device = args.device or (card if args.draw else "cpu")
@@ -585,7 +602,7 @@ def main() -> None:
         pilot = RemotePilot(race, plan.policy, laps, aircraft.late_s, lens, plan.hover_s)
         pilot.warm_up()
         aircraft.warm_up()
-        print(fly(aircraft, pilot, args.log, **about))
+        print(fly(aircraft, pilot, args.log, policy=policy_name, circuit=args.circuit))
         print(aircraft.truth())
         return
 
@@ -605,14 +622,23 @@ def main() -> None:
         with Radio(setup.port, setup.baud) as radio:
             aircraft = RealAir65(receiver, radio)
             how = aircraft.late_s, setup.lens, plan.hover_s
-            late = {"sticks_late_s": setup.sticks_late_s}
-            pilot = RemotePilot(race, plan.policy, laps, *how, look_on=card, **late)
+            late = setup.sticks_late_s
+            pilot = RemotePilot(race, plan.policy, laps, *how, look_on=card, sticks_late_s=late)
             pilot.warm_up()
             radio.open()
             print(f"Battery: {radio.heard().volts:.1f} V. {watch(receiver, pilot.sight.detector)}")
             input("Keep clear. Enter starts the motors, and Enter again stops them. ")
             radio.send(CENTRED)
-            print(fly(aircraft, pilot, args.log, asked_to_stop=enter_pressed(), **about))
+            stop = enter_pressed()
+            why = fly(
+                aircraft,
+                pilot,
+                args.log,
+                asked_to_stop=stop,
+                policy=policy_name,
+                circuit=args.circuit,
+            )
+            print(why)
 
 
 if __name__ == "__main__":

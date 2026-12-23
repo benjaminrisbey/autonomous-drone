@@ -14,7 +14,7 @@ import torch
 
 from air65.hardware import betaflight, crsf
 from air65.hardware.betaflight import CENTRED, Sticks
-from air65.hardware.radio import Heard, Phase, StoppedByHandError, never
+from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture
 from air65.navigation.eyes import Draw, Eyes
@@ -172,10 +172,8 @@ class SimulatedAir65:
         )
         up = sim.position.new_tensor([[0.0, 0.0, -1.0]])
         level = -quat.rotate(sim.attitude, up)[0, 2].item()
-        self.said = Heard(
+        said = Heard(
             phase=self.phase,
-            volts=crsf.telemetry(kind, payload).volts,
-            volts_at=now,
             link=100.0,
             link_at=now,
             tilt=math.acos(max(-1.0, min(1.0, level))),
@@ -184,6 +182,7 @@ class SimulatedAir65:
             acro=self.board.acro,
             mode_at=now,
         )
+        self.said = hear(said, crsf.telemetry(kind, payload), now)
 
     def truth(self) -> str:
         """How the flight really went."""
