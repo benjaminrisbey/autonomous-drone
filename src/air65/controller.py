@@ -8,6 +8,7 @@ Sticks are (roll, pitch, yaw, throttle): -1 to 1, throttle 0 to 1. Pitch forward
 """
 
 import math
+from collections.abc import Sequence
 
 import torch
 from torch import Tensor
@@ -42,10 +43,18 @@ def _lowpass_gain(cutoff_hz: float, dt: float) -> float:
 class RateController:
     """n flight controllers, each stepped every dt seconds and sent sticks every stick_dt."""
 
-    def __init__(self, cfg: ControllerParams, n: int, dt: float, stick_dt: float, device, dtype):
+    def __init__(
+        self,
+        cfg: ControllerParams,
+        n: int,
+        dt: float,
+        stick_dt: float,
+        device: torch.device,
+        dtype: torch.dtype,
+    ):
         self.cfg, self.n, self.dt, self.stick_dt = cfg, n, dt, stick_dt
 
-        def vec(values) -> Tensor:
+        def vec(values: Sequence[float]) -> Tensor:
             return torch.tensor(values, device=device, dtype=dtype)
 
         self.kp, self.ki, self.kd, self.kf = map(vec, (cfg.kp, cfg.ki, cfg.kd, cfg.kf))
@@ -67,7 +76,7 @@ class RateController:
         self.k_speed = stick_dt / (stick_dt + SPEED_SMOOTHING_S)
         self.k_yaw_hold = stick_dt / (stick_dt + YAW_HOLD_TIME_S)
 
-        def zeros(*shape) -> Tensor:
+        def zeros(*shape: int) -> Tensor:
             return torch.zeros(n, *shape, device=device, dtype=dtype)
 
         # What the loop is aiming for: three rates and the throttle, then their smoothing.
@@ -90,7 +99,7 @@ class RateController:
         self.d_lpf = zeros(3)
         self.relax_lpf = zeros(2)
 
-    _STATE = (
+    STATE = (
         "target",
         "stick_lpf",
         "feedforward",
@@ -111,7 +120,7 @@ class RateController:
 
     def reset(self, mask: Tensor) -> None:
         """Starts the drones in `mask` afresh: sticks centred, throttle down, not turning."""
-        for name in self._STATE:
+        for name in self.STATE:
             value = getattr(self, name)
             m = mask.view(-1, *([1] * (value.dim() - 1)))
             setattr(self, name, torch.where(m, torch.zeros_like(value), value))

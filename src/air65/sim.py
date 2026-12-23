@@ -8,6 +8,7 @@ after that, touching it sets `crashed` and the drone stays where it hit until it
 """
 
 import math
+from collections.abc import Sequence
 
 import torch
 from torch import Tensor
@@ -56,7 +57,7 @@ class Sim:
             drone.controller, n, self.dt, self.stick_dt, self.device, dtype
         )
 
-        def vec(values) -> Tensor:
+        def vec(values: Sequence[float]) -> Tensor:
             return torch.tensor(values, device=self.device, dtype=dtype)
 
         self._forward, self._right, self._spin = vec(FORWARD), vec(RIGHT), vec(SPIN)
@@ -68,7 +69,7 @@ class Sim:
         self._motor_gain = -torch.expm1(-self.dt / p.motor_tau_s)[:, None]
         self._reaction = p.rotor_inertia_kgm2 * p.full_rotor_speed_rpm * 2.0 * math.pi / 60.0
 
-        def zeros(*shape) -> Tensor:
+        def zeros(*shape: int) -> Tensor:
             return torch.zeros(n, *shape, device=self.device, dtype=dtype)
 
         self.position = zeros(3)  # m, world, down is +

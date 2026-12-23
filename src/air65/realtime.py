@@ -84,8 +84,8 @@ def main() -> None:
     parser.add_argument("policy", type=Path)
     parts = measure(parser.parse_args().policy)
     print(f"{'milliseconds':22s} typical   99 in 100 under   longest")
-    for name, spent in parts.items():
-        spent = sorted(spent)
+    for name, times in parts.items():
+        spent = sorted(times)
         middle, most = spent[len(spent) // 2], spent[int(0.99 * len(spent))]
         print(f"{name:22s} {middle:7.2f}   {most:15.2f}   {spent[-1]:7.2f}   ({len(spent)} times)")
 

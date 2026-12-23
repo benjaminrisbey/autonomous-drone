@@ -9,6 +9,7 @@ Drawing uses three.js from a CDN, so the browser needs the internet.
 """
 
 import argparse
+import contextlib
 import json
 import math
 import threading
@@ -353,10 +354,8 @@ def main() -> None:
     if args.record:
         record(args.record, flight, args.seconds)
         return
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         serve(flight, args.port)
-    except KeyboardInterrupt:
-        pass
 
 
 if __name__ == "__main__":

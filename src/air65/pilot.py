@@ -4,6 +4,8 @@ It reads the simulator's exact state, which no real drone has. It is here to loo
 with and to test the tracks, and as a yardstick for the first trained policy.
 """
 
+from typing import Protocol
+
 import torch
 from torch import Tensor
 
@@ -18,6 +20,14 @@ TILT_GAIN = 14.0  # rad/s per rad
 YAW_GAIN = 5.0
 TAKEOFF_S = 1.5
 SPEED_UP_MPS2 = 2.0
+
+
+class Pose(Protocol):
+    """Where a drone is and how it moves: a simulator, a filter, or a guess at either."""
+
+    position: Tensor
+    velocity: Tensor
+    attitude: Tensor
 
 
 class ScriptedPilot:
@@ -58,7 +68,7 @@ class ScriptedPilot:
 
 def steer(
     model: Sim,
-    now,
+    now: Pose,
     position: Tensor,
     velocity: Tensor,
     accel: Tensor,

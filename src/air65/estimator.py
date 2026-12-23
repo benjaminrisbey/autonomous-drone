@@ -1,4 +1,4 @@
-"""Works out how each drone is moving from the gate corners in its pictures and the sticks it was sent.
+"""Works out how each drone is moving, from the gate corners in its pictures and the sticks sent.
 
 An extended Kalman filter for n drones at once. Between pictures it flies the simulator's own model
 of a typical Air65 with the sticks that were sent. Each picture then pulls that guess towards what
@@ -108,7 +108,7 @@ class Filter:
     def __init__(
         self,
         n: int,
-        device,
+        device: str | torch.device,
         room: Room,
         lens: Lens,
         readout_s: float,
@@ -158,7 +158,9 @@ class Filter:
     attitude = property(lambda self: self.model.attitude)
     rate = property(lambda self: self.model.rate)
 
-    def reset(self, mask: Tensor, position, velocity, attitude, charge) -> None:
+    def reset(
+        self, mask: Tensor, position: Tensor, velocity: Tensor, attitude: Tensor, charge: Tensor
+    ) -> None:
         """Starts the drones in `mask` afresh from roughly known places."""
         self.model.reset(mask, position, velocity, attitude, charge)
         self.strength = self.strength.masked_fill(mask, 0.0)
@@ -220,7 +222,9 @@ class Filter:
                 setattr(m, name, torch.where(mask, getattr(m, name), old))
             self.cov = torch.where(moving[:, None, None], self.cov, cov)
 
-    def _doubt(self, attitude: Tensor, rate: Tensor, before: Tensor, change: Tensor):
+    def _doubt(
+        self, attitude: Tensor, rate: Tensor, before: Tensor, change: Tensor
+    ) -> tuple[Tensor, Tensor]:
         """The covariance one radio frame on, and how long each drone has been off the floor."""
         m, dt = self.model, self.model.stick_dt
         held, turned = m.on_ground[:, None], _rotation(attitude)
@@ -423,7 +427,7 @@ class Filter:
             clear=clear,
         )
 
-    def _weigh(self, shown: Tensor, clear: Tensor):
+    def _weigh(self, shown: Tensor, clear: Tensor) -> tuple[Tensor, ...]:
         """Keeps count of how sure each gate is, and drops those that turn out not to be there."""
         change = torch.where(shown, 1.0, torch.where(clear, -MISSED, 0.0))
         score = torch.where(self.known, (self.score + change).clamp(max=MOST), 0.0)
@@ -441,7 +445,7 @@ class Filter:
             self.cov.masked_fill(rows[:, :, None] | rows[:, None], 0.0),
         )
 
-    def _mirror(self, found: Found, mask: Tensor):
+    def _mirror(self, found: Found, mask: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Turns round gates that are on the map as their mirror image.
 
         From far off, a gate turned a little to the left looks the same as one turned as much to the
@@ -471,7 +475,7 @@ class Filter:
         cov = cov + torch.diag_embed(0.3**2 * rows.to(cov))
         return torch.where(turn, other, self.headings), score.masked_fill(turn, 0.0), cov
 
-    def _find_gate(self, found: Found, spare: Tensor):
+    def _find_gate(self, found: Found, spare: Tensor) -> tuple[Tensor, ...]:
         """Puts a gate on each map if there are four spare corners that make one.
 
         Gates stand upright and are all of one size, so the nearer edge of an opening looks taller.

@@ -81,7 +81,9 @@ class Drone:
     battery: BatteryParams | None = None  # None: the supply never sags
 
 
-def to_tensors(params, n: int, device, dtype):
+def to_tensors[P: (QuadParams, BatteryParams)](
+    params: P, n: int, device: torch.device, dtype: torch.dtype
+) -> P:
     """Every field as a tensor of shape (n,), each with memory of its own."""
     values = {
         f.name: torch.as_tensor(getattr(params, f.name), device=device, dtype=dtype)

@@ -256,9 +256,9 @@ def train(minutes: float, b: int, seed: int, out: Path, resume: bool) -> Detecto
         for x, c in ((light, corners), mirrored(light, corners)):
             for group in adam.param_groups:
                 group["lr"] = 2e-3 * min(1, (updates + 1) / 300) * (0.01 + 0.99 * (1 - done) ** 1.0)
-            x = analog(x, pictures.random).to(memory_format=torch.channels_last)
+            video = analog(x, pictures.random).to(memory_format=torch.channels_last)
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                answer = run(x)
+                answer = run(video)
             miss = loss(answer, c)
             adam.zero_grad(set_to_none=True)
             miss.backward()

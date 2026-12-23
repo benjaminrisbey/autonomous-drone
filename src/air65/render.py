@@ -11,7 +11,7 @@ import torch
 from torch import Tensor
 
 from .camera import HEIGHT, WIDTH, Lens, View
-from .course import Tracks
+from .course import Room, Tracks
 
 BOXES = 6  # pieces of furniture
 POSTERS = 4  # on each wall, the floor and the ceiling
@@ -47,14 +47,14 @@ class Scene:
     daylight: Tensor  # (b, 3), from everywhere
 
 
-def random_scenes(b: int, room, random: torch.Generator, testing: bool = False) -> Scene:
+def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = False) -> Scene:
     """Rooms at least as big as `room`. `testing` ones have patterns and light training never has."""
     device = random.device
 
-    def rand(*shape, low=0.0, high=1.0) -> Tensor:
+    def rand(*shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
         return low + (high - low) * torch.rand(b, *shape, generator=random, device=device)
 
-    def colour(*shape, vivid=0.35) -> Tensor:
+    def colour(*shape: int, vivid: float = 0.35) -> Tensor:
         grey = rand(*shape, 1, low=0.08, high=0.95)
         return (grey + vivid * (rand(*shape, 3) - 0.5) * 2 * rand(*shape, 1)).clamp(0.02, 1.0)
 
@@ -142,7 +142,7 @@ def _boxes(scene: Scene, start: Tensor, way: Tensor) -> tuple[Tensor, Tensor, Te
     for i in range(BOXES):
         c, s = torch.cos(scene.box_turn[:, i, None]), torch.sin(scene.box_turn[:, i, None])
 
-        def turned(v: Tensor, c=c, s=s) -> Tensor:
+        def turned(v: Tensor, c: Tensor = c, s: Tensor = s) -> Tensor:
             return torch.stack(
                 (c * v[..., 0] + s * v[..., 1], c * v[..., 1] - s * v[..., 0], v[..., 2]), -1
             )
