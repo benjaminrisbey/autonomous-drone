@@ -53,6 +53,7 @@ from air65.vision.detector import SURE, Detector, Found, corners_in
 
 from . import preflight
 from .rehearsal import HOVER_S, Plan
+from .stand_in import SimulatedAir65, practice_track
 
 DT = 0.01  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
@@ -505,8 +506,6 @@ def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:
 
 
 def main() -> None:
-    from .stand_in import SimulatedAir65, practice_track
-
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument(
         "policy", type=Path, nargs="?", help="without one it takes off, hovers, flies slowly, lands"
