@@ -11,7 +11,7 @@ from air65.camera import HEIGHT, WIDTH, Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import CELL, TO_MIDDLE, corners_in, loss, wanted
 from air65.render import _gates, find_corners, nearest, random_scenes
-from air65.video import analog
+from air65.video import Settings, analog
 
 SAVED = Path(__file__).parents[1] / "policies" / "detector.pt"
 
@@ -159,3 +159,16 @@ def test_the_saved_detector_finds_gates_in_rooms_it_never_saw():
     score = test(Detector.load(SAVED).cuda(), Pictures(64, UNSEEN, testing=True), 8, badness=0.05)
     print(f"\n{score}")
     assert score.found > 0.8 and score.real > 0.9 and score.middle_px < 1.0
+
+
+def test_a_flight_keeps_its_camera():
+    random = torch.Generator().manual_seed(4)
+    light = torch.full((3, 3, HEIGHT, WIDTH), 0.4)
+    settings = Settings.random(3, random)
+    one, other = (analog(light, random, 0.15, settings) for _ in range(2))
+    level = [x.mean((2, 3)) for x in (one, other)]
+    assert (level[0] - level[1]).abs().max() < 0.01  # as bright, and of the same colour
+    assert (one - other).abs().mean() > 0.01  # but with new noise
+    assert (level[0][0] - level[0][1]).abs().max() > 0.02  # each drone has its own
+    some = settings.pick(torch.tensor([2, 0]))
+    assert torch.equal(some.bright, settings.bright[[2, 0]])

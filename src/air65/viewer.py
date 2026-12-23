@@ -13,11 +13,13 @@ import json
 import math
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import torch
+from torch import Tensor
 
 from .course import Room, Tracks, random_tracks
 from .landing import gentle
@@ -41,6 +43,35 @@ DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 LAPS = 10  # by camera, before it lands
+OFF = 10  # where picture() keeps the position error among its parts
+SAME_GATE_M = 1.5  # a gate on its map this near to a real one is meant to be that one
+
+
+def laid_over(own: Tensor, gates: Tensor, *more: Tensor) -> tuple[Tensor, ...]:
+    """A drone's own map (g, 4: x, y, z, heading), moved as one piece so that it fits the gates (k, 3)
+    best, and any other places (3,) moved along with it.
+
+    A map the drone made has its own zero and its own north, which drift a little. That does no harm,
+    since it flies by where things are from itself, but drawn as they are, all gates would slide about
+    together. What is left after this is how well it knows the gates."""
+    apart = (own[:, None, :3] - gates).norm(dim=-1)
+    near, which = apart.min(-1)
+    same = near < SAME_GATE_M
+    if not same.any():
+        return own, *more
+    mine, true = own[same, :3], gates[which[same]]
+    centre, goal = mine.mean(0), true.mean(0)
+    a, b = mine - centre, true - goal
+    cross = (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum()
+    angle = torch.atan2(cross, (a[:, :2] * b[:, :2]).sum()) * (len(mine) > 1)
+    c, s = angle.cos(), angle.sin()
+    zero, one = torch.zeros_like(c), torch.ones_like(c)
+    turned = torch.stack((c, -s, zero, s, c, zero, zero, zero, one)).view(3, 3)
+    places = (own[:, :3] - centre) @ turned.T + goal
+    return (
+        torch.cat((places, own[:, 3:] + angle), -1),
+        *((turned @ (p - centre)) + goal for p in more),
+    )
 
 
 def can_fly(who: str) -> bool:
@@ -173,11 +204,16 @@ class Flight:
         ]
         if self.who in BY_CAMERA:
             sight = self.pilot.sight
-            parts.append((sight.filter.position[0] - sight.truth[0][0]).norm()[None])
-        if self.who == "finding":
-            f = sight.filter
-            own = torch.cat((f.middles[0], f.headings[0, :, None], f.firm[0, :, None]), -1)
-            parts += [sight.explorer.done[:1], own.flatten()]
+            f, believed = sight.filter, sight.filter.position[0]
+            if self.who == "finding":
+                own = torch.cat((f.middles[0], f.headings[0, :, None]), -1)
+                firm = f.firm[0].clone()
+                used = race.mine.middles[0, : int(race.mine.count[0])]
+                shown = torch.zeros_like(own)
+                shown[firm], believed = laid_over(own[firm], used, believed)
+                own = torch.cat((shown, firm[:, None]), -1)
+                parts += [sight.explorer.done[:1], own.flatten()]
+            parts.insert(OFF, (believed - sight.truth[0][0]).norm()[None])
         # All at once: every trip to the GPU takes a while.
         numbers = torch.cat([p.float() for p in parts]).tolist()
         poses = [[round(v, 4) for v in numbers[7 * i : 7 * i + 7]] for i in range(s.n)]
@@ -199,7 +235,10 @@ class Flight:
         if self.who == "finding":
             lead["mapping"] = not rest[5]
             own = [rest[i : i + 5] for i in range(6, len(rest), 5)]
-            lead["map"] = [[round(v, 3) for v in gate[:4]] for gate in own if gate[4]]
+            # By their place on its map, so that the page can tell which is which.
+            lead["map"] = {
+                i: [round(v, 3) for v in gate[:4]] for i, gate in enumerate(own) if gate[4]
+            }
         time_s = round(self.frame * 0.01, 2)
         return {
             "t": time_s,
@@ -229,11 +268,24 @@ def serve(flight: Flight, port: int) -> None:
         flight.advance()
     latest = {"id": 0, "text": ""}
     changed = threading.Condition()
+    # Setting up a pilot records what the GPU does, and anything else asked of it meanwhile breaks
+    # that. So whoever draws a camera picture or sets up a pilot holds this.
+    alone = threading.Lock()
+
+    def look() -> tuple[bytes, str]:
+        eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
+        if eyes and eyes.latest:  # the very picture it is flying on
+            return packed(*eyes.latest)
+        return feed.picture(flight.race, flight.track)
 
     def fly() -> None:
         due = time.perf_counter()
         while True:
-            flight.advance()
+            if flight.want != flight.now:
+                with alone:
+                    flight.advance()
+            else:
+                flight.advance()
             text = json.dumps(flight.picture(), separators=(",", ":"))
             with changed:
                 latest.update(id=latest["id"] + 1, text=text)
@@ -255,8 +307,11 @@ def serve(flight: Flight, port: int) -> None:
             self.send_header("Content-Length", str(len(body)))
             if corners:
                 self.send_header("X-Corners", corners)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:
+                pass  # the page was closed
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
@@ -268,11 +323,13 @@ def serve(flight: Flight, port: int) -> None:
                     json.dumps(flight.setup() | {"video": feed is not None}).encode(),
                 )
             elif path == "/camera" and feed:
-                eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
-                if eyes and eyes.latest:  # the very picture it is flying on
-                    picture, corners = packed(*eyes.latest)
-                else:
-                    picture, corners = feed.picture(flight.race, flight.track)
+                if not alone.acquire(timeout=5.0):
+                    self.reply("text/plain", b"getting ready", 503)
+                    return
+                try:
+                    picture, corners = look()
+                finally:
+                    alone.release()
                 self.reply("application/octet-stream", picture, corners=corners)
             elif path == "/live":
                 self.live()
@@ -319,11 +376,20 @@ def serve(flight: Flight, port: int) -> None:
             except OSError:
                 pass  # the page was closed
 
-    threading.Thread(target=fly, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
+
+    def fly_or_stop() -> None:
+        try:
+            fly()
+        except Exception:  # noqa: BLE001 - without this the page would just stand still
+            traceback.print_exc()
+            server.shutdown()
+
+    threading.Thread(target=fly_or_stop, daemon=True).start()
     print(f"Flying at http://localhost:{port}  (Ctrl+C stops it)", flush=True)
     server.serve_forever()
+    raise SystemExit("The flight stopped because of the error above.")
 
 
 def main() -> None:

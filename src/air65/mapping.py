@@ -10,7 +10,7 @@ import math
 import torch
 from torch import Tensor
 
-from .course import FAR_BELOW_M, Tracks
+from .course import FAR_BELOW_M, Room, Tracks
 from .estimator import Filter
 from .landing import soon
 from .pilot import steer
@@ -20,6 +20,7 @@ GATES = 8  # room for this many on a map
 HEIGHT_M, RISE_S, LOOK_S = 1.1, 1.5, 6.0
 SLOW_MPS, SPEED_UP_MPS2 = 1.2, 1.0
 GAINS = (10.0, 6.0, 12.0)
+WALLS_M, LOOP_MPS = 0.6, 1.2  # or a loop round the whole room, this far from its walls
 BEND_COSTS = 1.0  # how much longer a path may be to save it a bend of 1 m radius
 LOOK_AHEAD_M, TURN_RPS = 0.7, 2.5
 CHANGE_MIND = 0.3  # share of the way to the next gate during which it may still pick another
@@ -62,8 +63,44 @@ def next_gate(place: Tensor, way: Tensor, middles: Tensor, headings: Tensor, all
     return best % g, torch.where(best < g, 1.0, -1.0), allowed.any(-1)
 
 
+def _eased(t: Tensor, whole: float, ramp: float = 1.0) -> Tensor:
+    """From 0 to 1 in `whole` seconds, at an even pace but for speeding up and slowing down."""
+    t = t.clamp(0, whole)
+    pace = 1 / (whole - ramp)
+    first, last = 0.5 * pace * t**2 / ramp, 1 - 0.5 * pace * (whole - t) ** 2 / ramp
+    middle = pace * (t - 0.5 * ramp)
+    return torch.where(t < ramp, first, torch.where(t > whole - ramp, last, middle))
+
+
+def _loop_s(room: Room) -> float:
+    """How long a loop round the room takes, about."""
+    a, b = room.length_m / 2 - WALLS_M, room.width_m / 2 - WALLS_M
+    return math.pi * (a + b) * 1.1 / LOOP_MPS
+
+
+def _loop_at(t: Tensor, home: Tensor, way: Tensor, room: Room) -> Tensor:
+    """Where it is t seconds into its loop round the room, whose middle is 0. From `home` it moves
+    out to the ellipse just inside the walls, and stays there: coming back in would take it across
+    the track. It goes round the way that it faced on the floor."""
+    turn = _eased(t, _loop_s(room))
+    sign = torch.sign(home[:, 0] * way[:, 1] - home[:, 1] * way[:, 0])
+    axes = home.new_tensor([room.length_m / 2 - WALLS_M, room.width_m / 2 - WALLS_M])
+    flat = home[:, :2] / axes
+    angle = torch.atan2(flat[:, 1], flat[:, 0]) + sign * 2 * math.pi * turn
+    out = (turn / 0.12).clamp(max=1.0)
+    out = out * out * (3 - 2 * out)
+    k = flat.norm(dim=-1) * (1 - out) + out
+    at = axes * torch.stack((angle.cos(), angle.sin()), -1) * k[:, None]
+    return torch.cat((at, home[:, 2:]), -1)
+
+
 class Explorer:
-    def __init__(self, n: int, like: Tensor):
+    """With `loop` it doesn't look round on the spot, but on a loop just inside the walls. For that
+    it has to be told how large the room is and where in it it stands."""
+
+    def __init__(self, n: int, like: Tensor, loop: bool = False):
+        self.loop = loop
+
         def zeros(*shape, dtype=like.dtype):
             return torch.zeros(n, *shape, device=like.device, dtype=dtype)
 
@@ -112,7 +149,20 @@ class Explorer:
         dt, was = f.model.stick_dt, self.done
         kept = self.tour, self.signs, self.count
         self.time = self.time + dt
-        ready = self.time > RISE_S + LOOK_S
+        look_s = _loop_s(f.room) if self.loop else LOOK_S
+        ready = self.time > RISE_S + look_s
+        if self.loop:  # from the end of its loop on, that is where its path begins
+            new = (ready & (self.time - dt <= RISE_S + look_s))[:, None]
+            end = _loop_at(torch.full_like(self.time, look_s), self.start, self.way, f.room)
+            level = end * end.new_tensor([1.0, 1.0, 0.0])
+            sign = torch.sign(level[:, 0] * self.way[:, 1] - level[:, 1] * self.way[:, 0])
+            axes = level.new_tensor([f.room.length_m, f.room.width_m]) / 2 - WALLS_M
+            along = torch.stack(
+                (-level[:, 1] * axes[0] / axes[1], level[:, 0] * axes[1] / axes[0], 0 * sign), -1
+            )
+            along = along * sign[:, None] / along.norm(dim=-1, keepdim=True).clamp(min=1e-3)
+            self.start = torch.where(new, end, self.start)
+            self.way = torch.where(new, along, self.way)
 
         # Which gate next? It may change its mind early on, as new gates come into view.
         slots = torch.arange(GATES, device=self.tour.device)
@@ -201,11 +251,24 @@ class Explorer:
         spot = torch.cat((spot[:, :2], spot[:, 2:] * rise[:, None]), -1)
         spin = 2 * math.pi / LOOK_S
         here = going[:, None]
-        position = torch.where(here, position, spot)
         up = torch.stack((torch.zeros_like(climb), torch.zeros_like(climb), -climb), -1)
+        spin = spin * (self.time > RISE_S)
+        slowing = torch.zeros_like(up)
+        if self.loop:
+            looking = (self.time > RISE_S) & ~ready
+            t, h = self.time - RISE_S, 0.02
+            p0, p1, p2 = (_loop_at(t + d, self.start, self.way, f.room) for d in (-h, 0.0, h))
+            spot = torch.where(looking[:, None], p1, spot)
+            up = torch.where(looking[:, None], (p2 - p0) / (2 * h), up)
+            slowing = torch.where(looking[:, None], (p2 - 2 * p1 + p0) / h**2, slowing)
+            # Facing the middle of the room.
+            there = torch.atan2(-spot[:, 1], -spot[:, 0])
+            off = torch.remainder(there - self.facing + math.pi, 2 * math.pi) - math.pi
+            spin = torch.where(looking, (3.0 * off).clamp(-TURN_RPS, TURN_RPS), spin)
+        position = torch.where(here, position, spot)
         velocity = torch.where(here, velocity, up)
-        accel = torch.where(here, accel, 0.0)
-        yaw_rate = torch.where(going, yaw_rate, spin * (self.time > RISE_S))
+        accel = torch.where(here, accel, slowing)
+        yaw_rate = torch.where(going, yaw_rate, spin)
         self.facing = self.facing + yaw_rate * dt
         along = _level(self.facing)
         sticks = steer(f.model, soon(f, late_s), position, velocity, accel, along, yaw_rate, GAINS)

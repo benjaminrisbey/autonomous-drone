@@ -1,5 +1,7 @@
 """What the camera and an analog radio link do to a picture before the computer gets it."""
 
+from dataclasses import dataclass, fields
+
 import torch
 import torch.nn.functional as F
 from torch import Tensor
@@ -19,49 +21,103 @@ def _smear(x: Tensor, width: Tensor) -> Tensor:
     return F.conv2d(padded, kernel, groups=b * c).view(b, c, h, w)
 
 
+def _uniform(b: int, random: torch.Generator):
+    """A function for random numbers (b, *shape) from low to high."""
+
+    def rand(*shape, low=0.0, high=1.0) -> Tensor:
+        return low + (high - low) * torch.rand(b, *shape, generator=random, device=random.device)
+
+    return rand
+
+
+@dataclass
+class Settings:
+    """What stays the same through a flight for b drones: how each camera is set up, and the text on
+    its picture. All tensors have b first."""
+
+    bright: Tensor  # what its automatic exposure aims for
+    balance: Tensor  # of red, green and blue
+    dark_edges: Tensor
+    gamma: Tensor
+    blur: Tensor  # px
+    sharpen: Tensor
+    sharpen_px: Tensor
+    colour_blur: Tensor  # px
+    colourful: Tensor
+    text: Tensor  # (b, 1, HEIGHT, WIDTH), where there is text on the picture
+    edge: Tensor  # and the same with its dark outline
+    contrast: Tensor
+    lift: Tensor
+
+    @classmethod
+    def random(cls, b: int, random: torch.Generator) -> "Settings":
+        rand = _uniform(b, random)
+        cells = rand(1, OSD_ROWS, OSD_COLUMNS) < 0.08 * rand(1, 1, 1)
+        glyphs = rand(1, OSD_ROWS * 9, OSD_COLUMNS * 6) < 0.45
+        text = glyphs & cells.repeat_interleave(9, 2).repeat_interleave(6, 3)
+        text = F.interpolate(text.float(), (HEIGHT, WIDTH))
+        return cls(
+            bright=rand(1, 1, 1, low=0.2, high=0.55),
+            balance=rand(3, 1, 1, low=0.85, high=1.15),
+            dark_edges=rand(1, 1, 1, high=0.4),
+            gamma=rand(1, 1, 1, low=0.4, high=0.8),
+            blur=rand(low=0.3, high=1.2),
+            sharpen=rand(1, 1, 1, high=1.2),
+            sharpen_px=rand(low=1.0, high=2.0),
+            colour_blur=rand(low=2.0, high=6.0),
+            colourful=rand(1, 1, 1, low=0.3, high=1.3),
+            text=text > 0.5,
+            edge=F.max_pool2d(text, 3, 1, 1) > 0.5,
+            contrast=rand(1, 1, 1, low=0.8, high=1.2),
+            lift=rand(1, 1, 1, low=-0.08, high=0.08),
+        )
+
+    def pick(self, index: Tensor) -> "Settings":
+        return Settings(*(getattr(self, f.name)[index] for f in fields(self)))
+
+
 @torch.no_grad()
-def analog(light: Tensor, random: torch.Generator, badness: float | None = None) -> Tensor:
+def analog(
+    light: Tensor,
+    random: torch.Generator,
+    badness: float | None = None,
+    settings: Settings | None = None,
+) -> Tensor:
     """Pictures of light (b, 3, h, w) as they come out of the receiver, from 0 to 1.
 
     `badness` is how poor the radio link is, from 0 to 1. Left out, every picture gets its own,
-    mostly good.
+    mostly good. Pictures that follow each other in one flight need the same `settings`. Left out,
+    every picture is from another camera, as for training.
     """
     b, device = len(light), light.device
-
-    def rand(*shape, low=0.0, high=1.0) -> Tensor:
-        return low + (high - low) * torch.rand(b, *shape, generator=random, device=device)
+    rand = _uniform(b, random)
 
     def randn(*shape) -> Tensor:
         return torch.randn(b, *shape, generator=random, device=device)
 
     bad = rand() ** 3 if badness is None else torch.full((b,), badness, device=device)
     bad = bad[:, None, None, None]
+    camera = settings or Settings.random(b, random)
 
     # The camera: automatic exposure, a little wrong, then colour balance and contrast.
     level = light.mean((1, 2, 3), keepdim=True)
-    x = light * (rand(1, 1, 1, low=0.2, high=0.55) / (level + 0.02))
-    x = x * rand(3, 1, 1, low=0.85, high=1.15)
+    x = light * (camera.bright / (level + 0.02)) * camera.balance
     across = torch.linspace(-1, 1, WIDTH, device=device).square()
     down = torch.linspace(-0.75, 0.75, HEIGHT, device=device).square()
-    x = x * (1 - rand(1, 1, 1, high=0.4) * (across + down[:, None]) / 1.56)
-    x = x.clamp(0, 1) ** rand(1, 1, 1, low=0.4, high=0.8)
+    x = x * (1 - camera.dark_edges * (across + down[:, None]) / 1.56)
+    x = x.clamp(0, 1) ** camera.gamma
 
     # Brightness and colour travel separately, and colour much more coarsely.
     r, g, blue = x.unbind(1)
     y = (0.299 * r + 0.587 * g + 0.114 * blue)[:, None]
     colour = torch.stack((r - y[:, 0], blue - y[:, 0]), 1)
-    y = _smear(y, rand(low=0.3, high=1.2))
-    y = y + rand(1, 1, 1, high=1.2) * (y - _smear(y, rand(low=1.0, high=2.0)))  # oversharpened
-    colour = _smear(colour, rand(low=2.0, high=6.0)) * rand(1, 1, 1, low=0.3, high=1.3)
+    y = _smear(y, camera.blur)
+    y = y + camera.sharpen * (y - _smear(y, camera.sharpen_px))  # oversharpened
+    colour = _smear(colour, camera.colour_blur) * camera.colourful
 
     # The on-screen text goes in on the drone, so the radio spoils it too.
-    cells = rand(1, OSD_ROWS, OSD_COLUMNS) < 0.08 * rand(1, 1, 1)
-    glyphs = rand(1, OSD_ROWS * 9, OSD_COLUMNS * 6) < 0.45
-    text = F.interpolate((glyphs & cells.repeat_interleave(9, 2).repeat_interleave(6, 3)).float(),
-                         (HEIGHT, WIDTH))  # fmt: skip
-    edge = F.max_pool2d(text, 3, 1, 1)
-    y = torch.where(text > 0.5, 0.95, torch.where(edge > 0.5, 0.05, y))
-    colour = colour * (1 - edge)
+    y = torch.where(camera.text, 0.95, torch.where(camera.edge, 0.05, y))
+    colour = colour * ~camera.edge
 
     # The radio: snow, coarser in colour, dark or bright dashes, and lines that slip sideways.
     snow = _smear(randn(1, HEIGHT, WIDTH), rand(low=0.3, high=1.0))
@@ -81,5 +137,5 @@ def analog(light: Tensor, random: torch.Generator, badness: float | None = None)
     y, cr, cb = x.unbind(1)
     g = y - (0.299 * cr + 0.114 * cb) / 0.587
     x = torch.stack((y + cr, g, y + cb), 1)
-    x = (x - 0.5) * rand(1, 1, 1, low=0.8, high=1.2) + 0.5 + rand(1, 1, 1, low=-0.08, high=0.08)
+    x = (x - 0.5) * camera.contrast + 0.5 + camera.lift
     return (x.clamp(0, 1) * 255).round() / 255

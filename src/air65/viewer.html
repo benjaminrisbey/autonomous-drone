@@ -11,11 +11,11 @@
   canvas { display: block; }
   .panel { position: fixed; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
     padding: 12px 14px; }
-  #info { left: 16px; top: 16px; width: 250px; }
+  #info { left: 16px; top: 16px; width: 270px; }
   h1 { font-size: 16px; margin: 0 0 4px; }
   #who { color: var(--dim); margin: 0 0 10px; }
   dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin: 0; }
-  dt { color: var(--dim); } dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+  dt { color: var(--dim); white-space: nowrap; } dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
   #motors { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; height: 46px; margin-top: 10px; }
   #motors div { background: #232d37; border-radius: 3px; position: relative; overflow: hidden; }
   #motors i { position: absolute; inset: auto 0 0 0; background: var(--go); }
@@ -87,10 +87,13 @@ const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(3, 8, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.01;  // or surfaces shade themselves in stripes
 Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6 });
 scene.add(sun);
 
-const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x4a5660, roughness: 1 }));
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x4a5660, roughness: 1,
+  polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 }));  // a little back, so that lines on it don't flicker
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 const grid = new THREE.GridHelper(80, 80, 0x71808d, 0x5b6873);
@@ -98,9 +101,14 @@ grid.position.y = 0.002;
 scene.add(floor, grid);
 
 let now = null, gates = [];
+// The pictures sent lately, the time in the flight that is on screen, and how fast the flight runs.
+const flown = [];
+let clock = 0, pace = 1, shown = null;
 function layOut(setup) {
   gates.forEach((g) => scene.remove(g));
   gates = setup.gates.map((g) => addGate(g, setup));
+  if (opening !== setup.opening) found.splice(0).forEach((mark) => scene.remove(mark));
+  opening = setup.opening;
   now = String(setup.now);
   const [, who, real] = setup.now;
   const sees = who === "seeing" || who === "finding";
@@ -113,7 +121,7 @@ function layOut(setup) {
   for (const e of document.querySelectorAll("[data-off]")) e.hidden = !sees;
   $("who").textContent = sees
     ? (who === "finding"
-        ? "Flies by camera, and nobody told it where the gates are. It looks round, flies one slow lap to map them, and then races on its own map, drawn in green."
+        ? "Flies by camera, and nobody told it where the gates are. It looks round, flies one slow lap to map them, and then races on its own map, drawn in green. The map is laid over the real gates as one piece."
         : "Flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates.")
       + " The lead drone flies on the corners that the detector finds in the video you see. To keep up live, the others use a stand-in that finds, misses and misplaces corners about as often. They land after ten fast laps."
     : who === "script"
@@ -123,6 +131,8 @@ function layOut(setup) {
               : " It is told exactly how it is moving and where the next gates are.")
       + " It does not use the camera yet.";
   trailPoints = [];
+  flown.length = 0;
+  shown = null;
 }
 function addGate(gate, setup) {
   const outer = setup.board / 2, inner = setup.opening / 2;
@@ -215,8 +225,47 @@ function build(setup) {
   $("note").style.display = "none";
 }
 
+// Pictures don't arrive evenly, so the page runs a little behind them and draws what lies between.
+const BEHIND_S = 0.15, JUMP_M = 0.4;
+let arrived = 0;
+function take(picture) {
+  const at = performance.now() / 1000, last = flown.at(-1);
+  if (last && picture.t > last.t && at > arrived) {
+    const share = Math.min(1, (at - arrived) / 1.5);
+    pace += share * (Math.min(1.5, (picture.t - last.t) / (at - arrived)) - pace);
+  } else if (!last || picture.t < last.t) { flown.length = 0; clock = picture.t; }
+  arrived = at;
+  flown.push(picture);
+  if (flown.length > 500) flown.shift();
+}
+function run(seconds) {
+  if (!flown.length) return;
+  const goal = flown.at(-1).t - BEHIND_S * pace;
+  if (Math.abs(goal - clock) > 0.6) clock = goal;
+  else clock += Math.max(0, pace * seconds + (goal - clock) * Math.min(1, 2 * seconds));
+  clock = Math.min(clock, flown.at(-1).t);
+  drawAt(clock);
+  while (flown.length > 2 && flown[1].t < clock) flown.shift();
+}
+const from = new THREE.Vector3(), turned = new THREE.Quaternion();
+function drawAt(t) {
+  let i = flown.findIndex((p) => p.t >= t);
+  if (i < 0) i = flown.length - 1;
+  const next = flown[i], before = flown[Math.max(0, i - 1)];
+  const share = next === before ? 1 : Math.min(1, Math.max(0, (t - before.t) / (next.t - before.t)));
+  next.poses.forEach((p, d) => {
+    const drone = drones[d];
+    place(drone.position, p); turn(drone.quaternion, p);
+    place(from, before.poses[d]);
+    if (from.distanceTo(drone.position) > JUMP_M) return;  // put back at the start
+    drone.position.lerpVectors(from, drone.position, share);
+    turn(turned, before.poses[d]);
+    drone.quaternion.copy(turned.slerp(drone.quaternion, share));
+  });
+  if (next !== shown) show(shown = next);
+}
+
 function show(picture) {
-  picture.poses.forEach((p, i) => { place(drones[i].position, p); turn(drones[i].quaternion, p); });
   const lead = picture.lead;
   $("laps").textContent = lead.laps;
   $("gates").textContent = lead.gates;
@@ -225,8 +274,9 @@ function show(picture) {
   $("height").textContent = lead.height.toFixed(2) + " m";
   $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
   if (lead.off !== undefined) $("off").textContent = lead.off.toFixed(0) + " cm";
-  showMap(lead.map || []);
-  $("time").textContent = Math.floor(picture.t) + " s" + (lead.landed ? ", landed" : lead.crashed ? ", crashed" : lead.mapping ? ", finding the gates" : "");
+  showMap(lead.map || {});
+  $("time").textContent = Math.floor(picture.t) + " s" + (lead.landed ? ", landed" : lead.crashed ? ", crashed" : lead.mapping ? ", mapping" : "")
+    + (!RECORDING && pace < 0.9 ? `, ${pace.toFixed(1)}×` : "");
   document.querySelectorAll("#motors i").forEach((bar, i) => { bar.style.height = lead.motors[i] * 100 + "%"; });
   const at = drones[0].position;
   const last = trailPoints.at(-1);
@@ -239,26 +289,42 @@ function show(picture) {
 
 // Where the lead drone thinks the gates are.
 const found = [];
+let opening = 0.4;
 function showMap(map) {
-  while (found.length < map.length) {
-    const s = 0.2, corners = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => new THREE.Vector3(x, y, 0));
+  while (found.length < 8) {
+    const s = opening / 2, wide = opening + 0.02, corners = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => new THREE.Vector3(x, y, 0));
     const material = new THREE.MeshBasicMaterial({ color: 0x2bff66, depthTest: false, transparent: true });
     const mark = new THREE.Group();
     corners.forEach((c, i) => {
-      const tall = i % 2 === 1, bar = new THREE.Mesh(new THREE.BoxGeometry(tall ? 0.02 : 0.42, tall ? 0.42 : 0.02, 0.02), material);
+      const tall = i % 2 === 1, bar = new THREE.Mesh(new THREE.BoxGeometry(tall ? 0.02 : wide, tall ? wide : 0.02, 0.02), material);
       bar.position.copy(c).add(corners[(i + 1) % 4]).multiplyScalar(0.5);
       bar.renderOrder = 5;
       mark.add(bar);
     });
+    mark.visible = false;
+    mark.goal = new THREE.Vector3();
     scene.add(mark);
     found.push(mark);
   }
   found.forEach((mark, i) => {
-    mark.visible = i < map.length;
-    if (!mark.visible) return;
-    place(mark.position, map[i]);
-    mark.rotation.y = Math.PI / 2 - map[i][3];
+    const is = i in map, isNew = is && !mark.visible;
+    mark.visible = is;
+    if (!is) return;
+    place(mark.goal, map[i]);
+    // Either side may be the front, so it never turns by more than a quarter.
+    mark.facing = Math.PI / 2 - map[i][3];
+    if (isNew) { mark.position.copy(mark.goal); mark.rotation.y = mark.facing; }
   });
+}
+
+// Its estimates change a little with every picture. The boxes follow them smoothly.
+function moveMap(seconds) {
+  const share = 1 - Math.exp(-seconds / 0.25);
+  for (const mark of found) if (mark.visible) {
+    mark.position.lerp(mark.goal, share);
+    const off = mark.facing - mark.rotation.y;
+    mark.rotation.y += share * (off - Math.PI * Math.round(off / Math.PI));
+  }
 }
 
 $("others").onchange = () => drones.forEach((d, i) => { if (i) d.visible = $("others").checked; });
@@ -270,29 +336,37 @@ $("view").onchange = () => {
 };
 
 const ahead = new THREE.Vector3(), want = new THREE.Vector3();
+let drawn = performance.now();
 function draw() {
   requestAnimationFrame(draw);
   if (!drones.length) return;
+  const seconds = Math.min(0.25, (performance.now() - drawn) / 1000);
+  drawn = performance.now();
+  if (RECORDING) drawAt(clock = RECORDING.pictures[0].t + (drawn / 1000) % (RECORDING.pictures.length * RECORDING.setup.dt));
+  else run(seconds);
+  moveMap(seconds);
   if ($("view").value === "chase") {
     ahead.set(1, 0, 0).applyQuaternion(drones[0].quaternion).setY(0).normalize();
     want.copy(drones[0].position).addScaledVector(ahead, -0.6);
     want.y += 0.25;
-    camera.position.lerp(want, 0.15);
+    camera.position.lerp(want, 1 - Math.exp(-seconds / 0.1));
     camera.lookAt(drones[0].position);
   } else orbit.update();
   renderer.setScissorTest(false);
   renderer.setViewport(0, 0, width, height);
   renderer.render(scene, camera);
+  if (!$("video").hidden) return;  // the video covers it
   const box = $("fpv").getBoundingClientRect();
   const y = height - box.bottom;
   renderer.setScissorTest(true);
   renderer.setScissor(box.left, y, box.width, box.height);
   renderer.setViewport(box.left, y, box.width, box.height);
   trail.visible = false;
-  found.forEach((mark) => mark.position.y += 100);  // not in the drone's own view
+  const marks = found.filter((mark) => mark.visible);
+  marks.forEach((mark) => mark.visible = false);  // not in the drone's own view
   renderer.render(scene, eye);
   trail.visible = true;
-  found.forEach((mark) => mark.position.y -= 100);
+  marks.forEach((mark) => mark.visible = true);
 }
 
 // The video as the computer would get it. Green: a corner it found. Yellow: the way it says that
@@ -305,6 +379,7 @@ async function playVideo() {
   if (!on) { setTimeout(playVideo, 200); return; }
   try {
     const answer = await fetch("/camera");
+    if (!answer.ok) throw new Error(answer.status);
     const corners = JSON.parse(answer.headers.get("X-Corners"));
     small2d.putImageData(new ImageData(new Uint8ClampedArray(await answer.arrayBuffer()), 320, 240), 0, 0);
     const pen = $("video").getContext("2d");
@@ -323,12 +398,7 @@ async function playVideo() {
 resize();
 if (RECORDING) {
   build(RECORDING.setup);
-  const start = performance.now();
-  let shown = -1;
-  setInterval(() => {
-    const i = Math.floor((performance.now() - start) / 1000 / RECORDING.setup.dt) % RECORDING.pictures.length;
-    if (i !== shown) show(RECORDING.pictures[shown = i]);
-  }, 10);
+  flown.push(...RECORDING.pictures);
 } else {
   const setup = await (await fetch("/setup")).json();
   build(setup);
@@ -337,11 +407,9 @@ if (RECORDING) {
   live.onmessage = async (e) => {
     $("note").style.display = "none";
     const picture = JSON.parse(e.data);
-    show(picture);
-    if (String(picture.now) !== now) {
-      now = String(picture.now);
-      layOut(await (await fetch("/setup")).json());
-    }
+    if (String(picture.now) === now) return take(picture);
+    now = String(picture.now);  // another track or pilot
+    layOut(await (await fetch("/setup")).json());
   };
   $("random").onclick = () => fetch("/track?random", { method: "POST" });
   $("pilot").onchange = () => {
