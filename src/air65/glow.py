@@ -22,13 +22,14 @@ LINE_VS = (
     + """
 uniform sampler2D lines;  // for each line: one end and its brightness, the other end
 uniform vec3 colour;
+uniform float longer;
 out vec4 tint;
 
 void main() {
     vec4 a = texelFetch(lines, ivec2(0, gl_InstanceID), 0);
     vec4 b = texelFetch(lines, ivec2(1, gl_InstanceID), 0);
     tint = vec4(colour, a.w);
-    strip(a.xyz, b.xyz, 0.008, 1.5, 0.4);
+    strip(a.xyz, b.xyz, 0.008, 1.5, longer);
 }
 """
 )
@@ -159,24 +160,31 @@ class Glow:
 class Lines:
     """Glowing lines that stay where they are."""
 
-    def __init__(self):
+    def __init__(self, most: int = MAX_LINES):
         self.program, self.mesh = Program(LINE_VS, STRIP_FS), no_corners()
-        self.numbers, self.count = Numbers(2, MAX_LINES), 0
+        self.numbers, self.count, self.most = Numbers(2, most), 0, most
 
     def place(self, lines: np.ndarray) -> None:
         """Lines are (n, 2, 4): both ends in the simulator's axes, each with the brightness."""
-        if len(lines) > MAX_LINES:
-            raise ValueError(f"{len(lines)} lines, and there is only room for {MAX_LINES}")
+        if len(lines) > self.most:
+            raise ValueError(f"{len(lines)} lines, and there is only room for {self.most}")
         self.count = len(lines)
         if self.count:
             self.numbers.write(0, lines)
 
-    def draw(self, colour: tuple[float, float, float]) -> None:
-        """Call between begin_mode_3d and end_mode_3d."""
+    def draw(self, colour: tuple[float, float, float], joined: bool = False) -> None:
+        """Call between begin_mode_3d and end_mode_3d. `joined` is for many short lines that make
+        one long one: their ends don't stick out then."""
         with self.program.adding_light(self.mesh):
             self.program.look_up(lines=self.numbers.id)
-            self.program.set(colour=colour)
+            self.program.set(colour=colour, longer=0.0 if joined else 0.4)
             rl.rl_draw_vertex_array_instanced(0, 6, self.count)
+
+
+def route_lines(places: np.ndarray, light: np.ndarray) -> np.ndarray:
+    """The way through these places (k, 3), as bright at each as `light` (k,) says, for Lines."""
+    ends = np.column_stack((places, light)).astype(np.float32)
+    return np.stack((ends[:-1], ends[1:]), 1)
 
 
 def pipe_lines(pipes: np.ndarray, joints: np.ndarray) -> np.ndarray:

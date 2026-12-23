@@ -26,7 +26,7 @@ LETTERS = list(range(ord(" "), ord("z") + 1))
 INK, FAINT = (245, 245, 245, 255), (173, 173, 173, 255)
 DOCK, RAISED, LINE = (0, 0, 0, 255), (28, 28, 28, 255), (56, 56, 56, 255)
 GOOD, BAD, SLOW = (236, 64, 178, 255), (255, 150, 84, 255), (245, 196, 81, 255)
-HALL = (0, 0, 0, 255)
+HALL, SHADE = (0, 0, 0, 255), (0, 0, 0, 170)
 QUIET = (205, 205, 210, 255)
 
 
@@ -90,15 +90,25 @@ class Panels:
         rl.draw_text_ex(self.thin, text, place, size, gap, colour)
         return wide
 
+    def note(self, text: str, x: float, y: float, size: float, colour=INK, align=0.0) -> None:
+        """Like words(), but dark behind the letters, so that they can be read on the track."""
+        wide = rl.measure_text_ex(self.thin, text, size, 0).x
+        box = (x - align * wide - 5, y - 0.8 * size - 2, wide + 10, size + 5)
+        rl.draw_rectangle_rounded(box, 0.3, 6, SHADE)
+        self.words(text, x, y, size, colour, align)
+
     def fill(self, x: float, y: float, wide: float, high: float, colour) -> None:
         rl.draw_rectangle_rec((x, y, wide, high), colour)
 
-    def button(self, x: float, y: float, label: str, key: str = "") -> tuple[float, bool]:
+    def button(
+        self, x: float, y: float, label: str, key: str = "", align: float = 0.0
+    ) -> tuple[float, bool]:
         """A button of 32 high with its key beside the label. Returns its width and whether it was
         just clicked."""
         pad, high, size = 11, 32, 17
         key_wide = self.text_width(key, 14) + 12 if key else 0
         wide = 2 * pad + self.text_width(label, size) + (key_wide + 9 if key else 0)
+        x -= align * wide
         over = self.over(x, y, wide, high)
         rl.draw_rectangle_rounded((x, y, wide, high), 0.22, 6, LINE if over else RAISED)
         at = x + pad

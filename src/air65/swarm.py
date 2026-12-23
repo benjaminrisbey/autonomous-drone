@@ -18,6 +18,8 @@ FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
 # An Air65 in few triangles, made in Blender by model/air65.py: corner, normal, paint
 MODEL = Path(__file__).with_name("air65.npy")
 MARKS = 4096  # places of crashes that are remembered
+MAP_LIGHT = 40.0  # of all of them together, on the crash map
+LATER_S = 1e6  # than any crash
 
 COMMON = """#version 330
 vec3 up_is_y(vec3 ned) { return vec3(ned.x, -ned.z, ned.y); }
@@ -97,7 +99,7 @@ void main() {
     across = 0.0;
     tint = vec4(0.0);
     bool lead = drone == followed;
-    if (drone % every != 0 && !lead) return;
+    if ((every == 0 || drone % every != 0) && !lead) return;
     if (a.w < 0.0 || floor(a.w) != floor(b.w)) return;
     strip(a.xyz, b.xyz, 0.007, 0.9, 0.0);
 
@@ -140,7 +142,7 @@ vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.
 void main() {
     gl_Position = NOWHERE;
     tint = vec4(0.0);
-    if (gl_InstanceID % every != 0 && gl_InstanceID != followed) return;
+    if ((every == 0 || gl_InstanceID % every != 0) && gl_InstanceID != followed) return;
     vec4 place = texelFetch(poses, ivec2(0, gl_InstanceID), 0);
     vec4 attitude = texelFetch(poses, ivec2(1, gl_InstanceID), 0);
     vec4 motion = texelFetch(poses, ivec2(2, gl_InstanceID), 0);
@@ -162,7 +164,7 @@ MARK_VS = (
 uniform sampler2D marks;  // position, and when it happened
 uniform mat4 mvp;
 uniform vec2 screen;
-uniform float now_s, last_s, strength;
+uniform float now_s, last_s, strength, size;
 uniform vec3 bad;
 out vec2 spot;
 out vec4 tint;
@@ -179,7 +181,7 @@ void main() {
     vec4 place = mvp * vec4(up_is_y(mark.xyz), 1.0);
     if (place.w < 0.6) return;  // it would fill the picture
     gl_Position = place;
-    float metres = 0.05 + 0.05 * age;
+    float metres = size * (1.0 + age);
     gl_Position.xy += spot * metres * 2.1 * vec2(screen.y / screen.x, 1.0);
     tint = vec4(bad, strength * (1.0 - age) * (1.0 - age));
 }
@@ -298,6 +300,7 @@ class Swarm:
         self.routes, self.poses = Numbers(points, drones), Numbers(3, drones)
         self.marks = Numbers(MARKS, 1)
         self.newest = self.next_mark = 0
+        self.known = self.crashes = 0  # moments that were passed, and crashes in them
         self.was_down = np.zeros(drones, dtype=bool)
         self.route_program = Program(ROUTE_VS, STRIP_FS)
         self.drone_program = Program(DRONE_VS, FLAT_FS)
@@ -316,16 +319,17 @@ class Swarm:
 
     def forget(self) -> None:
         """Clears the routes and the crash marks."""
-        self.routes.fill(-1.0)
         self.marks.fill(-1.0)
+        self.known = self.crashes = 0
 
     def pass_moment(self, moment: Moment, now_s: float) -> None:
         """Adds a moment to the routes, and marks the new crashes."""
-        self.newest = (self.newest + 1) % self.points
+        self.newest, self.known = (self.newest + 1) % self.points, self.known + 1
         self.routes.write(self.newest, moment.poses[:, :1])
-        down = moment.poses[:, 2, 3] > 0
+        down = moment.down
         crashes = moment.poses[down & ~self.was_down, 0].copy()
         crashes[:, 3] = now_s
+        self.crashes += len(crashes)
         while len(crashes):  # in one go, or two at the end of the row
             some = crashes[: MARKS - self.next_mark]
             self.marks.write(self.next_mark, some[None])
@@ -346,22 +350,21 @@ class Swarm:
         followed: int = -1,
         every: int = 1,
         bodies: bool = False,
+        back: int = 0,
     ) -> None:
         """Call between begin_mode_3d and end_mode_3d, on a glow.Canvas. `shown` is how many points
         of each route to draw, `strength` how bright they are, `followed` a drone to pick out. With
-        `every` 20, only one drone in 20 is drawn. Without `bodies`, only their routes are."""
+        `every` 20, only one drone in 20 is drawn, and with 0 only the one that is picked out.
+        Without `bodies`, only their routes are.
+        The drones are where they were `back` moments before the last that was passed."""
         if bodies:
-            self.drone_program.use(self.mesh)
-            self.drone_program.look_up(poses=self.poses.id)
-            self.drone_program.set(size=1.0, followed=followed, every=every)
-            rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
-            put_away()
+            self.draw_bodies(followed, every)
 
-        shown = max(1, min(shown, self.points - 1))
+        shown = max(1, min(shown, self.points - 1, self.known - back - 1))
         with self.route_program.adding_light(self.no_mesh):
             self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)
             self.route_program.set(
-                newest=self.newest,
+                newest=(self.newest - back) % self.points,
                 columns=self.points,
                 shown=shown,
                 followed=followed,
@@ -372,7 +375,27 @@ class Swarm:
             )
             rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown)
 
+        if every:
+            self._draw_marks(now_s, marks_last_s, 1.2, 0.05)
+
+    def draw_bodies(self, followed: int = -1, every: int = 1, size: float = 1.0) -> None:
+        """The drones alone, `size` times as big as they are."""
+        self.drone_program.use(self.mesh)
+        self.drone_program.look_up(poses=self.poses.id)
+        self.drone_program.set(size=size, followed=followed, every=every)
+        rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
+        put_away()
+
+    def draw_crash_map(self) -> None:
+        """All the crashes that are remembered, so that places with many of them glow. It is as
+        bright after a thousand as after a hundred. Call it where draw() is called."""
+        light = MAP_LIGHT / max(min(self.crashes, MARKS), MARKS / 40)
+        self._draw_marks(LATER_S, 1000 * LATER_S, light, 0.09)
+
+    def _draw_marks(self, now_s: float, last_s: float, strength: float, size: float) -> None:
         with self.mark_program.adding_light(self.no_mesh):
             self.mark_program.look_up(marks=self.marks.id)
-            self.mark_program.set(now_s=now_s, last_s=marks_last_s, strength=1.2, bad=CRASHED)
+            self.mark_program.set(
+                now_s=now_s, last_s=last_s, strength=strength, size=size, bad=CRASHED
+            )
             rl.rl_draw_vertex_array_instanced(0, 6, MARKS)

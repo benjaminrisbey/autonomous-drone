@@ -31,7 +31,7 @@ uv run pytest -n 12
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
-Watch 4,000 drones at once, at every stage of the training, in a Raylib window:
+Watch 4,000 drones at once in a Raylib window, with what they get wrong and where they lose time:
 
 ```bash
 uv run --group live python -m air65.live                  # on RaceGOW Track 1, built from pipes
@@ -39,8 +39,8 @@ uv run --group live python -m air65.live --track gates    # learning, from the f
 ```
 
 The keys 1 to 4 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks and gates, and 3 or
-4 again gives another one. The made-up ones are flown by
-`policies/any-pipes.pt`, which practised on 1,000 other made-up tracks. More about that [below](#watching-it-learn).
+4 again gives another one. The made-up ones are flown by `policies/any-pipes.pt`, which practised on
+1,000 other made-up tracks. More about the window [below](#the-window).
 
 Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
 
@@ -94,6 +94,9 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `src/air65/live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
+| `src/air65/tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
+| `src/air65/film.py` | Its last half minute, for winding back and replays |
+| `src/air65/flown.py`, `pair.py` | The Raylib window with a logged flight beside another, and putting them on one clock |
 | `src/air65/solo.py` | The Raylib window with a few that fly by camera |
 | `src/air65/window.py` | What both windows have in common |
 | `src/air65/pages.py` | Web pages that work as one file, for the debrief and the replay |
@@ -213,13 +216,47 @@ The delays are in line with tAInyPilot's 36 to 70 ms. The other ranges are guess
 drone to measure. Its speed, tilt and height are late but otherwise exact; stages 6 and 7 replace
 them with what the camera can work out.
 
+## The window
+
+In `live.py` all drones share a track and start again after a crash. Each is a streak of light:
+brighter where it is fast, paler where many fly together, and orange if it ends in a crash. Around
+them stands what has happened since the track was chosen:
+
+- How many get through three laps. Crashes come early in a flight and finishes late, so this
+  multiplies the shares that get past each gate, rather than counting flights.
+- How long three laps take, beside the real records of tAInyPilot and the best human.
+- For each gate, its share of the crashes, and how much longer a typical drone takes to get there
+  than the fastest one. The places where they crash glow orange, and the worst two gates are named.
+- The last lap of the fastest run, in blue.
+
+The last half minute can be wound back by dragging the line at the bottom. Clicking a crash replays
+it in slow motion from behind the drone, clicking a gate shows its numbers, and clicking a drone
+follows it.
+
+| Key | What it does |
+| --- | --- |
+| Space | Pause, or go on |
+| Left, Right | Back or on by half a second |
+| `,` and `.` | Back or on by one moment |
+| L | Back to live |
+| X | Replay the last crash, at the chosen gate if there is one. Again: the one before |
+| F | Replay the fastest three laps of the last half minute |
+| 1 to 4, T | The track |
+| C | The view: from around, from behind a drone, or from above |
+| W, A, S, D, Q, E | Move the view. Dragging turns it, or moves it with the right button |
+| R | Put the view back |
+| N | Follow the next drone |
+| +, - | Speed |
+| Up, Down | Longer or shorter streaks |
+| M | Show or hide the crash places and the fastest lap |
+| H | Show or hide the numbers |
+| F11 | Full screen |
+
 ## Watching it learn
 
-`live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
-falling over to racing. All drones share a track and start again after a crash. Each is a streak of
-light: brighter where it is fast, paler where many fly together, and orange if it ends in a crash.
-The captions say how long they have practised, how many crash each second and how the score grew.
-Click the curve to go to a stage. H shows all the numbers, and buttons with their keys.
+On the gates, `live.py` flies copies of one policy, kept while it was learning, so that you can see
+it go from falling over to racing. The captions say how long it has practised and how the score
+grew. Click the curve to go to a stage, or use `[` and `]`. P plays them one after the other.
 
 These are real flights, with the delays, errors and differences above, but not by camera. In training
 the policy also tries things at random, which is left out here.
@@ -429,6 +466,33 @@ The debrief also flies the simulated drone from many moments of the flight on th
 sent, for 0.3 s each, and says where it ends up compared with the log. In tests on the simulator it told
 drones with 12 % more thrust, and with more drag, from typical ones. Motors twice as slow barely
 showed.
+
+To watch a flight again, beside another one:
+
+```bash
+uv run --group live python -m air65.flown                            # the newest real flight in logs/
+uv run --group live python -m air65.flown logs/real.jsonl logs/simulated.jsonl
+```
+
+Without names it takes the newest real flight, or the newest flight if none is real, and looks for
+one of another kind round the same gates to put beside it. (`air65.remote --simulate --log logs`
+flies one round any track.) The first is magenta and the second blue,
+and both clocks start at their first gate. The window has both routes, the numbers of the debrief
+side by side, the corners the drone found in its last picture, its sticks, its speed over time, and
+the seconds the first flight lost or gained at each gate. A drone is drawn where it believed it was,
+because a real one knows no better.
+
+| Key | What it does |
+| --- | --- |
+| Space | Pause, and start again from the beginning at the end |
+| Left, Right | Wind half a second (or drag the film) |
+| `,` `.` | One hundredth of a second back or on |
+| `[` `]` | The event before or after this moment |
+| N | Look at the other drone |
+| C | From around, from behind, from above |
+| `+` `-` | Speed |
+| W A S D Q E | Move the view; drag to turn it, wheel to zoom |
+| H, F11 | Hide the numbers, whole screen |
 
 `--again` shows the logged pictures and sticks to the filter as it is now, so a change to it can be
 tried on flights that have already been flown.
