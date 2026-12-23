@@ -22,29 +22,29 @@ from .detector import Detector, Found, corners_in
 from .estimator import Filter
 from .evaluate import LONGEST_S, UNSEEN, unseen_race
 from .landing import Lander, gentle
-from .mapping import GATES, SLOW_LAP_PATIENCE_S, Explorer
+from .mapping import GATES, LOOP_PATIENCE_S, SLOW_LAP_PATIENCE_S, Explorer
 from .params import AIR65
 from .paths import DETECTOR
 from .policy import Policy, look, policy_input
 from .race import PATIENCE_S, Race
 from .real import REAL, Conditions, Link, assorted
 from .render import Renderer, find_corners, random_scenes
-from .video import analog
+from .video import Settings, analog
 
 READOUT_S = 0.009
+LAND_WITHIN_S = 10.0  # of the last lap, or it doesn't count
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 ORANGE = (1.0, 0.18, 0.02)
 
-# The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how large the opening
-# looks in pixels, the share of corners found, and the typical error of a corner and of the way to
-# the gate's middle, in pixels.
+# The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how
+# large the opening looks in pixels, the share of corners found, and the typical error of a corner
+# and of the way to the gate's middle, in pixels.
 SIZES = (2.0, 5.0, 7.5, 11.0, 19.0, 37.0, 75.0, 200.0)
 FOUND = (0.10, 0.66, 0.84, 0.935, 0.963, 0.97, 0.977, 0.87)
 OFF = (1.40, 0.72, 0.51, 0.39, 0.35, 0.38, 0.42, 0.63)
 OFF_MIDDLE = (1.4, 1.1, 0.9, 0.8, 0.9, 1.3, 2.0, 6.4)
 WILD = 0.08  # share of errors that are five times as large
 INVENTED = 0.21  # answers in each picture that belong to nothing
-LAND_WITHIN_S = 10.0
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
 
 
@@ -88,6 +88,7 @@ class Eyes:
             paint[:, 0] = torch.tensor(ORANGE)
             stripe = torch.zeros_like(self.scene.gate_stripe)
             self.scene = replace(self.scene, gate_colours=paint, gate_stripe=stripe)
+            self.settings = Settings.random(n, self.random)
             self.detector = Detector.load(DETECTOR).to(device)
             if n == 1 or draw == "first":
                 self.detector = torch.compile(self.detector)
@@ -171,7 +172,7 @@ class Eyes:
                 exposure[some],
                 self.random,
             )
-            video = analog(light, self.random, badness=0.15)
+            video = analog(light, self.random, 0.15, self.settings.pick(some))
             found = corners_in(self.detector(video), most)
             self.latest = video[0], Found(found.spot[0], found.middle[0], found.sure[0])
             spot[some], middle[some], sure[some] = found.spot, found.middle, found.sure
@@ -215,6 +216,7 @@ class Sight:
         draw: bool | str = False,  # every picture, or with "first" only the first drone's
         on_truth: bool = False,  # let the policy fly on the truth and the filter only watch
         find_gates: bool = False,  # no map: it has to make one on a slow first lap
+        loop: bool = False,  # and before that, fly round the room rather than turn on the spot
     ):
         self.race, sim = race, race.sim
         self.history = history
@@ -222,7 +224,7 @@ class Sight:
         self.eyes = Eyes(race, seed, draw)
         own = GATES if find_gates else 0
         self.filter = Filter(sim.n, sim.device, race.room, Lens(), READOUT_S, own_map=own)
-        self.explorer = Explorer(sim.n, sim.position) if find_gates else None
+        self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
         self.on_truth = on_truth
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
@@ -356,11 +358,21 @@ class SeeingPilot:
         self.sight.forget(mask)
         self.lander.forget(mask)
 
+    @property
+    def late_s(self) -> float:
+        """How much older what the filter believes is than the moment the sticks take effect."""
+        return self.sight.expected * self.sight.filter.model.stick_dt
+
+    @torch.no_grad()
+    def warm_up(self) -> None:
+        """Compiles the landing now, and not in the middle of the first one."""
+        self.lander.action(self.sight.filter, self.sight.map(), self.late_s)
+
     @torch.no_grad()
     def sticks(self) -> Tensor:
         sight, lander = self.sight, self.lander
         action = self.policy.act(sight.see())
-        late = sight.expected * sight.filter.model.stick_dt
+        late = self.late_s
         if (explorer := sight.explorer) and not (was := explorer.done).all():
             slowly = explorer.action(sight.filter, late)
             sight.filter.keep(explorer.been())
@@ -429,13 +441,16 @@ def fly(
     conditions: Conditions = REAL,
     room: Room | None = None,
     find_gates: bool = False,
+    loop: bool = False,
     logs: Path | None = None,
     logged: int = 1,
 ) -> Flown:
     """Laps from a standstill on the floor and then a landing, each drone on its own unseen track.
     With `find_gates` it isn't told where the gates are, and flies a slow lap before the others.
     With `logs`, the first `logged` drones each write a flight log in that folder."""
-    patience_s = SLOW_LAP_PATIENCE_S if find_gates else PATIENCE_S
+    patience_s = PATIENCE_S
+    if find_gates:
+        patience_s = LOOP_PATIENCE_S if loop else SLOW_LAP_PATIENCE_S
     race = unseen_race(n, seed, assorted(AIR65, n, seed), room, patience_s)
     pilot = SeeingPilot(
         race,
@@ -446,6 +461,7 @@ def fly(
         draw=draw,
         on_truth=on_truth,
         find_gates=find_gates,
+        loop=loop,
     )
     recorder = None
     if logs:
@@ -516,6 +532,9 @@ def main() -> None:
     parser.add_argument("--on-truth", action="store_true", help="the filter only watches")
     parser.add_argument("--set", type=int, default=0, help="another set of tracks and drones")
     parser.add_argument("--find-gates", action="store_true", help="fly without being given a map")
+    parser.add_argument(
+        "--loop", action="store_true", help="and look at the room from a loop round it"
+    )
     parser.add_argument("--log", type=Path, metavar="FOLDER", help="write flight logs there")
     parser.add_argument("--logged", type=int, default=1, help="how many of the drones do")
     args = parser.parse_args()
@@ -528,7 +547,8 @@ def main() -> None:
             args.draw,
             args.on_truth,
             UNSEEN + args.set,
-            find_gates=args.find_gates,
+            find_gates=args.find_gates or args.loop,
+            loop=args.loop,
             logs=args.log,
             logged=args.logged,
         )

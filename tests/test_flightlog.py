@@ -15,6 +15,7 @@ from air65.course import Room, random_tracks
 from air65.debrief import again, column, in_force, numbers, page
 from air65.flightlog import FlightLog, read
 from air65.params import AIR65
+from air65.paths import SAVED
 from air65.policy import Policy
 from air65.race import Race
 from air65.real import REAL, assorted
@@ -22,7 +23,6 @@ from air65.recorder import Recorder
 from air65.seeing import SeeingPilot
 from air65.sim import Sim
 
-POLICIES = Path(__file__).parents[1] / "policies"
 CORNER = [1.0, 2.0, 3.0, 4.0, 0.9]
 
 
@@ -107,7 +107,7 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
     sim = Sim(drone or assorted(AIR65, n, 5), n)
     race = Race(sim, random_tracks(Room(), n, 5, oval_share=0.0), patience_s=30.0)
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
-    policy = Policy.load(POLICIES / "seeing.pt")
+    policy = Policy.load(SAVED / "seeing.pt")
     pilot = SeeingPilot(race, policy, REAL, 5, laps=1, find_gates=find_gates)
     recorder = Recorder(pilot, folder, list(range(n)), policy="seeing.pt") if folder else None
     with torch.no_grad():

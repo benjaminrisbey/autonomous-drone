@@ -6,7 +6,7 @@ whose pixels are numbers, and the shaders look up there where each drone is and 
 The simulator's axes are north, east, down. Raylib's are x, y up, z: north, up, east.
 """
 
-from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 import pyray as rl
@@ -14,6 +14,8 @@ import pyray as rl
 from .crowd import FASTEST_MPS, Moment
 
 FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
+# An Air65 in few triangles, made in Blender by model/air65.py: corner, normal, paint
+MODEL = Path(__file__).with_name("air65.npy")
 MARKS = 1024  # places of crashes that are remembered
 
 COMMON = """#version 330
@@ -21,19 +23,33 @@ vec3 up_is_y(vec3 ned) { return vec3(ned.x, -ned.z, ned.y); }
 const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);  // outside the picture, so nothing is drawn
 """
 
+# A route's colour by its speed: from the share of FULL_COLOUR_MPS to red, green and blue.
+ROUTE_COLOURS = ((0.0, (0.25, 0.47, 1.0)), (0.6, (0.10, 0.90, 0.80)), (1.0, (1.0, 0.80, 0.30)))
+FULL_COLOUR_MPS = 6.0
+CRASHED = (1.0, 0.24, 0.18)
+
 SPEED_COLOUR = """
 vec3 speed_colour(float mps) {
-    vec3 slow = vec3(0.16, 0.36, 1.0), middle = vec3(0.10, 0.90, 0.80), fast = vec3(1.0, 0.78, 0.25);
-    float x = clamp(mps / 6.0, 0.0, 1.0);
-    return x < 0.6 ? mix(slow, middle, x / 0.6) : mix(middle, fast, (x - 0.6) / 0.4);
+    vec3 slow = SLOW, middle = MIDDLE, fast = FAST;
+    float x = clamp(mps / FULL, 0.0, 1.0);
+    return x < TURN ? mix(slow, middle, x / TURN) : mix(middle, fast, (x - TURN) / (1.0 - TURN));
 }
 """
+for _name, _value in (
+    ("SLOW", f"vec3{ROUTE_COLOURS[0][1]}"),
+    ("MIDDLE", f"vec3{ROUTE_COLOURS[1][1]}"),
+    ("FAST", f"vec3{ROUTE_COLOURS[2][1]}"),
+    ("FULL", f"{FULL_COLOUR_MPS}"),
+    ("TURN", f"{ROUTE_COLOURS[1][0]}"),
+):
+    SPEED_COLOUR = SPEED_COLOUR.replace(_name, _value)
 
 # One instance is one piece of a route: a thin strip that always faces the viewer.
 ROUTE_VS = (
-    COMMON
-    + SPEED_COLOUR
-    + """
+    (
+        COMMON
+        + SPEED_COLOUR
+        + """
 uniform sampler2D routes;  // a row for each drone, a column for each moment
 uniform sampler2D poses;
 uniform mat4 mvp;
@@ -69,11 +85,14 @@ void main() {
     float fade = 1.0 - (float(age) + corner.x) / float(shown);
     vec4 now = texelFetch(poses, ivec2(0, drone), 0);
     bool crashed = texelFetch(poses, ivec2(2, drone), 0).w > 0.0 && floor(now.w) == floor(a.w);
-    vec3 colour = crashed ? vec3(1.0, 0.16, 0.12) : speed_colour(fract(a.w) * FASTEST);
+    vec3 colour = crashed ? vec3(CRASHED) : speed_colour(fract(a.w) * FASTEST);
     tint = vec4(lead ? vec3(1.0) : colour, fade * (lead ? 1.0 : strength * (crashed ? 2.0 : 1.0)));
 }
 """
-).replace("FASTEST", f"{FASTEST_MPS:.1f}")
+    )
+    .replace("FASTEST", f"{FASTEST_MPS:.1f}")
+    .replace("vec3(CRASHED)", f"vec3{CRASHED}")
+)
 
 FLAT_FS = """#version 330
 in vec4 tint;
@@ -113,6 +132,36 @@ void main() {
 }
 """
 )
+
+# One instance is one drone's shadow, straight below it: wider and fainter the higher it flies.
+SHADOW_VS = (
+    COMMON
+    + """
+uniform sampler2D poses;
+uniform mat4 mvp;
+uniform float dark;
+out vec2 spot;
+out vec4 tint;
+const vec2 CORNERS[6] = vec2[6](
+    vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
+
+void main() {
+    vec3 place = texelFetch(poses, ivec2(0, gl_InstanceID), 0).xyz;
+    float high = max(0.0, -place.z);
+    spot = CORNERS[gl_VertexID];
+    vec2 at = place.xy + spot * (0.06 + 0.05 * high);
+    gl_Position = mvp * vec4(at.x, 0.008, at.y, 1.0);
+    tint = vec4(0.0, 0.0, 0.0, dark / (1.0 + high));
+}
+"""
+)
+
+BLOB_FS = """#version 330
+in vec2 spot;
+in vec4 tint;
+out vec4 colour;
+void main() { colour = vec4(tint.rgb, tint.a * (1.0 - smoothstep(0.2, 1.0, length(spot)))); }
+"""
 
 # One instance is one crash: a small ring that grows and fades.
 MARK_VS = (
@@ -212,43 +261,6 @@ class Numbers:
         rl.rl_update_texture(self.id, column, 0, width, height, FLOATS, _pointer(numbers))
 
 
-def _drone_mesh() -> np.ndarray:
-    """Triangles of a small ducted drone about the size of an Air65: corner, normal, paint."""
-    parts = []
-
-    def add(corners: list[np.ndarray], paint: tuple[float, float, float]) -> None:
-        a, b, c = corners
-        normal = np.cross(b - a, c - a)
-        normal = normal / np.linalg.norm(normal)
-        parts.extend(np.concatenate((corner, normal, paint)) for corner in corners)
-
-    def quad(a, b, c, d, paint) -> None:
-        a, b, c, d = (np.array(p, dtype=float) for p in (a, b, c, d))
-        add([a, b, c], paint)
-        add([a, c, d], paint)
-
-    x, y, z = 0.018, 0.012, 0.012
-    body = (0.95, 0.55, 0.18)
-    quad((x, -y, -z), (x, y, -z), (-x, y, -z), (-x, -y, -z), body)
-    quad((x, -y, z), (-x, -y, z), (-x, y, z), (x, y, z), body)
-    quad((x, -y, -z), (x, -y, z), (x, y, z), (x, y, -z), (1.0, 0.95, 0.85))  # the camera's end
-    quad((-x, -y, -z), (-x, y, -z), (-x, y, z), (-x, -y, z), body)
-    quad((x, y, -z), (x, y, z), (-x, y, z), (-x, y, -z), body)
-    quad((x, -y, -z), (-x, -y, -z), (-x, -y, z), (x, -y, z), body)
-
-    middle, radius, tall, sides = 0.0325 / 2**0.5, 0.019, 0.007, 10
-    angles = np.linspace(0, 2 * np.pi, sides + 1)
-    for forward in (-1, 1):
-        for right in (-1, 1):
-            hub = np.array([forward * middle, right * middle, 0.0])
-            rim = [hub + radius * np.array([np.cos(t), np.sin(t), 0.0]) for t in angles]
-            high, low = np.array([0, 0, -tall]), np.array([0, 0, tall])
-            for p, q in pairwise(rim):
-                quad(p + high, p + low, q + low, q + high, (0.62, 0.70, 0.82))
-                add([hub, p, q], (0.20, 0.25, 0.33))
-    return np.array(parts, dtype=np.float32)
-
-
 class Swarm:
     """Keeps what the graphics card knows about the drones up to date, and draws them."""
 
@@ -261,8 +273,9 @@ class Swarm:
         self.route_program = Program(ROUTE_VS, FLAT_FS)
         self.drone_program = Program(DRONE_VS, FLAT_FS)
         self.mark_program = Program(MARK_VS, RING_FS)
+        self.shadow_program = Program(SHADOW_VS, BLOB_FS)
 
-        mesh = _drone_mesh()
+        mesh = np.load(MODEL)
         self.corners = len(mesh)
         self.mesh = rl.rl_load_vertex_array()
         rl.rl_enable_vertex_array(self.mesh)
@@ -317,6 +330,12 @@ class Swarm:
         # Routes hide nothing, but gates and drones hide them.
         rl.begin_blend_mode(rl.BlendMode.BLEND_ALPHA)
         rl.rl_disable_depth_mask()
+        self._begin(self.shadow_program, view, self.no_mesh)
+        self.shadow_program.look_up(poses=self.poses.id)
+        # Many of them lie on top of each other, and together they shouldn't be black.
+        self.shadow_program.set(dark=min(0.5, 2.5 / self.drones**0.5))
+        rl.rl_draw_vertex_array_instanced(0, 6, self.drones)
+
         shown = max(1, min(shown, self.points - 1))
         self._begin(self.route_program, view, self.no_mesh)
         self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)

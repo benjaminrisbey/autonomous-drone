@@ -14,23 +14,28 @@ import json
 import math
 import threading
 import time
+import traceback
+from base64 import b64encode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import torch
+from torch import Tensor
 
 from .course import Room, Tracks, random_tracks
 from .landing import gentle
+from .mapping import SLOW_LAP_PATIENCE_S
 from .params import AIR65
+from .paths import DETECTOR, SAVED
 from .pilot import ScriptedPilot
 from .policy import Policy
-from .race import Race
+from .race import PATIENCE_S, Race
 from .real import EXACT, REAL, LearnedPilot, assorted
 from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
-SAVED = Path(__file__).parents[2] / "policies"
+MODEL = Path(__file__).with_name("air65.glb")
 POLICIES = {
     "finding": SAVED / "seeing.pt",
     "seeing": SAVED / "seeing.pt",
@@ -38,10 +43,55 @@ POLICIES = {
     "first": SAVED / "first.pt",
 }
 BY_CAMERA = ("finding", "seeing")  # the first is not told where the gates are
-DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 LAPS = 10  # by camera, before it lands
+BOARD = 10  # how many of a drone's latest laps the page is sent
+AGAIN_S, LANDED_S = 2.0, 8.0  # how long a drone lies there after a crash, and stands after landing
+# What a drone is doing, by its place here, and what the page is told about each drone, in order.
+PHASES = ("look", "slow", "race", "landing", "landed", "crashed")
+LOOK, SLOW, RACE, LANDING, LANDED, CRASHED = range(len(PHASES))
+STATE = (
+    "phase",
+    "time",  # s since its start
+    "speed",  # m/s
+    "height",  # m
+    "volts",
+    "charge",  # 0 to 1
+    "laps",  # finished; the slow one doesn't count
+    "part",  # gates passed in this lap
+    "next",  # the gate it is due at
+    "last",  # s, its latest lap, or null
+    *("rear right", "front right", "rear left", "front left"),  # motor commands, 0 to 1
+)
+SAME_GATE_M = 1.5  # a gate on its map this near to a real one is meant to be that one
+
+
+def laid_over(own: Tensor, gates: Tensor, *more: Tensor) -> tuple[Tensor, ...]:
+    """A drone's own map (g, 4: x, y, z, heading), moved as one piece so that it fits the gates (k, 3)
+    best, and any other places (3,) moved along with it.
+
+    A map the drone made has its own zero and its own north, which drift a little. That does no harm,
+    since it flies by where things are from itself, but drawn as they are, all gates would slide about
+    together. What is left after this is how well it knows the gates."""
+    apart = (own[:, None, :3] - gates).norm(dim=-1)
+    near, which = apart.min(-1)
+    same = near < SAME_GATE_M
+    if not same.any():
+        return own, *more
+    mine, true = own[same, :3], gates[which[same]]
+    centre, goal = mine.mean(0), true.mean(0)
+    a, b = mine - centre, true - goal
+    cross = (a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0]).sum()
+    angle = torch.atan2(cross, (a[:, :2] * b[:, :2]).sum()) * (len(mine) > 1)
+    c, s = angle.cos(), angle.sin()
+    zero, one = torch.zeros_like(c), torch.ones_like(c)
+    turned = torch.stack((c, -s, zero, s, c, zero, zero, zero, one)).view(3, 3)
+    places = (own[:, :3] - centre) @ turned.T + goal
+    return (
+        torch.cat((places, own[:, 3:] + angle), -1),
+        *((turned @ (p - centre)) + goal for p in more),
+    )
 
 
 def can_fly(who: str) -> bool:
@@ -60,6 +110,11 @@ class Flight:
         self.by_camera = {}  # the race and pilot for each way of that: slow to make, so made once
         self.set_up()
 
+    @property
+    def picture_s(self) -> float:
+        """The time from one picture to the next."""
+        return SHOW_EVERY * self.sim.stick_dt
+
     def set_up(self) -> None:
         self.now = self.want
         self.track, self.who, self.real = self.now
@@ -73,6 +128,7 @@ class Flight:
             self.know()
         self.down_since = torch.zeros(n, device=self.sim.device)
         self.landed = torch.zeros(n, dtype=torch.bool, device=self.sim.device)
+        self.lap_times: list[list[float]] = [[] for _ in range(n)]
         self.restart(torch.ones(n, dtype=torch.bool, device=self.sim.device))
 
     def see(self) -> None:
@@ -85,9 +141,8 @@ class Flight:
             finding = self.who == "finding"
             t = self.tracks
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
-            race = Race(FastSim(assorted(AIR65, self.drones, seed=1), self.drones), tracks)
-            if finding:
-                race.patience = 30.0
+            sim = FastSim(assorted(AIR65, self.drones, seed=1), self.drones)
+            race = Race(sim, tracks, patience_s=SLOW_LAP_PATIENCE_S if finding else PATIENCE_S)
             pilot = SeeingPilot(
                 race,
                 Policy.load(POLICIES[self.who]),
@@ -96,8 +151,7 @@ class Flight:
                 find_gates=finding,
             )
             self.by_camera[self.who] = race, pilot
-            # Built the first time it is used; better now than when the first drone comes down.
-            pilot.lander.action(pilot.sight.filter, pilot.sight.map(), 0.05)
+            pilot.warm_up()
         self.race, self.pilot = self.by_camera[self.who]
         self.sim = self.race.sim
 
@@ -113,6 +167,8 @@ class Flight:
             self.pilot = LearnedPilot(self.race, Policy.load(POLICIES[self.who]), conditions)
 
     def restart(self, mask: torch.Tensor) -> None:
+        for i in mask.nonzero()[:, 0].tolist():
+            self.lap_times[i] = []
         self.race.start_on_floor(mask, torch.full_like(self.race.next_gate, self.track), self.start)
         if self.who == "script":
             self.pilot.restart(mask)
@@ -132,9 +188,9 @@ class Flight:
                 new = s.crashed & ~before[3] & self.pilot.lander.down
                 self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
             self.frame += 1
-        # Start again two seconds after a crash, or with a fresh battery when it runs low.
-        self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
-        again = self.down_since > 2.0
+        # Start again a while after a crash or a landing, or with a fresh battery when it runs low.
+        self.down_since = torch.where(done, self.down_since + self.picture_s, 0.0)
+        again = self.down_since > torch.where(self.landed, LANDED_S, AGAIN_S)
         if again.any():
             self.restart(again)
 
@@ -155,68 +211,119 @@ class Flight:
             "drones": self.sim.n,
             "speeds": SPEEDS,
             "speed": self.speed,
-            "dt": 0.01 * SHOW_EVERY,
+            "dt": self.picture_s,
+            "phases": PHASES,
+            "state": STATE,
+            "laps": LAPS if self.who in BY_CAMERA else None,
         }
+
+    def progress(self) -> tuple[Tensor, Tensor, Tensor]:
+        """For each drone: what it is doing, how many laps it has finished, and how many gates it
+        has passed since."""
+        s, race = self.sim, self.race
+        passed, count = race.gates_passed, race.mine.count
+        phase = torch.full_like(passed, RACE)
+        if self.who == "finding":  # its fast laps are counted from the end of the slow one
+            sight = self.pilot.sight
+            explorer = sight.explorer
+            racing = explorer.done & ~sight.fresh
+            looking = sight.fresh | ((explorer.count == 0) & (explorer.target < 0))
+            phase = torch.where(racing, RACE, torch.where(looking, LOOK, SLOW))
+            passed, count = sight.passed * racing, explorer.count.clamp(min=1)
+        since = (passed - 1).clamp(min=0)
+        laps, part = since // count, since % count
+        if self.who == "finding":
+            part = torch.where(phase == SLOW, explorer.count, part)
+        if self.who in BY_CAMERA:
+            phase = torch.where(self.pilot.lander.down, LANDING, phase)
+        phase = torch.where(s.crashed, torch.where(self.landed, LANDED, CRASHED), phase)
+        return phase, laps, part
 
     def picture(self) -> dict:
         s, race = self.sim, self.race
-        parts = [
-            torch.cat((s.position, s.attitude), -1).flatten(),
-            s.velocity[0].norm()[None],
-            s.voltage[:1],
-            s.charge[:1],
-            race.laps[:1],
-            race.gates_passed[:1],
-            race.lap_time[:1],  # nan before the first lap
-            s.crashed[:1],
-            self.landed[:1],
-            s.commands[0],
-        ]
+        phase, laps, part = self.progress()
+        columns = (
+            phase,
+            race.time,
+            s.velocity.norm(dim=-1),
+            -s.position[:, 2],
+            s.voltage,
+            s.charge,
+            laps,
+            part,
+            race.next_gate,
+            race.lap_time,  # nan before the first lap
+        )
+        state = torch.cat((torch.stack([c.float() for c in columns], -1), s.commands.float()), -1)
+        parts = [s.position, s.attitude, state]
         if self.who in BY_CAMERA:
-            sight = self.pilot.sight
-            parts.append((sight.filter.position[0] - sight.truth[0][0]).norm()[None])
-        if self.who == "finding":
-            f = sight.filter
-            own = torch.cat((f.middles[0], f.headings[0, :, None], f.firm[0, :, None]), -1)
-            parts += [sight.explorer.done[:1], own.flatten()]
+            parts += self.beliefs()
         # All at once: every trip to the GPU takes a while.
-        numbers = torch.cat([p.float() for p in parts]).tolist()
-        poses = [[round(v, 4) for v in numbers[7 * i : 7 * i + 7]] for i in range(s.n)]
-        speed, volts, charge, laps, gates, lap, crashed, landed, *rest = numbers[7 * s.n :]
-        lead = {
-            "speed": speed,
-            "height": -poses[0][2],
-            "volts": volts,
-            "charge": charge,
-            "motors": [round(v, 3) for v in rest[:4]],
-            "laps": int(laps),
-            "gates": int(gates),
-            "lap": None if math.isnan(lap) else round(lap, 2),
-            "crashed": bool(crashed) and not landed,
-            "landed": bool(landed),
+        numbers = torch.cat([p.float().flatten() for p in parts]).tolist()
+
+        def rows(width: int, digits: int) -> list[list[float]]:
+            nonlocal numbers
+            size = width * s.n
+            taken, numbers = numbers[:size], numbers[size:]
+            return [
+                [None if math.isnan(v) else round(v, digits) for v in taken[i : i + width]]
+                for i in range(0, size, width)
+            ]
+
+        places, attitudes = rows(3, 4), rows(4, 4)
+        states = rows(len(STATE), 3)
+        for times, now in zip(self.lap_times, states, strict=True):
+            done = int(now[STATE.index("laps")])
+            if done > len(times):
+                times.append(now[STATE.index("last")])
+        picture = {
+            "t": round(self.frame * self.sim.stick_dt, 2),
+            "now": self.now,
+            "poses": [p + q for p, q in zip(places, attitudes, strict=True)],
+            "state": states,
+            "laps": [times[-BOARD:] for times in self.lap_times],
+            "best": [min(times, default=None) for times in self.lap_times],
         }
         if self.who in BY_CAMERA:
-            lead["off"] = round(100 * rest[4], 1)  # cm
+            picture["off"] = round(100 * numbers.pop(0), 1)  # cm
         if self.who == "finding":
-            lead["mapping"] = not rest[5]
-            own = [rest[i : i + 5] for i in range(6, len(rest), 5)]
-            lead["map"] = [[round(v, 3) for v in gate[:4]] for gate in own if gate[4]]
-        time_s = round(self.frame * 0.01, 2)
-        return {
-            "t": time_s,
-            "now": self.now,
-            "poses": poses,
-            "lead": lead,
-        }
+            own = [numbers[i : i + 5] for i in range(0, len(numbers), 5)]
+            # By their place on its map, so that the page can tell which is which.
+            picture["map"] = {
+                i: [round(v, 3) for v in gate[:4]] for i, gate in enumerate(own) if gate[4]
+            }
+        return picture
+
+    def beliefs(self) -> list[Tensor]:
+        """How far the first drone is from where it thinks it is, in metres. If it makes its own map,
+        also that map: x, y, z, heading, and whether it is sure of the gate."""
+        sight, mine = self.pilot.sight, self.race.mine
+        f, believed = sight.filter, sight.filter.position[0]
+        parts = []
+        if self.who == "finding":
+            own = torch.cat((f.middles[0], f.headings[0, :, None]), -1)
+            firm = f.firm[0].clone()
+            used = mine.middles[0, : int(mine.count[0])]
+            shown = torch.zeros_like(own)
+            shown[firm], believed = laid_over(own[firm], used, believed)
+            parts.append(torch.cat((shown, firm[:, None]), -1))
+        return [(believed - sight.truth[0][0]).norm()[None], *parts]
 
 
 def record(path: Path, flight: Flight, seconds: float) -> None:
-    pictures = []
-    for _ in range(int(seconds / (0.01 * SHOW_EVERY))):
+    pictures, laps = [], None
+    for _ in range(int(seconds / flight.picture_s)):
         flight.advance()
-        pictures.append(flight.picture())
+        picture = flight.picture()
+        if picture["laps"] == laps:  # the page keeps the last ones it was sent
+            del picture["laps"], picture["best"]
+        else:
+            laps = picture["laps"]
+        pictures.append(picture)
     data = json.dumps({"setup": flight.setup(), "pictures": pictures}, separators=(",", ":"))
-    path.write_text(PAGE.read_text().replace("/*RECORDING*/ null", data))
+    model = "data:model/gltf-binary;base64," + b64encode(MODEL.read_bytes()).decode()
+    page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))
+    path.write_text(page.replace("/*RECORDING*/ null", data))
 
 
 def serve(flight: Flight, port: int) -> None:
@@ -228,18 +335,35 @@ def serve(flight: Flight, port: int) -> None:
     print("Getting ready, which can take a minute...", flush=True)
     for _ in range(5):
         flight.advance()
-    latest = {"id": 0, "text": ""}
+    latest = {"id": 0, "text": "", "watching": 0}  # and how many pages are open
     changed = threading.Condition()
+    # Setting up a pilot records what the GPU does, and anything else asked of it meanwhile breaks
+    # that. So whoever draws a camera picture or sets up a pilot holds this.
+    alone = threading.Lock()
+
+    def look() -> tuple[bytes, str]:
+        eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
+        if eyes and eyes.latest:  # the very picture it is flying on
+            return packed(*eyes.latest)
+        return feed.picture(flight.race, flight.track)
 
     def fly() -> None:
         due = time.perf_counter()
         while True:
-            flight.advance()
+            with changed:
+                if not latest["watching"]:  # rest, and leave the GPU to others
+                    changed.wait_for(lambda: latest["watching"])
+                    due = time.perf_counter()
+            if flight.want != flight.now:
+                with alone:
+                    flight.advance()
+            else:
+                flight.advance()
             text = json.dumps(flight.picture(), separators=(",", ":"))
             with changed:
                 latest.update(id=latest["id"] + 1, text=text)
                 changed.notify_all()
-            due += 0.01 * SHOW_EVERY
+            due += flight.picture_s
             wait = due - time.perf_counter()
             if wait > 0:
                 time.sleep(wait)
@@ -256,24 +380,31 @@ def serve(flight: Flight, port: int) -> None:
             self.send_header("Content-Length", str(len(body)))
             if corners:
                 self.send_header("X-Corners", corners)
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.end_headers()
+                self.wfile.write(body)
+            except ConnectionError:
+                pass  # the page was closed
 
         def do_GET(self) -> None:
             path = urlparse(self.path).path
             if path == "/":
                 self.reply("text/html; charset=utf-8", PAGE.read_bytes())
+            elif path == "/air65.glb":
+                self.reply("model/gltf-binary", MODEL.read_bytes())
             elif path == "/setup":
                 self.reply(
                     "application/json",
                     json.dumps(flight.setup() | {"video": feed is not None}).encode(),
                 )
             elif path == "/camera" and feed:
-                eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
-                if eyes and eyes.latest:  # the very picture it is flying on
-                    picture, corners = packed(*eyes.latest)
-                else:
-                    picture, corners = feed.picture(flight.race, flight.track)
+                if not alone.acquire(timeout=5.0):
+                    self.reply("text/plain", b"getting ready", 503)
+                    return
+                try:
+                    picture, corners = look()
+                finally:
+                    alone.release()
                 self.reply("application/octet-stream", picture, corners=corners)
             elif path == "/live":
                 self.live()
@@ -311,6 +442,9 @@ def serve(flight: Flight, port: int) -> None:
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             seen = 0
+            with changed:
+                latest["watching"] += 1
+                changed.notify_all()
             try:
                 while True:
                     with changed:
@@ -319,12 +453,24 @@ def serve(flight: Flight, port: int) -> None:
                     self.wfile.write(f"data: {text}\n\n".encode())
             except OSError:
                 pass  # the page was closed
+            finally:
+                with changed:
+                    latest["watching"] -= 1
 
-    threading.Thread(target=fly, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
+
+    def fly_or_stop() -> None:
+        try:
+            fly()
+        except Exception:  # without this the page would just stand still
+            traceback.print_exc()
+            server.shutdown()
+
+    threading.Thread(target=fly_or_stop, daemon=True).start()
     print(f"Flying at http://localhost:{port}  (Ctrl+C stops it)", flush=True)
     server.serve_forever()
+    raise SystemExit("The flight stopped because of the error above.")
 
 
 def main() -> None:
