@@ -411,7 +411,7 @@ class Filter:
         middle, across = edge.mean(1), edge[:, 1] - edge[:, 0]
         width = across[:, :2].norm(dim=-1)
         heading = torch.atan2(-across[:, 0], across[:, 1])
-        size = 2 * reach.gather(1, members).mean(-1) / 2**0.5  # pixels
+        size = (2 * reach.gather(1, members).mean(-1) / 2**0.5).clamp(min=1.0)  # pixels
         far = (middle - m.position).norm(dim=-1)
 
         fine = fine & (size > FIND_PX) & (off.amax(-1) < 8.0)

@@ -56,7 +56,7 @@
 <div id="fpv" class="panel"><canvas id="video" width="640" height="480" hidden></canvas><span id="fpvText">Drone's camera</span></div>
 <div id="controls" class="panel">
   <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
-  <label id="pilotBox">Pilot <select id="pilot"><option value="seeing">By camera</option><option value="real">Told where it is</option><option value="first">First policy</option><option value="script">Script</option></select></label>
+  <label id="pilotBox">Pilot <select id="pilot"><option value="finding">By camera, finds the gates itself</option><option value="seeing">By camera, told where the gates are</option><option value="real">Told where it is</option><option value="first">First policy</option><option value="script">Script</option></select></label>
   <label id="realBox"><input id="real" type="checkbox"> Real-life delays and errors</label>
   <span id="trackBox"><button id="random">New random track</button> <button id="oval">Oval</button></span>
   <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
@@ -103,15 +103,19 @@ function layOut(setup) {
   gates = setup.gates.map((g) => addGate(g, setup));
   now = String(setup.now);
   const [, who, real] = setup.now;
+  const sees = who === "seeing" || who === "finding";
   $("pilot").value = who;
   $("real").checked = real;
   for (const o of $("pilot").options) o.hidden = !setup.pilots.includes(o.value);
   $("pilotBox").style.display = $("realBox").style.display = RECORDING ? "none" : "";
   $("paceBox").style.display = who !== "script" || RECORDING ? "none" : "";
-  $("realBox").style.display = RECORDING || who === "seeing" ? "none" : "";
-  for (const e of document.querySelectorAll("[data-off]")) e.hidden = who !== "seeing";
-  $("who").textContent = who === "seeing"
-    ? "Flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates. The lead drone flies on the corners that the detector finds in the video you see. To keep up live, the others use a stand-in that finds, misses and misplaces corners about as often. They land after ten laps."
+  $("realBox").style.display = RECORDING || sees ? "none" : "";
+  for (const e of document.querySelectorAll("[data-off]")) e.hidden = !sees;
+  $("who").textContent = sees
+    ? (who === "finding"
+        ? "Flies by camera, and nobody told it where the gates are. It looks round, flies one slow lap to map them, and then races on its own map, drawn in green."
+        : "Flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates.")
+      + " The lead drone flies on the corners that the detector finds in the video you see. To keep up live, the others use a stand-in that finds, misses and misplaces corners about as often. They land after ten fast laps."
     : who === "script"
     ? "Steered by a simple script that knows its exact position. Nothing here is learned." + (real ? " Each drone is slightly different." : "")
     : (who === "real" ? "Steered by a network trained with real-life delays." : "Steered by the first network, trained without delays.")
@@ -221,7 +225,8 @@ function show(picture) {
   $("height").textContent = lead.height.toFixed(2) + " m";
   $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
   if (lead.off !== undefined) $("off").textContent = lead.off.toFixed(0) + " cm";
-  $("time").textContent = Math.floor(picture.t) + " s" + (lead.landed ? ", landed" : lead.crashed ? ", crashed" : "");
+  showMap(lead.map || []);
+  $("time").textContent = Math.floor(picture.t) + " s" + (lead.landed ? ", landed" : lead.crashed ? ", crashed" : lead.mapping ? ", finding the gates" : "");
   document.querySelectorAll("#motors i").forEach((bar, i) => { bar.style.height = lead.motors[i] * 100 + "%"; });
   const at = drones[0].position;
   const last = trailPoints.at(-1);
@@ -230,6 +235,30 @@ function show(picture) {
   if (trailPoints.length > 150) trailPoints.shift();
   trail.geometry.dispose();
   trail.geometry = new THREE.BufferGeometry().setFromPoints(trailPoints);
+}
+
+// Where the lead drone thinks the gates are.
+const found = [];
+function showMap(map) {
+  while (found.length < map.length) {
+    const s = 0.2, corners = [[-s, -s], [s, -s], [s, s], [-s, s]].map(([x, y]) => new THREE.Vector3(x, y, 0));
+    const material = new THREE.MeshBasicMaterial({ color: 0x2bff66, depthTest: false, transparent: true });
+    const mark = new THREE.Group();
+    corners.forEach((c, i) => {
+      const tall = i % 2 === 1, bar = new THREE.Mesh(new THREE.BoxGeometry(tall ? 0.02 : 0.42, tall ? 0.42 : 0.02, 0.02), material);
+      bar.position.copy(c).add(corners[(i + 1) % 4]).multiplyScalar(0.5);
+      bar.renderOrder = 5;
+      mark.add(bar);
+    });
+    scene.add(mark);
+    found.push(mark);
+  }
+  found.forEach((mark, i) => {
+    mark.visible = i < map.length;
+    if (!mark.visible) return;
+    place(mark.position, map[i]);
+    mark.rotation.y = Math.PI / 2 - map[i][3];
+  });
 }
 
 $("others").onchange = () => drones.forEach((d, i) => { if (i) d.visible = $("others").checked; });
@@ -260,8 +289,10 @@ function draw() {
   renderer.setScissor(box.left, y, box.width, box.height);
   renderer.setViewport(box.left, y, box.width, box.height);
   trail.visible = false;
+  found.forEach((mark) => mark.position.y += 100);  // not in the drone's own view
   renderer.render(scene, eye);
   trail.visible = true;
+  found.forEach((mark) => mark.position.y -= 100);
 }
 
 // The video as the computer would get it. Green: a corner it found. Yellow: the way it says that

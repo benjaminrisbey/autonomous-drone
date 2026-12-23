@@ -30,7 +30,13 @@ from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
 SAVED = Path(__file__).parents[2] / "policies"
-POLICIES = {"seeing": SAVED / "seeing.pt", "real": SAVED / "real.pt", "first": SAVED / "first.pt"}
+POLICIES = {
+    "finding": SAVED / "seeing.pt",
+    "seeing": SAVED / "seeing.pt",
+    "real": SAVED / "real.pt",
+    "first": SAVED / "first.pt",
+}
+BY_CAMERA = ("finding", "seeing")  # the first is not told where the gates are
 DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
@@ -38,7 +44,7 @@ LAPS = 10  # by camera, before it lands
 
 
 def can_fly(who: str) -> bool:
-    return POLICIES[who].exists() and (who != "seeing" or torch.cuda.is_available())
+    return POLICIES[who].exists() and (who not in BY_CAMERA or torch.cuda.is_available())
 
 
 class Flight:
@@ -50,7 +56,7 @@ class Flight:
         # real-life delays, errors and differences.
         self.want = want
         self.frame = 0
-        self.by_camera = None  # the race and pilot for that: slow to make, so made once
+        self.by_camera = {}  # the race and pilot for each way of that: slow to make, so made once
         self.set_up()
 
     def set_up(self) -> None:
@@ -60,7 +66,7 @@ class Flight:
         # Spread out round the track, but not taking off right under a gate.
         place = torch.arange(n) * self.tracks.count[self.track].item() / n
         self.start = torch.floor(place) + 0.25 + 0.45 * (place % 1.0)
-        if self.who == "seeing":
+        if self.who in BY_CAMERA:
             self.see()
         else:
             self.know()
@@ -74,18 +80,24 @@ class Flight:
         from .seeing import SeeingPilot
 
         self.start = self.start.cuda()
-        if self.by_camera is None:
+        if self.who not in self.by_camera:
+            finding = self.who == "finding"
             t = self.tracks
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
             race = Race(FastSim(assorted(AIR65, self.drones, seed=1), self.drones), tracks)
-            self.by_camera = (
+            if finding:
+                race.patience = 30.0
+            pilot = SeeingPilot(
                 race,
-                SeeingPilot(race, Policy.load(POLICIES["seeing"]), laps=LAPS, draw="first"),
+                Policy.load(POLICIES[self.who]),
+                laps=LAPS,
+                draw="first",
+                find_gates=finding,
             )
+            self.by_camera[self.who] = race, pilot
             # Built the first time it is used; better now than when the first drone comes down.
-            pilot = self.by_camera[1]
             pilot.lander.action(pilot.sight.filter, pilot.sight.map(), 0.05)
-        self.race, self.pilot = self.by_camera
+        self.race, self.pilot = self.by_camera[self.who]
         self.sim = self.race.sim
 
     def know(self) -> None:
@@ -115,7 +127,7 @@ class Flight:
             sticks, s = self.pilot.sticks(), self.sim
             before = s.position.clone(), s.velocity.clone(), s.attitude.clone(), s.crashed.clone()
             done = self.race.step(sticks).done
-            if self.who == "seeing":
+            if self.who in BY_CAMERA:
                 new = s.crashed & ~before[3] & self.pilot.lander.down
                 self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
             self.frame += 1
@@ -159,9 +171,13 @@ class Flight:
             self.landed[:1],
             s.commands[0],
         ]
-        if self.who == "seeing":
+        if self.who in BY_CAMERA:
             sight = self.pilot.sight
             parts.append((sight.filter.position[0] - sight.truth[0][0]).norm()[None])
+        if self.who == "finding":
+            f = sight.filter
+            own = torch.cat((f.middles[0], f.headings[0, :, None], f.known[0, :, None]), -1)
+            parts += [sight.explorer.done[:1], own.flatten()]
         # All at once: every trip to the GPU takes a while.
         numbers = torch.cat([p.float() for p in parts]).tolist()
         poses = [[round(v, 4) for v in numbers[7 * i : 7 * i + 7]] for i in range(s.n)]
@@ -178,8 +194,12 @@ class Flight:
             "crashed": bool(crashed) and not landed,
             "landed": bool(landed),
         }
-        if self.who == "seeing":
+        if self.who in BY_CAMERA:
             lead["off"] = round(100 * rest[4], 1)  # cm
+        if self.who == "finding":
+            lead["mapping"] = not rest[5]
+            own = [rest[i : i + 5] for i in range(6, len(rest), 5)]
+            lead["map"] = [[round(v, 3) for v in gate[:4]] for gate in own if gate[4]]
         time_s = round(self.frame * 0.01, 2)
         return {
             "t": time_s,
@@ -248,7 +268,7 @@ def serve(flight: Flight, port: int) -> None:
                     json.dumps(flight.setup() | {"video": feed is not None}).encode(),
                 )
             elif path == "/camera" and feed:
-                eyes = flight.pilot.sight.eyes if flight.who == "seeing" else None
+                eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
                 if eyes and eyes.latest:  # the very picture it is flying on
                     picture, corners = packed(*eyes.latest)
                 else:

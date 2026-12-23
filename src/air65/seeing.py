@@ -389,6 +389,7 @@ class Flown:
     finished: int
     crashed: int
     landed: int
+    seeable: tuple[int, int] | None  # tracks with no gate the detector is blind to; those landed
     lap_s: float
     place_cm: tuple[float, float]  # error of the filter's position: the middle one, and 95 in 100
     speed_mps: tuple[float, float]
@@ -409,6 +410,13 @@ class Flown:
             f"{self.finished} of {self.drones} flew {self.laps} clean laps, and {self.landed} "
             f"of those then landed. {self.crashed} crashed before that, "
             f"typical lap {self.lap_s:.2f} s. Typical errors: {errors}."
+            + (
+                " On the {} tracks with no gate the detector is blind to, {} landed.".format(
+                    *self.seeable
+                )
+                if self.seeable
+                else ""
+            )
         )
 
 
@@ -480,6 +488,8 @@ def fly(
         if frame % 100 == 0 and (over | failed).all():
             break
     every = torch.cat(errors)
+    used = race.mine.middles[..., 2] < 0
+    clear = ~((pilot.sight.eyes.hard < UNSEEABLE) & used).any(-1)
     middle, most = (every.kthvalue(int(q * len(every)) + 1, 0)[0].tolist() for q in (0.5, 0.95))
     return Flown(
         n,
@@ -487,6 +497,7 @@ def fly(
         int(finished.sum()),
         int(crashed.sum()),
         int(landed.sum()),
+        (int(clear.sum()), int((landed & clear).sum())) if find_gates and not draw else None,
         lap_time[finished].median().item() if finished.any() else math.nan,
         *((a, b) for a, b in zip(middle, most, strict=True)),
     )
