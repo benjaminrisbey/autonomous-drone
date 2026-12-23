@@ -190,7 +190,7 @@ def random_pipework(b: int, random: torch.Generator) -> Pipework:
 
 
 @torch.no_grad()
-def find_joints(scene: Scene, pipework: Pipework, view: View, lens: Lens) -> Corners:
+def find_joints(scene: Scene | None, pipework: Pipework, view: View, lens: Lens) -> Corners:
     """Where the joints are in the pictures: like gates that have one corner each, in the middle."""
     joints = pipework.joints
     spot, inside, time = view.find(joints, lens)

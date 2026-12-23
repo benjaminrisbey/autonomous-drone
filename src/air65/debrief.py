@@ -210,7 +210,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
     return out
 
 
-def _tracks(room: Room, gates: list) -> Tracks:
+def tracks_of(room: Room, gates: list) -> Tracks:
     far = [0.0, 0.0, FAR_BELOW_M, 0.0]
     rows = torch.tensor([g or far for g in gates] + [far] * (MAX_GATES - len(gates)))
     return Tracks(room, rows[None, :, :3], rows[None, :, 3], torch.tensor([len(gates)]))
@@ -227,7 +227,7 @@ def again(flight: Flight) -> list[dict]:
     began = {k: torch.tensor(v)[None] for k, v in start["began"].items()}
     f.reset(one, began["position"], began["velocity"], began["attitude"], began["charge"])
     sent = torch.zeros(1, start.get("sent", SENT), 4)
-    gates = None if own else _tracks(room, flight.maps[0]["gates"])
+    gates = None if own else tracks_of(room, flight.maps[0]["gates"])
     out: list[dict] = []
     picture = None
     for record in flight.records:

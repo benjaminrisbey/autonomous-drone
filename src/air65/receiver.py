@@ -91,7 +91,9 @@ class Source:
             *hurry,
             *self.options,
             *("-i", self.input, "-an", "-vf", filters),
-            *("-fps_mode", "passthrough", "-f", "rawvideo", "-flush_packets", "1", "pipe:1"),
+            # With more threads, each picture would wait until the next one has come.
+            *("-fps_mode", "passthrough", "-threads", "1"),
+            *("-f", "rawvideo", "-flush_packets", "1", "pipe:1"),
         ]
 
 
@@ -124,7 +126,7 @@ class Receiver:
     def _receive(self) -> None:
         pipe, last = self._ffmpeg.stdout, -math.inf
         in_frame = 2 if self.source.fields else 1
-        while (pixels := _exactly(pipe, in_frame * PICTURE_BYTES)) is not None:
+        while (pixels := exactly(pipe, in_frame * PICTURE_BYTES)) is not None:
             newest = self._clock() - self.source.late_s
             seen = np.frombuffer(pixels, np.uint8).reshape(in_frame, HEIGHT, WIDTH, 3)
             for i in range(in_frame):  # they come at once, but weren't filmed at once
@@ -177,7 +179,7 @@ class Receiver:
         self._ffmpeg.stderr.close()
 
 
-def _exactly(pipe, count: int) -> bytearray | None:
+def exactly(pipe, count: int) -> bytearray | None:
     """So many bytes, or None if the pipe ends before that."""
     data = bytearray(count)
     view, got = memoryview(data), 0

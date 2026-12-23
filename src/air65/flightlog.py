@@ -8,6 +8,7 @@ needed to make sense of the rest. After that come, in the order they happened:
     frame    100 times a second: what the computer believed, and the sticks it sent
     map      where it thinks the gates are, whenever that changes
     event    a gate, a lap, lost video, a crash, ...
+    film     a picture is in the video next to the log: which one, and when it was taken
 
 Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a
 real flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
@@ -18,8 +19,10 @@ import json
 import math
 import sys
 import threading
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import count
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from typing import Any
@@ -28,6 +31,7 @@ FORMAT = 1
 LOST_VIDEO_S = 0.1  # six pictures in a row
 LOST_GATES_S = 0.5  # pictures arrive, but nothing in them fits any gate it knows
 DIGITS = 5
+FILM_ENDING = ".mkv"  # of the video next to a log. One that is cut off can still be played.
 
 
 def _tidy(value: Any) -> Any:
@@ -64,6 +68,18 @@ class FlightLog:
         atexit.register(self.close)
         now = datetime.now().astimezone().isoformat(timespec="milliseconds")
         self._put("start", format=FORMAT, written=now, **start)
+
+    @classmethod
+    def new(cls, folder: Path, label: str, filmed: bool = False, **start: Any) -> "FlightLog":
+        """One with a name of its own, even if several flights start at the same moment. If it is
+        to have a video, the log says what that is called."""
+        written = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
+        for i in count(1):
+            path = folder / f"{written}_{label}{f'_{i}' if i > 1 else ''}.jsonl"
+            film = {"film": path.with_suffix(FILM_ENDING).name} if filmed else {}
+            with suppress(FileExistsError):
+                return cls(path, **start, **film)
+        raise AssertionError  # there is no last number
 
     def __enter__(self) -> "FlightLog":
         return self
@@ -141,6 +157,10 @@ class FlightLog:
     def event(self, t: float, what: str, **more: Any) -> None:
         self._put("event", t=t, what=what, **more)
 
+    def filmed(self, number: int, taken: float) -> None:
+        """Picture `number` in the video, from 0, was taken at `taken`."""
+        self._put("film", number=number, taken=taken)
+
     def close(self) -> None:
         """Waits until all is on the disk."""
         if self._closed:
@@ -171,6 +191,10 @@ class Flight:
     @property
     def pictures(self) -> list[dict]:
         return self._of("picture")
+
+    @property
+    def films(self) -> list[dict]:
+        return self._of("film")
 
     @property
     def maps(self) -> list[dict]:

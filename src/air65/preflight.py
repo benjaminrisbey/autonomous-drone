@@ -18,17 +18,20 @@ from pathlib import Path
 
 from . import crsf
 from .betaflight import CENTRED, COMPUTERS_PROFILE, HIGH_US, LOW_US, RATES, channels
-from .circuit import names
-from .joint_sight import JointSight
-from .params import AIR65
+from .circuit import Circuits, load, names
+from .course import Tracks
+from .ground import Place
+from .params import AIR65, Drone
 from .rates import COMPUTER, RATE_PROFILE_SELECT, Rates
-from .real import REAL
+from .real import REAL, Conditions
+from .rehearsal import Plan, rehearse
 from .settings import MASTER, READ_WITH, TUNING, UNKNOWN, Settings
 from .sim import STICK_HZ
-from .train_circuit import test
 
 STICK_DT = 1 / STICK_HZ
 REHEARSALS = 60  # flights
+GUESSED = 2  # frames that a delay which nobody measured may be out, either way
+MEASURED_TO = 1.0  # and one that somebody has
 ENOUGH = 0.8  # of them have to get round
 FIRST_SWITCH = 4  # the four sticks come before AUX1
 ARM, PREARM = 0, 36
@@ -115,37 +118,54 @@ def complaints(settings: Settings) -> list[str]:
     return wrong
 
 
-def rehearse(
-    settings: Settings, policy: Path, circuit: str, laps: int, late_s: float, camera_deg: float
+def like_it(late_s: float, sticks_late_s: float | None, camera_deg: float) -> Conditions:
+    """What the simulated drones get, for a video that is this late and a drone that obeys this
+    late, or None if nobody has measured that."""
+    late = late_s / STICK_DT - 1  # a picture is looked at a frame later
+    if sticks_late_s is None:
+        frames = max(1, math.ceil(late - 1e-6))
+        told = {"video_frames": (max(1, frames - GUESSED), frames + GUESSED)}
+    else:
+        # Only the whole loop was measured, so if the sticks seem to come early, the video does.
+        sticks = sticks_late_s / STICK_DT
+        frames, sticks = max(1, math.ceil(late + min(sticks, 0.0) - 1e-6)), max(sticks, 0.0)
+        told = {
+            "video_frames": (frames, frames),
+            "stick_frames": (math.floor(sticks + 1e-6), math.ceil(sticks - 1e-6)),
+            "measured_to": MEASURED_TO,
+        }
+    return replace(REAL, camera_deg=camera_deg, **told)
+
+
+def rehearsed(
+    drone: Drone,
+    plan: Plan,
+    course: Circuits | Tracks,
+    conditions: Conditions,
+    place: Place | None = None,
 ) -> str | None:
-    """What is wrong, if too few simulated drones with these settings fly this policy's laps."""
-    late = max(1, math.ceil(late_s / STICK_DT - 1e-6) - 1)  # a picture is looked at a frame later
-    raced = test(
-        policy,
-        circuit,
-        REHEARSALS,
-        laps,
-        replace(REAL, video_frames=(late, late), camera_deg=camera_deg),
-        drone=replace(AIR65, controller=settings.controller()),
-        sight=JointSight,
-        device="cpu",
-    )
-    print(f"Rehearsal: {raced.finished} of {raced.drones} simulated drones flew {laps} laps.")
-    if raced.finished >= ENOUGH * raced.drones:
+    """What is wrong, if too few simulated drones like this one fly this plan and land."""
+    flown = rehearse(plan, course, drone, REHEARSALS, conditions, place)
+    print(f"Rehearsal: {flown}")
+    if flown.landed >= ENOUGH * flown.drones:
         return None
-    return (
-        f"only {raced.finished} of {raced.drones} simulated drones with its settings flew "
-        f"{laps} laps with {policy.name}"
-    )
+    hint = ""
+    if conditions.measured_to is None:
+        hint = " Nobody has measured how late it obeys: let it hover, and show the log to air65.fit"
+    return f"only {flown}{hint}"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("settings", type=Path, help="a file with what `diff all` printed")
     parser.add_argument("--policy", type=Path, help="have simulated drones fly this as well")
+    parser.add_argument("--slowly", action="store_true", help="or have them fly without a policy")
     parser.add_argument("--circuit", choices=names(), default="track1")
-    parser.add_argument("--laps", type=int, default=3)
+    parser.add_argument("--laps", type=int, default=3, help="0 to only hover")
     parser.add_argument("--late-ms", type=float, default=40.0, help="how late the video is")
+    parser.add_argument(
+        "--loop-ms", type=float, help="from the sticks to the video, as fit.py says"
+    )
     parser.add_argument("--camera-deg", type=float, default=REAL.camera_deg)
     args = parser.parse_args()
     try:
@@ -153,9 +173,12 @@ def main() -> None:
     except (OSError, ValueError) as error:
         sys.exit(str(error))
     wrong = complaints(settings)
-    if args.policy:
-        flown = args.policy, args.circuit, args.laps, args.late_ms / 1000, args.camera_deg
-        if failed := rehearse(settings, *flown):
+    if args.policy or args.slowly:
+        sticks_late_s = None if args.loop_ms is None else (args.loop_ms - args.late_ms) / 1000
+        conditions = like_it(args.late_ms / 1000, sticks_late_s, args.camera_deg)
+        drone = replace(AIR65, controller=settings.controller())
+        plan, course = Plan(args.policy, args.laps), load([args.circuit])
+        if failed := rehearsed(drone, plan, course, conditions):
             wrong.append(failed)
     if wrong:
         sys.exit("The pilot can't fly this drone yet:\n" + "\n".join(f"- {w}" for w in wrong))

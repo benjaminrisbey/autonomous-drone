@@ -95,7 +95,13 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/recorder.py` | Fills them from a pilot that flies by camera |
 | `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
 | `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
+| `video-sender/`, `src/air65/clock_in_video.py` | Video from a Wi-Fi adapter on Windows, and how late it is (GPL) |
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
+| `src/air65/careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
+| `src/air65/rehearsal.py`, `ground.py` | The same flight by many simulated drones first, from where the real one stands |
+| `src/air65/footage.py` | Keeps that video next to the flight's log, and records flights by hand |
+| `src/air65/marking.py`, `tracing.py`, `labels.py` | Turn a real video into pictures the detector can learn from |
+| `src/air65/fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
 | `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
 | `src/air65/rates.py` | Prints the settings that give a drone turn rates for flights by computer |
@@ -586,9 +592,16 @@ published specifications and tested against stand-ins.
 ```bash
 uv run python -m air65.remote policies/seeing.pt --simulate --laps 3 --log logs   # no hardware needed
 cp real.example.toml my-drone.toml                                                # then fill it in
-uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --video-only
+uv run python -m air65.remote --setup my-drone.toml --video-only                  # look, don't fly
+uv run python -m air65.remote --setup my-drone.toml --log logs                    # take off, hover, land
+uv run python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml --delay      # how late it obeys
+uv run python -m air65.remote --setup my-drone.toml --log logs --laps 1           # a slow lap
 uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
 ```
+
+Fly them in that order. Add `--circuit track1` to each once the pipes are up. Before that, the setup file
+can say where two or more home-made gates stand: the drone finds its place by what its camera sees, so it
+can't even hover in a room with neither.
 
 `remote.py` flies anything that gives pictures and takes sticks. There are two such things:
 
@@ -619,14 +632,168 @@ mattress under it.
 
 What is still missing or unknown:
 
-- How late the video really is. `late_s` has to be measured; the policies learned with at most 50 ms.
+- How late the drone really obeys. A first hover tells (see below); the policies learned with a video at
+  most 50 ms late.
 - The lens, which needs a calibration, and whether the detector finds anything in real video. It has
   only seen drawn pictures.
 - The serial speed. ExpressLRS 3 modules want CRSF on their own pins, and take it over USB only from
   version 4, or with the pins reassigned.
 - The mode switches are as BETAFPV sets them. Compare them with the Modes tab in Betaflight first.
 - WSL doesn't see USB devices by itself. Running it on Windows itself should work, but hasn't been tried.
-- There is no landing among pipes, only motors off, and no way yet to say where real gates stand.
+
+### The first flights
+
+Without a policy, `careful.py` flies. It knows the course and nothing was learned, so there is less that
+can surprise it. It stands and looks first, to find out to a centimetre or two where it was put down
+(`standing.py`). Then it rises to the line's height, hovers, and flies its laps at up to 1.3 m/s, on the
+racing line moved to at least 0.3 m from every pipe, facing wherever it sees most joints rather than
+where it goes. It lands where nothing is under it. After a race among pipes it takes over from the policy
+and lands in the same way.
+
+It steers by where the drone will be once the sticks already on their way have taken effect
+(`foresee.py`). Without that, a video 60 ms late made it swing into the pipes.
+
+`rehearsal.py` flies whole flights like that, from the floor and back, with many simulated drones that
+all differ a little. With an Air65 II Racing's settings:
+
+| 100 drones, 200 for the hover | Usual delays, camera at 32° | Video 50 to 70 ms and sticks 10 to 30 ms late, camera at 35° |
+|---|---|---|
+| Hover for 5 s and land | 199 of 200 | 199 of 200 |
+| Two slow laps of `track1` and land | 98 | 93 |
+| Two slow laps of `track2` and land | 100 | 99 |
+
+`remote.py` does the same with the real drone's settings before each flight, and doesn't start the motors
+if fewer than 80 % land.
+
+### What flights tell about the drone
+
+The pilot has to know how long it takes from sending the sticks to seeing in the video what they did. In
+the simulator, a pilot that knew this to 10 ms got round far more often than one that took it for the
+usual. `fit.py` works it out from the log of a hover, with `--delay`, and prints a line for the setup file:
+
+```bash
+uv run python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml --delay
+```
+
+Without `--delay` it also looks for the drone's thrust, drag, battery and motor lag, and for how the lens
+looks at the world. It wants a lap for that, and takes some minutes. It shows many copies of the filter the
+same pictures and sticks, each copy with slightly other numbers, and those win that best foresaw where
+things would be in the next picture. What it isn't sure of, it leaves out.
+
+The next rehearsal then flies that very drone, and so does `train_circuit.py --tune my-drone.toml`.
+
+Tried on simulated drones whose numbers are known, but which `fit.py` wasn't told:
+
+| Flight | What it found |
+|---|---|
+| A hover of 5 s, five drones | The delay, 0 to 3 ms off. Without having swayed on purpose: that didn't help |
+| Three fast laps, three drones, or one slow lap, two | The delay, 0 to 1 ms off, thrust 1 to 8 % and the camera's angle 0 to 1° |
+
+A sixth drone matched the wrong joints as it took off, lost its way and was no use. In a slow lap there is
+little wind, so it says nothing on drag, and a fast one not much. Only how strong a drone is for its weight
+can be seen, so weigh it, and put `mass_kg` under `[drone]`. **None of this has seen a real flight yet.**
+
+### The video is kept
+
+With `--log`, a flight's video lands next to its log, as an `.mkv` that any player opens. It has the
+320 by 240 pictures the detector looked at, nearly as sharp as they came, about 40 kB each, so 150 MB a
+minute. The log says when each picture was taken. An ffmpeg process does the encoding. If it falls behind,
+pictures are left out of the video and the log says how many, but the drone's sticks never wait for it.
+
+`uv run python -m air65.footage --setup my-drone.toml --log logs` records a flight that you fly by hand.
+
+### Teaching the detector with real video
+
+Both detectors have only ever seen drawn pictures. They can learn from a real video as well, and nobody has
+to mark thousands of joints by hand:
+
+```bash
+uv run python -m air65.footage --setup my-drone.toml --log logs                       # fly slowly by hand
+uv run python -m air65.marking logs/*_by-hand.jsonl --setup my-drone.toml --circuit track1
+uv run python -m air65.train_joints --carry-on policies/joints.pt --real labels/*.pt  # needs the graphics card
+```
+
+The recording should begin with the drone on the floor. `marking.py` lets the detector look at every picture,
+and works out where the camera was all along the flight from what it found. It uses what came after a picture
+as well as what came before, which the pilot can't. That says where every joint is in each picture, also where
+the detector missed it. It keeps ten pictures a second and marks a joint only if its place is known to a pixel
+and the detector found it there, or found it shortly before and after. The rest is left open.
+
+It writes a page, too. Look through it, click the pictures that are wrong, and it gives the command that leaves
+them out. The last fifth of each video is never learned from, and `--test` with `--real` shows how well a
+detector does on that.
+
+Tried on drawn video of simulated flights, where the truth is known, with furniture that wasn't on the plan:
+
+| Flight | Pictures whose place it knew | Marks off by, typically and 95 in 100 | Joints added that the detector had missed |
+|---|---|---|---|
+| Two slow laps | 85 and 73 % | 0.5 and 1.6 px | 178 and 180, to 916 and 801 found |
+| Two fast laps | 19 and 17 % | 0.5 and 1.5 px | 19 and 8, to 114 and 121 found |
+
+So fly slowly. Whether it helps was tried with the two slow laps, washed out, greenish and blurred so that they
+looked like nothing the detector knew. It trained for 4 minutes, and was tested on the last fifth of each:
+
+| Joints found | In that video | In drawn pictures |
+|---|---|---|
+| `joints.pt` as it is | 45.7 % | 63.6 % |
+| After 4 minutes without the video | 43.9 % | 63.0 % |
+| After 4 minutes with it | 84.5 % | 61.7 % |
+
+That is the same flight in the same room, so it says that the detector gets used to a camera, not how well it
+does in another room. For a track with home-made gates, leave out `--circuit` and use `train_detector`. It also prints
+what it found out about the lens, except for the camera's tilt, which a video alone can't tell. **It hasn't seen
+a real video yet**, and whether the detector finds enough in one to begin with is the open question.
+
+### Video from a Wi-Fi adapter
+
+An RTL8812BU Wi-Fi adapter can receive the drone's analog video, with
+[fpv-snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher). WSL can't see such an adapter, so that part runs
+on Windows and hands its pictures to this program in WSL. `video-sender/` is that part: a small program around
+fpv-snowcatcher's receiver, without a window. In the setup file:
+
+```toml
+[video]
+input = "tcp://0.0.0.0:5599?listen=1"   # waits for video-sender
+options = ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "60"]
+frames_hz = 60.0
+fields = ""       # each field comes as a picture of its own
+late_s = 0.03     # measure it
+```
+
+GitHub builds the Windows program: open the newest run of
+[Video sender](https://github.com/benjaminrisbey/autonomous-drone/actions/workflows/video-sender.yml) and download
+`video-sender-windows`. The adapter needs another driver first, as fpv-snowcatcher's user guide explains, and is no
+Wi-Fi adapter as long as it has that. Then, in PowerShell:
+
+```powershell
+$wsl = (wsl hostname -I).Trim().Split(' ')[0]   # another one after every restart of WSL
+.\video-sender.exe --test --to "${wsl}:5599"    # without the adapter: a made-up radio signal
+.\video-sender.exe R1 --to "${wsl}:5599"        # the drone, on channel R1. Enter stops it
+```
+
+It can be started before or after the program in WSL, and connects again by itself. If there is no room on the
+connection, it leaves pictures out rather than send old ones. **Don't send to `localhost`:** Windows then holds
+the end of each picture back until the next one comes.
+
+The made-up picture has a clock in it. While `video-sender --test` runs, this tells how late the pictures are:
+
+```bash
+uv run python -m air65.clock_in_video --setup my-drone.toml
+```
+
+| Measured on 2026-12-23, without an adapter, on a computer with little else to do | |
+|---|---|
+| Decoding, sending and ffmpeg, all in WSL | 1.7 ms, 5 to 7 ms at worst |
+| From Windows to WSL's own address | 0.2 ms, 0.9 ms at worst |
+| From Windows to `localhost` | 17 ms |
+
+A picture is only complete 8 ms after its middle line, which comes on top, as do the camera, the transmitter and
+the adapter. While the same computer ran tests and trained, single pictures came up to 80 ms late, so do neither
+during a flight. **It hasn't received a real drone yet.** To build it yourself, with Rust:
+`cargo build --release` in `video-sender/`.
+
+Any other program can send pictures in the same way: 320 x 240 x 3 bytes of red, green and blue each, with
+nothing in between.
 
 ### Turn rates for the computer
 
