@@ -6,7 +6,7 @@ whose pixels are numbers, and the shaders look up there where each drone is and 
 The simulator's axes are north, east, down. Raylib's are x, y up, z: north, up, east.
 """
 
-from itertools import pairwise
+from pathlib import Path
 
 import numpy as np
 import pyray as rl
@@ -14,6 +14,8 @@ import pyray as rl
 from .crowd import FASTEST_MPS, Moment
 
 FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
+# An Air65 in few triangles, made in Blender by model/air65.py: corner, normal, paint
+MODEL = Path(__file__).with_name("air65.npy")
 MARKS = 1024  # places of crashes that are remembered
 
 COMMON = """#version 330
@@ -212,43 +214,6 @@ class Numbers:
         rl.rl_update_texture(self.id, column, 0, width, height, FLOATS, _pointer(numbers))
 
 
-def _drone_mesh() -> np.ndarray:
-    """Triangles of a small ducted drone about the size of an Air65: corner, normal, paint."""
-    parts = []
-
-    def add(corners: list[np.ndarray], paint: tuple[float, float, float]) -> None:
-        a, b, c = corners
-        normal = np.cross(b - a, c - a)
-        normal = normal / np.linalg.norm(normal)
-        parts.extend(np.concatenate((corner, normal, paint)) for corner in corners)
-
-    def quad(a, b, c, d, paint) -> None:
-        a, b, c, d = (np.array(p, dtype=float) for p in (a, b, c, d))
-        add([a, b, c], paint)
-        add([a, c, d], paint)
-
-    x, y, z = 0.018, 0.012, 0.012
-    body = (0.95, 0.55, 0.18)
-    quad((x, -y, -z), (x, y, -z), (-x, y, -z), (-x, -y, -z), body)
-    quad((x, -y, z), (-x, -y, z), (-x, y, z), (x, y, z), body)
-    quad((x, -y, -z), (x, -y, z), (x, y, z), (x, y, -z), (1.0, 0.95, 0.85))  # the camera's end
-    quad((-x, -y, -z), (-x, y, -z), (-x, y, z), (-x, -y, z), body)
-    quad((x, y, -z), (x, y, z), (-x, y, z), (-x, y, -z), body)
-    quad((x, -y, -z), (-x, -y, -z), (-x, -y, z), (x, -y, z), body)
-
-    middle, radius, tall, sides = 0.0325 / 2**0.5, 0.019, 0.007, 10
-    angles = np.linspace(0, 2 * np.pi, sides + 1)
-    for forward in (-1, 1):
-        for right in (-1, 1):
-            hub = np.array([forward * middle, right * middle, 0.0])
-            rim = [hub + radius * np.array([np.cos(t), np.sin(t), 0.0]) for t in angles]
-            high, low = np.array([0, 0, -tall]), np.array([0, 0, tall])
-            for p, q in pairwise(rim):
-                quad(p + high, p + low, q + low, q + high, (0.62, 0.70, 0.82))
-                add([hub, p, q], (0.20, 0.25, 0.33))
-    return np.array(parts, dtype=np.float32)
-
-
 class Swarm:
     """Keeps what the graphics card knows about the drones up to date, and draws them."""
 
@@ -262,7 +227,7 @@ class Swarm:
         self.drone_program = Program(DRONE_VS, FLAT_FS)
         self.mark_program = Program(MARK_VS, RING_FS)
 
-        mesh = _drone_mesh()
+        mesh = np.load(MODEL)
         self.corners = len(mesh)
         self.mesh = rl.rl_load_vertex_array()
         rl.rl_enable_vertex_array(self.mesh)

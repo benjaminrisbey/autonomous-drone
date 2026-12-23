@@ -14,6 +14,7 @@ import math
 import threading
 import time
 import traceback
+from base64 import b64encode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -31,6 +32,7 @@ from .real import EXACT, REAL, LearnedPilot, assorted
 from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
+MODEL = Path(__file__).with_name("air65.glb")
 SAVED = Path(__file__).parents[2] / "policies"
 POLICIES = {
     "finding": SAVED / "seeing.pt",
@@ -254,7 +256,9 @@ def record(path: Path, flight: Flight, seconds: float) -> None:
         flight.advance()
         pictures.append(flight.picture())
     data = json.dumps({"setup": flight.setup(), "pictures": pictures}, separators=(",", ":"))
-    path.write_text(PAGE.read_text().replace("/*RECORDING*/ null", data))
+    model = "data:model/gltf-binary;base64," + b64encode(MODEL.read_bytes()).decode()
+    page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))
+    path.write_text(page.replace("/*RECORDING*/ null", data))
 
 
 def serve(flight: Flight, port: int) -> None:
@@ -321,6 +325,8 @@ def serve(flight: Flight, port: int) -> None:
             path = urlparse(self.path).path
             if path == "/":
                 self.reply("text/html; charset=utf-8", PAGE.read_bytes())
+            elif path == "/air65.glb":
+                self.reply("model/gltf-binary", MODEL.read_bytes())
             elif path == "/setup":
                 self.reply(
                     "application/json",
