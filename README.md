@@ -126,6 +126,10 @@ loops round the room, either way round, with gates at different heights and angl
 `course.py` throws out any that are too tight or pass too near a wall or another gate. The scripted
 pilot flies a lap of 200 of them in each of two room sizes, at 1.8 m/s, without a crash.
 
+**The room is a placeholder.** It is 10 m long, 7 m wide and 2.5 m high, which are made-up sizes. They
+will change once there is a real room to race in. Then measure it, put the sizes in `Room` in
+`course.py`, and run the tests and measurements below again, as the results may change with them.
+
 Not in there yet: figures of eight, gates above each other, and the gates' legs.
 
 ## The first policy
@@ -379,6 +383,7 @@ and drones, and both may take 60 s from gate to gate:
 
 The drawn set is too small to tell them apart by itself, and there turning on the spot had 30 s. The
 loop takes about 20 s longer, and only works if the room's size and the starting place are known.
+The viewer flies the loop.
 
 ```bash
 uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector

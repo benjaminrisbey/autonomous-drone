@@ -264,7 +264,7 @@ function layOut(sent) {
   $("realBox").hidden = RECORDING || sees;
   $("who").textContent = sees
     ? (who === "finding"
-        ? "It flies by camera, and nobody told it where the gates are. It looks round, flies one slow lap to map them, and then races on its own map. The green frames show that map, laid over the real gates as one piece."
+        ? "It flies by camera, and nobody told it where the gates are. It flies a loop round the room to see them, then one slow lap to map them, and then races on its own map. The green frames show that map, laid over the real gates as one piece."
         : "It flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates.")
       + " Drone 1 flies on the corners that the detector finds in the video you see. To keep up live, the others use a stand-in that finds, misses and misplaces corners about as often. They land after ten fast laps."
     : who === "script"
@@ -536,7 +536,7 @@ function showBoard(s, times, best) {
   const step = (name, at, inside, extra = "") =>
     steps.push(`<li class="${at < stage ? "" : at > stage ? "todo" : over && s.doing === "crashed" ? "" : s.doing === "landed" ? "" : "now"} ${extra}"><small>${name}</small>${inside}</li>`);
   if (setup.now[1] === "finding") {
-    step("Look round", 0, `<b>${stage > 0 ? "Done" : ""}</b>`, "wide");
+    step("First loop", 0, `<b>${stage > 0 ? "Done" : ""}</b>`, "wide");
     step("Mapping lap", 1, stage > 1 ? "<b>Done</b>" : pips(stage === 1 ? s.part : 0), "wide");
   }
   const first = s.laps - times.length;  // laps before those that were sent

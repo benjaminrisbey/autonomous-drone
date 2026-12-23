@@ -25,7 +25,7 @@ from torch import Tensor
 
 from .course import Room, Tracks, random_tracks
 from .landing import gentle
-from .mapping import SLOW_LAP_PATIENCE_S
+from .mapping import LOOP_PATIENCE_S
 from .params import AIR65
 from .paths import DETECTOR, SAVED
 from .pilot import ScriptedPilot
@@ -142,13 +142,14 @@ class Flight:
             t = self.tracks
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
             sim = FastSim(assorted(AIR65, self.drones, seed=1), self.drones)
-            race = Race(sim, tracks, patience_s=SLOW_LAP_PATIENCE_S if finding else PATIENCE_S)
+            race = Race(sim, tracks, patience_s=LOOP_PATIENCE_S if finding else PATIENCE_S)
             pilot = SeeingPilot(
                 race,
                 Policy.load(POLICIES[self.who]),
                 laps=LAPS,
                 draw="first",
                 find_gates=finding,
+                loop=finding,
             )
             self.by_camera[self.who] = race, pilot
             pilot.warm_up()

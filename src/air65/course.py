@@ -61,7 +61,10 @@ def follow(first: Tensor, second: Tensor, pace: Tensor) -> Motion:
 
 @dataclass(frozen=True)
 class Room:
-    """The room and its gates. x (north) runs along its length, and the origin is its middle."""
+    """The room and its gates. x (north) runs along its length, and the origin is its middle.
+
+    The sizes are placeholders until there is a real room to race in. Then measure that room and put
+    its sizes here."""
 
     length_m: float = 10.0
     width_m: float = 7.0
