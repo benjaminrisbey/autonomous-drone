@@ -22,8 +22,13 @@ Place = tuple[float, float, float]
 
 
 def random_circuits(count: int, seed: int) -> Circuits:
+    return together(random_built(count, seed))
+
+
+def random_built(count: int, seed: int) -> list[dict[str, Tensor]]:
+    """To put together with others."""
     chance = random.Random(seed)
-    return together([_one(chance) for _ in range(count)])
+    return [_one(chance) for _ in range(count)]
 
 
 def _one(chance: random.Random) -> dict[str, Tensor]:

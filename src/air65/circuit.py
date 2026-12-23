@@ -142,8 +142,12 @@ def about(name: str) -> dict:
 
 def load(chosen: list[str]) -> Circuits:
     """The circuits with these names, as float32 on the CPU."""
+    return together(built(chosen))
+
+
+def built(chosen: list[str]) -> list[dict[str, Tensor]]:
     layouts = json.loads(LAYOUTS.read_text())
-    return together([build(name, layouts[name]) for name in chosen])
+    return [build(name, layouts[name]) for name in chosen]
 
 
 def world(points) -> Tensor:

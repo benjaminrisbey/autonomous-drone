@@ -6,6 +6,8 @@
 With --by-camera the policy only knows what the drone can see, and with --draw as well, a test draws
 every picture instead of guessing what the detector would find in it.
 
+With --random 500 it trains on 500 made-up circuits as well, and is tested on others.
+
 There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
 and if it is interrupted, run the same command again with --resume.
 """
@@ -17,7 +19,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from .circuit import Circuits, load, names
+from .circuit import Circuits, built, load, names, together
 from .circuit_race import (
     CIRCUIT_LOOK,
     LAPS_TIMED,
@@ -33,6 +35,7 @@ from .params import AIR65
 from .policy import Policy
 from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
+from .random_circuits import random_built, random_circuits
 from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
@@ -87,9 +90,10 @@ def train(
     resume: bool = False,
     by_camera: bool = False,
     discount: float = DISCOUNT,
+    made_up: int = 0,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
-    cost for a crash."""
+    cost for a crash. `made_up` is how many random circuits to add."""
     settings = repr(
         (
             circuits,
@@ -102,6 +106,7 @@ def train(
             entropy,
             by_camera,
             discount,
+            made_up,
         )
     )
     saved = load_progress(out, settings) if resume else None
@@ -113,7 +118,7 @@ def train(
     policy = policy.to(device)
     race = CircuitRace(
         FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
-        load(circuits).to(device),
+        _tracks(circuits, made_up, seed).to(device),
         seed=fresh_seed,
     )
     crashes = Crashes(last=last_crash)
@@ -124,6 +129,15 @@ def train(
     env = CircuitEnv(race, link, crashes.first)
     Learner(env, policy, out, settings, saved, entropy, discount).learn(budget, crashes)
     return policy
+
+
+def _tracks(circuits: list[str], made_up: int, seed: int) -> Circuits:
+    """The named ones, and any made-up ones. The drones share them out evenly, so the
+    named ones are in it often enough for a fifth of the drones."""
+    named = built(circuits)
+    if made_up:
+        named = named * max(1, made_up // (4 * len(named)))
+    return together(named + random_built(made_up, seed))
 
 
 @dataclass(frozen=True)
@@ -216,6 +230,7 @@ def test(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--circuits", nargs="+", choices=names(), default=names())
+    parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
     parser.add_argument("--updates", type=int, default=3000)
     parser.add_argument("--drones", type=int, default=16384)
     parser.add_argument("--seed", type=int, default=0)
@@ -247,12 +262,20 @@ def main() -> None:
             args.resume,
             args.by_camera,
             args.discount,
+            args.random,
         )
     camera = {"sight": JointSight, "draw": args.draw} if args.by_camera or args.draw else {}
     n = 64 if args.draw else 1000
     for circuit in args.circuits:
         raced = test(args.test or args.out, circuit, n, conditions=conditions, **camera)
         print(raced, flush=True)
+    if args.random:
+        unseen = random_circuits(200, UNSEEN)
+        print(
+            test(
+                args.test or args.out, "unseen", n, conditions=conditions, circuits=unseen, **camera
+            )
+        )
 
 
 if __name__ == "__main__":
