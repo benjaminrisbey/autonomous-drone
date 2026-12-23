@@ -26,18 +26,25 @@ HOVER_THROTTLE = 0.33
 class Body(Protocol):
     """A drone's own state, as the simulator knows it or as the filter believes it."""
 
-    position: Tensor
-    velocity: Tensor
-    attitude: Tensor
-    rate: Tensor
-    voltage: Tensor
+    @property
+    def position(self) -> Tensor: ...
+    @property
+    def velocity(self) -> Tensor: ...
+    @property
+    def attitude(self) -> Tensor: ...
+    @property
+    def rate(self) -> Tensor: ...
+    @property
+    def voltage(self) -> Tensor: ...
 
 
 class Racing(Protocol):
     """What look() needs of a race, or of what a drone believes about one."""
 
-    sim: Body
-    next_gate: Tensor
+    @property
+    def sim(self) -> Body: ...
+    @property
+    def next_gate(self) -> Tensor: ...
 
 
 def look(race: Racing, gates: Tracks) -> Tensor:

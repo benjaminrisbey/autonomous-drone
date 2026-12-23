@@ -8,7 +8,7 @@ from torch import Tensor
 
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
-from air65.pilots.policy import Policy, look, policy_input
+from air65.pilots.policy import Body, Policy, look, policy_input
 from air65.pilots.real import REAL, Conditions, Link
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
@@ -31,7 +31,7 @@ VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 class _Belief:
     """What look() needs of a race, but as the filter sees it."""
 
-    sim: object
+    sim: Body
     next_gate: Tensor
 
 

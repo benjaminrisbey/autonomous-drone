@@ -6,11 +6,10 @@ import torch
 from torch import Tensor
 
 from air65.physics import quat
-from air65.physics.sim import Sim
 from air65.tracks.circuit import Circuits, at_gate, nearest_on
 from air65.tracks.circuit_race import CircuitRace
 
-from .policy import MOTION
+from .policy import MOTION, Body
 from .real import Link
 
 # What the policy is told.
@@ -26,7 +25,7 @@ WANDERS_S = 0.3  # how quickly those come and go
 
 
 def circuit_look(
-    mine: Circuits, sim: Sim, next_gate: Tensor, position: Tensor, velocity: Tensor
+    mine: Circuits, sim: Body, next_gate: Tensor, position: Tensor, velocity: Tensor
 ) -> Tensor:
     """(n, CIRCUIT_LOOK), each scaled to be roughly between -1 and 1, from the drone's own point of
     view, given where it is told it is and how fast it is told it moves. `sim` says the rest: a

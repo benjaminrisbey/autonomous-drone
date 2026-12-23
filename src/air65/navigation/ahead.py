@@ -45,11 +45,26 @@ class Ahead:
         self._trail: list[Tensor] = []
         self.next_gate = torch.zeros(own.n, dtype=torch.long, device=own.device)
 
-    position = property(lambda self: self.model.position)
-    velocity = property(lambda self: self.model.velocity)
-    attitude = property(lambda self: self.model.attitude)
-    rate = property(lambda self: self.model.rate)
-    voltage = property(lambda self: self.filter.voltage)  # as the drone last reported it
+    @property
+    def position(self) -> Tensor:
+        return self.model.position
+
+    @property
+    def velocity(self) -> Tensor:
+        return self.model.velocity
+
+    @property
+    def attitude(self) -> Tensor:
+        return self.model.attitude
+
+    @property
+    def rate(self) -> Tensor:
+        return self.model.rate
+
+    @property
+    def voltage(self) -> Tensor:
+        """As the drone last reported it."""
+        return self.filter.voltage
 
     @torch.no_grad()
     def compile(self) -> None:
