@@ -8,6 +8,7 @@ If it is interrupted, run the same command again with --resume.
 import argparse
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -45,14 +46,17 @@ class TrackEnv(Env):
         self._look, self._earn = torch.compile(look), torch.compile(self._earn)
         super().__init__(race, link, first_crash, FLIGHT_S)
 
+    @override
     def truth(self) -> Tensor:
         return self._look(self.race, self.race.mine)
 
+    @override
     def before(self) -> tuple[Tensor, ...]:
         race = self.race
         row = race.next_gate[:, None, None].expand(-1, 1, 3)
         return race.sim.position.clone(), race.mine.middles.gather(1, row)[:, 0]
 
+    @override
     def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome):
         return self._earn(*before, action, last, out.passed, out.crashed, self.crash)
 

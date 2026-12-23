@@ -9,6 +9,7 @@ Run it after teaching a detector something new, and put what it prints at the to
 import argparse
 import math
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -30,6 +31,7 @@ FAR_OUT = 3.0  # spreads: where the wild errors show
 
 
 class OrangePictures(Pictures):
+    @override
     def _scenes(self) -> Scene:
         return with_orange_gates(super()._scenes())
 

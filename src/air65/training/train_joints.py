@@ -6,6 +6,7 @@ It goes on after an interruption with --resume, and only tests with --test, as t
 """
 
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -36,6 +37,7 @@ class JointPictures(Pictures):
     def racing(self) -> int:
         return self.b // 2
 
+    @override
     def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot]:
         circuits = load(names())
         self.room = circuits.room()
@@ -44,6 +46,7 @@ class JointPictures(Pictures):
         self.standing = of_circuits(race.mine, self.random)
         return race, LearnedPilot(race, Policy.load(PILOT, CIRCUIT_LOOK), REAL, seed, CircuitLink)
 
+    @override
     def _gates(self, pick: Tensor) -> Pipework:
         known, other = self.standing.pick(pick), random_pipework(self.b, self.random)
         racing = torch.arange(self.b, device="cuda") < self.racing
@@ -60,10 +63,12 @@ class JointPictures(Pictures):
 
         return Pipework(*(either(name) for name in Pipework.__dataclass_fields__))
 
+    @override
     def _goal(self, gates: Pipework) -> Tensor:
         row = torch.arange(self.b, device="cuda")
         return gates.joints[row, torch.floor(self._rand() * gates.joints.shape[1]).long()]
 
+    @override
     def _find(self, scene: Scene, gates: Pipework, view: View, lens: Lens) -> Corners:
         return find_joints(scene, gates, view, lens)
 

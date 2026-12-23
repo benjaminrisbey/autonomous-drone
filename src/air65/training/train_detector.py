@@ -10,6 +10,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -154,6 +155,7 @@ class Score:
     together: float  # share of the found corners that point nearest to their own gate's middle
     by_distance: dict[str, float]  # found, for gates in each range of metres
 
+    @override
     def __str__(self) -> str:
         far = ", ".join(f"{k} m {100 * v:.1f} %" for k, v in self.by_distance.items())
         return (

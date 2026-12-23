@@ -10,6 +10,7 @@ logs. Both start their clocks at the first gate. The look is that of live.py.
 import argparse
 import math
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pyray as rl
@@ -189,6 +190,7 @@ class Flown(Scene):
 
     # Drawing.
 
+    @override
     def _stage_area(self) -> tuple[float, float, float, float]:
         if not self.panelled:
             return super()._stage_area()

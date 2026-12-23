@@ -17,6 +17,7 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -123,6 +124,7 @@ class Judge(Filter):
             self.start[known] = self.drift[known] = 0.0
         self.likely = torch.zeros(n)
 
+    @override
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
         move, new = super()._update(h, off, weight, cov)
         hw = h * weight[..., None, None]

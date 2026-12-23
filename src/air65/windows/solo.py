@@ -13,7 +13,7 @@ import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Self
+from typing import Self, override
 
 import numpy as np
 import pyray as rl
@@ -122,6 +122,7 @@ class Pilots(threading.Thread):
         self.stopped = True
         self.join()
 
+    @override
     def run(self) -> None:
         try:
             self._fly()
@@ -295,6 +296,7 @@ class Solo(Scene):
 
     # Drawing.
 
+    @override
     def _stage_area(self) -> tuple[float, float, float, float]:
         if self.panelled and self.eye.way != "behind":  # between the numbers and the laps
             return 300, 50, self.panels.width - 760, self.panels.height - 250

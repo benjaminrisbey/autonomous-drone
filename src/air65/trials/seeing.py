@@ -10,6 +10,7 @@ import argparse
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -45,6 +46,7 @@ class Flown:
     speed_mps: tuple[float, float]
     tilt_deg: tuple[float, float]
 
+    @override
     def __str__(self) -> str:
         def two(name: str, pair: tuple[float, float], unit: str) -> str:
             return f"{name} {pair[0]:.2f} {unit} (95 % under {pair[1]:.2f})"

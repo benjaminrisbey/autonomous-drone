@@ -4,6 +4,7 @@ import threading
 import time
 from collections import deque
 from types import SimpleNamespace
+from typing import override
 
 import numpy as np
 import pytest
@@ -67,11 +68,13 @@ class Window(solo.Solo):
         self.now_s = self.slow_s = 0.0
         self.begun, self.shown = [], []
 
+    @override
     def _begin(self, new) -> None:
         self.begun.append(new.flight)
         self.share = 0.0
         self._pass(new)
 
+    @override
     def _pass(self, new) -> None:
         self.shot = new
         self.shown.append((new.flight, new.moment))

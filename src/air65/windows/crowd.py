@@ -2,6 +2,7 @@
 training, or on circuits of pipes, flown by a finished pilot."""
 
 from dataclasses import dataclass, fields
+from typing import override
 
 import numpy as np
 import torch
@@ -146,6 +147,7 @@ class Crowd(Flock):
         """Lets this stage of the training take over, in full flight."""
         copy.load_into(self.policy)
 
+    @override
     def _put_up(self, track: int) -> None:
         new = self.tracks.pick(torch.tensor([track], device=self.race.sim.device))
         # In place, because the race's compiled steps hold on to these tensors.
@@ -183,6 +185,7 @@ class PipeCrowd(Flock):
             everyone = getattr(race.mine, field.name)
             everyone.copy_(getattr(self.circuits, field.name)[track].expand_as(everyone))
 
+    @override
     def _put_up(self, track: int) -> None:
         self._show(self.race, track)
 

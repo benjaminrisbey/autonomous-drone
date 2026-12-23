@@ -10,6 +10,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pytest
@@ -152,10 +153,12 @@ class Trouble(SimulatedAir65):
         super().__init__(race, draw=draw)
         self.what, self.began = what, math.inf
 
+    @override
     def start(self, asked_to_stop=never) -> None:
         super().start(asked_to_stop)
         self.began = self.now()
 
+    @override
     def pictures(self):
         got = super().pictures()
         if self.now() < self.began + 1.5:
@@ -166,6 +169,7 @@ class Trouble(SimulatedAir65):
             return [replace(p, seen=replace(p.seen, sure=0 * p.seen.sure)) for p in got]
         return got
 
+    @override
     def heard(self):
         said = super().heard()
         if self.now() < self.began + 1.5:

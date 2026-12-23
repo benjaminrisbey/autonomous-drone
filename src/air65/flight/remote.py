@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, override
 
 import numpy as np
 import torch
@@ -197,6 +197,7 @@ class Live(Sight):
         self.now, self.volts = now, volts
         self.waiting.extend(pictures)
 
+    @override
     def _begin(self) -> None:
         sim, f = self.race.sim, self.filter
         charge = torch.ones_like(sim.charge)
@@ -211,12 +212,14 @@ class Live(Sight):
             w, _, _, z = sim.attitude.unbind(-1)
             self.explorer.begin(self.fresh, sim.position, 2 * torch.atan2(z, w))
 
+    @override
     def forget(self, mask: Tensor) -> None:
         """Back to where it was put down."""
         self.link.forget(mask)
         self.fresh = self.fresh | mask
         self.placed = self.placed & ~mask
 
+    @override
     @torch.no_grad()
     def see(self) -> Tensor:
         if self.fresh.any():
@@ -312,6 +315,7 @@ class RemotePilot(SeeingPilot):
     def everyone(self) -> Tensor:
         return torch.ones(1, dtype=torch.bool, device=self.sight.age.device)
 
+    @override
     @torch.no_grad()
     def warm_up(self) -> None:
         """Flies a moment in its imagination, on black pictures, so that everything is compiled."""

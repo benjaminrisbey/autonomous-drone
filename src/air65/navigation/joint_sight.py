@@ -44,13 +44,16 @@ class JointEyes(Eyes):
     detector_path = DETECTOR
     race: CircuitRace
 
+    @override
     def _prepare(self) -> None:
         self.work = of_circuits(self.race.mine, self.random)
         self._stand_in = torch.compile(self._stand_in)
 
+    @override
     def _gates(self) -> Pipework:
         return self.work
 
+    @override
     def _guess(self, view: View) -> Found:
         n, j = self.work.joints.shape[:2]
         like = {"generator": self.random, "device": self.random.device}
@@ -58,6 +61,7 @@ class JointEyes(Eyes):
         normal = torch.randn(n, j, 2, **like)
         return self._stand_in(view, chance, normal)
 
+    @override
     def _stand_in(self, view: View, chance: Tensor, normal: Tensor) -> Found:
         j = self.work.joints.shape[1]
         c = find_joints(self.scene, self.work, view, self.lens)
@@ -77,6 +81,7 @@ class JointSight(Sight):
     look_size = CIRCUIT_LOOK
     race: CircuitRace
 
+    @override
     def _set_up(self) -> None:
         mine, sim = self.race.mine, self.race.sim
         self.filter = self.filter_type(
@@ -85,12 +90,14 @@ class JointSight(Sight):
         self.joints = mine.joints.clone()
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
 
+    @override
     def forget(self, mask: Tensor) -> None:
         super().forget(mask)
         joints = self.race.mine.joints
         off = torch.randn(joints.shape, generator=self.eyes.random, device=joints.device)
         self.joints = torch.where(mask[:, None, None], joints + JOINT_OFF_M * off, self.joints)
 
+    @override
     def map(self) -> Circuits:
         return self.race.mine
 
@@ -100,12 +107,15 @@ class JointSight(Sight):
             self._place(found, self.joints, taken)
         self.filter.correct_by_points(found, self.joints, taken)
 
+    @override
     def _through(self, before: Tensor, after: Tensor, gates: Circuits, gate: Tensor) -> Tensor:
         return self._cross(gates, gate, before, after)[0]
 
+    @override
     def gates_in(self, gates: Circuits) -> Tensor:
         return gates.gates
 
+    @override
     def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Circuits) -> Tensor:
         seen = self._look(gates, belief, next_gate, belief.position, belief.velocity)
         return policy_input(seen, self.actions[:, : self.history])

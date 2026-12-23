@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 
@@ -28,6 +29,7 @@ class Raced:
     best_lap_s: float
     fastest_mps: float
 
+    @override
     def __str__(self) -> str:
         return (
             f"{self.circuit}: {self.finished} of {self.drones} flew {self.laps} clean laps. "

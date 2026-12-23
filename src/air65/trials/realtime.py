@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor, nn
@@ -56,10 +57,12 @@ class TimedFilter(Filter):
         super().__init__(*args, **more)
         self.clock = Clock()
 
+    @override
     def predict(self, *args, **more) -> None:
         with self.clock.timing("filter, sticks"):
             super().predict(*args, **more)
 
+    @override
     def correct(self, *args, **more) -> None:
         with self.clock.timing("filter, picture"):
             super().correct(*args, **more)
@@ -76,6 +79,7 @@ class TimedDetector(nn.Module):
         super().__init__()
         self.detector, self.clock = detector, clock
 
+    @override
     def forward(self, light: Tensor):
         received = (light * 255).byte().permute(0, 2, 3, 1).cpu()
         with self.clock.timing("corners"):
@@ -91,6 +95,7 @@ class TimedPolicy(nn.Module):
         super().__init__()
         self.act, self.clock = act, clock
 
+    @override
     def forward(self, told: Tensor) -> Tensor:
         with self.clock.timing("policy"):
             action = self.act(told).cpu()

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pyray as rl
@@ -489,6 +490,7 @@ class Show(Scene):
 
     # Drawing.
 
+    @override
     def _stage_area(self) -> tuple[float, float, float, float]:
         return insight.stage_area(self.panels) if self.panelled else super()._stage_area()
 

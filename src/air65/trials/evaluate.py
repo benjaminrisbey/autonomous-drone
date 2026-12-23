@@ -8,6 +8,7 @@ its own delays and errors, unless --exact is given.
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 
@@ -49,6 +50,7 @@ class Result:
     lap_s: float  # the middle one of the finishers' last lap times
     fastest_mps: float  # the highest speed any drone reached
 
+    @override
     def __str__(self) -> str:
         late = self.drones - self.finished - self.crashed
         return (

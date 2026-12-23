@@ -9,6 +9,7 @@ They know only what their camera sees. Each is a little unlike the others, as in
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 
@@ -39,6 +40,7 @@ class Plan:
     laps: int
     hover_s: float = HOVER_S
 
+    @override
     def __str__(self) -> str:
         if self.policy:
             return f"flew {self.laps} laps with {self.policy.name}"
@@ -52,6 +54,7 @@ class Rehearsal:
     flown: int  # so many went through every gate of their laps
     landed: int  # and so many of those then landed gently
 
+    @override
     def __str__(self) -> str:
         landed = f"{self.landed} of {self.drones} simulated drones {self.plan} and landed"
         crashed = self.flown - self.landed

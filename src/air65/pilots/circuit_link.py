@@ -1,6 +1,7 @@
 """What a policy is told on a circuit of pipes, and how late and how wrong that is."""
 
 import math
+from typing import override
 
 import torch
 from torch import Tensor
@@ -77,11 +78,13 @@ class CircuitLink(Link):
     look_size = CIRCUIT_LOOK
     race: CircuitRace
 
+    @override
     def _start_errors(self) -> None:
         like = self.race.sim.position
         self.off, self.wander = torch.zeros_like(like), torch.zeros(len(like), 6).to(like)
         self.exact = self.conditions.gate_off_m == 0.0
 
+    @override
     def _draw_errors(self, mask: Tensor) -> None:
         new = PLACE_OFF_M * self._normal(3) * (not self.exact)
         self.off = torch.where(mask[:, None], new, self.off)
@@ -91,6 +94,7 @@ class CircuitLink(Link):
         like = self.race.sim.position
         return torch.randn(len(like), size, generator=self.random, device=like.device)
 
+    @override
     def see(self) -> Tensor:
         """What the policy is told now: an old picture, and the actions it has sent lately."""
         if not self.exact:
@@ -98,6 +102,7 @@ class CircuitLink(Link):
             self.wander = keep * self.wander + math.sqrt(1 - keep**2) * self._normal(6)
         return super().see()
 
+    @override
     def _look(self) -> Tensor:
         sim = self.race.sim
         place = sim.position + self.off + PLACE_WANDERS_M * self.wander[:, :3]
