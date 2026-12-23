@@ -6,7 +6,8 @@
 With --by-camera the policy only knows what the drone can see, and with --draw as well, a test draws
 every picture instead of guessing what the detector would find in it.
 
-With --random 500 it trains on 500 made-up circuits as well, and is tested on others.
+With --random 500 it trains on 500 made-up circuits as well, and is tested on others. With --hard
+those are closer to what people race.
 
 For a real drone, say whose flight controller settings it has and how late its video and sticks may
 be, in training and in tests alike. The longer the delays, the more it has to remember:
@@ -41,7 +42,7 @@ from .params import AIR65, TUNES, Drone
 from .policy import HISTORY, Policy
 from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
-from .random_circuits import random_built, random_circuits
+from .random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 from .settings import Settings, described
 
@@ -101,6 +102,7 @@ class Lesson:
 
     circuits: tuple[str, ...]
     made_up: int = 0  # random circuits to add
+    hard: bool = False  # and those as hard as real ones
     updates: int = 3000
     drones: int = 16384
     seed: int = 0
@@ -125,13 +127,17 @@ class Lesson:
         policy.looks_ahead |= self.look_ahead
         return policy
 
+    @property
+    def kind(self) -> Kind:
+        return HARD if self.hard else PLAIN
+
     def tracks(self) -> Circuits:
         """The named ones, and any made-up ones. The drones share them out evenly, so the
         named ones are in it often enough for a fifth of the drones."""
         named = built(self.circuits)
         if self.made_up:
             named = named * max(1, self.made_up // (4 * len(named)))
-        return together(named + random_built(self.made_up, self.seed))
+        return together(named + random_built(self.made_up, self.seed, self.kind))
 
     def race(self, seed: int) -> CircuitRace:
         sim = FastSim(
@@ -327,6 +333,7 @@ def _parser() -> argparse.ArgumentParser:
     usual = Lesson(tuple(names()))
     parser.add_argument("--circuits", nargs="+", choices=names(), default=usual.circuits)
     parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
+    parser.add_argument("--hard", action="store_true", help="make those as hard as real ones")
     parser.add_argument("--updates", type=int, default=usual.updates)
     parser.add_argument("--drones", type=int, default=usual.drones)
     parser.add_argument("--seed", type=int, default=usual.seed)
@@ -368,6 +375,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
     return Lesson(
         circuits=tuple(args.circuits),
         made_up=args.random,
+        hard=args.hard,
         updates=args.updates,
         drones=args.drones,
         seed=args.seed,
@@ -399,7 +407,7 @@ def main() -> None:
     for circuit in lesson.circuits:
         print(test(args.test or args.out, circuit, **like_that), flush=True)
     if lesson.made_up:
-        unseen = random_circuits(200, UNSEEN)
+        unseen = random_circuits(200, UNSEEN, lesson.kind)
         print(test(args.test or args.out, "unseen", circuits=unseen, **like_that))
 
 

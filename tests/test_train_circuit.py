@@ -12,6 +12,7 @@ from air65.joint_sight import JointSight
 from air65.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.policy import HISTORY, Policy
 from air65.ppo import load_progress, save_policy, save_progress
+from air65.random_circuits import HARD, PLAIN
 from air65.real import EXACT, REAL
 from air65.sim import Sim
 from air65.train_circuit import CircuitEnv, Lesson, _lesson, _parser, train, tuned
@@ -40,6 +41,12 @@ def test_without_options_nothing_is_different():
     assert tuned(lesson.tune) == AIR65
     assert tuned("air65").controller == FACTORY_TUNE
     assert lesson_for("--exact").conditions == EXACT
+
+
+def test_made_up_tracks_can_be_hard():
+    plain, hard = (lesson_for(f"--circuits track1 --random 8{more}") for more in ("", " --hard"))
+    assert (plain.kind, hard.kind) == (PLAIN, HARD)
+    assert hard.tracks().gates.sum() > plain.tracks().gates.sum()
 
 
 def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
