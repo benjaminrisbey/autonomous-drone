@@ -17,7 +17,7 @@ from torch import Tensor
 
 from air65.physics import quat
 from air65.physics.fast import FastSim
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_sticks
 from air65.tracks.course import FAR_BELOW_M, Room, Tracks
@@ -128,7 +128,7 @@ class Filter:
         room: Room | None,  # with the size of the gates, if there are any
         lens: Lens,
         readout_s: float,
-        drone: Drone = AIR65,
+        drone: Drone[Value] = AIR65,
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
         map_m: float = MAP_M,  # typical error of the places it is given
     ):

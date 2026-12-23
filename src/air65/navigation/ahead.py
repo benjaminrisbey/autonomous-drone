@@ -34,7 +34,7 @@ class Ahead:
         own = filter_.model
         self.filter, self.frames = filter_, frames
         self.model = m = Sim(filter_.drone, own.n, substeps=substeps, device=own.device)
-        parts = [(m, own, name) for name in STATE]
+        parts: list[tuple[object, object, str]] = [(m, own, name) for name in STATE]
         parts += [(m.controller, own.controller, name) for name in m.controller.STATE]
         # Whose, copied from whom, what, and the tensor it is kept in between flights.
         self._parts = [(mine, its, name, getattr(mine, name).clone()) for mine, its, name in parts]
@@ -79,16 +79,15 @@ class Ahead:
             home.copy_(getattr(its, name))
         self.model.set_mass(self.filter.model.quad.mass_kg)
         if self._sent.is_cuda:
-            if self._graph is None:
-                self._record()
-            self._graph.replay()
+            graph = self._graph if self._graph is not None else self._record()
+            graph.replay()
         else:
             self._trail = self._fly()
         self.next_gate = next_gate
         for start, end in zip(self._trail, self._trail[1:], strict=False):
             self.next_gate = after(start, end, self.next_gate)
 
-    def _record(self) -> None:
+    def _record(self) -> torch.cuda.CUDAGraph:
         """Has the GPU do the whole flight without waiting for Python, as FastSim does a frame."""
         homes = [home for *_, home in self._parts]
         before = [home.clone() for home in homes]
@@ -100,10 +99,11 @@ class Ahead:
         self._frame = torch.compile(self._frame)
         self._fly()  # compiling must be over before the recording starts
         put_back()
-        self._graph = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(self._graph):
+        self._graph = graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
             self._trail = self._fly()
         put_back()
+        return graph
 
     def _fly(self) -> list[Tensor]:
         """Flies on from the state it has been given. Returns places that it came through."""

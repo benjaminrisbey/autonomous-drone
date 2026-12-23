@@ -7,7 +7,7 @@ import torch
 from torch import Tensor
 
 from air65.physics import quat
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.pilots.policy import Policy, look, policy_input
 from air65.pilots.real import REAL, Conditions, Link
 from air65.tracks.circuit_race import CircuitRace
@@ -70,7 +70,7 @@ class Sight:
         find_gates: bool = False,  # no map: it has to make one on a slow first lap
         loop: bool = False,  # and before that, fly round the room rather than turn on the spot
         look_first: bool = False,  # work out from the first picture where it stands
-        drone: Drone = AIR65,  # what the filter takes each one to be, but for its settings
+        drone: Drone[Value] = AIR65,  # what the filter takes each one to be, but for its settings
         looks_ahead: bool = False,  # tell the policy where it will be when its action takes effect
     ):
         self.race, sim, self.drone = race, race.sim, drone
@@ -100,7 +100,7 @@ class Sight:
         self.began: tuple[Tensor, ...] | None = None
         self.found: tuple[Found, Tensor] | None = None
 
-    def typical(self) -> Drone:
+    def typical(self) -> Drone[Value]:
         """What the filter flies between two pictures."""
         return replace(self.drone, controller=self.race.sim.controller.cfg)
 

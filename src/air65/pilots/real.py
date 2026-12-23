@@ -13,10 +13,10 @@ from dataclasses import dataclass, replace
 import torch
 from torch import Tensor
 
-from air65.physics.params import BatteryParams, Drone, QuadParams
+from air65.physics.params import BatteryParams, Drone, QuadParams, Value
 from air65.tracks.course import Tracks
 from air65.tracks.race import Race
-from air65.vision.camera import Lens
+from air65.vision.camera import TILT_DEG
 
 from .policy import LOOK, Policy, look, policy_input, to_sticks
 
@@ -30,7 +30,7 @@ class Conditions:
     stick_frames: tuple[int, int] = (1, 2)  # from the decision until the drone obeys
     gate_off_m: float = 0.03  # typical error in each measured gate position, each way
     gate_turned_deg: float = 3.0
-    camera_deg: float = Lens.tilt_deg  # how far up the camera looks
+    camera_deg: float = TILT_DEG  # how far up the camera looks
     camera_off_deg: float = 0.5  # and how far from that it may really look, either way
     # How far out a drone's own delay may have been measured, from the sticks to the video, in
     # frames either way. None: nobody measured it, and the filter takes it to be the middling one.
@@ -59,11 +59,13 @@ SPREAD = {
 BATTERY_SPREAD = {"capacity_mah": 0.15, "resistance_ohm": 0.4, "motor_full_current_a": 0.15}
 
 
-def assorted(drone: Drone, n: int, seed: int) -> Drone:
+def assorted(drone: Drone[Value], n: int, seed: int) -> Drone[Value]:
     """n drones that each differ from `drone` in every number of SPREAD, evenly over its range."""
     random = torch.Generator().manual_seed(seed)
 
-    def vary[P: (QuadParams, BatteryParams)](params: P, spread: dict[str, float]) -> P:
+    def vary[P: (QuadParams[Value], BatteryParams[Value])](
+        params: P, spread: dict[str, float]
+    ) -> P:
         return replace(
             params,
             **{
@@ -76,7 +78,7 @@ def assorted(drone: Drone, n: int, seed: int) -> Drone:
     return replace(drone, quad=vary(drone.quad, SPREAD), battery=battery)
 
 
-def fleet(drone: Drone, n: int, conditions: Conditions, seed: int) -> Drone:
+def fleet(drone: Drone[Value], n: int, conditions: Conditions, seed: int) -> Drone[Value]:
     """The n drones that fly in these conditions: all like `drone` if those are exact, and
     assorted if not."""
     return drone if conditions == EXACT else assorted(drone, n, seed)
@@ -110,10 +112,9 @@ class Link:
         self.race, self.history, self.conditions = race, history, conditions
         n, sim = race.sim.n, race.sim
         self.random = torch.Generator(device=sim.device).manual_seed(seed)
-        like = {"device": sim.device, "dtype": sim.dtype}
         kept = max(history, conditions.stick_frames[1] + 1)
-        self.actions = torch.zeros(n, kept, 4, **like)  # newest first
-        self.looks = torch.zeros(n, conditions.video_frames[1] + 2, self.look_size, **like)
+        self.actions = sim.position.new_zeros(n, kept, 4)  # newest first
+        self.looks = sim.position.new_zeros(n, conditions.video_frames[1] + 2, self.look_size)
         self.video_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
         self.stick_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
         self.fresh = torch.ones(n, dtype=torch.bool, device=sim.device)

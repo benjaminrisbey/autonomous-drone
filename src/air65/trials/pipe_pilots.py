@@ -15,7 +15,7 @@ from pathlib import Path
 
 from air65.navigation.joint_sight import JointSight
 from air65.paths import SAVED
-from air65.physics.params import AIR65, ControllerParams, Drone
+from air65.physics.params import AIR65, ControllerParams, Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, Conditions
@@ -29,7 +29,7 @@ ANY_PIPE_PILOT = SAVED / "any-pipes.pt"  # and this one on made-up tracks as wel
 class PipePilot:
     policy: Policy
     name: str  # to finish "flown by" with
-    drone: Drone = AIR65
+    drone: Drone[Value] = AIR65
     conditions: Conditions = REAL
     by_camera: bool = False  # it knows only what can be worked out from the joints it sees
 

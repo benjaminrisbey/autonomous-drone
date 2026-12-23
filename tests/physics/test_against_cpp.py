@@ -72,12 +72,14 @@ def flight(kind: str, hover: float, seconds: float = 3.0) -> np.ndarray:
     return sticks
 
 
-def hover_command(drone: Drone) -> float:
+def hover_command(drone: Drone[float]) -> float:
     q = drone.quad
     return math.sqrt(q.mass_kg * 9.80665 / 4 / q.max_thrust_n)
 
 
-def fly_reference(exe: Path, drone: Drone, gain: float, sticks: np.ndarray, substeps: int):
+def fly_reference(
+    exe: Path, drone: Drone[float], gain: float, sticks: np.ndarray, substeps: int
+) -> np.ndarray:
     head = " ".join(f"{v:.9g}" for v in (*astuple(drone.quad)[:15], gain))
     lines = "\n".join(" ".join(f"{v:.9g}" for v in row) for row in sticks)
     done = subprocess.run(
@@ -91,7 +93,7 @@ def fly_reference(exe: Path, drone: Drone, gain: float, sticks: np.ndarray, subs
     return np.array([[float(v) for v in line.split()] for line in done.stdout.splitlines()])
 
 
-def fly_torch(drone: Drone, flights: list[np.ndarray], substeps: int) -> list[np.ndarray]:
+def fly_torch(drone: Drone[float], flights: list[np.ndarray], substeps: int) -> list[np.ndarray]:
     """Flies all of `flights` at once, one drone each."""
     n = len(flights)
     sim = Sim(drone, n, substeps=substeps, dtype=torch.float64)

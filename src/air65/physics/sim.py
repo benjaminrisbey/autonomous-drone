@@ -16,7 +16,7 @@ from torch import Tensor
 
 from . import quat
 from .controller import FORWARD, RIGHT, RateController, spin
-from .params import AIR_DENSITY, GRAVITY, Drone, to_tensors
+from .params import AIR_DENSITY, GRAVITY, BatteryParams, Drone, Value, to_tensors
 
 STICK_HZ = 100.0  # new sticks a second, over the radio
 VORTEX_RING_SINK_MPS = 3.0
@@ -55,7 +55,7 @@ class Sim:
 
     def __init__(
         self,
-        drone: Drone,
+        drone: Drone[Value],
         n: int = 1,
         stick_hz: float = STICK_HZ,
         substeps: int = 10,
@@ -161,7 +161,7 @@ class Sim:
         """Makes step() about nine times quicker for a few drones on the processor, by having a C++
         compiler join one physics step's sums. That takes up to ten seconds. Without a compiler it
         stays as it was, and this returns False."""
-        homes = [(self, name) for name in STATE]
+        homes: list[tuple[object, str]] = [(self, name) for name in STATE]
         homes += [(self.controller, name) for name in self.controller.STATE]
         before = [getattr(owner, name).clone() for owner, name in homes]
         compiled = torch.compile(self._substep)
@@ -234,10 +234,9 @@ class Sim:
         self.attitude = torch.where(held, self.attitude, attitude)
         self.rotor = rotor
         if self.battery is not None:
-            self._drain()
+            self._drain(self.battery)
 
-    def _drain(self) -> None:
-        b = self.battery
+    def _drain(self, b: BatteryParams[Tensor]) -> None:
         # A propeller's power goes as its speed cubed.
         power = b.reference_v * b.motor_full_current_a * (self.rotor.clamp(min=0.0) ** 3).sum(-1)
         self.current = power / self.voltage.clamp(min=2.5) + b.idle_current_a

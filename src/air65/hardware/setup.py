@@ -33,7 +33,7 @@ class Setup:
     numbers: Mapping[str, float] = field(default_factory=dict)  # and what it found of the drone
 
     @property
-    def drone(self) -> Drone:
+    def drone(self) -> Drone[float]:
         return built(self.numbers, Settings.load(self.settings) if self.settings else None)
 
     @property

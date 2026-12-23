@@ -24,7 +24,7 @@ from torch import Tensor
 from air65.hardware.setup import Setup
 from air65.navigation.estimator import DELAY, STRENGTH, Filter
 from air65.navigation.joint_sight import JOINT_OFF_M
-from air65.physics.params import Drone
+from air65.physics.params import Drone, Value
 from air65.physics.sim import cell_voltage
 from air65.tracks.circuit import load
 from air65.tracks.course import Room
@@ -88,7 +88,7 @@ class Guess:
     """A drone, its lens, and how long it takes from sending it sticks to seeing in the video what
     they did. Every number may be a tensor with one value for each copy."""
 
-    drone: Drone
+    drone: Drone[Value]
     lens: Lens
     loop_s: float | Tensor
 

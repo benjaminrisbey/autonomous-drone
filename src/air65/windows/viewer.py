@@ -15,7 +15,7 @@ from air65.navigation.mapping import LOOP_PATIENCE_S
 from air65.navigation.sight import SeeingPilot
 from air65.paths import SAVED
 from air65.physics.fast import FastSim
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.pilot import ScriptedPilot
 from air65.pilots.policy import Policy
@@ -166,7 +166,7 @@ class Flight:
         self.lap_times: list[list[float]] = [[] for _ in range(n)]
         self.restart(torch.ones(n, dtype=torch.bool, device=self.sim.device))
 
-    def drone(self) -> Drone:
+    def drone(self) -> Drone[Value]:
         return assorted(AIR65, self.drones, seed=1) if self.real else AIR65
 
     def see(self) -> None:

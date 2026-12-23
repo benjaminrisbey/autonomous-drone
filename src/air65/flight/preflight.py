@@ -20,7 +20,7 @@ from air65.hardware import crsf
 from air65.hardware.betaflight import CENTRED, COMPUTERS_PROFILE, HIGH_US, LOW_US, RATES, channels
 from air65.hardware.rates import COMPUTER, RATE_PROFILE_SELECT, Rates
 from air65.hardware.settings import MASTER, READ_WITH, TUNING, UNKNOWN, Settings
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import STICK_HZ
 from air65.pilots.real import REAL, Conditions
 from air65.tracks.circuit import Circuits, load, names
@@ -139,7 +139,7 @@ def like_it(late_s: float, sticks_late_s: float | None, camera_deg: float) -> Co
 
 
 def rehearsed(
-    drone: Drone,
+    drone: Drone[Value],
     plan: Plan,
     course: Circuits | Tracks,
     conditions: Conditions,

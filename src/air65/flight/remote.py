@@ -41,7 +41,7 @@ from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import SeeingPilot, Sight, lander_for
 from air65.paths import DETECTOR
 from air65.physics import quat
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_tune, tuned
@@ -244,7 +244,10 @@ class LiveJointSight(Live, JointSight):
 
 
 def put_down(
-    course: Tracks | Circuits, device: str, place: Place | None = None, drone: Drone = AIR65
+    course: Tracks | Circuits,
+    device: str,
+    place: Place | None = None,
+    drone: Drone[Value] = AIR65,
 ) -> Race | CircuitRace:
     """The course with one drone standing on its floor, as stand() puts it."""
     return stand(course, Sim(drone, 1, device=device), place)
@@ -535,7 +538,7 @@ def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:
     wrong = preflight.complaints(settings)
     sticks_late_s = None if setup.loop_s is None else setup.sticks_late_s
     delays = setup.source.oldest_s, sticks_late_s
-    how = preflight.like_it(*delays, setup.lens.tilt_deg), setup.place
+    how = preflight.like_it(*delays, float(setup.lens.tilt_deg)), setup.place
     if not wrong and (failed := preflight.rehearsed(setup.drone, plan, course, *how)):
         wrong = [failed]
     if wrong:

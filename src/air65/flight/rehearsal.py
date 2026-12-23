@@ -16,7 +16,7 @@ from air65.navigation.joint_sight import JointSight
 from air65.navigation.landing import gentle
 from air65.navigation.sight import SeeingPilot, Sight
 from air65.physics.fast import quickest
-from air65.physics.params import Drone
+from air65.physics.params import Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import LOOK, Policy
@@ -62,7 +62,7 @@ class Rehearsal:
 def rehearse(
     plan: Plan,
     course: Circuits | Tracks,
-    drone: Drone,
+    drone: Drone[Value],
     n: int = 60,
     conditions: Conditions = REAL,
     place: Place | None = None,

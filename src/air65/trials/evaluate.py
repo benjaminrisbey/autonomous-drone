@@ -12,7 +12,7 @@ from pathlib import Path
 import torch
 
 from air65.physics.fast import FastSim
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.pilots.policy import Policy
 from air65.pilots.real import EXACT, REAL, Conditions, LearnedPilot, fleet
 from air65.tracks.course import Room, random_tracks
@@ -24,7 +24,11 @@ LONGEST_S = 200.0  # when a test ends, whatever is still flying
 
 
 def unseen_race(
-    n: int, seed: int, drone: Drone, room: Room | None = None, patience_s: float = PATIENCE_S
+    n: int,
+    seed: int,
+    drone: Drone[Value],
+    room: Room | None = None,
+    patience_s: float = PATIENCE_S,
 ) -> Race:
     """n drones standing on the floor, each on a random track of its own."""
     # One more track, because the first is always the oval.
@@ -59,7 +63,7 @@ def evaluate(
     path: Path,
     laps: int = 10,
     tracks: int = 1000,
-    drone: Drone | None = None,
+    drone: Drone[Value] | None = None,
     room: Room | None = None,
     conditions: Conditions = REAL,
     seed: int = UNSEEN,

@@ -5,12 +5,12 @@ torch.compile joins one physics step's sums together, and a CUDA graph records a
 so that Python asks once a frame. The first step takes several seconds to set that up.
 """
 
-from typing import Any
+from typing import Any, override
 
 import torch
 from torch import Tensor
 
-from .params import Drone
+from .params import Drone, Value
 from .sim import STATE, Sim
 
 
@@ -23,7 +23,9 @@ class FastSim(Sim):
     place, along with what Sim.__init__ works out from it, such as _inertia.
     """
 
-    def __init__(self, drone: Drone, n: int, device: str | torch.device = "cuda", **kwargs: Any):
+    def __init__(
+        self, drone: Drone[Value], n: int, device: str | torch.device = "cuda", **kwargs: Any
+    ):
         super().__init__(drone, n, device=device, **kwargs)
         if self.device.type != "cuda":
             raise ValueError("FastSim needs an NVIDIA GPU; use Sim on anything else")
@@ -35,13 +37,13 @@ class FastSim(Sim):
         self._sticks = torch.zeros(n, 4, device=self.device, dtype=self.dtype)
         self._graph: torch.cuda.CUDAGraph | None = None
 
+    @override
     @torch.no_grad()
     def step(self, sticks: Tensor) -> None:
-        if self._graph is None:
-            self._record()
+        graph = self._graph if self._graph is not None else self._record()
         self._go_home()
         self._sticks.copy_(sticks)
-        self._graph.replay()
+        graph.replay()
 
     def _go_home(self) -> None:
         """Puts the state back in the tensors the recording uses, if a reset replaced any."""
@@ -51,7 +53,7 @@ class FastSim(Sim):
                 home.copy_(value)
                 setattr(owner, name, home)
 
-    def _record(self) -> None:
+    def _record(self) -> torch.cuda.CUDAGraph:
         self._go_home()
         before = [home.clone() for _, _, home in self._homes]
         substep = torch.compile(self._substep)
@@ -70,9 +72,10 @@ class FastSim(Sim):
         for (_, _, home), value in zip(self._homes, before, strict=True):
             home.copy_(value)
         self._graph = graph
+        return graph
 
 
-def quickest(drone: Drone, n: int, device: str | torch.device = "cuda") -> Sim:
+def quickest(drone: Drone[Value], n: int, device: str | torch.device = "cuda") -> Sim:
     """FastSim on a GPU, and on the processor a Sim that has been compiled."""
     if torch.device(device).type == "cuda":
         return FastSim(drone, n, device=device)
