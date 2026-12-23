@@ -80,6 +80,7 @@ More about that [below](#watching-it-learn).
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `src/air65/live.py` | The Raylib window with many drones |
 | `src/air65/crowd.py`, `swarm.py`, `panels.py` | Flying them for it, drawing them, and its panels |
+| `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 they draw, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
 | `policies/learning.pt` | Those copies, for one training |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |

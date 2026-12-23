@@ -186,6 +186,7 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { Line2 } from "three/addons/lines/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
 import { LineMaterial } from "three/addons/lines/LineMaterial.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const RECORDING = /*RECORDING*/ null;
 const $ = (id) => document.getElementById(id);
@@ -244,6 +245,7 @@ let clock = 0, pace = 1, shown = null;
 let followed = 0;  // the drone the numbers are about
 let laps = [], best = [];  // of every drone, as last sent
 let before = [];  // what each drone did before it crashed
+let resting = [];  // which drones' propellers stand still
 
 function layOut(sent) {
   setup = sent;
@@ -329,27 +331,13 @@ function addGate(gate, number) {
   return group;
 }
 
-// Forward is +x, up +y, right +z. 65 mm between motors that are opposite each other.
+// The Air65, made in Blender by model/air65.py. Forward is +x, up +y, right +z.
+const MODEL = /*MODEL*/ null;
+const shape = (await new GLTFLoader().loadAsync(MODEL ?? "/air65.glb")).scene;
+shape.traverse((o) => { if (o.isMesh) o.castShadow = !o.material.transparent; });
 function makeDrone() {
-  const drone = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color: 0xe8eef2, roughness: .5 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x20272e });
-  const disc = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .22, side: THREE.DoubleSide });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.018, 0.022), paint);
-  body.position.y = 0.008;
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.010, 0.012), dark);
-  lens.position.set(0.019, 0.012, 0);
-  drone.add(body, lens);
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    const duct = new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0018, 8, 28), paint);
-    duct.rotation.x = Math.PI / 2;
-    duct.position.set(x * 0.023, 0, z * 0.023);
-    const prop = new THREE.Mesh(new THREE.CircleGeometry(0.0155, 20), disc);
-    prop.rotation.x = -Math.PI / 2;
-    prop.position.set(x * 0.023, 0.003, z * 0.023);
-    drone.add(duct, prop);
-  }
-  drone.traverse((o) => { if (o.isMesh && o.material !== disc) o.castShadow = true; });
+  const drone = shape.clone();
+  drone.userData.props = drone.children.filter((o) => o.name.startsWith("Propeller"));
   scene.add(drone);
   return drone;
 }
@@ -404,9 +392,9 @@ function growTrail(at) {
   trail.geometry.setColors(colours);
 }
 
-// The drone's camera: at its nose, tilted up 32 degrees.
+// The drone's camera: just in front of the model's lens, tilted up 32 degrees.
 const eye = new THREE.PerspectiveCamera(95, 4 / 3, 0.01, 60);
-eye.position.set(0.026, 0.012, 0);
+eye.position.set(0.019, 0.0215, 0);
 eye.rotation.set(32 * Math.PI / 180, -Math.PI / 2, 0, "YXZ");
 
 let drones = [], width = 0, height = 0;
@@ -500,6 +488,7 @@ function show(picture) {
   const states = picture.state.map((row) => Object.fromEntries(setup.state.map((name, i) => [name, row[i]])));
   states.forEach((s, d) => {
     s.doing = setup.phases[s.phase];
+    resting[d] = s.doing === "crashed" || s.doing === "landed";
     if (s.doing !== "crashed" && s.doing !== "landed") before[d] = s.doing;
     const cells = $("field").rows[d].cells;
     write(cells[1], DOING[s.doing]);
@@ -615,6 +604,10 @@ function draw() {
   if (RECORDING) drawAt(clock = RECORDING.pictures[0].t + ((drawn - began) / 1000) % (RECORDING.pictures.length * RECORDING.setup.dt));
   else run(seconds);
   moveMap(seconds);
+  // Far slower than the real ones, which would only look like a flicker. Front left and rear
+  // right turn counterclockwise.
+  drones.forEach((d, i) => { if (!resting[i]) for (const p of d.userData.props)
+    p.rotation.y += p.position.x * p.position.z < 0 ? 0.9 : -0.9; });
   const at = drones[followed].position;
   ring.position.copy(at);
   plumb.position.copy(at);
