@@ -28,26 +28,27 @@ uv sync
 uv run pytest -n 12
 ```
 
-Watch it fly at <http://localhost:8765>, steered by the trained policy or by a script:
-
-```bash
-uv run python -m air65.viewer
-```
-
-The page can change the pilot and the track, and shows every lap of every drone. Click a drone in the
-list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
-
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
-Watch 1,000 drones at once, at every stage of the training, in a Raylib window:
+Watch 4,000 drones at once, at every stage of the training, in a Raylib window:
 
 ```bash
-uv run --group live python -m air65.live              # from the first try to the finished policy
-uv run --group live python -m air65.live --trained    # start with the finished one
+uv run --group live python -m air65.live                  # on RaceGOW Track 1, built from pipes
+uv run --group live python -m air65.live --track gates    # learning, from the first try on
 ```
 
-More about that [below](#watching-it-learn).
+The keys 1 to 4 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks and gates, and 3 or
+4 again gives another one. The made-up ones are flown by
+`policies/any-pipes.pt`, which practised on 1,000 other made-up tracks. More about that [below](#watching-it-learn).
+
+Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
+
+```bash
+uv run --group live python -m air65.solo              # P changes the pilot, T the track
+```
+
+Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
 
 ## What's here
 
@@ -85,10 +86,11 @@ More about that [below](#watching-it-learn).
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
-| `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
+| `src/air65/viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `src/air65/live.py` | The Raylib window with many drones |
-| `src/air65/crowd.py`, `swarm.py`, `panels.py` | Flying them for it, drawing them, and its panels |
-| `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 they draw, and the Blender script that makes it |
+| `src/air65/solo.py` | The Raylib window with a few that fly by camera |
+| `src/air65/crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
+| `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 in full and as they draw it, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
 | `policies/learning.pt` | Those copies, for one training |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
@@ -206,9 +208,10 @@ them with what the camera can work out.
 ## Watching it learn
 
 `live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
-falling over to racing. All drones share a track and start again after a crash. Their routes are blue
-where they are slow and yellow where they are fast, and red if they end in a crash. Every button in
-the window shows its key. Click a stage in the chart to go there.
+falling over to racing. All drones share a track and start again after a crash. Each is a streak of
+light: brighter where it is fast, paler where many fly together, and orange if it ends in a crash.
+The captions say how long they have practised, how many crash each second and how the score grew.
+Click the curve to go to a stage. H shows all the numbers, and buttons with their keys.
 
 These are real flights, with the delays, errors and differences above, but not by camera. In training
 the policy also tries things at random, which is left out here.
@@ -220,7 +223,7 @@ minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tra
 ```bash
 uv run python -m air65.train --minutes 8 --out runs/mine.pt --keep-history runs/history.pt
 uv run python -m air65.history runs/history.pt        # measures each copy, for the chart
-uv run --group live python -m air65.live --history runs/history.pt
+uv run --group live python -m air65.live --track gates --history runs/history.pt
 ```
 
 ## The camera and the gate detector
@@ -327,11 +330,10 @@ It is, on an RTX 4090. For one drone, a picture takes 4.3 ms from the receiver t
 in 100 take under 12.1 ms. There are 16.7 ms between pictures. Between pictures, new sticks take
 1.4 ms of the 10 ms there are. Capturing real video and sending to a real radio come on top.
 
-In the viewer, the lead drone flies on the corners the detector finds in the video that is shown.
-The others use the stand-in. The page runs 0.15 s behind and draws what lies between the pictures it
-is sent. The viewer rests while no page is open.
+In the window of `solo.py`, the first drone flies on the corners the detector finds in the video that is shown.
+The others use the stand-in. The simulator flies up to 0.2 s ahead of what is shown.
 
-The drone's own map, in green, is laid over the real gates as one piece. It has its own zero and
+The drone's own map, in pale blue, is laid over the real gates as one piece. It has its own zero and
 north, which drift a little. That does no harm, as the drone flies by where things are from itself.
 
 ## A track nobody told it about
@@ -391,7 +393,7 @@ and drones, and both may take 60 s from gate to gate:
 
 The drawn set is too small to tell them apart by itself, and there turning on the spot had 30 s. The
 loop takes about 20 s longer, and only works if the room's size and the starting place are known.
-The viewer flies the loop.
+`solo.py` flies the loop.
 
 ```bash
 uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-in detector

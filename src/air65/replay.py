@@ -21,7 +21,7 @@ from .circuit_race import LAPS_TIMED, CircuitLink
 from .joint_sight import JointSight
 from .random_circuits import random_circuits
 from .train_circuit import Racers
-from .viewer import with_model
+from .viewer import MODEL
 
 PAGE = Path(__file__).with_name("replay.html")
 SAVE_EVERY = 2  # radio frames for each picture: 50 a second
@@ -80,7 +80,9 @@ def replay(
         "drones": drones,
         "teams": [fly(policy, circuits, drones, seconds, sight) for policy in policies],
     }
-    return with_model(PAGE).replace("/*RACE*/ null", json.dumps(race, separators=(",", ":")))
+    model = "data:model/gltf-binary;base64," + base64.b64encode(MODEL.read_bytes()).decode()
+    page = PAGE.read_text().replace("/*MODEL*/ null", json.dumps(model))
+    return page.replace("/*RACE*/ null", json.dumps(race, separators=(",", ":")))
 
 
 def main() -> None:

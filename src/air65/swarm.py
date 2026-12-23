@@ -6,6 +6,7 @@ whose pixels are numbers, and the shaders look up there where each drone is and 
 The simulator's axes are north, east, down. Raylib's are x, y up, z: north, up, east.
 """
 
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -16,49 +17,70 @@ from .crowd import FASTEST_MPS, Moment
 FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
 # An Air65 in few triangles, made in Blender by model/air65.py: corner, normal, paint
 MODEL = Path(__file__).with_name("air65.npy")
-MARKS = 1024  # places of crashes that are remembered
+MARKS = 4096  # places of crashes that are remembered
 
 COMMON = """#version 330
 vec3 up_is_y(vec3 ned) { return vec3(ned.x, -ned.z, ned.y); }
 const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);  // outside the picture, so nothing is drawn
 """
 
-# A route's colour by its speed: from the share of FULL_COLOUR_MPS to red, green and blue.
-ROUTE_COLOURS = ((0.0, (0.25, 0.47, 1.0)), (0.6, (0.10, 0.90, 0.80)), (1.0, (1.0, 0.80, 0.30)))
-FULL_COLOUR_MPS = 6.0
-CRASHED = (1.0, 0.24, 0.18)
+# A thin strip between two places, soft at the edges, that always faces the viewer.
+STRIP = """
+uniform mat4 mvp;
+uniform vec2 screen;
+out float across;  // -1 at one edge, 1 at the other
+const vec2 CORNERS[6] = vec2[6](
+    vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
 
-SPEED_COLOUR = """
-vec3 speed_colour(float mps) {
-    vec3 slow = SLOW, middle = MIDDLE, fast = FAST;
-    float x = clamp(mps / FULL, 0.0, 1.0);
-    return x < TURN ? mix(slow, middle, x / TURN) : mix(middle, fast, (x - TURN) / (1.0 - TURN));
+// `metres` is how wide the bright middle is, but never under `least` pixels (in a window 900 high),
+// and never so wide close by that it hides the rest.
+// `longer` is how far the ends stick out, as a share of the width.
+void strip(vec3 a, vec3 b, float metres, float least, float longer) {
+    const float NEAR = 0.06;
+    gl_Position = NOWHERE;
+    across = 0.0;
+    vec4 pa = mvp * vec4(up_is_y(a), 1.0), pb = mvp * vec4(up_is_y(b), 1.0);
+    if (max(pa.w, pb.w) < NEAR) return;
+    if (pa.w < NEAR) pa = mix(pa, pb, (NEAR - pa.w) / (pb.w - pa.w));
+    if (pb.w < NEAR) pb = mix(pb, pa, (NEAR - pb.w) / (pa.w - pb.w));
+    vec2 way = (pb.xy / pb.w - pa.xy / pa.w) * screen;
+    if (dot(way, way) < 1e-6) return;
+    way = normalize(way);
+    vec2 corner = CORNERS[gl_VertexID];
+    vec4 p = corner.x < 0.5 ? pa : pb;
+    float wide = 2.0 * clamp(metres * screen.y / p.w, least * screen.y / 900.0, screen.y / 150.0);
+    across = corner.y;
+    vec2 off = vec2(-way.y, way.x) * corner.y + way * (2.0 * corner.x - 1.0) * longer;
+    p.xy += off * wide * 2.0 / screen * p.w;
+    gl_Position = p;
 }
 """
-for _name, _value in (
-    ("SLOW", f"vec3{ROUTE_COLOURS[0][1]}"),
-    ("MIDDLE", f"vec3{ROUTE_COLOURS[1][1]}"),
-    ("FAST", f"vec3{ROUTE_COLOURS[2][1]}"),
-    ("FULL", f"{FULL_COLOUR_MPS}"),
-    ("TURN", f"{ROUTE_COLOURS[1][0]}"),
-):
-    SPEED_COLOUR = SPEED_COLOUR.replace(_name, _value)
 
-# One instance is one piece of a route: a thin strip that always faces the viewer.
+STRIP_FS = """#version 330
+in float across;
+in vec4 tint;
+out vec4 colour;
+void main() { colour = vec4(tint.rgb, tint.a * exp(-4.5 * across * across) * (1.0 - across * across)); }
+"""
+
+# Colours of light: how much red, green and blue. More of it on one place turns pale.
+MAGENTA = (1.0, 0.17, 0.72)
+PIPE_WHITE = (0.75, 0.88, 1.0)
+CRASHED = (1.0, 0.42, 0.12)
+FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully
+
+# One instance is one piece of a route.
 ROUTE_VS = (
     (
         COMMON
-        + SPEED_COLOUR
+        + STRIP
         + """
 uniform sampler2D routes;  // a row for each drone, a column for each moment
 uniform sampler2D poses;
-uniform mat4 mvp;
-uniform vec2 screen;
-uniform int newest, columns, shown, followed;
+uniform int newest, columns, shown, followed, every;
 uniform float strength;
+uniform vec3 usual, bad;
 out vec4 tint;
-const vec2 CORNERS[6] = vec2[6](
-    vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
 
 vec4 point(int drone, int age) {  // the first is where the drone is drawn
     if (age == 0) return texelFetch(poses, ivec2(0, drone), 0);
@@ -69,29 +91,26 @@ void main() {
     int drone = gl_InstanceID / shown, age = gl_InstanceID % shown;
     vec4 a = point(drone, age), b = point(drone, age + 1);
     gl_Position = NOWHERE;
+    across = 0.0;
     tint = vec4(0.0);
-    if (a.w < 0.0 || floor(a.w) != floor(b.w)) return;
-    vec4 pa = mvp * vec4(up_is_y(a.xyz), 1.0), pb = mvp * vec4(up_is_y(b.xyz), 1.0);
-    if (pa.w < 0.05 || pb.w < 0.05) return;
-    vec2 way = (pa.xy / pa.w - pb.xy / pb.w) * screen;
-    if (dot(way, way) < 1e-6) return;
-    vec2 side = normalize(vec2(-way.y, way.x));
-    vec2 corner = CORNERS[gl_VertexID];
-    vec4 p = corner.x < 0.5 ? pa : pb;
     bool lead = drone == followed;
-    p.xy += side * corner.y * (lead ? 2.5 : 1.0) / screen * p.w;
-    gl_Position = p;
+    if (drone % every != 0 && !lead) return;
+    if (a.w < 0.0 || floor(a.w) != floor(b.w)) return;
+    strip(a.xyz, b.xyz, 0.007, 0.9, 0.0);
 
-    float fade = 1.0 - (float(age) + corner.x) / float(shown);
+    float fade = 1.0 - (float(age) + CORNERS[gl_VertexID].x) / float(shown);
+    float fast = 0.35 + 0.65 * min(fract(a.w) * FASTEST / FULL, 1.0);
+    // Not all alike, so that single drones can be told apart in a dense stream.
+    float own = 0.25 + 3.5 * pow(fract(sin(float(drone) * 12.9898) * 43758.5453), 6.0);
     vec4 now = texelFetch(poses, ivec2(0, drone), 0);
     bool crashed = texelFetch(poses, ivec2(2, drone), 0).w > 0.0 && floor(now.w) == floor(a.w);
-    vec3 colour = crashed ? vec3(CRASHED) : speed_colour(fract(a.w) * FASTEST);
-    tint = vec4(lead ? vec3(1.0) : colour, fade * (lead ? 1.0 : strength * (crashed ? 2.0 : 1.0)));
+    vec3 light = mix(usual, vec3(1.0, 0.8, 0.95), clamp(0.3 * own - 0.2, 0.0, 0.8));
+    tint = vec4(crashed ? bad : light, fade * strength * (lead ? 2.5 : own * fast));
 }
 """
     )
     .replace("FASTEST", f"{FASTEST_MPS:.1f}")
-    .replace("vec3(CRASHED)", f"vec3{CRASHED}")
+    .replace("FULL", f"{FULL_LIGHT_MPS:.1f}")
 )
 
 FLAT_FS = """#version 330
@@ -128,49 +147,20 @@ void main() {
     vec3 base = paint;
     if (gl_InstanceID == followed) base = mix(paint, vec3(1.0), 0.7);
     if (motion.w > 0.0) base = vec3(1.0, 0.18, 0.14);
-    tint = vec4(base * light, 1.0);
+    tint = vec4(base * light * 1.6, 1.0);  // light, as in glow.py
 }
 """
 )
 
-# One instance is one drone's shadow, straight below it: wider and fainter the higher it flies.
-SHADOW_VS = (
-    COMMON
-    + """
-uniform sampler2D poses;
-uniform mat4 mvp;
-uniform float dark;
-out vec2 spot;
-out vec4 tint;
-const vec2 CORNERS[6] = vec2[6](
-    vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, -1), vec2(1, 1), vec2(-1, 1));
-
-void main() {
-    vec3 place = texelFetch(poses, ivec2(0, gl_InstanceID), 0).xyz;
-    float high = max(0.0, -place.z);
-    spot = CORNERS[gl_VertexID];
-    vec2 at = place.xy + spot * (0.06 + 0.05 * high);
-    gl_Position = mvp * vec4(at.x, 0.008, at.y, 1.0);
-    tint = vec4(0.0, 0.0, 0.0, dark / (1.0 + high));
-}
-"""
-)
-
-BLOB_FS = """#version 330
-in vec2 spot;
-in vec4 tint;
-out vec4 colour;
-void main() { colour = vec4(tint.rgb, tint.a * (1.0 - smoothstep(0.2, 1.0, length(spot)))); }
-"""
-
-# One instance is one crash: a small ring that grows and fades.
+# One instance is one crash: a spark that fades.
 MARK_VS = (
     COMMON
     + """
 uniform sampler2D marks;  // position, and when it happened
 uniform mat4 mvp;
 uniform vec2 screen;
-uniform float now_s, last_s;
+uniform float now_s, last_s, strength;
+uniform vec3 bad;
 out vec2 spot;
 out vec4 tint;
 const vec2 CORNERS[6] = vec2[6](
@@ -186,21 +176,20 @@ void main() {
     vec4 place = mvp * vec4(up_is_y(mark.xyz), 1.0);
     if (place.w < 0.6) return;  // it would fill the picture
     gl_Position = place;
-    float metres = 0.05 + 0.07 * sqrt(age);
-    gl_Position.xy += spot * metres * 1.9 * vec2(screen.y / screen.x, 1.0);
-    tint = vec4(1.0, 0.25, 0.15, 0.55 * (1.0 - age));
+    float metres = 0.05 + 0.05 * age;
+    gl_Position.xy += spot * metres * 2.1 * vec2(screen.y / screen.x, 1.0);
+    tint = vec4(bad, strength * (1.0 - age) * (1.0 - age));
 }
 """
 )
 
-RING_FS = """#version 330
+SPARK_FS = """#version 330
 in vec2 spot;
 in vec4 tint;
 out vec4 colour;
 void main() {
-    float r = length(spot);
-    float ring = smoothstep(0.55, 0.75, r) * (1.0 - smoothstep(0.85, 1.0, r));
-    colour = vec4(tint.rgb, tint.a * ring);
+    float r = min(length(spot), 1.0);
+    colour = vec4(tint.rgb, tint.a * (exp(-30.0 * r * r) + 0.12 * (1.0 - r) * (1.0 - r)));
 }
 """
 
@@ -218,8 +207,8 @@ class Program:
             raise RuntimeError("the graphics card refused a shader; Raylib's log above says why")
         self.places: dict[str, int] = {}
 
-    def set(self, **values: float | tuple[float, float]) -> None:
-        """Whole numbers, floats, or pairs of floats, as the shader declares them."""
+    def set(self, **values: float | tuple[float, ...]) -> None:
+        """Whole numbers, floats, or two or three floats, as the shader declares them."""
         kinds = rl.ShaderUniformDataType
         for name, value in values.items():
             place = self.places.setdefault(name, rl.get_shader_location(self.shader, name))
@@ -232,8 +221,8 @@ class Program:
                     self.shader, place, rl.ffi.new("float *", value), kinds.SHADER_UNIFORM_FLOAT
                 )
             else:
-                pair = rl.ffi.new("float[2]", value)
-                rl.set_shader_value(self.shader, place, pair, kinds.SHADER_UNIFORM_VEC2)
+                kind = {2: kinds.SHADER_UNIFORM_VEC2, 3: kinds.SHADER_UNIFORM_VEC3}[len(value)]
+                rl.set_shader_value(self.shader, place, rl.ffi.new("float[]", value), kind)
 
     def look_up(self, **textures: int) -> None:
         """Makes textures readable for the shader, which must be the one in use."""
@@ -241,6 +230,43 @@ class Program:
             rl.rl_active_texture_slot(slot)
             rl.rl_enable_texture(texture)
             self.set(**{name: slot})
+
+    def use(self, mesh: int) -> None:
+        """Draws with this shader from now on, as seen by Raylib's camera."""
+        rl.rl_draw_render_batch_active()  # what Raylib has saved up goes first
+        view = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
+        rl.rl_enable_shader(self.shader.id)
+        place = self.places.setdefault("mvp", rl.get_shader_location(self.shader, "mvp"))
+        rl.rl_set_uniform_matrix(place, view)
+        rl.rl_enable_vertex_array(mesh)
+        rl.rl_disable_backface_culling()
+
+    @contextmanager
+    def adding_light(self, mesh: int):
+        """What is drawn meanwhile hides nothing, and adds its light to what is there."""
+        rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)  # first, because it ends any shader
+        self.use(mesh)
+        self.set(screen=(float(rl.get_render_width()), float(rl.get_render_height())))
+        rl.rl_disable_depth_mask()
+        yield
+        rl.rl_enable_depth_mask()
+        rl.end_blend_mode()
+        put_away()
+
+
+def put_away() -> None:
+    """Leaves things as Raylib expects them."""
+    for slot in (1, 0):
+        rl.rl_active_texture_slot(slot)
+        rl.rl_disable_texture()
+    rl.rl_disable_vertex_array()
+    rl.rl_disable_shader()
+    rl.rl_enable_backface_culling()
+
+
+def no_corners() -> int:
+    """For shaders that need no mesh, because OpenGL wants one."""
+    return rl.rl_load_vertex_array()
 
 
 class Numbers:
@@ -270,10 +296,9 @@ class Swarm:
         self.marks = Numbers(MARKS, 1)
         self.newest = self.next_mark = 0
         self.was_down = np.zeros(drones, dtype=bool)
-        self.route_program = Program(ROUTE_VS, FLAT_FS)
+        self.route_program = Program(ROUTE_VS, STRIP_FS)
         self.drone_program = Program(DRONE_VS, FLAT_FS)
-        self.mark_program = Program(MARK_VS, RING_FS)
-        self.shadow_program = Program(SHADOW_VS, BLOB_FS)
+        self.mark_program = Program(MARK_VS, SPARK_FS)
 
         mesh = np.load(MODEL)
         self.corners = len(mesh)
@@ -284,7 +309,7 @@ class Swarm:
             rl.rl_set_vertex_attribute(place, 3, rl.RL_FLOAT, False, mesh.strides[0], 12 * place)
             rl.rl_enable_vertex_attribute(place)
         rl.rl_disable_vertex_array()
-        self.no_mesh = rl.rl_load_vertex_array()  # routes and marks need none, but OpenGL wants one
+        self.no_mesh = no_corners()
 
     def forget(self) -> None:
         """Clears the routes and the crash marks."""
@@ -296,9 +321,13 @@ class Swarm:
         self.newest = (self.newest + 1) % self.points
         self.routes.write(self.newest, moment.poses[:, :1])
         down = moment.poses[:, 2, 3] > 0
-        for position in moment.poses[down & ~self.was_down, 0, :3]:
-            self.marks.write(self.next_mark, np.array([[[*position, now_s]]]))
-            self.next_mark = (self.next_mark + 1) % MARKS
+        crashes = moment.poses[down & ~self.was_down, 0].copy()
+        crashes[:, 3] = now_s
+        while len(crashes):  # in one go, or two at the end of the row
+            some = crashes[: MARKS - self.next_mark]
+            self.marks.write(self.next_mark, some[None])
+            self.next_mark = (self.next_mark + len(some)) % MARKS
+            crashes = crashes[len(some) :]
         self.was_down = down
 
     def place(self, poses: np.ndarray) -> None:
@@ -310,61 +339,37 @@ class Swarm:
         now_s: float,
         shown: int,
         strength: float,
-        size: float,
         marks_last_s: float,
         followed: int = -1,
         every: int = 1,
+        bodies: bool = False,
     ) -> None:
-        """Call between begin_mode_3d and end_mode_3d. `shown` is how many points of each route to draw, `followed` a drone to pick out. With
-        `every` 20, only one body in 20 is drawn, but still all the routes."""
-        rl.rl_draw_render_batch_active()  # what Raylib has saved up goes first
-        view = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
-        screen = (rl.get_render_width(), rl.get_render_height())
-        rl.rl_disable_backface_culling()
-
-        self._begin(self.drone_program, view, self.mesh)
-        self.drone_program.look_up(poses=self.poses.id)
-        self.drone_program.set(size=size, followed=followed, every=every)
-        rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
-
-        # Routes hide nothing, but gates and drones hide them.
-        rl.begin_blend_mode(rl.BlendMode.BLEND_ALPHA)
-        rl.rl_disable_depth_mask()
-        self._begin(self.shadow_program, view, self.no_mesh)
-        self.shadow_program.look_up(poses=self.poses.id)
-        # Many of them lie on top of each other, and together they shouldn't be black.
-        self.shadow_program.set(dark=min(0.5, 2.5 / self.drones**0.5))
-        rl.rl_draw_vertex_array_instanced(0, 6, self.drones)
+        """Call between begin_mode_3d and end_mode_3d, on a glow.Canvas. `shown` is how many points
+        of each route to draw, `strength` how bright they are, `followed` a drone to pick out. With
+        `every` 20, only one drone in 20 is drawn. `bodies` draws the drones, not only their routes."""
+        if bodies:
+            self.drone_program.use(self.mesh)
+            self.drone_program.look_up(poses=self.poses.id)
+            self.drone_program.set(size=1.0, followed=followed, every=every)
+            rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
+            put_away()
 
         shown = max(1, min(shown, self.points - 1))
-        self._begin(self.route_program, view, self.no_mesh)
-        self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)
-        self.route_program.set(
-            screen=screen,
-            newest=self.newest,
-            columns=self.points,
-            shown=shown,
-            followed=followed,
-            strength=strength,
-        )
-        rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown)
+        with self.route_program.adding_light(self.no_mesh):
+            self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)
+            self.route_program.set(
+                newest=self.newest,
+                columns=self.points,
+                shown=shown,
+                followed=followed,
+                every=every,
+                strength=strength,
+                usual=MAGENTA,
+                bad=CRASHED,
+            )
+            rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown)
 
-        self._begin(self.mark_program, view, self.no_mesh)
-        self.mark_program.look_up(marks=self.marks.id)
-        self.mark_program.set(screen=screen, now_s=now_s, last_s=marks_last_s)
-        rl.rl_draw_vertex_array_instanced(0, 6, MARKS)
-
-        for slot in (1, 0):
-            rl.rl_active_texture_slot(slot)
-            rl.rl_disable_texture()
-        rl.rl_disable_vertex_array()
-        rl.rl_disable_shader()
-        rl.rl_enable_depth_mask()
-        rl.end_blend_mode()
-        rl.rl_enable_backface_culling()
-
-    def _begin(self, program: Program, view: rl.Matrix, mesh: int) -> None:
-        rl.rl_enable_shader(program.shader.id)
-        place = program.places.setdefault("mvp", rl.get_shader_location(program.shader, "mvp"))
-        rl.rl_set_uniform_matrix(place, view)
-        rl.rl_enable_vertex_array(mesh)
+        with self.mark_program.adding_light(self.no_mesh):
+            self.mark_program.look_up(marks=self.marks.id)
+            self.mark_program.set(now_s=now_s, last_s=marks_last_s, strength=1.2, bad=CRASHED)
+            rl.rl_draw_vertex_array_instanced(0, 6, MARKS)
