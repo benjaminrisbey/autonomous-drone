@@ -29,7 +29,7 @@ FINISH_S = 10.0  # the most that the last ones may take
 RAW = ("-f", "rawvideo", "-pix_fmt", "rgb24")
 
 
-def _ffmpeg(*arguments: str) -> list[str]:
+def ffmpeg_with(*arguments: str) -> list[str]:
     if not (ffmpeg := shutil.which("ffmpeg")):
         raise FileNotFoundError("ffmpeg isn't installed, and video needs it")
     return [ffmpeg, "-hide_banner", "-loglevel", "error", *arguments]
@@ -46,7 +46,7 @@ class Footage:
         self.count = self.left_out = 0
         self._waiting: queue.Queue[Picture | None] = queue.Queue(KEPT)
         self._ffmpeg = subprocess.Popen(
-            _ffmpeg(
+            ffmpeg_with(
                 *("-y", *RAW, "-video_size", f"{WIDTH}x{HEIGHT}", "-framerate", str(pictures_hz)),
                 *("-i", "pipe:0", "-fps_mode", "passthrough", "-threads", "2"),
                 *("-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-pix_fmt", "yuv444p"),
@@ -102,7 +102,7 @@ class Footage:
 def pictures(flight: Flight) -> Iterator[Picture]:
     """Those of a flight that has been read back, with the times they were taken."""
     path = flight.path.with_name(flight.start["film"])
-    command = _ffmpeg("-i", str(path), "-fps_mode", "passthrough", *RAW, "pipe:1")
+    command = ffmpeg_with("-i", str(path), "-fps_mode", "passthrough", *RAW, "pipe:1")
     with subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
         for noted in flight.films:
             if (pixels := exactly(ffmpeg.stdout, PICTURE_BYTES)) is None:

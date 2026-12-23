@@ -85,6 +85,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
 | `src/air65/rehearsal.py`, `ground.py` | The same flight by many simulated drones first, from where the real one stands |
 | `src/air65/footage.py` | Keeps that video next to the flight's log, and records flights by hand |
+| `src/air65/marking.py`, `tracing.py`, `labels.py` | Turn a real video into pictures the detector can learn from |
 | `src/air65/fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
 | `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
@@ -621,6 +622,38 @@ minute. The log says when each picture was taken. An ffmpeg process does the enc
 pictures are left out of the video and the log says how many, but the drone's sticks never wait for it.
 
 `uv run python -m air65.footage --setup my-drone.toml --log logs` records a flight that you fly by hand.
+
+### Teaching the detector with real video
+
+Both detectors have only ever seen drawn pictures. They can learn from a real video as well, and nobody has
+to mark thousands of joints by hand:
+
+```bash
+uv run python -m air65.footage --setup my-drone.toml --log logs                       # fly slowly by hand
+uv run python -m air65.marking logs/*_by-hand.jsonl --setup my-drone.toml --circuit track1
+uv run python -m air65.train_joints --carry-on policies/joints.pt --real labels/*.pt  # needs the graphics card
+```
+
+The recording should begin with the drone on the floor. `marking.py` lets the detector look at every picture,
+and works out where the camera was all along the flight from what it found. It uses what came after a picture
+as well as what came before, which the pilot can't. That says where every joint is in each picture, also where
+the detector missed it. It keeps ten pictures a second and marks a joint only if its place is known to a pixel
+and the detector found it there, or found it shortly before and after. The rest is left open.
+
+It writes a page, too. Look through it, click the pictures that are wrong, and it gives the command that leaves
+them out. The last fifth of each video is never learned from, and `--test` with `--real` shows how well a
+detector does on that.
+
+Tried on drawn video of simulated flights, where the truth is known, with furniture that wasn't on the plan:
+
+| Flight | Pictures whose place it knew | Marks off by, typically and 95 in 100 | Joints added that the detector had missed |
+|---|---|---|---|
+| Two slow laps | 85 and 73 % | 0.5 and 1.6 px | 178 and 180, to 916 and 801 found |
+| Two fast laps | 19 and 17 % | 0.5 and 1.5 px | 19 and 8, to 114 and 121 found |
+
+So fly slowly. For a track with home-made gates, leave out `--circuit` and use `train_detector`. It also prints
+what it found out about the lens, except for the camera's tilt, which a video alone can't tell. **It hasn't seen
+a real video yet**, and whether the detector finds enough in one to begin with is the open question.
 
 ### Video from another program
 

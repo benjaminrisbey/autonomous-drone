@@ -344,7 +344,7 @@ class Filter:
         return (to_gate[..., None, :] * each).flatten(-2)
 
     @staticmethod
-    def _pair(
+    def pair(
         found: Found, spot: Tensor, own: Tensor, inside: Tensor, spread: Tensor
     ) -> tuple[Tensor, Tensor]:
         """Which answer (n, k) belongs to which corner, and whether any does.
@@ -456,7 +456,7 @@ class Filter:
     ) -> _Taken:
         doubt = ((h @ self.cov[:, None]) * h).sum(-1).amax(-1)  # pixels^2, from its own error
         spread = torch.sqrt(noise + doubt)
-        which, paired = self._pair(found, spot, own, inside, spread)
+        which, paired = self.pair(found, spot, own, inside, spread)
         paired = paired & mask[:, None] & (far > 0.2)
         unfit, cov = self._lose_trust(found, paired, mask, whole)
 

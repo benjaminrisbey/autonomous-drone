@@ -7,6 +7,7 @@ python -m air65.train_detector --test policies/detector.pt
 import argparse
 import math
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from .detector import SURE, Detector, corners_in, loss, wanted
 from .evaluate import UNSEEN
 from .fast import FastSim
 from .history import write_whole
+from .labels import RealPictures, picked, together
 from .params import AIR65
 from .paths import SAVED
 from .policy import Policy
@@ -28,6 +30,7 @@ from .render import Corners, Renderer, Scene, find_corners, random_scenes
 from .video import analog
 
 PILOT = SAVED / "real.pt"
+REAL_SHARE = 0.25  # of every batch, if there are real pictures
 NEAR_PX = 3.0  # a corner counts as found if the answer is this close
 
 
@@ -181,7 +184,10 @@ def paired(gap: Tensor, near: float) -> tuple[Tensor, Tensor]:
 
 @torch.no_grad()
 def test(
-    detector: Detector, pictures: Pictures, batches: int = 32, badness: float | None = None
+    detector: Detector,
+    pictures: Pictures | RealPictures,
+    batches: int = 32,
+    badness: float | None = None,
 ) -> Score:
     detector.eval()
     hits, misses, misses_far, real, named, right = [], [], [], 0, 0, 0
@@ -227,11 +233,14 @@ def test(
     )
 
 
-def report(detector: Detector, kind: type[Pictures] = Pictures) -> None:
+def report(detector: Detector, kind: type[Pictures] = Pictures, real: Sequence[Path] = ()) -> None:
     """Rooms, patterns, light and tracks it never trained on, over better and worse radio links."""
     pictures = kind(64, UNSEEN, testing=True)
     for name, badness in (("mixed", None), ("good", 0.05), ("poor", 0.3), ("awful", 0.8)):
         print(f"{name:>6} link: {test(detector, pictures, badness=badness)}", flush=True)
+    if real:
+        marked = RealPictures(real, 64, UNSEEN, "cuda", testing=True)
+        print(f"  real video: {test(detector, marked)}", flush=True)
 
 
 class Student:
@@ -283,6 +292,15 @@ class Student:
                 old.copy_(latest[name])
 
 
+def with_real(video: Tensor, corners: Corners, marked: RealPictures) -> tuple[Tensor, Corners]:
+    """The same number of pictures, but the last ones are real."""
+    if marked.each != corners.seen.shape[2]:
+        raise ValueError("gates' corners and pipes' joints need a detector each")
+    seen, own = marked.next()
+    made_up = slice(len(video) - len(seen))
+    return torch.cat((video[made_up], seen)), together([picked(corners, made_up), own])
+
+
 def train(
     minutes: float,
     b: int,
@@ -291,12 +309,14 @@ def train(
     resume: bool,
     kind: type[Pictures] = Pictures,
     carry_on: Path | None = None,
+    real: Sequence[Path] = (),
 ) -> Detector:
-    """Saves to `out` every 20 seconds. `carry_on` starts from a saved detector."""
+    """Saves to `out` every 20 seconds. `carry_on` starts from a saved detector. `real` are files
+    of marked pictures from real videos (marking.py), to learn from as well."""
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
-    settings = [minutes, b, seed, kind.__name__, carry_on and str(carry_on)]
+    settings = [minutes, b, seed, kind.__name__, carry_on and str(carry_on), *map(str, real)]
     saved = None
     if resume and progress.exists():
         saved = torch.load(progress, map_location="cpu", weights_only=True)
@@ -309,6 +329,7 @@ def train(
         before_s = saved["elapsed_s"]
         print(f"resuming after {before_s:.0f} s, update {student.updates}", flush=True)
     pictures = kind(b, seed + 7919 * student.updates)
+    marked = RealPictures(real, round(b * REAL_SHARE), student.updates, "cuda") if real else None
 
     def keep(elapsed: float) -> None:
         write_whole({k: v.cpu() for k, v in student.steady.state_dict().items()}, out)
@@ -322,7 +343,10 @@ def train(
         light, corners = pictures.light()
         # Drawing is the slow part, so each picture is used twice, with different faults.
         for x, c in ((light, corners), mirrored(light, corners)):
-            total += student.learn(analog(x, pictures.random), c, done)
+            lesson = analog(x, pictures.random), c
+            if marked:
+                lesson = with_real(*lesson, marked)
+            total += student.learn(*lesson, done)
             since += 1
         if time.perf_counter() - shown > 20:
             rate = since * b / (time.perf_counter() - shown)
@@ -351,14 +375,16 @@ def run(about: str, kind: type[Pictures], out: Path) -> None:
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--out", type=Path, default=out)
     parser.add_argument("--test", type=Path, help="only test this one")
+    parser.add_argument(
+        "--real", type=Path, nargs="+", default=(), help="marked pictures from real videos, too"
+    )
     args = parser.parse_args()
     if args.test:
-        report(Detector.load(args.test).cuda(), kind)
+        report(Detector.load(args.test).cuda(), kind, args.real)
         return
-    detector = train(
-        args.minutes, args.batch, args.seed, args.out, args.resume, kind, args.carry_on
-    )
-    report(detector, kind)
+    how = args.minutes, args.batch, args.seed, args.out, args.resume, kind, args.carry_on
+    detector = train(*how, args.real)
+    report(detector, kind, args.real)
 
 
 if __name__ == "__main__":
