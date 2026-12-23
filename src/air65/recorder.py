@@ -119,6 +119,7 @@ class Recorder:
                     "began": _named(began[i], BEGAN),
                     "wait": sight.wait,
                     "expected": sight.expected,
+                    "sent": sight.sent.shape[1],
                     "readout_s": READOUT_S,
                     "own_map": f.own_map,
                 },

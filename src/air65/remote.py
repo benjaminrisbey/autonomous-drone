@@ -27,7 +27,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
-from . import quat
+from . import preflight, quat
 from .betaflight import CENTRED, Sticks
 from .camera import HEIGHT, WIDTH, Lens
 from .circuit import Circuits, load, names
@@ -44,6 +44,7 @@ from .race import Race
 from .radio import Heard, Phase, Radio, StoppedByHandError, never
 from .receiver import Picture, Receiver, Source
 from .recorder import Recorder
+from .settings import Settings
 from .sight import SeeingPilot, Sight
 from .sim import Sim
 
@@ -88,8 +89,7 @@ class RealAir65:
 
     def __init__(self, receiver: Receiver, radio: Radio):
         self.receiver, self.radio = receiver, radio
-        source = receiver.source
-        self.late_s = source.late_s + (1 / source.pictures_hz if source.fields else 0.0)
+        self.late_s = receiver.source.oldest_s
 
     def now(self) -> float:
         return time.monotonic()
@@ -152,6 +152,7 @@ class Live(Sight):
     def connect(self, detector: Detector, lens: Lens, wait: int) -> None:
         self.detector, self.filter.lens = detector, lens
         self.wait, self.expected = wait, wait + STICKS_LATE
+        self._keep_sent(math.ceil(self.expected) + 1)
         self.waiting: deque[Picture] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
         self.too_late = 0
@@ -276,7 +277,8 @@ class RemotePilot(SeeingPilot):
         self.policy = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK)
         self.policy = self.policy.to(sim.device, sim.dtype)
         kind = LiveJointSight if pipes else LiveSight
-        self.sight = kind(race, self.policy.history, find_gates=find_gates)
+        ahead = bool(self.policy.looks_ahead)
+        self.sight = kind(race, self.policy.history, find_gates=find_gates, looks_ahead=ahead)
         detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR)
         detector = detector.to(look_on or sim.device)
         if next(detector.parameters()).is_cuda:
@@ -290,8 +292,9 @@ class RemotePilot(SeeingPilot):
     @torch.no_grad()
     def warm_up(self) -> None:
         """Flies a moment in its imagination, on black pictures, so that everything is compiled."""
-        if not self.sight.age.is_cuda:
-            self.sight.filter.model.compile()
+        sight = self.sight
+        if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
+            sight.ahead.compile()
         if not self.pipes:
             super().warm_up()
         for frame in range(WARM_UP):
@@ -482,6 +485,7 @@ class Setup:
     lens: Lens
     room: Room
     place: tuple[float, float, float] | None
+    settings: Path | None  # what the drone's `diff all` printed
 
     @classmethod
     def read(cls, path: Path) -> "Setup":
@@ -494,6 +498,7 @@ class Setup:
             Lens(**told.get("lens", {})),
             Room(**told.get("room", {})),
             (place["north_m"], place["east_m"], place["heading_deg"]) if place else None,
+            path.parent / told["settings"] if "settings" in told else None,
         )
 
 
@@ -527,6 +532,19 @@ def _enter_pressed() -> Callable[[], bool]:
     return pressed.is_set
 
 
+def check_fit(setup: Setup, policy: Path, circuit: str, laps: int) -> None:
+    """Ends the program if this pilot can't fly a drone that is set like that."""
+    if not setup.settings:
+        sys.exit("Say in the setup file where the drone's settings are. See real.example.toml.")
+    settings = Settings.load(setup.settings)
+    wrong = preflight.complaints(settings)
+    how = setup.source.oldest_s, setup.lens.tilt_deg
+    if not wrong and (failed := preflight.rehearse(settings, policy, circuit, laps, *how)):
+        wrong = [failed]
+    if wrong:
+        sys.exit("The pilot can't fly this drone yet:\n" + "\n".join(f"- {w}" for w in wrong))
+
+
 def main() -> None:
     from .stand_in import SimulatedAir65, practice_track
 
@@ -544,12 +562,12 @@ def main() -> None:
     parser.add_argument("--video-only", action="store_true", help="look at the video, don't fly")
     args = parser.parse_args()
     about = {"policy": args.policy.name}
-    torch.set_num_threads(1)  # with one drone, more only get in each other's way
     # Only pictures are worth a graphics card.
     card = "cuda" if torch.cuda.is_available() else "cpu"
     args.device = args.device or (card if args.draw else "cpu")
 
     if args.simulate:
+        torch.set_num_threads(1)  # with one drone, more only get in each other's way
         course = load([args.circuit]) if args.circuit else practice_track(args.set, args.device)
         race = put_down(course, args.device)
         aircraft = SimulatedAir65(race, args.set, draw=args.draw)
@@ -563,6 +581,9 @@ def main() -> None:
     if not args.circuit:
         parser.error("a real drone needs --circuit: there is no way yet to say where gates stand")
     setup = Setup.read(args.setup)
+    if not args.video_only:
+        check_fit(setup, args.policy, args.circuit, args.laps)
+    torch.set_num_threads(1)
     race = put_down(load([args.circuit]), args.device, setup.place)
     with Receiver(setup.source) as receiver:
         if args.video_only:

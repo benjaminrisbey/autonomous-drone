@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import torch
 from torch import Tensor
 
+from .camera import Lens
 from .course import Tracks
 from .params import BatteryParams, Drone, QuadParams
 from .policy import LOOK, Policy, look, policy_input, to_sticks
@@ -28,6 +29,10 @@ class Conditions:
     stick_frames: tuple[int, int] = (1, 2)  # from the decision until the drone obeys
     gate_off_m: float = 0.03  # typical error in each measured gate position, each way
     gate_turned_deg: float = 3.0
+    camera_deg: float = Lens.tilt_deg  # how far up the camera looks
+    # How far out a drone's own delay may have been measured, from the sticks to the video, in
+    # frames either way. None: nobody measured it, and the filter takes it to be the middling one.
+    measured_to: float | None = None
 
 
 REAL = Conditions()
@@ -77,11 +82,23 @@ class Link:
 
     What is told is look(), with an error in where each gate is. A subclass can change both, with
     _look(), _start_errors() and _draw_errors().
+
+    A policy that looks ahead makes up for the delays before it is told anything. Nothing here
+    works that out, so for such a policy there are none.
     """
 
     look_size = LOOK
 
-    def __init__(self, race: Race, history: int, conditions: Conditions, seed: int = 0):
+    def __init__(
+        self,
+        race: Race,
+        history: int,
+        conditions: Conditions,
+        seed: int = 0,
+        looks_ahead: bool = False,
+    ):
+        if looks_ahead:
+            conditions = replace(conditions, video_frames=(0, 0), stick_frames=(0, 0))
         self.race, self.history, self.conditions = race, history, conditions
         n, sim = race.sim.n, race.sim
         self.random = torch.Generator(device=sim.device).manual_seed(seed)
@@ -180,7 +197,8 @@ class LearnedPilot:
         **more,  # for the link
     ):
         self.policy = policy.to(race.sim.device, race.sim.dtype)
-        self.link = link(race, policy.history, conditions, seed, **more)
+        ahead = bool(policy.looks_ahead)
+        self.link = link(race, policy.history, conditions, seed, looks_ahead=ahead, **more)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""

@@ -1,5 +1,6 @@
 """Working out the position from the gates seen, and flying on it."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -7,16 +8,19 @@ import torch
 
 from air65 import quat
 from air65.camera import Lens, View
+from air65.circuit import load
+from air65.circuit_race import CircuitRace
 from air65.course import Room, random_tracks
 from air65.detector import Found
 from air65.estimator import DELAY, STRENGTH, Filter
 from air65.eyes import READOUT_S
-from air65.params import AIR65
+from air65.joint_sight import JointSight
+from air65.params import AIR65, RACING_II_TUNE
 from air65.policy import Policy
 from air65.race import Race
-from air65.real import REAL
+from air65.real import EXACT, REAL, LearnedPilot
 from air65.seeing import fly
-from air65.sight import SeeingPilot
+from air65.sight import SeeingPilot, Sight
 from air65.sim import Sim
 
 POLICIES = Path(__file__).parents[1] / "policies"
@@ -122,6 +126,35 @@ def test_the_seeing_policy_flies_by_camera():
     assert result.landed >= 0.98 * result.finished
 
 
+def test_late_pictures_and_sticks_and_a_steeper_camera():
+    """The policy flies on the truth, and the filter only watches."""
+    n = 24
+    torch.manual_seed(0)
+    late = replace(REAL, video_frames=(7, 9), stick_frames=(3, 3), camera_deg=45.0)
+    race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
+    everyone = torch.ones(n, dtype=torch.bool)
+    race.start_on_floor(everyone, torch.arange(n), torch.full((n,), 0.4))
+    policy = Policy.load(POLICIES / "real.pt")
+    sight = SeeingPilot(race, policy, late, 5, on_truth=True).sight
+    assert (sight.eyes.lens.tilt_deg - 45).abs().max() <= 0.5
+    assert sight.filter.lens.tilt_deg == 45
+
+    truth = LearnedPilot(race, policy, EXACT)  # nobody can fly on pictures as old as these
+    alive, past = everyone, []
+    for frame in range(150):
+        past.append(race.sim.position.clone())
+        sight.see()
+        oldest = [past[max(0, frame - d)][i] for i, d in enumerate(sight.link.video_delay + 1)]
+        torch.testing.assert_close(sight.truth[0][alive], torch.stack(oldest)[alive])
+        action = policy.act(truth.link.see())
+        truth.link.send(action)
+        alive = alive & ~race.step(sight.send(action)).done
+    assert alive.sum() >= 20
+    assert sight.filter.used[alive].float().mean() > 2  # corners it could place
+    off = (sight.filter.position - sight.truth[0]).norm(dim=-1)[alive]
+    assert off.median() < 0.10
+
+
 def test_it_brakes_before_the_next_gate_and_lands_softly():
     """With a filter that is right about everything, from racing speed just past a gate."""
     from air65.landing import STOPS, Lander, gentle
@@ -162,3 +195,26 @@ def test_a_fall_is_not_a_landing():
     assert not gentle(floor, torch.tensor([[2.0, 0, 0.4]]), level)
     assert not gentle(floor - torch.tensor([0, 0, 1.0]), torch.tensor([[0.0, 0, 0.4]]), level)
     assert not gentle(floor, torch.tensor([[0.0, 0, 0.4]]), torch.tensor([[0.0, 1, 0, 0]]))
+
+
+@pytest.mark.parametrize("measured_to", [None, 1.0])
+def test_starts_with_the_delay_that_was_measured(measured_to):
+    n = 200
+    race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
+    race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
+    late = replace(REAL, video_frames=(3, 6), stick_frames=(1, 3), measured_to=measured_to)
+    sight = Sight(race, 8, late)
+    sight.see()
+    true = sight.link.video_delay + 1 + sight.link.stick_delay
+    off = (sight.expected + sight.filter.delay - true).abs()
+    if measured_to is None:
+        assert off.max() > 2
+    else:
+        assert off.max() < measured_to + 0.3  # the first picture has already had a say
+
+
+def test_the_filter_knows_the_drones_settings_but_not_its_weight():
+    drone = replace(AIR65, controller=RACING_II_TUNE, quad=replace(AIR65.quad, mass_kg=0.03))
+    sight = JointSight(CircuitRace(Sim(drone, 2), load(["track1"])), 8)
+    assert sight.filter.model.controller.cfg == RACING_II_TUNE
+    assert (sight.filter.model.quad.mass_kg == AIR65.quad.mass_kg).all()

@@ -93,6 +93,7 @@ def test_the_example_setup_can_be_read():
     assert setup.source.pictures_hz == pytest.approx(59.94)
     assert setup.place == (0.0, -2.0, 0.0)
     assert setup.lens.diagonal_deg == 160.0
+    assert setup.settings.name == "my-drone.txt"
 
 
 class Trouble(SimulatedAir65):

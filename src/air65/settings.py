@@ -1,0 +1,151 @@
+"""What a real drone is set to, from what its `diff all` printed.
+
+`diff all` in Betaflight's command line only lists what isn't at its default, so the defaults have
+to be known too. Those, and what each number means, are from the source of Betaflight 4.5.3.
+"""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from .params import AIR65, FACTORY_TUNE, ControllerParams, Drone
+
+READ_WITH = "4.5"  # the versions whose numbers these are
+
+# Betaflight's units in ours, which are those of flight_core: PTERM_SCALE, ITERM_SCALE, DTERM_SCALE
+# and FEEDFORWARD_SCALE / 100, over its mixer's 1000.
+P_UNIT, I_UNIT, D_UNIT, F_UNIT = 0.032029e-3, 0.244381e-3, 0.000529e-3, 0.00013754e-3
+YAW_I_TIMES = 2.5
+
+AXES = ("roll", "pitch", "yaw")
+
+
+def _each(name: str, *values: int) -> dict[str, str]:
+    """One value for roll, pitch and yaw, by the names they have in the command line."""
+    return {f"{name}_{axis}": str(v) for axis, v in zip(AXES, values, strict=True)}
+
+
+MASTER = {
+    "dshot_idle_value": "550",
+    "yaw_motors_reversed": "OFF",
+    "yaw_control_reversed": "OFF",
+    "min_check": "1050",
+    "max_check": "1900",
+    "failsafe_procedure": "DROP",
+}
+TUNING = (
+    _each("p", 45, 47, 45)
+    | _each("i", 80, 84, 80)
+    | _each("d", 40, 46, 0)
+    | _each("d_min", 30, 34, 0)
+    | _each("f", 120, 125, 120)
+    | {
+        "iterm_limit": "400",
+        "iterm_relax_cutoff": "15",
+        "pidsum_limit": "500",
+        "pidsum_limit_yaw": "400",
+        "tpa_mode": "D",
+        "tpa_rate": "65",
+        "tpa_breakpoint": "1350",
+        "dyn_idle_min_rpm": "0",
+        "motor_output_limit": "100",
+        "thrust_linear": "0",
+        "use_integrated_yaw": "OFF",
+    }
+)
+_RATES = (("rc_rate", "7"), ("srate", "67"), ("expo", "0"))
+RATE_PROFILE = {f"{axis}_{name}": v for axis in AXES for name, v in _RATES} | {
+    "rates_type": "ACTUAL",
+    "thr_mid": "50",
+    "thr_expo": "0",
+    "throttle_limit_type": "OFF",
+}  # What the simulator's flight controller can't do. It is only like the drone's without these.
+UNKNOWN = ("tpa_mode", "use_integrated_yaw", "motor_output_limit", "thrust_linear")
+
+
+@dataclass(frozen=True)
+class Settings:
+    version: str | None
+    commands: tuple[tuple[str, ...], ...]  # the lines that aren't about one value, in words
+    master: Mapping[str, str]
+    tuning: Mapping[str, str]  # of the PID profile in use
+    rate_profiles: Mapping[int, Mapping[str, str]]  # only what isn't at its default
+    rate_profile: int  # the one in use
+
+    @classmethod
+    def read(cls, text: str) -> "Settings":
+        lines = [line.strip() for line in text.splitlines()]
+        words = [tuple(line.split()) for line in lines if line and not line.startswith("#")]
+        if ("defaults", "nosave") not in words or not any(w[0] == "rateprofile" for w in words):
+            raise ValueError("this isn't all that `diff all` prints")
+        commands, master = [], {}
+        kept: dict[str, dict[int, dict[str, str]]] = {"profile": {}, "rateprofile": {}}
+        in_use = {"profile": 0, "rateprofile": 0}
+        values = master
+        for line in words:
+            if line[0] in kept and len(line) == 2:
+                # The last line of each kind says which one is in use.
+                in_use[line[0]] = number = int(line[1])
+                values = kept[line[0]].setdefault(number, {})
+            elif line[0] == "set" and "=" in line:
+                values[line[1]] = " ".join(line[line.index("=") + 1 :])
+            else:
+                commands.append(line)
+        version = re.search(r"^# Betaflight / .*? (\d+\.\d+\.\d+)", text, re.MULTILINE)
+        return cls(
+            version[1] if version else None,
+            tuple(commands),
+            MASTER | master,
+            TUNING | kept["profile"].get(in_use["profile"], {}),
+            kept["rateprofile"],
+            in_use["rateprofile"],
+        )
+
+    @classmethod
+    def load(cls, path: Path) -> "Settings":
+        return cls.read(path.read_text(encoding="utf-8-sig", errors="replace"))
+
+    def rate_values(self, profile: int) -> Mapping[str, str]:
+        """All there is to a rate profile, counted from 0."""
+        return RATE_PROFILE | self.rate_profiles.get(profile, {})
+
+    def controller(self, drone: Drone = AIR65) -> ControllerParams:
+        """The simulator's flight controller, set like the drone's, at the computer's rates.
+
+        Its filters are simpler than Betaflight's, so their settings stay those of FACTORY_TUNE.
+        Betaflight moves D between two values as the drone moves, and this takes the middle."""
+
+        def number(name: str) -> int:
+            return int(self.tuning[name])
+
+        def three(name: str, unit: float) -> tuple[float, float, float]:
+            return tuple(unit * number(f"{name}_{axis}") for axis in AXES)
+
+        most, rest = three("d", D_UNIT), three("d_min", D_UNIT)
+        i = three("i", I_UNIT)
+        return replace(
+            FACTORY_TUNE,
+            kp=three("p", P_UNIT),
+            ki=(i[0], i[1], i[2] * YAW_I_TIMES),
+            kd=tuple((a + b) / 2 if 0 < b < a else a for a, b in zip(most, rest, strict=True)),
+            kf=three("f", F_UNIT),
+            i_limit=(number("iterm_limit") / 1000,) * 3,
+            output_limit=(number("pidsum_limit") / 1000,) * 2
+            + (number("pidsum_limit_yaw") / 1000,),
+            max_rate_dps=AIR65.controller.max_rate_dps,
+            center_dps=AIR65.controller.center_dps,
+            expo=AIR65.controller.expo,
+            iterm_relax_cutoff_hz=float(number("iterm_relax_cutoff")),
+            tpa_rate=number("tpa_rate") / 100,
+            tpa_breakpoint=(number("tpa_breakpoint") - 1000) / 1000,
+            motor_idle=self._idle(drone),
+            props_out=self.master["yaw_motors_reversed"] == "ON",
+        )
+
+    def _idle(self, drone: Drone) -> float:
+        """The least a motor is told while it runs. With dynamic idle, Betaflight gives as much as
+        keeps the propellers at a speed, and this is what that takes in still air."""
+        least = int(self.master["dshot_idle_value"]) / 10000
+        speed = 100 * int(self.tuning["dyn_idle_min_rpm"]) / drone.quad.full_rotor_speed_rpm
+        return max(least, speed ** (1 / drone.quad.command_exponent))

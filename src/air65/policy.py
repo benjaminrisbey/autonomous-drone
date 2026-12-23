@@ -95,7 +95,10 @@ def _layers(into: int, out: int, last_gain: float) -> nn.Sequential:
 
 class Policy(nn.Module):
     """`act` picks the action. `judge` guesses the reward to come; only training needs it, so it may
-    also be shown a second look, the true one as it is now."""
+    also be shown a second look, the true one as it is now.
+
+    `looks_ahead` is saved with it: whether it wants to be told where the drone will be when its
+    action takes effect, and not where it was when the last picture was taken."""
 
     def __init__(self, history: int = HISTORY, judge_sees_truth: bool = True, look: int = LOOK):
         super().__init__()
@@ -104,12 +107,29 @@ class Policy(nn.Module):
         self.act = _layers(self.inputs, 4, 0.01)
         self.judge = _layers(self.inputs + look * judge_sees_truth, 1, 1.0)
         self.log_std = nn.Parameter(torch.full((4,), -0.7))
+        self.register_buffer("looks_ahead", torch.tensor(False))
 
     @classmethod
     def load(cls, path: Path | BinaryIO, look: int = LOOK) -> "Policy":
         """Reads a saved policy that is told `look` numbers, working out the rest from the file."""
         saved = torch.load(path, map_location="cpu", weights_only=True)
+        saved.setdefault("looks_ahead", torch.tensor(False))  # older files don't say
         inputs, judged = saved["act.0.weight"].shape[1], saved["judge.0.weight"].shape[1]
         policy = cls((inputs - look) // 4, judged > inputs, look)
         policy.load_state_dict(saved)
         return policy
+
+    def remembering(self, history: int) -> "Policy":
+        """A copy that is told more of its last actions, for longer delays. It flies the same at
+        first, because the new inputs count for nothing until it learns to use them."""
+        if history < self.history:
+            raise ValueError(f"it already remembers {self.history} actions, more than {history}")
+        judge_sees_truth = self.judge[0].in_features > self.inputs
+        longer = Policy(history, judge_sees_truth, self.inputs - 4 * self.history)
+        weights, oldest = self.state_dict(), MOTION + 4 * self.history
+        for name in ("act.0.weight", "judge.0.weight"):
+            old = weights[name]
+            blank = old.new_zeros(len(old), 4 * (history - self.history))
+            weights[name] = torch.cat((old[:, :oldest], blank, old[:, oldest:]), 1)
+        longer.load_state_dict(weights)
+        return longer

@@ -19,11 +19,11 @@ from .course import Room, Tracks, random_tracks
 from .detector import Found
 from .eyes import Draw, Eyes
 from .joint_sight import JointEyes
-from .params import AIR65, FACTORY_TUNE
+from .params import AIR65, FACTORY_TUNE, ControllerParams
 from .race import Race
 from .radio import Heard, Phase, StoppedByHandError, never
 from .rates import as_flown
-from .real import assorted
+from .real import REAL, assorted
 from .receiver import Picture
 from .sim import Sim
 
@@ -52,11 +52,13 @@ class SimulatedAir65:
         off_m: float = 0.03,  # typical error in where it was put down, each way
         off_deg: float = 2.0,
         has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
+        controller: ControllerParams = FACTORY_TUNE,
+        camera_deg: float = REAL.camera_deg,
     ):
         told = race.sim
         random = torch.Generator().manual_seed(seed)
         off = torch.randn(3, generator=random).to(told.position)
-        drone = replace(assorted(AIR65, 1, seed), controller=FACTORY_TUNE)
+        drone = replace(assorted(AIR65, 1, seed), controller=controller)
         sim = Sim(drone, 1, device=told.device)
         flat = torch.tensor([1.0, 1.0, 0.0]).to(off)
         turn = math.radians(off_deg) * off * (1 - flat)
@@ -66,15 +68,16 @@ class SimulatedAir65:
         )
         drawn = Draw.ALL if draw else Draw.NONE
         everyone = torch.ones(1, dtype=torch.bool, device=sim.device)
+        like_that = replace(REAL, camera_deg=camera_deg)
         if isinstance(race, CircuitRace):
             self.race = CircuitRace(sim, race.circuits, patience_s=math.inf)
-            self.eyes = JointEyes(self.race, seed, drawn)
+            self.eyes = JointEyes(self.race, seed, drawn, like_that)
         else:
             self.race = Race(sim, race.tracks, patience_s=math.inf)
             first = torch.zeros(1, dtype=torch.long, device=sim.device)
             self.race.begin(everyone, first, torch.zeros(1).to(off))
             self.race.next_gate = race.next_gate.clone()
-            self.eyes = Eyes(self.race, seed, drawn)
+            self.eyes = Eyes(self.race, seed, drawn, like_that)
         self.draw, self.everyone = draw, everyone
         self.video_late, self.sticks_late = video_late, sticks_late
         self.late_s = video_late * sim.stick_dt

@@ -113,11 +113,9 @@ class Circuits:
         done = (piece + share.gather(1, piece))[:, 0] / pieces
         return (1 - done) * at_gate(self.leg_m, gate)
 
-    def through(
-        self, gate: Tensor, before: Tensor, after: Tensor, slack_m: float = 0.0
-    ) -> tuple[Tensor, Tensor]:
-        """Whether a move goes through this gate the right way, or past it by less than `slack_m`,
-        and what share of the move comes before that."""
+    def through(self, gate: Tensor, before: Tensor, after: Tensor) -> tuple[Tensor, Tensor]:
+        """Whether a move goes through this gate the right way, and what share of the move comes
+        before that."""
         middle, front = at_gate(self.middle, gate), at_gate(self.front, gate)
         was = ((before - middle) * front).sum(-1)
         now = ((after - middle) * front).sum(-1)
@@ -126,8 +124,7 @@ class Circuits:
         there = before + (after - before) * share[:, None] - middle
         for side in (self.across, self.upright):
             half = at_gate(side, gate)
-            size = half.norm(dim=-1)
-            crossed = crossed & ((there * half).sum(-1).abs() <= size * (size + slack_m))
+            crossed = crossed & ((there * half).sum(-1).abs() <= half.square().sum(-1))
         return crossed, share
 
 

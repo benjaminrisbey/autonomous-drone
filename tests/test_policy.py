@@ -8,7 +8,7 @@ import torch
 
 from air65.course import Room, Tracks, oval, random_tracks
 from air65.params import AIR65
-from air65.policy import LOOK, look, to_sticks
+from air65.policy import LOOK, Policy, look, policy_input, to_sticks
 from air65.race import Race
 from air65.real import EXACT, REAL
 from air65.sim import Sim
@@ -79,3 +79,18 @@ def test_the_real_life_policy_copes_with_delays_errors_and_different_drones():
     result = evaluate(REAL_LIFE, conditions=REAL)
     print(f"\n{result}")
     assert result.finished >= 0.95 * result.drones
+
+
+def test_remembering_more_changes_nothing_at_first():
+    short = Policy(8)
+    for weights in short.parameters():
+        torch.nn.init.normal_(weights, std=0.1)
+    longer = short.remembering(12)
+    seen, actions, truth = torch.randn(64, LOOK), torch.randn(64, 12, 4), torch.randn(64, LOOK)
+    told, told_more = policy_input(seen, actions[:, :8]), policy_input(seen, actions)
+    torch.testing.assert_close(longer.act(told_more), short.act(told))
+    torch.testing.assert_close(
+        longer.judge(torch.cat((told_more, truth), 1)), short.judge(torch.cat((told, truth), 1))
+    )
+    with pytest.raises(ValueError, match="already remembers 12"):
+        longer.remembering(8)

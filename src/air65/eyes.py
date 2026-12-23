@@ -16,6 +16,7 @@ from .course import Tracks
 from .detector import Detector, Found, corners_in
 from .paths import DETECTOR
 from .race import Race
+from .real import REAL, Conditions
 from .render import Renderer, Scene, find_corners, random_scenes
 from .video import Settings, analog
 
@@ -63,19 +64,26 @@ class Eyes:
 
     detector_path = DETECTOR
 
-    def __init__(self, race: Race, seed: int, draw: Draw = Draw.NONE):
+    def __init__(
+        self, race: Race, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL
+    ):
         self.race, sim = race, race.sim
         n, device = sim.n, sim.device
         self.random = torch.Generator(device=device).manual_seed(seed + 1)
         self.kept: Tensor | None = None  # (n, frames, 13), newest first
+        self.frames = conditions.video_frames[1] + 4  # enough for the latest picture
 
         def near(middle: float, error: float) -> Tensor:
             wrong = 2 * torch.rand(n, generator=self.random, device=device) - 1
             return middle + error * wrong
 
-        # The filter believes in the plain Lens(); a real one is measured with small errors.
+        # The filter believes in a plain Lens; a real one is measured with small errors.
         self.lens = Lens(
-            near(160, 1.6), near(0, 0.005), near(WIDTH / 2, 1), near(HEIGHT / 2, 1), near(32, 0.5)
+            near(160, 1.6),
+            near(0, 0.005),
+            near(WIDTH / 2, 1),
+            near(HEIGHT / 2, 1),
+            near(conditions.camera_deg, 0.5),
         )
         self.readout = near(READOUT_S, 0.002)
         self.scene = random_scenes(n, race.room, self.random, testing=True)
@@ -119,7 +127,7 @@ class Eyes:
         sim = self.race.sim
         now = torch.cat((sim.position, sim.attitude, sim.velocity, sim.rate), -1)[:, None]
         if self.kept is None:
-            self.kept = now.expand(-1, 8, -1).clone()
+            self.kept = now.expand(-1, self.frames, -1).clone()
         older = torch.where(fresh[:, None, None], now, self.kept[:, :-1])
         self.kept = torch.cat((now, older), 1)
         old = self.kept.gather(1, delay[:, None, None].expand(-1, 1, 13))[:, 0]

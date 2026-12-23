@@ -36,7 +36,7 @@ PAGE = Path(__file__).with_name("flight.html")
 WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, and between them
 FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_CORNERS = 40
-SENT = 12  # actions the filter is shown, as in sight.py
+SENT = 12  # actions the filter was shown, in logs that don't say
 SHOW_EVERY = 2  # frames for each one on the page
 # Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
 GOING_ON = (
@@ -69,7 +69,9 @@ def in_force(flight: Flight) -> Tensor:
     """The sticks (frames, 4) that the filter's belief in each frame rests on."""
     frames = flight.frames
     actions = column(frames, "action")
-    at = (flight.start["filter"]["expected"] + column(frames, "delay")).clamp(0, SENT - 1.001)
+    told = flight.start["filter"]
+    at = told["expected"] + column(frames, "delay")
+    at = at.clamp(0, told.get("sent", SENT) - 1.001)
     age = torch.arange(len(frames)) - 1 - at  # the newest one it knew of was the frame before's
     low = age.floor()
     share = (age - low)[:, None]
@@ -224,7 +226,7 @@ def again(flight: Flight) -> list[dict]:
     one = torch.ones(1, dtype=torch.bool)
     began = {k: torch.tensor(v)[None] for k, v in start["began"].items()}
     f.reset(one, began["position"], began["velocity"], began["attitude"], began["charge"])
-    sent = torch.zeros(1, SENT, 4)
+    sent = torch.zeros(1, start.get("sent", SENT), 4)
     gates = None if own else _tracks(room, flight.maps[0]["gates"])
     out: list[dict] = []
     picture = None

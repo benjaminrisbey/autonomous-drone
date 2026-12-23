@@ -88,7 +88,9 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
+| `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
 | `src/air65/rates.py` | Prints the settings that give a drone turn rates for flights by computer |
+| `src/air65/preflight.py` | Says what keeps the pilot from flying a drone with those settings |
 | `src/air65/stand_in.py` | A simulated drone behind the same connections |
 | `real.example.toml` | What has to be said about the hardware |
 | `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
@@ -571,8 +573,23 @@ those. So the drone gets a rate profile that only the computer uses, and by hand
 The profile only counts while AUX5 arrives. ExpressLRS leaves it out in its 8ch mode; Hybrid and Wide send
 it. `remote.py` can't see which profile the drone is using, so step 3 matters.
 
-This changes only how far a stick turns the drone. A policy also has to have learned with the drone's gains,
+This changes only how far a stick turns the drone. A policy also has to be able to fly with the drone's gains,
 as below.
+
+### Does the pilot fit the drone?
+
+```bash
+uv run python -m air65.preflight my-drone.txt --policy policies/pipes.pt --circuit track1
+```
+
+This first reads the settings and lists what is in the way: another Betaflight than 4.5, an arm switch that
+isn't on AUX1, a mode that levels the drone by itself, no turn rates for the computer, telemetry that is off,
+and so on. Then 60 simulated drones with those settings, that camera angle and that video delay fly the laps,
+and at least 48 of them have to finish. That takes 10 to 30 seconds on the processor. `remote.py` does both
+before it asks to start the motors, and won't fly if either fails. It can only know the settings in the file,
+so save a new one after every change to the drone.
+
+Training can use the same file: `python -m air65.train_circuit --tune my-drone.txt --camera-deg 35`.
 
 ### Its factory settings
 

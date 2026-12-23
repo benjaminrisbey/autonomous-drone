@@ -70,3 +70,12 @@ class FastSim(Sim):
         for (_, _, home), value in zip(self._homes, before, strict=True):
             home.copy_(value)
         self._graph = graph
+
+
+def quickest(drone: Drone, n: int, device: str | torch.device = "cuda") -> Sim:
+    """FastSim on a GPU, and on the processor a Sim that has been compiled."""
+    if torch.device(device).type == "cuda":
+        return FastSim(drone, n, device=device)
+    sim = Sim(drone, n, device=device)
+    sim.compile()
+    return sim

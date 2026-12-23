@@ -62,6 +62,11 @@ class Source:
     def pictures_hz(self) -> float:
         return self.frames_hz * (2 if self.fields else 1)
 
+    @property
+    def oldest_s(self) -> float:
+        """How old a picture can be when it is here. Two fields come at once, one older."""
+        return self.late_s + (1 / self.pictures_hz if self.fields else 0.0)
+
     def command(self, ffmpeg: str = "ffmpeg") -> list[str]:
         crop, scale = (
             f"crop={self.crop}," if self.crop else "",
