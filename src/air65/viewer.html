@@ -67,6 +67,7 @@
 <script type="module">
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const RECORDING = /*RECORDING*/ null;
 const $ = (id) => document.getElementById(id);
@@ -147,27 +148,13 @@ function addGate(gate, setup) {
   return group;
 }
 
-// Forward is +x, up +y, right +z. 65 mm between motors that are opposite each other.
-function makeDrone(lead) {
-  const drone = new THREE.Group();
-  const paint = new THREE.MeshStandardMaterial({ color: lead ? 0x35d0ff : 0x93a1ad, roughness: .5 });
-  const dark = new THREE.MeshStandardMaterial({ color: 0x20272e });
-  const disc = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .22, side: THREE.DoubleSide });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.018, 0.022), paint);
-  body.position.y = 0.008;
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.010, 0.012), dark);
-  lens.position.set(0.019, 0.012, 0);
-  drone.add(body, lens);
-  for (const x of [-1, 1]) for (const z of [-1, 1]) {
-    const duct = new THREE.Mesh(new THREE.TorusGeometry(0.0175, 0.0018, 8, 28), paint);
-    duct.rotation.x = Math.PI / 2;
-    duct.position.set(x * 0.023, 0, z * 0.023);
-    const prop = new THREE.Mesh(new THREE.CircleGeometry(0.0155, 20), disc);
-    prop.rotation.x = -Math.PI / 2;
-    prop.position.set(x * 0.023, 0.003, z * 0.023);
-    drone.add(duct, prop);
-  }
-  drone.traverse((o) => { if (o.isMesh && o.material !== disc) o.castShadow = true; });
+// The Air65, made in Blender by model/air65.py. Forward is +x, up +y, right +z.
+const MODEL = /*MODEL*/ null;
+const shape = (await new GLTFLoader().loadAsync(MODEL ?? "/air65.glb")).scene;
+shape.traverse((o) => { if (o.isMesh) o.castShadow = !o.material.transparent; });
+function makeDrone() {
+  const drone = shape.clone();
+  drone.userData.props = drone.children.filter((o) => o.name.startsWith("Propeller"));
   scene.add(drone);
   return drone;
 }
@@ -179,9 +166,9 @@ orbit.target.set(0, 0.7, 0);
 orbit.maxPolarAngle = Math.PI / 2 - 0.02;
 orbit.enableDamping = true;
 
-// The drone's camera: at its nose, tilted up 32 degrees.
+// The drone's camera: just in front of the model's lens, tilted up 32 degrees.
 const eye = new THREE.PerspectiveCamera(95, 4 / 3, 0.01, 60);
-eye.position.set(0.026, 0.012, 0);
+eye.position.set(0.019, 0.0215, 0);
 eye.rotation.set(32 * Math.PI / 180, -Math.PI / 2, 0, "YXZ");
 
 let drones = [], trail, trailPoints = [], width = 0, height = 0, small = [0, 0];
@@ -204,7 +191,7 @@ function build(setup) {
     new THREE.LineBasicMaterial({ color: 0x8fa3b5, transparent: true, opacity: .5 }));
   room.position.y = high / 2;
   scene.add(room);
-  drones = Array.from({ length: setup.drones }, (_, i) => makeDrone(i === 0));
+  drones = Array.from({ length: setup.drones }, makeDrone);
   drones[0].add(eye);
   trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x35d0ff, transparent: true, opacity: .75 }));
   trail.frustumCulled = false;
@@ -215,7 +202,9 @@ function build(setup) {
   $("note").style.display = "none";
 }
 
+let still = false;  // the lead drone's propellers
 function show(picture) {
+  still = picture.lead.landed || picture.lead.crashed;
   picture.poses.forEach((p, i) => { place(drones[i].position, p); turn(drones[i].quaternion, p); });
   const lead = picture.lead;
   $("laps").textContent = lead.laps;
@@ -273,6 +262,10 @@ const ahead = new THREE.Vector3(), want = new THREE.Vector3();
 function draw() {
   requestAnimationFrame(draw);
   if (!drones.length) return;
+  // Far slower than the real ones, which would only look like a flicker. Front left and rear
+  // right turn counterclockwise.
+  drones.forEach((d, i) => { if (i || !still) for (const p of d.userData.props)
+    p.rotation.y += p.position.x * p.position.z < 0 ? 0.9 : -0.9; });
   if ($("view").value === "chase") {
     ahead.set(1, 0, 0).applyQuaternion(drones[0].quaternion).setY(0).normalize();
     want.copy(drones[0].position).addScaledVector(ahead, -0.6);
