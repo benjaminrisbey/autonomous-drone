@@ -860,15 +860,20 @@ def main() -> None:
     parser.add_argument(
         "--find-gates", action="store_true", help="map the gates on a slow lap first"
     )
-    parser.add_argument("--draw", action="store_true", help="draw the simulated drone's video")
+    parser.add_argument(
+        "--draw",
+        action=argparse.BooleanOptionalAction,
+        help="draw the simulated drone's video; without a word, only on a graphics card",
+    )
     parser.add_argument("--logs", type=Path, default=Path("logs"), help="where flight logs go")
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     args = parser.parse_args()
     torch.set_num_threads(1)
     args.logs.mkdir(parents=True, exist_ok=True)
+    draw = args.device.startswith("cuda") if args.draw is None else args.draw
     choice = Choice().changed(
-        {"track": args.track, "laps": args.laps, "find_gates": args.find_gates, "draw": args.draw}
+        {"track": args.track, "laps": args.laps, "find_gates": args.find_gates, "draw": draw}
     )
     setup = Setup.read(args.setup) if args.setup else None
     station = Station(choice, args.logs, setup, args.device)
