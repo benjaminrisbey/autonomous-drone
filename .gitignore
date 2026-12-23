@@ -7,3 +7,4 @@ runs/
 logs/
 /labels/
 my-*.toml
+target/
