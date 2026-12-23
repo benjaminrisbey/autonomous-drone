@@ -34,3 +34,9 @@ def test_the_guide_goes_through_every_gate_in_turn_and_hits_nothing():
             assert not out.crashed.any()
     assert (race.laps == 1).all()
     assert (race.gates_passed >= circuits.gates).all()
+
+
+def test_some_have_a_box_to_dive_into():
+    circuits = random_circuits(40, 3)
+    down = circuits.front[..., 2] > 0.9
+    assert 0.1 < down.any(1).float().mean() < 0.8
