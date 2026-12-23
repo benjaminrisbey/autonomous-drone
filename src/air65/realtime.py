@@ -13,13 +13,10 @@ from pathlib import Path
 
 import torch
 
-from .course import Room, random_tracks
 from .detector import corners_in
-from .evaluate import UNSEEN
-from .fast import FastSim
+from .evaluate import UNSEEN, unseen_race
 from .params import AIR65
 from .policy import Policy
-from .race import Race
 from .real import REAL, assorted
 from .seeing import SeeingPilot
 
@@ -48,13 +45,7 @@ class Clock:
 @torch.no_grad()
 def measure(path: Path, laps: int = 3, seed: int = UNSEEN) -> dict[str, list[float]]:
     """Milliseconds in each frame, by part."""
-    device = "cuda"
-    race = Race(
-        FastSim(assorted(AIR65, 1, seed), 1), random_tracks(Room(), 2, seed, device).pick([1])
-    )
-    one = torch.ones(1, dtype=torch.bool, device=device)
-    start = torch.zeros(1, dtype=torch.long, device=device), torch.full((1,), 0.4, device=device)
-    race.start_on_floor(one, *start)
+    race = unseen_race(1, seed, assorted(AIR65, 1, seed))
     pilot = SeeingPilot(race, Policy.load(path), REAL, seed, laps, draw=True)
     clock, sight = Clock(), pilot.sight
     detector, act = sight.eyes.detector, pilot.policy.act

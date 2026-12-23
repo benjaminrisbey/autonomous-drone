@@ -17,21 +17,20 @@ from torch import Tensor
 
 from . import quat
 from .camera import HEIGHT, WIDTH, Lens, View
-from .course import Room, Tracks, random_tracks
+from .course import Room, Tracks
 from .detector import Detector, Found, corners_in
 from .estimator import Filter
-from .evaluate import UNSEEN
-from .fast import FastSim
+from .evaluate import LONGEST_S, UNSEEN, unseen_race
 from .landing import Lander, gentle
 from .mapping import GATES, SLOW_LAP_PATIENCE_S, Explorer
 from .params import AIR65
+from .paths import DETECTOR
 from .policy import Policy, look, policy_input
 from .race import PATIENCE_S, Race
 from .real import REAL, Conditions, Link, assorted
 from .render import Renderer, find_corners, random_scenes
 from .video import analog
 
-DETECTOR = Path(__file__).parents[2] / "policies" / "detector.pt"
 READOUT_S = 0.009
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 ORANGE = (1.0, 0.18, 0.02)
@@ -45,6 +44,7 @@ OFF = (1.40, 0.72, 0.51, 0.39, 0.35, 0.38, 0.42, 0.63)
 OFF_MIDDLE = (1.4, 1.1, 0.9, 0.8, 0.9, 1.3, 2.0, 6.4)
 WILD = 0.08  # share of errors that are five times as large
 INVENTED = 0.21  # answers in each picture that belong to nothing
+LAND_WITHIN_S = 10.0
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
 
 
@@ -426,17 +426,8 @@ def fly(
 ) -> Flown:
     """Laps from a standstill on the floor and then a landing, each drone on its own unseen track.
     With `find_gates` it isn't told where the gates are, and flies a slow lap before the others."""
-    device = "cuda"
-    course = random_tracks(room or Room(), n + 1, seed, device, oval_share=0.0)
-    race = Race(
-        FastSim(assorted(AIR65, n, seed), n),
-        course.pick(torch.arange(1, n + 1, device=device)),
-        patience_s=SLOW_LAP_PATIENCE_S if find_gates else PATIENCE_S,
-    )
-    everyone = torch.ones(n, dtype=torch.bool, device=device)
-    race.start_on_floor(
-        everyone, torch.arange(n, device=device), torch.full((n,), 0.4, device=device)
-    )
+    patience_s = SLOW_LAP_PATIENCE_S if find_gates else PATIENCE_S
+    race = unseen_race(n, seed, assorted(AIR65, n, seed), room, patience_s)
     pilot = SeeingPilot(
         race,
         Policy.load(path),
@@ -447,11 +438,11 @@ def fly(
         on_truth=on_truth,
         find_gates=find_gates,
     )
-    finished, failed, crashed, landed, over = (torch.zeros_like(everyone) for _ in range(5))
-    since = torch.zeros(n, device=device)  # frames since the last lap
+    finished, failed, crashed, landed, over = (torch.zeros_like(race.sim.crashed) for _ in range(5))
+    since = torch.zeros_like(race.time)  # s since the last lap
     lap_time, slow = race.lap_time.clone(), race.gates_passed.clone()
     errors = []
-    for frame in range(20000):
+    for frame in range(round(LONGEST_S / race.sim.stick_dt)):
         sticks = pilot.sticks()
         flying = ~finished & ~failed
         if frame % 7 == 0:
@@ -473,10 +464,10 @@ def fly(
         finished |= new
         crashed |= out.crashed & ~finished & ~failed
         failed |= out.done & ~finished
-        # Then down: gently, on the floor, and within ten seconds.
+        # Then down: gently, on the floor, and in time.
         landed |= out.crashed & finished & ~over & gentle(*before)
-        since += finished
-        over |= finished & (out.crashed | (since > 1000))
+        since += finished * sim.stick_dt
+        over |= finished & (out.crashed | (since > LAND_WITHIN_S))
         if frame % 100 == 0 and (over | failed).all():
             break
     every = torch.cat(errors)

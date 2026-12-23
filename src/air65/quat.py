@@ -41,6 +41,12 @@ def multiply(a: Tensor, b: Tensor) -> Tensor:
     )
 
 
+def from_heading(heading: Tensor) -> Tensor:
+    """Level, with the nose this many radians from north towards east."""
+    half, zero = heading / 2, torch.zeros_like(heading)
+    return torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
+
+
 def integrate(q: Tensor, rate_rps: Tensor, dt: float) -> Tensor:
     """Turns q by a body rate held for dt seconds, then renormalises."""
     half = 0.5 * dt * rate_rps

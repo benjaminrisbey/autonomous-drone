@@ -9,7 +9,7 @@ from air65 import quat
 from air65.camera import Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import Found
-from air65.estimator import DELAY, STRENGTH, Filter, gate_corners
+from air65.estimator import DELAY, STRENGTH, Filter
 from air65.params import AIR65
 from air65.policy import Policy
 from air65.race import Race
@@ -31,7 +31,7 @@ def perfect_pictures(n: int, seed: int = 0):
     attitude = torch.stack((half.cos(), zero, zero, half.sin()), -1)
     still = torch.zeros(n, 3)
     view = View(position, attitude, still, still, torch.full((n,), READOUT_S))
-    corners = gate_corners(tracks)
+    corners = tracks.corners().flatten(1, 2)
     spot, inside, _ = view.find(corners, Lens())
     middle, _, _ = view.find(tracks.middles, Lens())
     found = Found(spot, middle.repeat_interleave(4, 1), inside.float())

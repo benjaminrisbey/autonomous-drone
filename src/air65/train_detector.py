@@ -15,10 +15,11 @@ from torch import Tensor
 
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Room, random_tracks
-from .detector import Detector, corners_in, loss, wanted
+from .detector import SURE, Detector, corners_in, loss, wanted
 from .evaluate import UNSEEN
 from .fast import FastSim
 from .params import AIR65
+from .paths import SAVED
 from .policy import Policy
 from .race import Race
 from .real import REAL, LearnedPilot, assorted
@@ -26,9 +27,8 @@ from .render import Corners, Renderer, find_corners, random_scenes
 from .train import _write
 from .video import analog
 
-PILOT = Path(__file__).parents[2] / "policies" / "real.pt"
+PILOT = SAVED / "real.pt"
 NEAR_PX = 3.0  # a corner counts as found if the answer is this close
-SURE = 0.4
 
 
 class Pictures:

@@ -364,17 +364,10 @@ class Corners:
 @torch.no_grad()
 def find_corners(scene: Scene, tracks: Tracks, view: View, lens: Lens) -> Corners:
     b, g = tracks.headings.shape
-    ahead = tracks.ahead
-    right = torch.stack((-ahead[..., 1], ahead[..., 0], torch.zeros_like(ahead[..., 0])), -1)
-    down = torch.zeros_like(right)
-    down[..., 2] = 1.0
-    signs = torch.tensor([[-1.0, -1], [1, -1], [1, 1], [-1, 1]], device=right.device)
-    out = signs[:, :1] * right[..., None, :] + signs[:, 1:] * down[..., None, :]  # (b, g, 4, 3)
-    hole = tracks.room.gate_opening_m / 2
-    points = tracks.middles[..., None, :] + hole * out
+    points = tracks.corners()
     spot, inside, time = view.find(points.view(b, -1, 3), lens)
     # Look at a place on the board just beside the corner, and see if anything is nearer.
-    beside = (points + 0.01 * out).view(b, -1, 3)
+    beside = (points + 0.01 * tracks.corner_ways()).view(b, -1, 3)
     start = view.position[:, None] + view.velocity[:, None] * time[..., None]
     way = beside - start
     seen = inside & (nearest(scene, tracks, start, way) > 0.98)
