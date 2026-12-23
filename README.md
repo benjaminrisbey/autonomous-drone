@@ -57,78 +57,153 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 
 ## What's here
 
-| Path | What |
+The code is in `src/air65`, in eleven folders. They are in an order, and each uses only the ones
+before it, which `uv run lint-imports` checks. Every program is started as `uv run air65 <name>`, and
+`uv run air65` lists them all.
+
+| Folder | What |
 | --- | --- |
-| `src/air65/sim.py` | Motors, battery and body, for any number of drones |
-| `src/air65/fast.py` | The same simulator, about 50 times quicker for many drones |
-| `src/air65/speed.py` | Measures that |
-| `src/air65/controller.py` | The flight controller's acro mode: sticks to motor commands |
-| `src/air65/params.py` | The drones' numbers, and where each came from |
-| `src/air65/course.py` | The room, the oval, and random tracks checked to be flyable |
-| `src/air65/race.py` | The rules: gate passes, lap times, crashes and restarts |
-| `src/air65/pilot.py` | The scripted pilot |
-| `src/air65/policy.py` | The learned pilot: what it is told, and the network |
-| `src/air65/train.py`, `evaluate.py` | Teaching it, and testing it on unseen tracks |
-| `src/air65/real.py` | Delays, wrong gate positions, and drones that differ |
-| `src/air65/camera.py` | The lens, and where things appear in the picture |
-| `src/air65/render.py` | Draws what the camera sees, in made-up rooms |
-| `src/air65/video.py` | What the camera and the analog radio do to it |
-| `src/air65/detector.py`, `train_detector.py` | The network that finds gate corners; teaching and testing it |
+| `physics/` | The drone itself: its numbers, its flight controller, and the simulator, slow and fast |
+| `tracks/` | Rooms, gates and circuits of pipes, and the rules of a race round them |
+| `vision/` | What the drone's camera sees: drawing it, what the radio does to it, and finding gates in it |
+| `hardware/` | A real drone's side: its radio, its video and its settings |
+| `pilots/` | What flies a drone: the scripted pilot, the learned one, and what real life does to them |
+| `navigation/` | Flying by camera: where the drone is, where the gates are, and the pilot for first flights |
+| `records/` | What is kept of a flight, its log and its video, and what they tell afterwards |
+| `trials/` | Trying trained pilots out: on unseen tracks, by camera, against the clock, and on a page |
+| `training/` | Teaching policies and detectors, and marking real video for a detector to learn from |
+| `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
+| `windows/` | The Raylib windows: many drones learning and racing, a few by camera, and logged flights |
+
+| In `physics/` | What |
+| --- | --- |
+| `sim.py` | Motors, battery and body, for any number of drones |
+| `fast.py` | The same simulator, about 50 times quicker for many drones |
+| `speed.py` | Measures that |
+| `controller.py` | The flight controller's acro mode: sticks to motor commands |
+| `params.py` | The drones' numbers, and where each came from |
+| `quat.py` | Which way things point and turn, as quaternions |
+
+| In `tracks/` | What |
+| --- | --- |
+| `course.py` | The room, the oval, and random tracks checked to be flyable |
+| `race.py` | The rules: gate passes, lap times, crashes and restarts |
+| `circuit.py`, `circuits.json` | Race tracks built from pipes: where the pipes, gates and joints are |
+| `random_circuits.py` | Made-up ones |
+| `circuit_race.py` | Their rules |
+| `ground.py` | Puts drones on the floor where a real one would stand |
+
+| In `vision/` | What |
+| --- | --- |
+| `camera.py` | The lens, and where things appear in the picture |
+| `render.py` | Draws what the camera sees, in made-up rooms |
+| `pipework.py` | What it sees of pipes and their joints |
+| `video.py` | What the camera and the analog radio do to it |
+| `detector.py` | The network that finds gate corners |
+
+| In `hardware/` | What |
+| --- | --- |
+| `crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
+| `receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
+| `clock_in_video.py` | How late that video is, with the test picture of `video-sender/` |
+| `settings.py` | Reads a real drone's settings, for the simulator, `rates.py` and `preflight.py` |
+| `rates.py` | Prints the settings that give a drone turn rates for flights by computer |
+| `setup.py` | Reads a setup file such as `real.example.toml` |
+
+| In `pilots/` | What |
+| --- | --- |
+| `pilot.py` | The scripted pilot |
+| `policy.py` | The learned pilot: what it is told, and the network |
+| `real.py` | Delays, wrong gate positions, and drones that differ |
+| `circuit_link.py` | What a policy is told on a circuit of pipes, and how late and wrong that is |
+| `options.py` | The options that tell a program what its drones are like |
+
+| In `navigation/` | What |
+| --- | --- |
+| `estimator.py` | The filter that works out position, speed and tilt |
+| `eyes.py` | Each drone's camera, and a quick stand-in for the detector |
+| `sight.py` | Flying by camera: from what was found in the pictures to the sticks |
+| `joint_sight.py` | Flying round pipes by camera |
+| `ahead.py` | Where the drone will be when its sticks take effect |
+| `mapping.py` | The slow first lap: looking round, and which gate comes next |
+| `landing.py` | Braking after the last gate, and landing |
+| `careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
+
+| In `records/` | What |
+| --- | --- |
+| `flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
+| `recorder.py` | Fills them from a pilot that flies by camera |
+| `footage.py` | Keeps the video next to the flight's log, and records flights by hand |
+| `debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
+| `pair.py` | Puts two logged flights on one clock |
+| `fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
+| `pages.py` | Web pages that work as one file, for the debrief and the replay |
+
+| In `trials/` | What |
+| --- | --- |
+| `evaluate.py` | Testing a policy on unseen tracks |
+| `seeing.py` | Testing one that flies by camera |
+| `racers.py` | Racing one round pipes, and how it did |
+| `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
+| `replay.py`, `replay.html` | A page that replays a race, with slow motion |
+| `realtime.py` | Times the work for one drone, from a picture to the sticks |
+
+| In `training/` | What |
+| --- | --- |
+| `ppo.py` | Learning by trying, for any kind of race |
+| `train.py` | Teaching a policy to race through gates |
+| `train_circuit.py` | Teaching a policy to race round pipes, and testing it |
+| `train_detector.py`, `train_joints.py` | Teaching the detectors of gate corners and of joints, and testing them |
+| `detector_figures.py` | Measures a detector's mistakes, for the stand-in that makes the same ones |
+| `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
+| `history.py` | Copies of a policy as it learns, and how well each flies |
+| `saving.py` | Saves a whole file or none of it |
+
+| In `flight/` | What |
+| --- | --- |
+| `remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
+| `stand_in.py` | A simulated drone behind the same connections |
+| `preflight.py` | Says what keeps the pilot from flying a drone as it is set |
+| `rehearsal.py` | The same flight by many simulated drones first, from where the real one stands |
+
+| In `windows/` | What |
+| --- | --- |
+| `live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
+| `tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
+| `film.py` | Its last half minute, for winding back and replays |
+| `crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
+| `solo.py` | The Raylib window with a few that fly by camera |
+| `viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
+| `flown.py` | The Raylib window with a logged flight beside another |
+| `window.py` | What the windows have in common |
+
+| Elsewhere | What |
+| --- | --- |
+| `src/air65/cli.py` | The `air65` command, which starts each program by its name |
+| `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and as the windows draw it |
+| `model/` | The Blender script that makes those two models |
 | `policies/detector.pt` | The trained detector |
-| `src/air65/detector_figures.py` | Measures its mistakes, for the stand-in that makes the same ones |
-| `src/air65/estimator.py` | The filter that works out position, speed and tilt |
-| `src/air65/eyes.py` | Each drone's camera, and a quick stand-in for the detector |
-| `src/air65/sight.py` | Flying by camera: from what was found in the pictures to the sticks |
-| `src/air65/seeing.py` | Testing that |
-| `src/air65/mapping.py` | The slow first lap: looking round, and which gate comes next |
-| `src/air65/landing.py` | Braking after the last gate, and landing |
-| `src/air65/flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
-| `src/air65/recorder.py` | Fills them from a pilot that flies by camera |
-| `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
-| `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
-| `video-sender/`, `src/air65/clock_in_video.py` | Video from a Wi-Fi adapter on Windows, and how late it is (GPL) |
-| `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
-| `src/air65/careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
-| `src/air65/rehearsal.py`, `ground.py` | The same flight by many simulated drones first, from where the real one stands |
-| `src/air65/footage.py` | Keeps that video next to the flight's log, and records flights by hand |
-| `src/air65/marking.py`, `tracing.py`, `labels.py` | Turn a real video into pictures the detector can learn from |
-| `src/air65/fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
-| `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
-| `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
-| `src/air65/rates.py` | Prints the settings that give a drone turn rates for flights by computer |
-| `src/air65/preflight.py` | Says what keeps the pilot from flying a drone with those settings |
-| `src/air65/stand_in.py` | A simulated drone behind the same connections |
-| `real.example.toml` | What has to be said about the hardware |
-| `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
+| `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for the two real tracks, and one for made-up ones |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
-| `src/air65/viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
-| `src/air65/live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
-| `src/air65/tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
-| `src/air65/pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
-| `src/air65/film.py` | Its last half minute, for winding back and replays |
-| `src/air65/flown.py`, `pair.py` | The Raylib window with a logged flight beside another, and putting them on one clock |
-| `src/air65/solo.py` | The Raylib window with a few that fly by camera |
-| `src/air65/window.py` | What both windows have in common |
-| `src/air65/pages.py` | Web pages that work as one file, for the debrief and the replay |
-| `src/air65/crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
-| `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 in full and as they draw it, and the Blender script that makes it |
-| `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
-| `policies/learning.pt` | Those copies, for one training |
+| `policies/learning.pt` | Copies of one policy as it learned |
+| `real.example.toml` | What has to be said about the hardware |
+| `video-sender/` | Video from a Wi-Fi adapter on Windows (GPL) |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
+| `tests/` | In folders of the same names as what they test |
 
 ```python
 import torch
-from air65.params import AIR65
-from air65.sim import Sim
+from air65.physics.params import AIR65
+from air65.physics.sim import Sim
 
 sim = Sim(AIR65, n=1000, device="cuda")
 sticks = torch.tensor([0.0, 0.0, 0.0, 0.5], device="cuda").repeat(1000, 1)
 sim.step(sticks)  # 10 ms of flight: roll, pitch, yaw, throttle
 ```
 
-For training, use `FastSim` from `air65.fast` the same way.
+For training, use `FastSim` from `air65.physics.fast` the same way.
 
 World axes are North-East-Down, so height is `-position[:, 2]`.
 
