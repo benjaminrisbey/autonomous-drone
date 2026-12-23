@@ -308,6 +308,8 @@ def train(
                 f"  loss {total.item() / since:.3f}",
                 flush=True,
             )
+            if not total.isfinite():
+                raise FloatingPointError(f"the training broke down; {out} is from before that")
             total.zero_()
             since = 0
             keep(shown - start)

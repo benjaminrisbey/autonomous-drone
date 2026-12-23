@@ -37,7 +37,7 @@ from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
-SPIN = -0.0002  # per (rad/s)^2, each frame
+SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
 JERKY = -0.002  # per unit^2 the action changes, each frame
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0

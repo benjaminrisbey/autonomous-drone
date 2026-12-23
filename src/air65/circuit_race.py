@@ -46,7 +46,7 @@ class Starts:
     """How drones are put back: a share of them standing, the rest flying along the guide."""
 
     standing: float = 0.1
-    fastest_mps: float = 6.0
+    fastest_mps: float = 8.0
 
 
 class CircuitRace:
