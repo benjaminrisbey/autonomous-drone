@@ -157,3 +157,14 @@ def test_the_link_tells_the_truth_a_little_late_and_wrong():
     truth = circuit_look(race.mine, race.sim, race.next_gate, race.sim.position, race.sim.velocity)
     height = seen[:, 9] - truth[:, 9]
     assert 0.01 < height.std() < 0.04
+
+
+def test_a_circuit_looks_the_same_whichever_others_it_is_loaded_with():
+    """Track 1 has fewer pipes than Track 2, so its list has spares when both are loaded."""
+    looks = []
+    for circuits in (load(["track1"]), load(["track1", "track2"]).pick(torch.tensor([0]))):
+        race = CircuitRace(Sim(AIR65, 50), circuits, seed=3)
+        race.restart(torch.ones(50, dtype=torch.bool))
+        sim = race.sim
+        looks.append(circuit_look(race.mine, sim, race.next_gate, sim.position, sim.velocity))
+    assert torch.equal(*looks)

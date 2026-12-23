@@ -16,7 +16,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from .course import Room
+from .course import FAR_BELOW_M, Room
 
 LAYOUTS = Path(__file__).with_name("circuits.json")
 PIPE_M = 0.6096  # from joint to joint
@@ -54,8 +54,9 @@ def at_gate(values: Tensor, gate: Tensor) -> Tensor:
 class Circuits:
     """c circuits, in world axes (north, east, down) and metres.
 
-    They have up to g gates, p pipes and j joints. Shorter lists repeat their last entry, which
-    changes nothing: `gates` says how many gates a lap has.
+    They have up to g gates, p pipes and j joints. Shorter lists of gates repeat the last one, and
+    `gates` says how many a lap has. Spare pipes and joints are far below the floor, so that a circuit
+    is the same to a drone whichever others it is loaded with.
     """
 
     gates: Tensor  # (c,)
@@ -249,7 +250,7 @@ def build(name: str, layout: dict) -> dict[str, Tensor]:
 
 
 def together(built: list[dict[str, Tensor]]) -> Circuits:
-    """Puts circuits of different sizes in the same tensors, repeating the last of each list."""
+    """Puts circuits of different sizes in the same tensors, with spares at the end of the lists."""
 
     def stack(name: str) -> Tensor:
         parts = [one[name] for one in built]
@@ -257,7 +258,10 @@ def together(built: list[dict[str, Tensor]]) -> Circuits:
             return torch.stack(parts)
         if parts[0].dim() and name not in ("guide", "low", "high"):
             most = max(len(part) for part in parts)
-            parts = [torch.cat((p, p[-1:].expand(most - len(p), *p.shape[1:]))) for p in parts]
+            below = FAR_BELOW_M if name in ("pipes", "joints") else 0.0
+            down = torch.tensor([0.0, 0.0, below]).to(parts[0]) if below else 0.0
+            spares = [(p[-1:] + down).expand(most - len(p), *p.shape[1:]) for p in parts]
+            parts = [torch.cat(both) for both in zip(parts, spares, strict=True)]
         return torch.stack(parts).float()
 
     return Circuits(**{f.name: stack(f.name) for f in fields(Circuits)})
