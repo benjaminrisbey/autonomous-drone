@@ -18,13 +18,15 @@ ON_US = 1700.0  # what BETAFPV's switches count as on
 
 # Places in the list of channels, which is Betaflight's usual AETR order.
 ROLL, PITCH, THROTTLE, YAW, ARM, MODE = range(6)
+RATES = 8  # AUX5, which BETAFPV leaves free. rates.py gives it the job of choosing the rates.
+COMPUTERS_PROFILE = 2  # the rate profile that it then chooses, counted from 0
 
 Sticks = tuple[float, float, float, float]  # roll, pitch, yaw, throttle, as in controller.py
 CENTRED: Sticks = (0.0, 0.0, 0.0, 0.0)
 
 
 def channels(sticks: Sticks, armed: bool) -> list[int]:
-    """The sixteen channels for these sticks. The mode switch always asks for acro."""
+    """The sixteen channels for these sticks. They always ask for acro and the computer's rates."""
     us = [LOW_US] * crsf.CHANNEL_COUNT
     roll, pitch, yaw, throttle = sticks
     for place, value in ((ROLL, roll), (PITCH, pitch), (YAW, yaw)):
@@ -34,7 +36,7 @@ def channels(sticks: Sticks, armed: bool) -> list[int]:
     if throttle > 0:
         us[THROTTLE] = THROTTLE_FROM_US + (HIGH_US - THROTTLE_FROM_US) * throttle
     us[ARM] = HIGH_US if armed else LOW_US
-    us[MODE] = HIGH_US
+    us[MODE] = us[RATES] = HIGH_US
     return [crsf.channel(v) for v in us]
 
 
@@ -50,6 +52,7 @@ class Receiver:
     may_arm: bool = False  # only once it has seen the arm switch off
     sticks: Sticks = CENTRED
     acro: bool = False
+    rate_profile: int = 0  # as rates.py sets it up
 
     def take(self, values: list[int]) -> None:
         us = [crsf.microseconds(v) for v in values]
@@ -61,6 +64,7 @@ class Receiver:
         )
         self.sticks = (roll, pitch, yaw, throttle)
         self.acro = us[MODE] >= ON_US
+        self.rate_profile = max(0, min(2, int((us[RATES] - 900) // 400)))
         if us[ARM] < ON_US:
             self.armed, self.may_arm = False, True
         elif not self.armed:
