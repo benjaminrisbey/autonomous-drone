@@ -1,5 +1,5 @@
-"""The first drone's video as the computer would get it, and what the detector finds in it, for the
-viewer. Needs an NVIDIA GPU."""
+"""The first drone's video as the computer would get it, and what the detector finds in it, for
+solo.py. Needs an NVIDIA GPU."""
 
 import json
 from dataclasses import replace
@@ -26,7 +26,7 @@ class Feed:
     @torch.no_grad()
     def picture(self, race: Race, track: int) -> tuple[bytes, str]:
         """The picture now, as RGBA bytes, and JSON for the corners found in it: x, y, and the x
-        and y of the middle of its gate. Only one page may ask at a time."""
+        and y of the middle of its gate. Only one thread may ask at a time."""
         sim, mine = race.sim, race.mine
         if track != self.track:  # another track, another made-up room
             self.random.manual_seed(track + 100)
@@ -52,7 +52,7 @@ class Feed:
 
 @torch.no_grad()
 def packed(video: torch.Tensor, found: Found) -> tuple[bytes, str]:
-    """One picture (3, HEIGHT, WIDTH) and what was found in it, as the page wants them."""
+    """One picture (3, HEIGHT, WIDTH) and what was found in it, as Feed.picture() gives them."""
     good = found.sure > SURE
     corners = torch.cat((found.spot[good], found.middle[good]), -1)
     rgba = torch.ones(HEIGHT, WIDTH, 4, device="cuda")
