@@ -51,16 +51,18 @@ def wild_share(errors: Tensor) -> float:
 
 
 @torch.no_grad()
-def corners_and_answers(detector: Detector, pictures: Pictures) -> tuple[Tensor, float]:
+def corners_and_answers(detector: Detector, pictures: Pictures, used: int) -> tuple[Tensor, float]:
     """A row for each corner that should be found: the size of its gate in pixels, whether it was
     found, its error across and down, and that of the way to the middle. And how many answers in a
-    picture belong to nothing."""
+    picture belong to nothing. Only the first `used` pictures of each batch count."""
     rows, spare = [], 0
     detector.eval()
     for _ in range(BATCHES):
         x, c = pictures.next(DRAWN_BADNESS)
         found = corners_in(detector(x))
         sure = found.sure > SURE
+        sure[used:] = False
+        c.seen[used:] = False
         spots, there, each = c.spot.flatten(1, 2), c.seen.flatten(1), c.seen.shape[-1]
         gap = (found.spot[:, :, None] - spots[:, None]).norm(dim=-1)
         gap = gap.masked_fill(~sure[..., None] | ~there[:, None], math.inf)
@@ -76,7 +78,7 @@ def corners_and_answers(detector: Detector, pictures: Pictures) -> tuple[Tensor,
         errors = picked(found.spot) - spots, picked(found.middle) - middle
         row = torch.cat((size[..., None], got[..., None], *errors), -1)
         rows.append(row[there])
-    return torch.cat(rows), spare / (BATCHES * pictures.b)
+    return torch.cat(rows), spare / (BATCHES * used)
 
 
 def table(rows: Tensor, sizes: tuple[float, ...]) -> dict[str, list[float] | float]:
@@ -104,8 +106,10 @@ def main() -> None:
     args = parser.parse_args()
     kind, now = (JointPictures, joint_sight) if args.joints else (OrangePictures, eyes)
     pictures = kind(BATCH, UNSEEN, testing=True)
-    rows, invented = corners_and_answers(Detector.load(args.detector).cuda(), pictures)
-    print(f"{len(rows)} corners in {BATCHES * BATCH} pictures")
+    # The stand-in for the joints only ever flies on known circuits, like the first of its pictures.
+    used = pictures.racing if args.joints else BATCH
+    rows, invented = corners_and_answers(Detector.load(args.detector).cuda(), pictures, used)
+    print(f"{len(rows)} corners in {BATCHES * used} pictures")
     print("SIZES", now.SIZES)
     for name, measured in (table(rows, now.SIZES) | {"INVENTED": invented}).items():
         if hasattr(now, name):  # joints have no way to a middle
