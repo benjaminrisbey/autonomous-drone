@@ -266,7 +266,7 @@ def serve(flight: Flight, port: int) -> None:
     print("Getting ready, which can take a minute...", flush=True)
     for _ in range(5):
         flight.advance()
-    latest = {"id": 0, "text": ""}
+    latest = {"id": 0, "text": "", "watching": 0}  # and how many pages are open
     changed = threading.Condition()
     # Setting up a pilot records what the GPU does, and anything else asked of it meanwhile breaks
     # that. So whoever draws a camera picture or sets up a pilot holds this.
@@ -281,6 +281,10 @@ def serve(flight: Flight, port: int) -> None:
     def fly() -> None:
         due = time.perf_counter()
         while True:
+            with changed:
+                if not latest["watching"]:  # rest, and leave the GPU to others
+                    changed.wait_for(lambda: latest["watching"])
+                    due = time.perf_counter()
             if flight.want != flight.now:
                 with alone:
                     flight.advance()
@@ -367,6 +371,9 @@ def serve(flight: Flight, port: int) -> None:
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             seen = 0
+            with changed:
+                latest["watching"] += 1
+                changed.notify_all()
             try:
                 while True:
                     with changed:
@@ -375,6 +382,9 @@ def serve(flight: Flight, port: int) -> None:
                     self.wfile.write(f"data: {text}\n\n".encode())
             except OSError:
                 pass  # the page was closed
+            finally:
+                with changed:
+                    latest["watching"] -= 1
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.daemon_threads = True
