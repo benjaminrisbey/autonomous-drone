@@ -44,13 +44,16 @@ class Pictures:
         for _ in range(100):
             self._fly()
 
-    # What the pictures are of. A subclass can change these four.
+    # What the pictures are of. A subclass can change these five.
 
     def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot]:
         self.room = Room()
         tracks = random_tracks(self.room, 5000, seed, "cuda")
         race = Race(FastSim(assorted(AIR65, flying, seed), flying), tracks, seed=seed)
         return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed)
+
+    def _scenes(self) -> Scene:
+        return random_scenes(self.b, self.room, self.random, self.testing)
 
     def _gates(self, pick: Tensor) -> Tracks:
         """What stands round each of the drones picked."""
@@ -118,7 +121,7 @@ class Pictures:
             HEIGHT / 2 + 6 * self._rand(low=-1),
             32 + 3 * self._rand(low=-1),
         )
-        scene = random_scenes(b, room, self.random, self.testing)
+        scene = self._scenes()
         exposure = 0.012 * self._rand().square()
         light = self.renderer.draw(scene, gates, view, lens, exposure, self.random)
         return light, self._find(scene, gates, view, lens)
@@ -156,6 +159,26 @@ class Score:
         )
 
 
+def paired(gap: Tensor, near: float) -> tuple[Tensor, Tensor]:
+    """Pairs answers off with corners, nearest first and each only once, given how far apart they are:
+    (b, answers, corners). Says which answer each corner (b, corners) got, and how far off that is,
+    which is infinite if there was none within `near`."""
+    gap, (b, _, corners) = gap.clone(), gap.shape
+    which = torch.zeros(b, corners, dtype=torch.long, device=gap.device)
+    off = torch.full((b, corners), math.inf, device=gap.device)
+    rows = torch.arange(b, device=gap.device)
+    for _ in range(corners):
+        least, at = gap.flatten(1).min(-1)
+        ok = least < near
+        if not ok.any():
+            break
+        row, answer, corner = rows[ok], at[ok] // corners, at[ok] % corners
+        which[row, corner], off[row, corner] = answer, least[ok]
+        gap[row, answer] = math.inf
+        gap[row, :, corner] = math.inf
+    return which, off
+
+
 @torch.no_grad()
 def test(
     detector: Detector, pictures: Pictures, batches: int = 32, badness: float | None = None
@@ -172,25 +195,11 @@ def test(
         b, g, each = find.shape  # corners to each gate
         spots, find = c.spot.flatten(1, 2), find.flatten(1)
         gap = (found.spot[:, :, None] - spots[:, None]).norm(dim=-1)  # (b, most, 4g)
-        # Pair them off, nearest first, each only once.
-        open_gap = gap.masked_fill(~sure[..., None] | ~(find | either.flatten(1))[:, None], 1e9)
-        taken = torch.zeros_like(find)
-        off = torch.full_like(spots[..., 0], 1e9)
-        answered = torch.zeros_like(sure)
-        said = torch.zeros_like(spots)
-        rows = torch.arange(b, device=x.device)
-        for _ in range(each * g):
-            least, at = open_gap.flatten(1).min(-1)
-            i, j = at // (each * g), at % (each * g)
-            ok = least < NEAR_PX
-            if not ok.any():
-                break
-            r, i, j = rows[ok], i[ok], j[ok]
-            taken[r, j], off[r, j], answered[r, i] = True, least[ok], True
-            said[r, j] = found.middle[r, i]
-            open_gap[r, i] = 1e9
-            open_gap[r, :, j] = 1e9
-        got = taken & find
+        there = find | either.flatten(1)
+        gap = gap.masked_fill(~sure[..., None] | ~there[:, None], math.inf)
+        which, off = paired(gap, NEAR_PX)
+        said = found.middle.gather(1, which[..., None].expand(-1, -1, 2))
+        got = off.isfinite() & find
         own = torch.arange(g, device=x.device).repeat_interleave(each)
         some = find.view(b, g, each).any(-1)
         nearest = (
@@ -200,7 +209,7 @@ def test(
             .argmin(-1)
         )
         right += (nearest == own)[got].sum().item()
-        real, named = real + (answered & sure).sum().item(), named + sure.sum().item()
+        real, named = real + off.isfinite().sum().item(), named + sure.sum().item()
         hits.append(off[got])
         misses.append(got[find])
         misses_far.append(c.distance.repeat_interleave(each, -1)[find])
@@ -225,6 +234,55 @@ def report(detector: Detector, kind: type[Pictures] = Pictures) -> None:
         print(f"{name:>6} link: {test(detector, pictures, badness=badness)}", flush=True)
 
 
+class Student:
+    """A detector that learns, and `steady`, a running average of it that does better."""
+
+    def __init__(self, start: Path | None):
+        detector = Detector.load(start).train() if start else Detector()
+        self.detector = detector.cuda().to(memory_format=torch.channels_last)
+        self.steady = Detector().cuda()
+        self.steady.load_state_dict(self.detector.state_dict())
+        self.adam = torch.optim.AdamW(
+            self.detector.parameters(), lr=1e-3, weight_decay=1e-2, fused=True
+        )
+        self.updates = 0
+        self.answer = torch.compile(self.detector)
+
+    def state(self) -> dict:
+        parts = {name: getattr(self, name).state_dict() for name in ("detector", "steady", "adam")}
+        return parts | {"updates": self.updates}
+
+    def load(self, state: dict) -> None:
+        for name in ("detector", "steady", "adam"):
+            getattr(self, name).load_state_dict(state[name])
+        self.updates = state["updates"]
+
+    def learn(self, video: Tensor, corners: Corners, done: float) -> Tensor:
+        """One update, at this share of the training. Returns the loss."""
+        for group in self.adam.param_groups:
+            group["lr"] = 2e-3 * min(1, (self.updates + 1) / 300) * (0.01 + 0.99 * (1 - done))
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            answer = self.answer(video.to(memory_format=torch.channels_last))
+        miss = loss(answer, corners)
+        self.adam.zero_grad(set_to_none=True)
+        miss.backward()
+        torch.nn.utils.clip_grad_norm_(self.detector.parameters(), 5.0)
+        self.adam.step()
+        self.updates += 1
+        self._average()
+        return miss.detach()
+
+    @torch.no_grad()
+    def _average(self) -> None:
+        share = min(0.999, self.updates / (self.updates + 10))
+        steady, latest = self.steady.state_dict(), self.detector.state_dict()
+        for name, old in steady.items():
+            if old.is_floating_point():
+                old.lerp_(latest[name], 1 - share)
+            else:  # how many batches the normalisation has seen
+                old.copy_(latest[name])
+
+
 def train(
     minutes: float,
     b: int,
@@ -244,68 +302,33 @@ def train(
         saved = torch.load(progress, map_location="cpu", weights_only=True)
         if saved["settings"] != settings:
             raise ValueError(f"{progress} was trained with other settings: {saved['settings']}")
-    updates = saved["updates"] if saved else 0
-    torch.manual_seed(seed + updates)
-    pictures = kind(b, seed + 7919 * updates)
-    detector = Detector.load(carry_on).train() if carry_on else Detector()
-    detector = detector.cuda().to(memory_format=torch.channels_last)
-    steady = Detector().cuda()  # a running average of the one being trained: it does better
-    steady.load_state_dict(detector.state_dict())
-    adam = torch.optim.AdamW(detector.parameters(), lr=1e-3, weight_decay=1e-2, fused=True)
+    torch.manual_seed(seed + (saved["updates"] if saved else 0))
+    student, before_s = Student(carry_on), 0.0
     if saved:
-        detector.load_state_dict(saved["detector"])
-        steady.load_state_dict(saved["steady"])
-        adam.load_state_dict(saved["adam"])
-        print(f"resuming after {saved['elapsed_s']:.0f} s, update {updates}", flush=True)
-    learner = torch.compile(detector)
+        student.load(saved["student"])
+        before_s = saved["elapsed_s"]
+        print(f"resuming after {before_s:.0f} s, update {student.updates}", flush=True)
+    pictures = kind(b, seed + 7919 * student.updates)
 
     def keep(elapsed: float) -> None:
-        write_whole({k: v.cpu() for k, v in steady.state_dict().items()}, out)
-        write_whole(
-            {
-                "settings": settings,
-                "detector": detector.state_dict(),
-                "steady": steady.state_dict(),
-                "adam": adam.state_dict(),
-                "updates": updates,
-                "elapsed_s": elapsed,
-            },
-            progress,
-        )
+        write_whole({k: v.cpu() for k, v in student.steady.state_dict().items()}, out)
+        now = {"settings": settings, "updates": student.updates, "elapsed_s": elapsed}
+        write_whole(now | {"student": student.state()}, progress)
 
     shown = time.perf_counter()
-    start = shown - (saved["elapsed_s"] if saved else 0.0)
+    start = shown - before_s
     total, since = torch.zeros((), device="cuda"), 0
     while (done := (time.perf_counter() - start) / (60 * minutes)) < 1:
         light, corners = pictures.light()
         # Drawing is the slow part, so each picture is used twice, with different faults.
         for x, c in ((light, corners), mirrored(light, corners)):
-            for group in adam.param_groups:
-                group["lr"] = 2e-3 * min(1, (updates + 1) / 300) * (0.01 + 0.99 * (1 - done))
-            video = analog(x, pictures.random).to(memory_format=torch.channels_last)
-            with torch.autocast("cuda", dtype=torch.bfloat16):
-                answer = learner(video)
-            miss = loss(answer, c)
-            adam.zero_grad(set_to_none=True)
-            miss.backward()
-            torch.nn.utils.clip_grad_norm_(detector.parameters(), 5.0)
-            adam.step()
-            updates, since = updates + 1, since + 1
-            total += miss.detach()
-            with torch.no_grad():
-                share = min(0.999, updates / (updates + 10))
-                for a, z in zip(
-                    steady.state_dict().values(), detector.state_dict().values(), strict=True
-                ):
-                    if a.is_floating_point():
-                        a.lerp_(z, 1 - share)
-                    else:
-                        a.copy_(z)
+            total += student.learn(analog(x, pictures.random), c, done)
+            since += 1
         if time.perf_counter() - shown > 20:
             rate = since * b / (time.perf_counter() - shown)
             shown = time.perf_counter()
             print(
-                f"{shown - start:5.0f} s  update {updates:6}  {rate:5.0f} pictures/s"
+                f"{shown - start:5.0f} s  update {student.updates:6}  {rate:5.0f} pictures/s"
                 f"  loss {total.item() / since:.3f}",
                 flush=True,
             )
@@ -315,7 +338,7 @@ def train(
             since = 0
             keep(shown - start)
     keep(time.perf_counter() - start)
-    return steady
+    return student.steady
 
 
 def run(about: str, kind: type[Pictures], out: Path) -> None:

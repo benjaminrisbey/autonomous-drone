@@ -1,0 +1,117 @@
+"""Measures how well a detector does, for the stand-ins that make the same mistakes without drawing:
+
+    python -m air65.detector_figures policies/detector.pt            for eyes.py
+    python -m air65.detector_figures policies/joints.pt --joints     for joint_sight.py
+
+Run it after teaching a detector something new, and put what it prints at the top of that file.
+"""
+
+import argparse
+import math
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+from . import eyes, joint_sight
+from .detector import SURE, Detector, corners_in
+from .evaluate import UNSEEN
+from .eyes import DRAWN_BADNESS, with_orange_gates
+from .render import Scene
+from .train_detector import Pictures, paired
+from .train_joints import JointPictures
+
+BATCHES, BATCH = 60, 64
+NEAR_PX = 10.0  # an answer further from a corner than this belongs to nothing
+MIDDLE_ERROR = 0.6745  # of a normal error with a spread of 1, half are smaller than this
+WILD_TIMES = 5  # the stand-ins make some errors this many times as large
+FAR_OUT = 3.0  # spreads: where the wild errors show
+
+
+class OrangePictures(Pictures):
+    def _scenes(self) -> Scene:
+        return with_orange_gates(super()._scenes())
+
+
+def spread(errors: Tensor) -> float:
+    """The spread of normal errors that are like these. A few wild ones hardly change it."""
+    return errors.abs().median().item() / MIDDLE_ERROR if len(errors) else math.nan
+
+
+def wild_share(errors: Tensor) -> float:
+    """How many errors must be WILD_TIMES as large, given errors in spreads, for as many to be
+    FAR_OUT."""
+
+    def beyond(spreads: float) -> float:
+        return math.erfc(spreads / math.sqrt(2))
+
+    usual, wild = beyond(FAR_OUT), beyond(FAR_OUT / WILD_TIMES)
+    share = (errors.abs() > FAR_OUT).float().mean().item()
+    return max(share - usual, 0.0) / (wild - usual)
+
+
+@torch.no_grad()
+def corners_and_answers(detector: Detector, pictures: Pictures) -> tuple[Tensor, float]:
+    """A row for each corner that should be found: the size of its gate in pixels, whether it was
+    found, its error across and down, and that of the way to the middle. And how many answers in a
+    picture belong to nothing."""
+    rows, spare = [], 0
+    detector.eval()
+    for _ in range(BATCHES):
+        x, c = pictures.next(DRAWN_BADNESS)
+        found = corners_in(detector(x))
+        sure = found.sure > SURE
+        spots, there, each = c.spot.flatten(1, 2), c.seen.flatten(1), c.seen.shape[-1]
+        gap = (found.spot[:, :, None] - spots[:, None]).norm(dim=-1)
+        gap = gap.masked_fill(~sure[..., None] | ~there[:, None], math.inf)
+        which, off = paired(gap, NEAR_PX)
+        got = off.isfinite()
+        spare += int(sure.sum()) - int(got.sum())
+
+        def picked(answers: Tensor, which: Tensor = which) -> Tensor:
+            return answers.gather(1, which[..., None].expand(-1, -1, 2))
+
+        size = c.size.repeat_interleave(each, -1)
+        middle = c.middle.repeat_interleave(each, 1)
+        errors = picked(found.spot) - spots, picked(found.middle) - middle
+        row = torch.cat((size[..., None], got[..., None], *errors), -1)
+        rows.append(row[there])
+    return torch.cat(rows), spare / (BATCHES * pictures.b)
+
+
+def table(rows: Tensor, sizes: tuple[float, ...]) -> dict[str, list[float] | float]:
+    """The figures at these sizes. Each is from the corners nearer to that size than to the next."""
+    size, found = rows[:, 0], rows[:, 1] > 0
+    logs = torch.tensor(sizes, device=rows.device).log()
+    nearest = (size.clamp(min=1e-3).log()[:, None] - logs).abs().argmin(-1)
+    out = {"FOUND": [], "OFF": [], "OFF_MIDDLE": []}
+    in_spreads = []
+    for i in range(len(sizes)):
+        here = nearest == i
+        errors = rows[here & found]
+        off = spread(errors[:, 2:4])
+        out["FOUND"].append(found[here].float().mean().item())
+        out["OFF"].append(off)
+        out["OFF_MIDDLE"].append(spread(errors[:, 4:6]))
+        in_spreads.append(errors[:, 2:4].flatten() / off)
+    return out | {"WILD": wild_share(torch.cat(in_spreads))}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("detector", type=Path)
+    parser.add_argument("--joints", action="store_true", help="it finds the joints of pipes")
+    args = parser.parse_args()
+    kind, now = (JointPictures, joint_sight) if args.joints else (OrangePictures, eyes)
+    pictures = kind(BATCH, UNSEEN, testing=True)
+    rows, invented = corners_and_answers(Detector.load(args.detector).cuda(), pictures)
+    print(f"{len(rows)} corners in {BATCHES * BATCH} pictures")
+    print("SIZES", now.SIZES)
+    for name, measured in (table(rows, now.SIZES) | {"INVENTED": invented}).items():
+        if hasattr(now, name):  # joints have no way to a middle
+            values = measured if isinstance(measured, list) else [measured]
+            print(name, *(f"{value:.3f}" for value in values), "  in use:", getattr(now, name))
+
+
+if __name__ == "__main__":
+    main()

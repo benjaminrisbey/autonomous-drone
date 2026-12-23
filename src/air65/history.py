@@ -16,7 +16,7 @@ from .course import Room, random_tracks
 from .fast import FastSim
 from .params import AIR65
 from .policy import Policy
-from .race import Race
+from .race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
 from .real import REAL, LearnedPilot, assorted
 from .sim import STICK_HZ
 
@@ -82,7 +82,13 @@ def measure(history: History, drones: int = 4096, seed: int = 1_000_003) -> None
     """Flies every copy on tracks that training never used, and notes gates and crashes."""
     tracks = random_tracks(Room(), drones, seed, "cuda")
     sim = FastSim(assorted(AIR65, drones, seed), drones)
-    race = Race(sim, tracks, patience_s=4.0, floor_starts=0.5, seed=seed)
+    race = Race(
+        sim,
+        tracks,
+        patience_s=PRACTICE_PATIENCE_S,
+        floor_starts=PRACTICE_FLOOR_STARTS,
+        seed=seed,
+    )
     policy = Policy()
     pilot = LearnedPilot(race, policy, REAL, seed)
     everyone = torch.ones(drones, dtype=torch.bool, device=sim.device)

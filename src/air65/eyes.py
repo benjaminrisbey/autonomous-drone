@@ -24,12 +24,13 @@ ORANGE = (1.0, 0.18, 0.02)
 
 # The trained detector, measured on 3,840 pictures with a fairly good link and orange gates: by how
 # large the opening looks in pixels, the share of corners found, and the typical error of a corner
-# and of the way to the gate's middle, in pixels.
+# and of the way to the gate's middle, in pixels. detector_figures.py measures them.
 SIZES = (2.0, 5.0, 7.5, 11.0, 19.0, 37.0, 75.0, 200.0)
 FOUND = (0.10, 0.66, 0.84, 0.935, 0.963, 0.97, 0.977, 0.87)
 OFF = (1.40, 0.72, 0.51, 0.39, 0.35, 0.38, 0.42, 0.63)
 OFF_MIDDLE = (1.4, 1.1, 0.9, 0.8, 0.9, 1.3, 2.0, 6.4)
 WILD = 0.08  # share of errors that are five times as large
+DRAWN_BADNESS = 0.15  # of the radio link, in pictures that are drawn
 INVENTED = 0.21  # answers in each picture that belong to nothing
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
 
@@ -185,7 +186,7 @@ class Eyes:
                 exposure[some],
                 self.random,
             )
-            video = analog(light, self.random, 0.15, self.settings.pick(some))
+            video = analog(light, self.random, DRAWN_BADNESS, self.settings.pick(some))
             found = corners_in(self.detector(video), most)
             self.latest = video[0], Found(found.spot[0], found.middle[0], found.sure[0])
             spot[some], middle[some], sure[some] = found.spot, found.middle, found.sure

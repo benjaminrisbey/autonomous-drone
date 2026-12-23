@@ -70,6 +70,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/video.py` | What the camera and the analog radio do to it |
 | `src/air65/detector.py`, `train_detector.py` | The network that finds gate corners; teaching and testing it |
 | `policies/detector.pt` | The trained detector |
+| `src/air65/detector_figures.py` | Measures its mistakes, for the stand-in that makes the same ones |
 | `src/air65/estimator.py` | The filter that works out position, speed and tilt |
 | `src/air65/eyes.py` | Each drone's camera, and a quick stand-in for the detector |
 | `src/air65/sight.py` | Flying by camera: from what was found in the pictures to the sticks |

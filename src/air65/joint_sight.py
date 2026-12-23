@@ -23,7 +23,8 @@ from .sight import Sight
 DETECTOR = SAVED / "joints.pt"
 
 # The trained detector, measured on pictures from racing drones with a fairly good link: by how large
-# a joint looks in pixels, the share found and the typical error in pixels.
+# a joint looks in pixels, the share found and the typical error in pixels. detector_figures.py
+# measures them.
 SIZES = (2.8, 3.6, 5.4, 9.6, 16.5)
 FOUND = (0.72, 0.81, 0.86, 0.90, 0.84)
 OFF = (0.46, 0.40, 0.50, 0.68, 1.06)
