@@ -160,13 +160,13 @@ AIR65 = Drone(
 
 # The flight controller settings that a new Air65 comes with, by the listing that Oscar Liang
 # published (intofpv.com/t-cli-dump-for-betafpv-air65-1s-65mm-whoop), in the units above:
-# Betaflight's PTERM_SCALE, ITERM_SCALE and DTERM_SCALE, over its mixer's 1000. Its filters are more
-# elaborate than ours, and the cutoffs here are only near to them. The policies learned with AIR65's
-# own controller, which is as quick in roll and pitch but takes three times as long to reach a yaw
-# rate.
+# Betaflight's PTERM_SCALE, ITERM_SCALE and DTERM_SCALE, over its mixer's 1000, and 2.5 times as
+# much I in yaw. Its filters are more elaborate than ours, and the cutoffs here are only near to
+# them. The policies learned with AIR65's own controller, which is as quick in roll and pitch but
+# takes three times as long to reach a yaw rate.
 FACTORY_TUNE = ControllerParams(
     kp=(67 * 0.032029e-3, 77 * 0.032029e-3, 67 * 0.032029e-3),
-    ki=(119 * 0.244381e-3, 138 * 0.244381e-3, 119 * 0.244381e-3),
+    ki=(119 * 0.244381e-3, 138 * 0.244381e-3, 2.5 * 119 * 0.244381e-3),
     kd=(44 * 0.000529e-3, 50 * 0.000529e-3, 0.0),
     kf=(0.0, 0.0, 0.0),
     d_cutoff_hz=60.0,
@@ -181,9 +181,11 @@ FACTORY_TUNE = ControllerParams(
 RACING_II_TUNE = replace(
     FACTORY_TUNE,
     kp=(45 * 0.032029e-3, 49 * 0.032029e-3, 45 * 0.032029e-3),
-    ki=(63 * 0.244381e-3, 70 * 0.244381e-3, 63 * 0.244381e-3),
+    ki=(63 * 0.244381e-3, 70 * 0.244381e-3, 2.5 * 63 * 0.244381e-3),
     kd=(32 * 0.000529e-3, 34.5 * 0.000529e-3, 0.0),
     kf=(47 * 0.00013754e-3, 52 * 0.00013754e-3, 47 * 0.00013754e-3),
+    tpa_rate=0.60,
+    tpa_breakpoint=0.21,
 )
 
 TUNES = {
