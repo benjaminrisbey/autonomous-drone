@@ -214,8 +214,9 @@ class Live(Sight):
     def _find(self, picture: Picture) -> Found:
         if isinstance(picture.seen, Found):
             return picture.seen
-        pixels = torch.from_numpy(picture.seen).to(self.age.device)
-        return corners_in(self.detector(pixels.permute(2, 0, 1)[None].float() / 255))
+        pixels = torch.from_numpy(picture.seen).to(next(self.detector.parameters()).device)
+        found = corners_in(self.detector(pixels.permute(2, 0, 1)[None].float() / 255))
+        return Found(*(getattr(found, f).to(self.age.device) for f in found.__dataclass_fields__))
 
 
 class LiveSight(Live, Sight):
@@ -265,6 +266,7 @@ class RemotePilot(SeeingPilot):
         late_s: float,
         lens: Lens | None = None,
         find_gates: bool = False,
+        look_on: str | None = None,  # the detector's device, if not the course's
     ):
         pipes, sim = isinstance(race, CircuitRace), race.sim
         if pipes and find_gates:
@@ -275,8 +277,9 @@ class RemotePilot(SeeingPilot):
         self.policy = self.policy.to(sim.device, sim.dtype)
         kind = LiveJointSight if pipes else LiveSight
         self.sight = kind(race, self.policy.history, find_gates=find_gates)
-        detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR).to(sim.device)
-        if sim.position.is_cuda:
+        detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR)
+        detector = detector.to(look_on or sim.device)
+        if next(detector.parameters()).is_cuda:
             detector = torch.compile(detector)
         self.sight.connect(detector, lens or Lens(), max(3, math.ceil(late_s / DT - 1e-6)))
 
@@ -287,6 +290,8 @@ class RemotePilot(SeeingPilot):
     @torch.no_grad()
     def warm_up(self) -> None:
         """Flies a moment in its imagination, on black pictures, so that everything is compiled."""
+        if not self.sight.age.is_cuda:
+            self.sight.filter.model.compile()
         if not self.pipes:
             super().warm_up()
         for frame in range(WARM_UP):
@@ -528,7 +533,7 @@ def main() -> None:
     parser.add_argument("--circuit", choices=names(), help="race round these pipes, not gates")
     parser.add_argument("--laps", type=int, default=3)
     parser.add_argument("--log", type=Path, metavar="FOLDER", help="write a flight log there")
-    parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    parser.add_argument("--device", help="cpu or cuda. For one drone the processor is much quicker")
     parser.add_argument("--set", type=int, default=0, help="another simulated drone and track")
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--simulate", action="store_true", help="fly a simulated drone")
@@ -537,7 +542,10 @@ def main() -> None:
     parser.add_argument("--video-only", action="store_true", help="look at the video, don't fly")
     args = parser.parse_args()
     about = {"policy": args.policy.name}
-    torch.set_num_threads(1)
+    torch.set_num_threads(1)  # with one drone, more only get in each other's way
+    # Only pictures are worth a graphics card.
+    card = "cuda" if torch.cuda.is_available() else "cpu"
+    args.device = args.device or (card if args.draw else "cpu")
 
     if args.simulate:
         course = load([args.circuit]) if args.circuit else practice_track(args.set, args.device)
@@ -545,6 +553,7 @@ def main() -> None:
         aircraft = SimulatedAir65(race, args.set, draw=args.draw)
         pilot = RemotePilot(race, args.policy, args.laps, aircraft.late_s)
         pilot.warm_up()
+        aircraft.warm_up()
         print(fly(aircraft, pilot, args.log, **about))
         print(aircraft.truth())
         return
@@ -555,11 +564,13 @@ def main() -> None:
     race = put_down(load([args.circuit]), args.device, setup.place)
     with Receiver(setup.source) as receiver:
         if args.video_only:
-            print(watch(receiver, Detector.load(JOINT_DETECTOR).to(args.device)))
+            print(watch(receiver, Detector.load(JOINT_DETECTOR).to(card)))
             return
         with Radio(setup.port, setup.baud) as radio:
             aircraft = RealAir65(receiver, radio)
-            pilot = RemotePilot(race, args.policy, args.laps, aircraft.late_s, setup.lens)
+            pilot = RemotePilot(
+                race, args.policy, args.laps, aircraft.late_s, setup.lens, look_on=card
+            )
             pilot.warm_up()
             radio.open()
             print(f"Battery: {radio.heard().volts:.1f} V. {watch(receiver, pilot.sight.detector)}")

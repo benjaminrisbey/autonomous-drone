@@ -447,6 +447,10 @@ uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-dron
   sticks rounded to CRSF's steps, Betaflight's rules for arming, and BETAFPV's own tune. With `--draw`
   it draws each picture for the detector to look at.
 
+One drone flies on the processor, where it takes 2.4 to 4 ms for each 10 ms of flight, of which 2 to 2.4 are the
+pilot's. A graphics card is about 20 times slower at this, and only worth it for the detector, which
+takes 11 to 33 ms a picture without one. It starts with some seconds of compiling, which needs g++.
+
 The motors stop, and don't start again, when
 
 - the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within

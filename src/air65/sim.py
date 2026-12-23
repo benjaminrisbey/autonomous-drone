@@ -8,6 +8,7 @@ after that, touching it sets `crashed` and the drone stays where it hit until it
 """
 
 import math
+import sys
 from collections.abc import Sequence
 
 import torch
@@ -22,6 +23,21 @@ VORTEX_RING_SINK_MPS = 3.0
 # Resting voltage of one LiHV cell against the charge left. A typical shape, not a measurement.
 _CELL_CHARGE = (0.0, 0.1, 0.5, 1.0)
 _CELL_VOLTS = (3.30, 3.60, 3.85, 4.35)
+
+
+STATE = (
+    "position",
+    "velocity",
+    "attitude",
+    "rate",
+    "rotor",
+    "commands",
+    "charge",
+    "voltage",
+    "current",
+    "on_ground",
+    "crashed",
+)
 
 
 def cell_voltage(charge: Tensor) -> Tensor:
@@ -132,8 +148,32 @@ class Sim:
         """Flies every drone for one radio frame with `sticks` (n, 4)."""
         self.controller.take_sticks(sticks)
         for _ in range(self.substeps):
-            commands = self.controller.step(torch.rad2deg(self.rate))
-            self.step_physics(commands)
+            self._substep()
+
+    def _substep(self) -> None:
+        self.step_physics(self.controller.step(torch.rad2deg(self.rate)))
+
+    @torch.no_grad()
+    def compile(self) -> bool:
+        """Makes step() about nine times quicker for a few drones on the processor, by having a C++
+        compiler join one physics step's sums. That takes up to ten seconds. Without a compiler it
+        stays as it was, and this returns False."""
+        homes = [(self, name) for name in STATE]
+        homes += [(self.controller, name) for name in self.controller.STATE]
+        before = [getattr(owner, name).clone() for owner, name in homes]
+        self._substep = torch.compile(self._substep)
+        try:
+            for _ in range(3):
+                self._substep()
+        except Exception as error:  # torch has many kinds for this
+            del self._substep
+            print(
+                f"The simulator stays slow: {type(error).__name__} in compiling it.",
+                file=sys.stderr,
+            )
+        for (owner, name), value in zip(homes, before, strict=True):
+            setattr(owner, name, value)
+        return "_substep" in vars(self)
 
     def step_physics(self, commands: Tensor) -> None:
         """Moves the drones on by dt with these motor commands, 0 to 1 each."""

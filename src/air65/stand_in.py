@@ -80,6 +80,11 @@ class SimulatedAir65:
         self.phase, self.said = Phase.SAFE, Heard(Phase.SAFE)
         self.crashed_into_something = False
 
+    def warm_up(self) -> None:
+        """Takes some seconds, and makes it fly in less than real time."""
+        if not self.race.sim.position.is_cuda:
+            self.race.sim.compile()
+
     # What Aircraft asks for.
 
     def now(self) -> float:
