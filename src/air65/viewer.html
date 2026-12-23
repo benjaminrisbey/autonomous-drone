@@ -480,30 +480,6 @@ function drawAt(t) {
   if (next !== shown) { show(shown = next); growTrail(drones[followed].position); }
 }
 
-<<<<<<< HEAD
-let still = false;  // the lead drone's propellers
-function show(picture) {
-  still = picture.lead.landed || picture.lead.crashed;
-  const lead = picture.lead;
-  $("laps").textContent = lead.laps;
-  $("gates").textContent = lead.gates;
-  $("lap").textContent = lead.lap === null ? "none yet" : lead.lap.toFixed(2) + " s";
-  $("speed").textContent = lead.speed.toFixed(1) + " m/s";
-  $("height").textContent = lead.height.toFixed(2) + " m";
-  $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
-  if (lead.off !== undefined) $("off").textContent = lead.off.toFixed(0) + " cm";
-  showMap(lead.map || {});
-  $("time").textContent = Math.floor(picture.t) + " s" + (lead.landed ? ", landed" : lead.crashed ? ", crashed" : lead.mapping ? ", mapping" : "")
-    + (!RECORDING && pace < 0.9 ? `, ${pace.toFixed(1)}×` : "");
-  document.querySelectorAll("#motors i").forEach((bar, i) => { bar.style.height = lead.motors[i] * 100 + "%"; });
-  const at = drones[0].position;
-  const last = trailPoints.at(-1);
-  if (last && last.distanceTo(at) > 0.5) trailPoints = [];
-  trailPoints.push(at.clone());
-  if (trailPoints.length > 150) trailPoints.shift();
-  trail.geometry.dispose();
-  trail.geometry = new THREE.BufferGeometry().setFromPoints(trailPoints);
-=======
 const seconds = (s) => s === undefined || s === null ? "" : s.toFixed(2);
 // Changing a text that is already right costs time, 50 times a second.
 const write = (e, text) => { if (e.textContent !== text) e.textContent = text; };
@@ -545,7 +521,6 @@ function show(picture) {
   gates.forEach((g, i) => { g.userData.due.visible = !over && i === s.next; });
   showMap(followed === 0 && picture.map || {});
   showBoard(s, laps[followed] || [], best[followed]);
->>>>>>> origin/main
 }
 
 let boarded = "";
@@ -623,11 +598,7 @@ const began = performance.now();
 let drawn = began, turnToDraw = false;
 function draw() {
   requestAnimationFrame(draw);
-<<<<<<< HEAD
-  if (!drones.length) return;
-=======
   if (!drones.length || !width || !height) return;
->>>>>>> origin/main
   const seconds = Math.min(0.25, (performance.now() - drawn) / 1000);
   drawn = performance.now();
   if (RECORDING) drawAt(clock = RECORDING.pictures[0].t + ((drawn - began) / 1000) % (RECORDING.pictures.length * RECORDING.setup.dt));
@@ -635,13 +606,6 @@ function draw() {
   moveMap(seconds);
   // Far slower than the real ones, which would only look like a flicker. Front left and rear
   // right turn counterclockwise.
-<<<<<<< HEAD
-  drones.forEach((d, i) => { if (i || !still) for (const p of d.userData.props)
-    p.rotation.y += p.position.x * p.position.z < 0 ? 0.9 : -0.9; });
-  if ($("view").value === "chase") {
-    ahead.set(1, 0, 0).applyQuaternion(drones[0].quaternion).setY(0).normalize();
-    want.copy(drones[0].position).addScaledVector(ahead, -0.6);
-=======
   drones.forEach((d, i) => { if (!resting[i]) for (const p of d.userData.props)
     p.rotation.y += p.position.x * p.position.z < 0 ? 0.9 : -0.9; });
   const at = drones[followed].position;
@@ -653,7 +617,6 @@ function draw() {
   if (view === "chase") {
     ahead.set(1, 0, 0).applyQuaternion(drones[followed].quaternion).setY(0).normalize();
     want.copy(at).addScaledVector(ahead, -0.6);
->>>>>>> origin/main
     want.y += 0.25;
     camera.position.lerp(want, 1 - Math.exp(-seconds / 0.1));
     camera.lookAt(at);
