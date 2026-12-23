@@ -1,8 +1,8 @@
 """The camera of each drone, and what the detector finds in its pictures.
 
-Drawing all the pictures for 1,000 drones would take over an hour. So there is also a stand-in for the
-detector: it works out where the corners are, and then misses, shifts and invents as many as the real
-one was measured to.
+Drawing all the pictures for 1,000 drones would take over an hour. So there is also a stand-in for
+the detector: it works out where the corners are, and then misses, shifts and invents as many as the
+real one was measured to.
 """
 
 from dataclasses import fields, replace

@@ -377,8 +377,15 @@ class Solo(Scene):
             ui.words(words, middle, 100, 26, SLOW, 0.5)
         elif self.hint_s > 0:
             shade = round(170 * min(self.hint_s, 1.0))
-            keys = "P  pilot     T  track     C  view     N  drone     R  real-life errors     H  numbers"
-            ui.words(keys, middle, base, 21, (*FAINT[:3], shade), 0.5)
+            keys = (
+                "P  pilot",
+                "T  track",
+                "C  view",
+                "N  drone",
+                "R  real-life errors",
+                "H  numbers",
+            )
+            ui.words("     ".join(keys), middle, base, 21, (*FAINT[:3], shade), 0.5)
         self.hint_s -= dt
         moved = rl.get_mouse_delta()
         if moved.x or moved.y:

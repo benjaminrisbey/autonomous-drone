@@ -2,7 +2,8 @@
 
     python -m air65.replay runs/track1.pt --circuit track1 --out race.html
 
-With --by-camera they only know what they can see, and --random 7 makes up a circuit from that number.
+With --by-camera they only know what they can see, and --random 7 makes up a circuit from that
+number.
 
 Give it several policies and they race each other, each in its own colour. The page draws with
 three.js from a CDN, so the browser needs the internet.

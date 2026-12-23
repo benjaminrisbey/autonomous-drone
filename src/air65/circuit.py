@@ -56,8 +56,8 @@ class Circuits:
     """c circuits, in world axes (north, east, down) and metres.
 
     They have up to g gates, p pipes and j joints. Shorter lists of gates repeat the last one, and
-    `gates` says how many a lap has. Spare pipes and joints are far below the floor, so that a circuit
-    is the same to a drone whichever others it is loaded with.
+    `gates` says how many a lap has. Spare pipes and joints are far below the floor, so that a
+    circuit is the same to a drone whichever others it is loaded with.
     """
 
     gates: Tensor  # (c,)

@@ -15,8 +15,9 @@ from .fast import FastSim
 from .sim import Sim
 
 PATIENCE_S = 8.0  # without a gate, before a drone gives up
-# While a policy learns, or is watched learning, less time is wasted on lost drones. And as a good one
-# hardly ever crashes, it would hardly ever practise taking off: half of the flights start that way.
+# While a policy learns, or is watched learning, less time is wasted on lost drones. And as a good
+# one hardly ever crashes, it would hardly ever practise taking off: half of the flights start that
+# way.
 PRACTICE_PATIENCE_S, PRACTICE_FLOOR_STARTS = 4.0, 0.5
 
 

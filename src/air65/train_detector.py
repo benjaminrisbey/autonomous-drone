@@ -160,9 +160,9 @@ class Score:
 
 
 def paired(gap: Tensor, near: float) -> tuple[Tensor, Tensor]:
-    """Pairs answers off with corners, nearest first and each only once, given how far apart they are:
-    (b, answers, corners). Says which answer each corner (b, corners) got, and how far off that is,
-    which is infinite if there was none within `near`."""
+    """Pairs answers off with corners, nearest first and each only once, given how far apart they
+    are: (b, answers, corners). Says which answer each corner (b, corners) got, and how far off that
+    is, which is infinite if there was none within `near`."""
     gap, (b, _, corners) = gap.clone(), gap.shape
     which = torch.zeros(b, corners, dtype=torch.long, device=gap.device)
     off = torch.full((b, corners), math.inf, device=gap.device)

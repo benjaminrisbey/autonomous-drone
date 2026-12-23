@@ -45,9 +45,9 @@ def _through(before: Tensor, after: Tensor, gates: Tracks, next_gate: Tensor) ->
 
 
 class Sight:
-    """Stands where Link does, between the policy and the drones, but tells the policy only what can be
-    worked out from pictures, the sticks sent, the battery's voltage, a map of the gates and a rough
-    idea of where it starts."""
+    """Stands where Link does, between the policy and the drones, but tells the policy only what can
+    be worked out from pictures, the sticks sent, the battery's voltage, a map of the gates and a
+    rough idea of where it starts."""
 
     link_type: type[Link] = Link
     eyes_type: type[Eyes] = Eyes
@@ -81,8 +81,9 @@ class Sight:
         self.passed = torch.zeros_like(self.next_gate)  # gates it believes it has flown through
         self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
         self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
-        # For the flight log: what the filter was last started from (position, velocity, attitude and
-        # charge), and what was found in the pictures that have just arrived, and for which drones.
+        # For the flight log: what the filter was last started from (position, velocity, attitude
+        # and charge), and what was found in the pictures that have just arrived, and for which
+        # drones.
         self.began: tuple[Tensor, ...] | None = None
         self.found: tuple[Found, Tensor] | None = None
 

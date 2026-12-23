@@ -1,4 +1,4 @@
-"""The 3D model of the drone in full and as the windows draw it, against BETAFPV's published sizes."""
+"""The drone's 3D model, in full and as the windows draw it, against BETAFPV's published sizes."""
 
 import json
 import struct

@@ -1,4 +1,4 @@
-"""Racing round circuits of pipes: gates in order, laps timed, crashes, and what a policy is told."""
+"""Racing round circuits of pipes: gates in order, lap times, crashes, and what a policy is told."""
 
 import math
 from dataclasses import dataclass

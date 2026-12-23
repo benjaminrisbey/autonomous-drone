@@ -122,8 +122,8 @@ class Recorder:
 
     @torch.no_grad()
     def frame(self) -> None:
-        """Writes down what the pilot has just seen, thought and sent. Waiting for the GPU would hold
-        up the drone, so it only starts copying here and does the writing one frame later."""
+        """Writes down what the pilot has just seen, thought and sent. Waiting for the GPU would
+        hold up the drone, so it only starts copying here and does the writing one frame later."""
         if not self.frames:
             self._begin()
         self._catch_up()

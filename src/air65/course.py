@@ -24,8 +24,8 @@ CHECKS_PER_TRACK = 288
 
 
 def curve(p0: Tensor, d0: Tensor, p1: Tensor, d1: Tensor, u: Tensor) -> tuple[Tensor, ...]:
-    """A cubic curve that leaves p0 in direction d0 and reaches p1 in direction d1: where it is at u,
-    from 0 to 1, and its first and second derivatives."""
+    """A cubic curve that leaves p0 in direction d0 and reaches p1 in direction d1: where it is at
+    u, from 0 to 1, and its first and second derivatives."""
     # 1.1 makes the line through four gates on a circle nearly a circle.
     reach = 1.1 * (p1 - p0).norm(dim=-1, keepdim=True)
     t0, t1 = d0 * reach, d1 * reach

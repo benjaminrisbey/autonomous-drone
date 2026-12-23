@@ -60,7 +60,10 @@ STRIP_FS = """#version 330
 in float across;
 in vec4 tint;
 out vec4 colour;
-void main() { colour = vec4(tint.rgb, tint.a * exp(-4.5 * across * across) * (1.0 - across * across)); }
+void main() {
+    float off = across * across;
+    colour = vec4(tint.rgb, tint.a * exp(-4.5 * off) * (1.0 - off));
+}
 """
 
 # Colours of light: how much red, green and blue. More of it on one place turns pale.
@@ -346,7 +349,7 @@ class Swarm:
     ) -> None:
         """Call between begin_mode_3d and end_mode_3d, on a glow.Canvas. `shown` is how many points
         of each route to draw, `strength` how bright they are, `followed` a drone to pick out. With
-        `every` 20, only one drone in 20 is drawn. `bodies` draws the drones, not only their routes."""
+        `every` 20, only one drone in 20 is drawn. Without `bodies`, only their routes are."""
         if bodies:
             self.drone_program.use(self.mesh)
             self.drone_program.look_up(poses=self.poses.id)

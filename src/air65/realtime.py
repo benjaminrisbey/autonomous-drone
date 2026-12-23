@@ -2,9 +2,10 @@
 
     python -m air65.realtime policies/seeing.pt
 
-Flies one simulated drone on drawn pictures, laps and landing, and times only the work there would be
-with a real drone: finding the corners, the filter and the policy. Drawing and flying the simulated
-drone are left out. A real drone needs new sticks every 10 ms and sends 60 pictures a second.
+Flies one simulated drone on drawn pictures, laps and landing, and times only the work there would
+be with a real drone: finding the corners, the filter and the policy. Drawing and flying the
+simulated drone are left out. A real drone needs new sticks every 10 ms and sends 60 pictures a
+second.
 """
 
 import argparse

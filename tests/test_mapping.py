@@ -29,8 +29,8 @@ def seen_from(tracks, position, heading) -> Found:
 
 
 def hanging(n: int, back_m: float, aside: float = 0.0):
-    """Tracks, and a filter for drones that know they hang `back_m` before gate 0, at `aside` radians
-    to its axis, and face it."""
+    """Tracks, and a filter for drones that know they hang `back_m` before gate 0, at `aside`
+    radians to its axis, and face it."""
     tracks = random_tracks(Room(), n, 4, oval_share=0.0)
     away = tracks.headings[:, 0] + aside
     way = torch.stack((away.cos(), away.sin(), torch.zeros(n)), -1)

@@ -1,4 +1,5 @@
-"""What happened in a flight, from its log, and how that compares with the simulator and other flights.
+"""What happened in a flight, from its log, and how that compares with the simulator and other
+flights.
 
     python -m air65.debrief logs/a.jsonl                       numbers and events
     python -m air65.debrief logs/simulated.jsonl logs/real.jsonl    two flights side by side
@@ -6,10 +7,10 @@
     python -m air65.debrief logs/a.jsonl --again               what today's filter makes of it
 
 The numbers about the simulator come from flying the simulated Air65 from many moments of
-the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the log
-says, the drone and the simulator differ. How strong the drone is
-has a line of its own, and is allowed for here. They mean the same for a simulated and a real flight, so a
-simulated one shows what is normal.
+the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the
+log says, the drone and the simulator differ. How strong the drone is has a line of its own, and is
+allowed for here. They mean the same for a simulated and a real flight, so a simulated one shows
+what is normal.
 """
 
 import argparse
@@ -205,8 +206,8 @@ def _tracks(room: Room, gates: list) -> Tracks:
 
 @torch.no_grad()
 def again(flight: Flight) -> list[dict]:
-    """Shows the logged pictures and sticks to today's filter. Returns what it believes in each frame,
-    so that a change to the filter can be tried on flights that have already been flown."""
+    """Shows the logged pictures and sticks to today's filter. Returns what it believes in each
+    frame, so that a change to the filter can be tried on flights that have already been flown."""
     start, room = flight.start["filter"], Room(**flight.start["room"])
     own = start["own_map"]
     f = Filter(1, "cpu", room, Lens(), start["readout_s"], own_map=own)
@@ -343,8 +344,8 @@ def main() -> None:
         new = again(flight)
         off = (column(new, "position") - column(flight.frames, "position")).norm(dim=-1) * 100
         print(
-            f"\nToday's filter puts the drone {_middle(off):.2f} cm from where it thought it was in "
-            f"flight (typically), and at most {off.max():.2f} cm."
+            f"\nToday's filter puts the drone {_middle(off):.2f} cm from where it thought it was "
+            f"in flight (typically), and at most {off.max():.2f} cm."
         )
         if "truth" in flight.frames[0]:
             true = column([f["truth"] for f in flight.frames], "position")

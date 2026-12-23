@@ -1,16 +1,16 @@
 """The flight log: one file per flight, the same for simulated and real ones.
 
-A log is text, with one JSON object on each line, so that anything can read it and a flight that ends
-badly still leaves everything up to its last moments. The first line, "start", says what is needed to
-make sense of the rest. After that come, in the order they happened:
+A log is text, with one JSON object on each line, so that anything can read it and a flight that
+ends badly still leaves everything up to its last moments. The first line, "start", says what is
+needed to make sense of the rest. After that come, in the order they happened:
 
     picture  a camera picture has arrived: the corners found in it
     frame    100 times a second: what the computer believed, and the sticks it sent
     map      where it thinks the gates are, whenever that changes
     event    a gate, a lap, lost video, a crash, ...
 
-Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a real
-flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
+Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a
+real flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
 """
 
 import atexit
@@ -115,7 +115,7 @@ class FlightLog:
             self._last_fit, self._gates_lost = t, False
 
     def frame(self, t: float, phase: str, passed: int, **values: Any) -> None:
-        """New sticks were sent at `t`. `passed` counts the gates it believes it has flown through."""
+        """New sticks were sent at `t`. It believes it has flown through `passed` gates."""
         self._put("frame", t=t, phase=phase, passed=passed, **values)
         if phase != self._phase:
             self.event(t, "phase", to=phase)

@@ -1,4 +1,4 @@
-"""The flights that solo.py shows: a few drones on one track, live, flown by a policy or a script."""
+"""The flights that solo.py shows: a few drones on one track, flown by a policy or a script."""
 
 import argparse
 import math
@@ -96,12 +96,12 @@ class Picture:
 
 
 def laid_over(own: Tensor, gates: Tensor, *more: Tensor) -> tuple[Tensor, ...]:
-    """A drone's own map (g, 4: x, y, z, heading), moved as one piece so that it fits the gates (k, 3)
-    best, and any other places (3,) moved along with it.
+    """A drone's own map (g, 4: x, y, z, heading), moved as one piece so that it fits the gates
+    (k, 3) best, and any other places (3,) moved along with it.
 
-    A map the drone made has its own zero and its own north, which drift a little. That does no harm,
-    since it flies by where things are from itself, but drawn as they are, all gates would slide about
-    together. What is left after this is how well it knows the gates."""
+    A map the drone made has its own zero and its own north, which drift a little. That does no
+    harm, since it flies by where things are from itself, but drawn as they are, all gates would
+    slide about together. What is left after this is how well it knows the gates."""
     apart = (own[:, None, :3] - gates).norm(dim=-1)
     near, which = apart.min(-1)
     same = near < SAME_GATE_M
@@ -301,8 +301,8 @@ class Flight:
         )
 
     def beliefs(self) -> list[Tensor]:
-        """How far the first drone is from where it thinks it is, in metres. If it makes its own map,
-        also that map: x, y, z, heading, and whether it is sure of the gate."""
+        """How far the first drone is from where it thinks it is, in metres. If it makes its own
+        map, also that map: x, y, z, heading, and whether it is sure of the gate."""
         sight, mine = self.pilot.sight, self.race.mine
         f, believed = sight.filter, sight.filter.position[0]
         parts = []

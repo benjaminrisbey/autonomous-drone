@@ -55,7 +55,7 @@ class Scene:
 
 
 def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = False) -> Scene:
-    """Rooms at least as big as `room`. `testing` ones have patterns and light training never has."""
+    """Rooms at least as big as `room`. `testing` ones look like none that training has."""
     device = random.device
 
     def rand(*shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:

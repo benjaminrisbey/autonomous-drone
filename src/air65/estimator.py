@@ -57,8 +57,8 @@ OWN_CORNER_PX, OWN_MAP_M = 1.0, 0.01  # larger as the lens is slightly wrong; th
 FIND_PX = 10.0  # how large an opening has to look before it is put on the map
 MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
 APART_M = 1.0  # another gate can't be this near to one on the map
-# The detector now and then takes a poster or a spot on a wall for a gate. So a gate only counts once
-# FIRM more pictures showed it than failed to, and is dropped after DROP the other way.
+# The detector now and then takes a poster or a spot on a wall for a gate. So a gate only counts
+# once FIRM more pictures showed it than failed to, and is dropped after DROP the other way.
 FIRM, MOST, DROP = 5.0, 15.0, -4.0
 MISSED = 1.0  # what a picture without it costs
 CLEAR_PX, CLEAR_WIDE_PX = 12.0, 6.0  # an opening of this size should be seen
@@ -281,8 +281,8 @@ class Filter:
 
     @torch.no_grad()
     def correct(self, found: Found, tracks: Tracks | None, mask: Tensor) -> None:
-        """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes its
-        own. Drones outside `mask` have no new picture."""
+        """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes
+        its own. Drones outside `mask` have no new picture."""
         if self.own_map:
             self.headings, self.mirror, self.cov = self._mirror(found, mask)
             tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
@@ -550,8 +550,8 @@ class Filter:
 
     @staticmethod
     def _spare_four(found: Found, spare: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """Four spare corners that point to the same middle: whether there are any, where they are in
-        the picture (n, 4, 2), and how large their gate looks, in pixels."""
+        """Four spare corners that point to the same middle: whether there are any, where they are
+        in the picture (n, 4, 2), and how large their gate looks, in pixels."""
         away = found.middle - found.spot
         reach = away.norm(dim=-1)
         apart = (found.middle[:, :, None] - found.middle[:, None]).norm(dim=-1)
