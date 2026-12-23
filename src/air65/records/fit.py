@@ -21,7 +21,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from air65.flight.remote import Setup
+from air65.hardware.setup import Setup
 from air65.navigation.estimator import DELAY, STRENGTH, Filter
 from air65.navigation.joint_sight import JOINT_OFF_M
 from air65.physics.params import Drone

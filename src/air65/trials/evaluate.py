@@ -14,7 +14,7 @@ import torch
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65, Drone
 from air65.pilots.policy import Policy
-from air65.pilots.real import EXACT, REAL, Conditions, LearnedPilot, assorted
+from air65.pilots.real import EXACT, REAL, Conditions, LearnedPilot, fleet
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PATIENCE_S, Race
 
@@ -65,7 +65,7 @@ def evaluate(
     seed: int = UNSEEN,
 ) -> Result:
     if drone is None:
-        drone = AIR65 if conditions == EXACT else assorted(AIR65, tracks, seed)
+        drone = fleet(AIR65, tracks, conditions, seed)
     race = unseen_race(tracks, seed, drone, room)
     pilot = LearnedPilot(race, Policy.load(path), conditions, seed)
     finished, failed, crashed = (torch.zeros_like(race.sim.crashed) for _ in range(3))

@@ -23,7 +23,7 @@ from pathlib import Path
 import torch
 from torch import Tensor
 
-from air65.flight.remote import Setup
+from air65.hardware.setup import Setup
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.paths import DETECTOR

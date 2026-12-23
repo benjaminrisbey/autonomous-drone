@@ -6,9 +6,10 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.flight.remote import RemotePilot, Setup, fly, put_down
+from air65.flight.remote import RemotePilot, fly, put_down
 from air65.flight.stand_in import SimulatedAir65
 from air65.hardware.settings import built
+from air65.hardware.setup import Setup
 from air65.physics.params import AIR65, FACTORY_TUNE
 from air65.records import fit
 from air65.records.fit import NUMBERS, Answer, Guess, best, how_likely, loop_of, to_paste

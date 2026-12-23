@@ -20,6 +20,8 @@ from air65.pilots.real import REAL, LearnedPilot, assorted
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
 
+from .saving import write_whole
+
 # The policy is kept after these many updates, and at the end. Most of the learning happens early
 # on, so most of the copies are from then.
 KEEP_AFTER = (0, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 450, 700, 1000, 1500, 2200)
@@ -67,14 +69,6 @@ class History:
     def flown_s(self, copy: Copy) -> float:
         """How long the drones had flown by then, all added up."""
         return copy.updates * self.frames * self.drones / STICK_HZ
-
-
-def write_whole(what: dict, path: Path) -> None:
-    """Saves beside the file first, so that a crash can't leave half of it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(path.suffix + ".part")
-    torch.save(what, part)
-    part.replace(path)
 
 
 @torch.no_grad()

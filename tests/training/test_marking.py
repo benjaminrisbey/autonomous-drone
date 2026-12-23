@@ -9,8 +9,8 @@ from dataclasses import fields, replace
 import pytest
 import torch
 
-from air65.flight.remote import Setup
 from air65.hardware.receiver import Picture
+from air65.hardware.setup import Setup
 from air65.navigation.eyes import READOUT_S, Eyes
 from air65.navigation.joint_sight import JointEyes, JointSight
 from air65.navigation.sight import SeeingPilot

@@ -20,7 +20,9 @@ from pathlib import Path
 
 import numpy as np
 
+from air65.hardware.radio import enter_pressed
 from air65.hardware.receiver import PICTURE_BYTES, Picture, Receiver, exactly
+from air65.hardware.setup import Setup
 from air65.vision.camera import HEIGHT, WIDTH
 
 from .flightlog import FILM_ENDING, Flight, FlightLog
@@ -133,8 +135,6 @@ def by_hand(receiver: Receiver, folder: Path, asked_to_stop: Callable[[], bool])
 
 
 def main() -> None:
-    from air65.flight.remote import Setup, enter_pressed
-
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--setup", type=Path, required=True, help="see real.example.toml")
     parser.add_argument("--log", type=Path, required=True, metavar="FOLDER")

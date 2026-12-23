@@ -16,10 +16,10 @@ from pathlib import Path
 
 import numpy as np
 
-from air65.flight.remote import Setup
 from air65.vision.camera import HEIGHT, WIDTH
 
 from .receiver import Receiver
+from .setup import Setup
 
 BITS = 17  # as in video-sender/src/signal.rs: the time, highest bit first, and one to check it
 LEFT, TOP, BIT_WIDTH, BIT_HEIGHT = 0.075, 0.08, 0.05, 0.1  # of the picture

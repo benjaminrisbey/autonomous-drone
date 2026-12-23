@@ -27,8 +27,8 @@ from air65.vision.detector import SURE, Detector, corners_in, loss, wanted
 from air65.vision.render import Corners, Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import analog
 
-from .history import write_whole
 from .labels import RealPictures, picked, together
+from .saving import write_whole
 
 PILOT = SAVED / "real.pt"
 REAL_SHARE = 0.25  # of every batch, if there are real pictures

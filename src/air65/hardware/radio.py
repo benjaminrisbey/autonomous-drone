@@ -15,6 +15,7 @@ import multiprocessing
 import signal
 import struct
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -54,6 +55,18 @@ class StoppedByHandError(Exception):
 
 def never() -> bool:
     return False
+
+
+def enter_pressed() -> Callable[[], bool]:
+    """Listens for Enter from now on. What it returns says whether it has been pressed yet."""
+    pressed = threading.Event()
+
+    def listen() -> None:
+        sys.stdin.readline()
+        pressed.set()
+
+    threading.Thread(target=listen, name="keyboard", daemon=True).start()
+    return pressed.is_set
 
 
 @dataclass(frozen=True)

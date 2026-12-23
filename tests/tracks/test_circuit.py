@@ -8,17 +8,10 @@ import torch
 from air65.physics import quat
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.real import REAL
-from air65.tracks.circuit import LAYOUTS, PIPE_M, PIPE_RADIUS_M, Circuits, load, names
-from air65.tracks.circuit_race import (
-    CIRCUIT_LOOK,
-    CircuitLink,
-    CircuitRace,
-    Starts,
-    apart,
-    circuit_look,
-    nearest_on,
-)
+from air65.tracks.circuit import LAYOUTS, PIPE_M, PIPE_RADIUS_M, Circuits, load, names, nearest_on
+from air65.tracks.circuit_race import CircuitRace, Starts, apart
 
 BALL_M = 0.05
 

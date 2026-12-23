@@ -16,9 +16,9 @@ from pathlib import Path
 from air65.navigation.joint_sight import JointSight
 from air65.paths import SAVED
 from air65.physics.params import AIR65, ControllerParams, Drone
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, Conditions
-from air65.tracks.circuit_race import CIRCUIT_LOOK, CircuitLink
 
 NEWEST = Path("runs/latest")
 PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks

@@ -4,13 +4,14 @@ import pytest
 import torch
 
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
+from air65.pilots.circuit_link import CIRCUIT_LOOK
+from air65.pilots.options import tuned
 from air65.pilots.policy import HISTORY, Policy
 from air65.pilots.real import EXACT, REAL
-from air65.tracks.circuit_race import CIRCUIT_LOOK
-from air65.training import train_circuit
 from air65.training.history import History
 from air65.training.ppo import load_progress, save_policy, save_progress
-from air65.training.train_circuit import Lesson, _lesson, _parser, train, tuned
+from air65.training.train_circuit import Lesson, _lesson, _parser, train
+from air65.trials import racers
 
 
 def lesson_for(command: str) -> Lesson:
@@ -62,7 +63,5 @@ def test_a_training_goes_on_where_it_was_interrupted(tmp_path):
     assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
     assert Policy.load(out, CIRCUIT_LOOK).history == 12 != HISTORY
 
-    raced = train_circuit.test(
-        out, "track1", n=16, conditions=lesson.conditions, drone=tuned(lesson.tune)
-    )
+    raced = racers.test(out, "track1", n=16, conditions=lesson.conditions, drone=tuned(lesson.tune))
     assert (raced.drones, raced.finished) == (16, 0)  # it has hardly learned anything

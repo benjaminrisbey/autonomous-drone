@@ -11,9 +11,10 @@ import torch
 from torch import Tensor
 
 from air65.paths import SAVED
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.policy import policy_input
 from air65.tracks.circuit import Circuits
-from air65.tracks.circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
+from air65.tracks.circuit_race import CircuitRace
 from air65.vision.camera import View
 from air65.vision.detector import Found
 from air65.vision.pipework import Pipework, find_joints, of_circuits

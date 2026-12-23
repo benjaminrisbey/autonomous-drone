@@ -9,7 +9,7 @@ from torch import Tensor
 from air65.vision.camera import WIDTH
 from air65.vision.render import Corners
 
-from .history import write_whole
+from .saving import write_whole
 
 TESTED = 0.2  # the last share of every video is never learned from
 

@@ -9,12 +9,18 @@ from air65.flight import preflight, remote
 from air65.flight.preflight import complaints, like_it
 from air65.flight.rehearsal import Plan, Rehearsal
 from air65.hardware.rates import to_paste
+from air65.hardware.receiver import Source
 from air65.hardware.settings import Settings, built
+from air65.hardware.setup import Setup
 from air65.paths import SAVED
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
+from air65.pilots.options import tuned
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load
-from air65.training.train_circuit import Raced, _lesson, _parser, tuned
+from air65.tracks.course import Room
+from air65.training.train_circuit import _lesson, _parser
+from air65.trials.racers import Raced
+from air65.vision.camera import Lens
 from shared import DIFF
 
 # The rest of what an Air65 II Racing's listing says that has to do with flying.
@@ -141,9 +147,9 @@ def test_what_the_pilot_cant_fly_with_is_said(old, new, says):
     assert says in wrong
 
 
-def setup_with(settings) -> remote.Setup:
-    source = remote.Source("", late_s=0.02)
-    return remote.Setup(source, "", 0, remote.Lens(), remote.Room(), None, settings)
+def setup_with(settings) -> Setup:
+    source = Source("", late_s=0.02)
+    return Setup(source, "", 0, Lens(), Room(), None, settings)
 
 
 def test_the_flight_program_refuses(tmp_path, monkeypatch):

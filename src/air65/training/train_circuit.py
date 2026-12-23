@@ -18,31 +18,25 @@ and if it is interrupted, run the same command again with --resume.
 """
 
 import argparse
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
 from torch import Tensor
 
-from air65.hardware.settings import Settings, described
 from air65.navigation.eyes import Draw
 from air65.navigation.joint_sight import JointSight
-from air65.physics.fast import FastSim, quickest
-from air65.physics.params import AIR65, TUNES, Drone
+from air65.physics.fast import FastSim
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
+from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import HISTORY, Policy
-from air65.pilots.real import EXACT, REAL, Conditions, LearnedPilot, assorted
-from air65.tracks.circuit import Circuits, built, load, names, together
-from air65.tracks.circuit_race import (
-    CIRCUIT_LOOK,
-    LAPS_TIMED,
-    CircuitLink,
-    CircuitRace,
-    Starts,
-    circuit_look,
-)
+from air65.pilots.real import REAL, Conditions, fleet
+from air65.tracks.circuit import Circuits, built, names, together
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
+from air65.trials.racers import test
 
 from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 
@@ -123,33 +117,8 @@ class Lesson:
         return together(named + random_built(self.made_up, self.seed))
 
     def race(self, seed: int) -> CircuitRace:
-        sim = FastSim(
-            _drones(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones
-        )
+        sim = FastSim(fleet(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones)
         return CircuitRace(sim, self.tracks().to(sim.device), seed=seed)
-
-
-def tuned(tune: str) -> Drone:
-    """An Air65 with these flight controller settings: of TUNES, or a file with a drone's own. A
-    setup file for remote.py also has what else is known of it."""
-    if tune in TUNES:
-        return replace(AIR65, controller=TUNES[tune])
-    if tune.endswith(".toml"):
-        return described(Path(tune))
-    return replace(AIR65, controller=Settings.load(Path(tune)).controller())
-
-
-def _tune(told: str) -> str:
-    """For argparse, so that a bad name or file is noticed before anything starts."""
-    try:
-        tuned(told)
-    except (OSError, ValueError) as error:
-        raise argparse.ArgumentTypeError(f"{told} is no name or settings file: {error}") from error
-    return told
-
-
-def _drones(drone: Drone, n: int, conditions: Conditions, seed: int) -> Drone:
-    return drone if conditions == EXACT else assorted(drone, n, seed)
 
 
 def train(
@@ -179,136 +148,6 @@ def train(
     else:
         learner.learn(budget, crashes)
     return policy
-
-
-@dataclass(frozen=True)
-class Raced:
-    circuit: str
-    drones: int
-    laps: int
-    finished: int
-    run_s: float  # LAPS_TIMED laps in a row: the middle one of the finishers' best
-    best_run_s: float  # and the quickest of all
-    best_lap_s: float
-    fastest_mps: float
-
-    def __str__(self) -> str:
-        return (
-            f"{self.circuit}: {self.finished} of {self.drones} flew {self.laps} clean laps. "
-            f"{LAPS_TIMED} laps in a row take {self.run_s:.2f} s, {self.best_run_s:.2f} s at best. "
-            f"Best lap {self.best_lap_s:.2f} s, top speed {self.fastest_mps:.1f} m/s."
-        )
-
-
-class Racers:
-    """A policy flying drones unlike any it trained with, from a standstill with full batteries."""
-
-    def __init__(
-        self,
-        path: Path,
-        circuits: Circuits,
-        n: int,
-        conditions: Conditions = REAL,
-        seed: int = UNSEEN,
-        drone: Drone = AIR65,
-        sight: type = CircuitLink,  # what stands between it and the drones
-        device: str = "cuda",
-        **more,  # for that
-    ):
-        sim = quickest(_drones(drone, n, conditions, seed), n, device)
-        self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
-        policy = Policy.load(path, CIRCUIT_LOOK)
-        self.pilot = LearnedPilot(self.race, policy, conditions, seed, sight, **more)
-        everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
-        self.race.restart(everyone)
-        sim.reset(position=sim.position, attitude=sim.attitude)  # battery full
-        self.pilot.forget(everyone)
-
-    def step(self) -> Outcome:
-        """Flies one radio frame."""
-        return self.race.step(self.pilot.sticks())
-
-
-@torch.no_grad()
-def test(
-    path: Path,
-    circuit: str,
-    n: int = 1000,
-    laps: int = 10,
-    conditions: Conditions = REAL,
-    seed: int = UNSEEN,
-    circuits: Circuits | None = None,
-    **more,  # for Racers
-) -> Raced:
-    racers = Racers(path, circuits or load([circuit]), n, conditions, seed, **more)
-    race = racers.race
-    device = race.sim.device
-    finished, failed = (torch.zeros(n, dtype=torch.bool, device=device) for _ in range(2))
-    best_run, best_lap = (torch.full((n,), torch.inf, device=device) for _ in range(2))
-    fastest = torch.zeros((), device=device)
-    for frame in range(12000):
-        out = racers.step()
-        going = ~finished & ~failed & ~out.done
-        for best, new in ((best_run, race.run_time), (best_lap, race.lap_time)):
-            torch.where(going, torch.fmin(best, new), best, out=best)
-        fastest = torch.maximum(fastest, (race.sim.velocity.norm(dim=-1) * going).max())
-        finished |= going & (race.laps >= laps)
-        failed |= out.done & ~finished
-        if frame % 100 == 0 and (finished | failed).all():
-            break
-    run = best_run[finished].median().item() if finished.any() else float("nan")
-    return Raced(
-        circuit,
-        n,
-        laps,
-        int(finished.sum()),
-        run,
-        best_run.min().item(),
-        best_lap.min().item(),
-        fastest.item(),
-    )
-
-
-def add_drone_options(parser: argparse.ArgumentParser) -> None:
-    """What the drone is like, and what stands between it and the policy."""
-    parser.add_argument(
-        "--tune",
-        type=_tune,
-        default="simulator",
-        help=f"whose flight controller settings: {', '.join(TUNES)}, or a file with what a "
-        "drone's `diff all` printed",
-    )
-    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
-    for name, usual in (("--video", REAL.video_frames), ("--sticks", REAL.stick_frames)):
-        parser.add_argument(
-            name,
-            type=int,
-            nargs=2,
-            default=usual,
-            metavar=("LEAST", "MOST"),
-            help="how late they may be, in frames of 10 ms",
-        )
-    parser.add_argument(
-        "--measured-to",
-        type=float,
-        help="how far out the measured delay of each drone may be, in frames; else it is unknown",
-    )
-    parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
-    parser.add_argument(
-        "--camera-deg", type=float, default=REAL.camera_deg, help="how far up its camera looks"
-    )
-
-
-def conditions_from(args: argparse.Namespace) -> Conditions:
-    if args.exact:
-        return EXACT
-    return replace(
-        REAL,
-        video_frames=tuple(args.video),
-        stick_frames=tuple(args.sticks),
-        camera_deg=args.camera_deg,
-        measured_to=args.measured_to,
-    )
 
 
 def _parser() -> argparse.ArgumentParser:

@@ -75,6 +75,12 @@ def assorted(drone: Drone, n: int, seed: int) -> Drone:
     return replace(drone, quad=vary(drone.quad, SPREAD), battery=battery)
 
 
+def fleet(drone: Drone, n: int, conditions: Conditions, seed: int) -> Drone:
+    """The n drones that fly in these conditions: all like `drone` if those are exact, and
+    assorted if not."""
+    return drone if conditions == EXACT else assorted(drone, n, seed)
+
+
 class Link:
     """Everything between the policy and the drones: old pictures one way, late sticks the other.
 

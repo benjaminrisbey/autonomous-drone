@@ -17,7 +17,8 @@ from torch import Tensor
 
 from air65.pilots.policy import Policy
 
-from .history import KEEP_AFTER, History, write_whole
+from .history import KEEP_AFTER, History
+from .saving import write_whole
 
 FRAMES = 32  # flown between updates
 PASSES = 4  # over those frames, each update

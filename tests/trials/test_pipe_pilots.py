@@ -9,8 +9,8 @@ import torch
 
 from air65.navigation.joint_sight import JointSight
 from air65.physics.params import FACTORY_TUNE
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
-from air65.tracks.circuit_race import CIRCUIT_LOOK, CircuitLink
 from air65.trials.pipe_pilots import PipePilot
 
 TRACKS = ("track1", "track2")

@@ -7,7 +7,7 @@ import pytest
 import torch
 
 from air65.flight.rehearsal import Plan, rehearse
-from air65.flight.remote import Setup
+from air65.hardware.setup import Setup
 from air65.navigation.careful import PASS_M, Line
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S

@@ -13,10 +13,11 @@ from air65.navigation.joint_sight import JointSight
 from air65.paths import SAVED
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy, to_sticks
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load
-from air65.tracks.circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace
+from air65.tracks.circuit_race import CircuitRace
 from air65.training.ppo import save_policy
 from air65.vision.camera import Lens
 

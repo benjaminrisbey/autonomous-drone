@@ -17,11 +17,9 @@ radio, and stand_in.py has a simulated one. Everything else here is the same for
 import argparse
 import math
 import sys
-import threading
 import time
-import tomllib
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -31,9 +29,10 @@ import torch
 from torch import Tensor
 
 from air65.hardware.betaflight import CENTRED, Sticks
-from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, never
-from air65.hardware.receiver import Picture, Receiver, Source
-from air65.hardware.settings import Settings, built
+from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_pressed, never
+from air65.hardware.receiver import Picture, Receiver
+from air65.hardware.settings import Settings
+from air65.hardware.setup import STICKS_LATE_S, Setup
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import SeeingPilot, Sight, lander_for
@@ -41,11 +40,12 @@ from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone
 from air65.physics.sim import Sim
+from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import LOOK, Policy, to_sticks
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import Circuits, load, names
-from air65.tracks.circuit_race import CIRCUIT_LOOK, CircuitRace
-from air65.tracks.course import Room, Tracks, placed
+from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.course import Tracks
 from air65.tracks.ground import Place, stand
 from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens
@@ -55,11 +55,9 @@ from . import preflight
 from .rehearsal import HOVER_S, Plan
 
 DT = 0.01  # s between sticks
-STICKS_LATE_S = 0.015  # from sending sticks until the drone obeys, as in training
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
-GATE = ("north_m", "east_m", "height_m", "heading_deg")  # what the setup file says of each
 
 
 class Aircraft(Protocol):
@@ -472,51 +470,6 @@ def fly(
     return why
 
 
-@dataclass(frozen=True)
-class Setup:
-    """What has to be said about the drone, the room and this computer. See real.example.toml."""
-
-    source: Source
-    port: str
-    baud: int
-    lens: Lens
-    room: Room
-    place: Place | None
-    settings: Path | None  # what the drone's `diff all` printed
-    gates: Tracks | None = None  # those that stand in the room
-    loop_s: float | None = None  # from sending sticks to seeing what they did, once fit.py says
-    numbers: Mapping[str, float] = field(default_factory=dict)  # and what it found of the drone
-
-    @property
-    def drone(self) -> Drone:
-        return built(self.numbers, Settings.load(self.settings) if self.settings else None)
-
-    @property
-    def sticks_late_s(self) -> float:
-        """What the loop takes beyond the video, or the usual if nobody has measured it."""
-        return STICKS_LATE_S if self.loop_s is None else self.loop_s - self.source.late_s
-
-    @classmethod
-    def read(cls, path: Path) -> "Setup":
-        told = tomllib.loads(path.read_text(encoding="utf-8"))
-        radio, place, gates = told["radio"], told.get("start"), told.get("gates")
-        video = dict(told["video"])
-        loop_s = video.pop("loop_s", None)
-        room = Room(**told.get("room", {}))
-        return cls(
-            Source(**video),
-            radio["port"],
-            radio["baud"],
-            Lens(**told.get("lens", {})),
-            room,
-            (place["north_m"], place["east_m"], place["heading_deg"]) if place else None,
-            path.parent / told["settings"] if "settings" in told else None,
-            placed(room, [tuple(gate[name] for name in GATE) for gate in gates]) if gates else None,
-            loop_s,
-            told.get("drone", {}),
-        )
-
-
 def watch(receiver: Receiver, detector: Detector, seconds: float = 5.0) -> str:
     """Looks at the video without flying: how often pictures come, and what is found in them."""
     device = next(detector.parameters()).device
@@ -534,17 +487,6 @@ def watch(receiver: Receiver, detector: Detector, seconds: float = 5.0) -> str:
         return f"No video. {receiver.trouble}"
     rate = (len(times) - 1) / (times[-1] - times[0])
     return f"{rate:.1f} pictures a second, and {sure / pictures:.1f} things found in each."
-
-
-def enter_pressed() -> Callable[[], bool]:
-    pressed = threading.Event()
-
-    def listen() -> None:
-        sys.stdin.readline()
-        pressed.set()
-
-    threading.Thread(target=listen, name="keyboard", daemon=True).start()
-    return pressed.is_set
 
 
 def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:

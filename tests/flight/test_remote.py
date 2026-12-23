@@ -14,16 +14,17 @@ import numpy as np
 import pytest
 import torch
 
-from air65.flight.remote import RealAir65, RemotePilot, Setup, fly, put_down, watch
+from air65.flight.remote import RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
 from air65.hardware.receiver import Receiver, Source
+from air65.hardware.setup import Setup
 from air65.paths import SAVED
+from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records import footage
 from air65.records.flightlog import read
 from air65.tracks.circuit import load
-from air65.tracks.circuit_race import CIRCUIT_LOOK
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP
 

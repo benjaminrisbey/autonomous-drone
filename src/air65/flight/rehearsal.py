@@ -17,13 +17,13 @@ from air65.navigation.landing import gentle
 from air65.navigation.sight import SeeingPilot, Sight
 from air65.physics.fast import quickest
 from air65.physics.params import Drone
+from air65.pilots.circuit_link import CIRCUIT_LOOK
+from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import LOOK, Policy
 from air65.pilots.real import REAL, Conditions, assorted
 from air65.tracks.circuit import Circuits, load, names
-from air65.tracks.circuit_race import CIRCUIT_LOOK
 from air65.tracks.course import Tracks
 from air65.tracks.ground import Place, stand
-from air65.training.train_circuit import add_drone_options, conditions_from, tuned
 from air65.trials.evaluate import UNSEEN
 
 LONGEST_S = 120.0

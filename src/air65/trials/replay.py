@@ -19,11 +19,14 @@ from torch import Tensor
 from air65.navigation.joint_sight import JointSight
 from air65.paths import MODEL
 from air65.physics.sim import STICK_HZ
+from air65.pilots.circuit_link import CircuitLink
+from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.records.pages import filled
 from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
-from air65.tracks.circuit_race import LAPS_TIMED, CircuitLink
+from air65.tracks.circuit_race import LAPS_TIMED
 from air65.tracks.random_circuits import random_circuits
-from air65.training.train_circuit import Racers, add_drone_options, conditions_from, tuned
+
+from .racers import Racers
 
 PAGE = Path(__file__).with_name("replay.html")
 SAVE_EVERY = 2  # radio frames for each picture: 50 a second
