@@ -65,6 +65,7 @@ void main() { colour = vec4(tint.rgb, tint.a * exp(-4.5 * across * across) * (1.
 
 # Colours of light: how much red, green and blue. More of it on one place turns pale.
 MAGENTA = (1.0, 0.17, 0.72)
+PIPE_WHITE = (0.75, 0.88, 1.0)
 CRASHED = (1.0, 0.42, 0.12)
 FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully
 

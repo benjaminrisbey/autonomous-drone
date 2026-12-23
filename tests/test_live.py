@@ -4,10 +4,21 @@ import numpy as np
 import pytest
 import torch
 
+from air65.circuit import built, load, together
 from air65.course import Room, random_tracks
-from air65.crowd import DOWN_S, FASTEST_MPS, MOMENT, Crowd, Moment
+from air65.crowd import (
+    ANY_PIPE_PILOT,
+    DOWN_S,
+    FASTEST_MPS,
+    MOMENT,
+    PIPE_PILOT,
+    Crowd,
+    Moment,
+    PipeCrowd,
+)
 from air65.history import Copy, History
 from air65.policy import Policy
+from air65.random_circuits import random_built
 
 on_gpu = [
     pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU"),
@@ -74,6 +85,16 @@ def test_gates_are_drawn_as_two_squares_across_the_way_through():
     np.testing.assert_allclose(lines[..., :3].mean((0, 1)), [1.0, 2.0, -1.5], atol=1e-6)
 
 
+def test_pipes_are_drawn_from_joint_to_joint():
+    glow = pytest.importorskip("air65.glow", reason="needs the live group", exc_type=ImportError)
+    circuit = load(["track1"])
+    pipes, joints = circuit.pipes[0].numpy(), circuit.joints[0].numpy()
+    lines = glow.pipe_lines(pipes, joints)
+    assert lines.shape == (len(pipes) + len(joints), 2, 4)
+    np.testing.assert_allclose(lines[: len(pipes), :, :3], pipes)
+    np.testing.assert_allclose(lines[len(pipes) :, :, :3].mean(1), joints, atol=1e-6)
+
+
 def test_drones_are_drawn_between_two_moments():
     assert moment(1.0, 7.1).towards(moment(2.0, 7.4), 0.25)[0, 0, 0] == pytest.approx(1.25)
 
@@ -114,11 +135,50 @@ class TestCrowd:
         assert (crowd.flight > flight).all()
 
     def test_everyone_moves_to_the_next_track(self, crowd):
-        crowd.change_track()
+        crowd.go_to(1)
         used = int(crowd.tracks.count[crowd.track])
         assert (crowd.race.mine.count == used).all()
         wanted = crowd.tracks.middles[crowd.track].expand(64, -1, -1)
         torch.testing.assert_close(crowd.race.mine.middles, wanted)
+
+
+@pytest.mark.skipif(not PIPE_PILOT.exists(), reason="needs the pipe pilot")
+class TestPipeCrowd:
+    pytestmark = on_gpu
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def crowd(cls):
+        circuits = together(built(["track1", "track2"]) + random_built(1, 0))
+        return PipeCrowd(64, circuits, [PIPE_PILOT, PIPE_PILOT, ANY_PIPE_PILOT])
+
+    @pytest.mark.parametrize("track", [1, 2, 0])
+    def test_everyone_flies_the_chosen_track(self, crowd, track):
+        crowd.go_to(track)
+        mine, wanted = crowd.race.mine, crowd.circuits
+        assert (mine.gates == wanted.gates[track]).all()
+        torch.testing.assert_close(mine.pipes, wanted.pipes[track].expand_as(mine.pipes))
+        *_, last = crowd.fly(100)
+        assert last.gates_per_s > 1.0
+        saved = torch.load(ANY_PIPE_PILOT if track == 2 else PIPE_PILOT, weights_only=True)
+        flown = crowd.policy.act[0].weight.cpu()
+        torch.testing.assert_close(flown, saved["act.0.weight"])
+
+    def test_spare_pipes_far_below_are_left_out(self, crowd):
+        crowd.go_to(0)
+        alone = load(["track1"])
+        np.testing.assert_allclose(crowd.pipes(), alone.pipes[0], atol=1e-6)
+        np.testing.assert_allclose(crowd.joints(), alone.joints[0], atol=1e-6)
+
+    def test_the_quickest_laps_are_kept_until_the_track_changes(self, crowd):
+        crowd.go_to(0)
+        *_, last = crowd.fly(1)
+        assert last.best_run_s == np.inf
+        for _ in range(8):
+            *_, last = crowd.fly(100)
+        assert 7.0 < last.best_run_s < 13.0
+        crowd.go_to(1)
+        assert crowd.fly(1)[0].best_run_s == np.inf
 
 
 def test_a_new_start_is_a_new_flight_in_the_solo_window():

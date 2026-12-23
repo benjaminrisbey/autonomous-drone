@@ -252,7 +252,7 @@ class Solo(Scene):
         """Another track or pilot."""
         self.swarm = self.swarm or Swarm(self.drones, round(ROUTE_S / shot.setup["dt"]) + 2)
         self.swarm.forget()
-        self.eye.look_at([(g["position"], g["heading"]) for g in shot.setup["gates"]])
+        self.eye.look_at(np.array([g["position"] for g in shot.setup["gates"]]))
         self.trail = deque(maxlen=round(BEHIND_S / shot.setup["dt"]))
         self.share, self.corners = 0.0, None
         self._pass(shot)
@@ -294,7 +294,7 @@ class Solo(Scene):
             poses = self.shot.moment.towards(shots[0].moment, self.share)
         self.swarm.place(poses)
         now, was = poses[self.followed, 0, :3], self.trail[0][self.followed]
-        self.camera = self.eye.camera(now, was, dt, self.room, self.camera)
+        self.camera = self.eye.camera(now, was, dt, self.camera)
         self.glow.begin()
         rl.begin_mode_3d(self.camera)
         self._aim()
