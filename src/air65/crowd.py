@@ -176,7 +176,10 @@ class PipeCrowd(Flock):
         self.circuits, self.room = circuits.to(sim.device), circuits.room()
         starts = Starts(standing=PRACTICE_FLOOR_STARTS)
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
-        self.acts = [Policy.load(path, CIRCUIT_LOOK).act.state_dict() for path in pilots]
+        policies = [Policy.load(path, CIRCUIT_LOOK) for path in pilots]
+        if len({bool(policy.looks_ahead) for policy in policies}) > 1:
+            raise ValueError("either all of the pilots have to look ahead, or none")
+        self.acts = [policy.act.state_dict() for policy in policies]
         self.policy = Policy.load(pilots[0], CIRCUIT_LOOK)
         self._show(race, 0)
         super().__init__(race, LearnedPilot(race, self.policy, REAL, seed, CircuitLink))

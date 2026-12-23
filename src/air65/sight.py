@@ -7,6 +7,7 @@ import torch
 from torch import Tensor
 
 from . import quat
+from .ahead import Ahead
 from .camera import Lens
 from .course import Tracks
 from .detector import Found
@@ -63,6 +64,7 @@ class Sight:
         on_truth: bool = False,  # let the policy fly on the truth and the filter only watch
         find_gates: bool = False,  # no map: it has to make one on a slow first lap
         loop: bool = False,  # and before that, fly round the room rather than turn on the spot
+        looks_ahead: bool = False,  # tell the policy where it will be when its action takes effect
     ):
         self.race, sim = race, race.sim
         self.history = history
@@ -75,9 +77,8 @@ class Sight:
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
         self.expected = self.wait + sum(conditions.stick_frames) / 2
-        # The oldest one that may still be in force, and a few more, as the filter can be wrong.
-        kept = conditions.video_frames[1] + conditions.stick_frames[1] + 6
-        self.sent = torch.zeros(sim.n, kept, 4, device=sim.device, dtype=sim.dtype)
+        self.looks_ahead = looks_ahead
+        self._keep_sent(conditions.video_frames[1] + 1 + conditions.stick_frames[1])
         self.tick = 0
         self.age = torch.zeros(sim.n, device=sim.device)
         self.next_gate = race.next_gate.clone()
@@ -89,6 +90,13 @@ class Sight:
         # drones.
         self.began: tuple[Tensor, ...] | None = None
         self.found: tuple[Found, Tensor] | None = None
+
+    def _keep_sent(self, latest: int) -> None:
+        """Makes room for the actions of the last `latest` frames, as many as may not have shown in
+        a picture yet, and a few more, as the filter can be wrong."""
+        like = self.race.sim.position
+        self.sent = like.new_zeros(len(like), latest + 5, 4)
+        self.ahead = Ahead(self.filter, latest) if self.looks_ahead else None
 
     # What depends on the kind of track. A subclass can change these, and map().
 
@@ -108,10 +116,20 @@ class Sight:
         """How many gates there are in a lap."""
         return gates.count
 
+    def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Tracks) -> Tensor:
+        """What the policy is told, by what is believed about the drones."""
+        return self._tell(_Belief(belief, next_gate), gates, self.actions[:, : self.history])
+
     def _told(self, gates: Tracks) -> Tensor:
-        """What the policy is told, by what the filter believes."""
-        belief = _Belief(self.filter, self.next_gate)
-        return self._tell(belief, gates, self.actions[:, : self.history])
+        if self.ahead is None:
+            return self._seen(self.filter, self.next_gate, gates)
+
+        def after(start: Tensor, end: Tensor, gate: Tensor) -> Tensor:
+            return (gate + self._through(start, end, gates, gate)) % self._count_of(gates)
+
+        at, still = self.expected + self.filter.delay, self.wait + 1 - self.age
+        self.ahead.fly(self.sent, at, still, self.next_gate, after)
+        return self._seen(self.ahead, self.ahead.next_gate, gates)
 
     @torch.no_grad()
     def forget(self, mask: Tensor) -> None:
@@ -225,7 +243,8 @@ class SeeingPilot:
     ):
         self.laps, self.lander = laps, Lander(race.sim.n, race.sim.position)
         self.policy = policy.to(race.sim.device, race.sim.dtype)
-        self.sight = sight_type(race, policy.history, conditions, seed, **sight)
+        ahead = bool(policy.looks_ahead)
+        self.sight = sight_type(race, policy.history, conditions, seed, looks_ahead=ahead, **sight)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""
