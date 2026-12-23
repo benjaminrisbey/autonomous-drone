@@ -132,24 +132,38 @@ class Flight:
         }
 
     def picture(self) -> dict:
-        s, lap = self.sim, self.race.lap_time[0].item()  # nan before the first lap
-        pose = torch.cat((s.position, s.attitude), -1)
-        lead = {
-            "speed": s.velocity[0].norm().item(),
-            "height": -s.position[0, 2].item(),
-            "volts": s.voltage[0].item(),
-            "charge": s.charge[0].item(),
-            "motors": [round(v, 3) for v in s.commands[0].tolist()],
-            "laps": self.race.laps[0].item(),
-            "gates": self.race.gates_passed[0].item(),
-            "lap": None if math.isnan(lap) else round(lap, 2),
-            "crashed": s.crashed[0].item(),
-        }
+        s, race = self.sim, self.race
+        parts = [
+            torch.cat((s.position, s.attitude), -1).flatten(),
+            s.velocity[0].norm()[None],
+            s.voltage[:1],
+            s.charge[:1],
+            race.laps[:1],
+            race.gates_passed[:1],
+            race.lap_time[:1],  # nan before the first lap
+            s.crashed[:1],
+            s.commands[0],
+        ]
         if self.who == "seeing":
             sight = self.pilot.sight
-            off = (sight.filter.position[0] - sight.truth[0][0]).norm().item()
-            lead["off"] = round(100 * off, 1)  # cm
-        poses = [[round(v, 4) for v in row] for row in pose.tolist()]
+            parts.append((sight.filter.position[0] - sight.truth[0][0]).norm()[None])
+        # All at once: every trip to the GPU takes a while.
+        numbers = torch.cat([p.float() for p in parts]).tolist()
+        poses = [[round(v, 4) for v in numbers[7 * i : 7 * i + 7]] for i in range(s.n)]
+        speed, volts, charge, laps, gates, lap, crashed, *rest = numbers[7 * s.n :]
+        lead = {
+            "speed": speed,
+            "height": -poses[0][2],
+            "volts": volts,
+            "charge": charge,
+            "motors": [round(v, 3) for v in rest[:4]],
+            "laps": int(laps),
+            "gates": int(gates),
+            "lap": None if math.isnan(lap) else round(lap, 2),
+            "crashed": bool(crashed),
+        }
+        if self.who == "seeing":
+            lead["off"] = round(100 * rest[4], 1)  # cm
         time_s = round(self.frame * 0.01, 2)
         return {
             "t": time_s,

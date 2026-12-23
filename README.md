@@ -15,8 +15,8 @@ anything runs on the real drone.
 | 4 | First trained policy, on tracks it hasn't seen | done |
 | 5 | Delays, and a different drone every time | done |
 | 6 | Simulated camera and the gate detector | done |
-| 7 | Position from the detected gates | next |
-| 8 | Ten laps from pictures, told where the gates are | |
+| 7 | Position from the detected gates | done |
+| 8 | Ten laps from pictures, told where the gates are | next |
 | 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | |
 
 ## Set up
@@ -59,6 +59,9 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `src/air65/video.py` | What the camera and the analog radio do to it |
 | `src/air65/detector.py`, `train_detector.py` | The network that finds gate corners; teaching and testing it |
 | `policies/detector.pt` | The trained detector |
+| `src/air65/estimator.py` | The filter that works out position, speed and tilt |
+| `src/air65/seeing.py` | Flying by camera, and testing it |
+| `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
@@ -201,6 +204,48 @@ the right gate. One picture takes about 2 ms on an RTX 4090.
 
 It has never seen a real picture. It will probably need some real footage before it works on the
 drone.
+
+## Flying by camera
+
+`estimator.py` is a Kalman filter: nothing in it is learned. Between pictures it flies the
+simulator's model of a typical Air65 with the sticks that were sent, and each picture pulls that
+guess towards the gate corners that were seen. It is given a map of the gates, the battery's voltage
+and a rough starting place. It is not told how strong its drone is or how late the sticks arrive,
+and works both out in flight.
+
+`policies/seeing.pt` started from `policies/real.pt` and practised for 35 minutes on what the filter
+works out:
+
+```bash
+uv run python -m air65.train --by-camera --minutes 15 --drones 8192 --carry-on policies/real.pt --out runs/a.pt
+uv run python -m air65.train --by-camera --minutes 20 --drones 8192 --entropy 0.001 --seed 1 --carry-on runs/a.pt --out runs/b.pt
+uv run python -m air65.seeing runs/b.pt
+```
+
+Ten laps from a standstill, 1,000 different drones, each on its own unseen track, with the delays
+and errors above:
+
+| Set | `real.pt`, no practice by camera | After 15 minutes | `seeing.pt` |
+| --- | ---: | ---: | ---: |
+| 0 | not run | 909 | 943 |
+| 1 | 776 | 923 | 959 |
+| 2 | not run | 926 | 943 |
+| 3 | not run | 901 | 927 |
+
+A typical lap takes 2.65 s. The filter is typically 6 cm, 0.2 m/s and 1.4° out, and 95 % of the
+time within 13 cm. About 5 cm is to be expected, as the map it is given is itself 3 cm out each way.
+
+Drawing every picture for 1,000 drones would take over an hour, so those tests use a stand-in that
+finds, misses, shifts and invents corners as often as the real detector was measured to, with a
+fairly good radio link and orange gates. With every picture really drawn and the real detector, the
+policy after 15 minutes flew three laps with 61 of 64 drones, and the filter's errors were the same:
+
+```bash
+uv run python -m air65.seeing policies/seeing.pt --draw
+```
+
+Gates have to stand out from the walls. In rooms where they may have any colour, the detector hardly
+ever finds 3.6 % of them, against 1.5 % of orange ones.
 
 ## How close it is
 
