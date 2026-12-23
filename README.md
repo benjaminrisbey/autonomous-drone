@@ -31,6 +31,10 @@ uv run pytest -n 12
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
+The programs run from this checkout, started at its top. The trained pilots are in `policies/`,
+beside the code and not inside the package, so a wheel built from here would have the code and no
+pilots. `runs/`, `logs/` and `labels/` are looked for where a program is started.
+
 Watch 4,000 drones at once in a Raylib window, with what they get wrong and where they lose time:
 
 ```bash
