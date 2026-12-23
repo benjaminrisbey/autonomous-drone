@@ -9,6 +9,7 @@ Drawing uses three.js from a CDN, so the browser needs the internet.
 """
 
 import argparse
+import contextlib
 import json
 import math
 import threading
@@ -24,16 +25,17 @@ from torch import Tensor
 
 from .course import Room, Tracks, random_tracks
 from .landing import gentle
+from .mapping import SLOW_LAP_PATIENCE_S
 from .params import AIR65
+from .paths import DETECTOR, SAVED
 from .pilot import ScriptedPilot
 from .policy import Policy
-from .race import Race
+from .race import PATIENCE_S, Race
 from .real import EXACT, REAL, LearnedPilot, assorted
 from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
 MODEL = Path(__file__).with_name("air65.glb")
-SAVED = Path(__file__).parents[2] / "policies"
 POLICIES = {
     "finding": SAVED / "seeing.pt",
     "seeing": SAVED / "seeing.pt",
@@ -41,7 +43,6 @@ POLICIES = {
     "first": SAVED / "first.pt",
 }
 BY_CAMERA = ("finding", "seeing")  # the first is not told where the gates are
-DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
 LAPS = 10  # by camera, before it lands
@@ -109,6 +110,11 @@ class Flight:
         self.by_camera = {}  # the race and pilot for each way of that: slow to make, so made once
         self.set_up()
 
+    @property
+    def picture_s(self) -> float:
+        """The time from one picture to the next."""
+        return SHOW_EVERY * self.sim.stick_dt
+
     def set_up(self) -> None:
         self.now = self.want
         self.track, self.who, self.real = self.now
@@ -135,9 +141,8 @@ class Flight:
             finding = self.who == "finding"
             t = self.tracks
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
-            race = Race(FastSim(assorted(AIR65, self.drones, seed=1), self.drones), tracks)
-            if finding:
-                race.patience = 30.0
+            sim = FastSim(assorted(AIR65, self.drones, seed=1), self.drones)
+            race = Race(sim, tracks, patience_s=SLOW_LAP_PATIENCE_S if finding else PATIENCE_S)
             pilot = SeeingPilot(
                 race,
                 Policy.load(POLICIES[self.who]),
@@ -146,8 +151,7 @@ class Flight:
                 find_gates=finding,
             )
             self.by_camera[self.who] = race, pilot
-            # Built the first time it is used; better now than when the first drone comes down.
-            pilot.lander.action(pilot.sight.filter, pilot.sight.map(), 0.05)
+            pilot.warm_up()
         self.race, self.pilot = self.by_camera[self.who]
         self.sim = self.race.sim
 
@@ -185,7 +189,7 @@ class Flight:
                 self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
             self.frame += 1
         # Start again a while after a crash or a landing, or with a fresh battery when it runs low.
-        self.down_since = torch.where(done, self.down_since + 0.01 * SHOW_EVERY, 0.0)
+        self.down_since = torch.where(done, self.down_since + self.picture_s, 0.0)
         again = self.down_since > torch.where(self.landed, LANDED_S, AGAIN_S)
         if again.any():
             self.restart(again)
@@ -207,7 +211,7 @@ class Flight:
             "drones": self.sim.n,
             "speeds": SPEEDS,
             "speed": self.speed,
-            "dt": 0.01 * SHOW_EVERY,
+            "dt": self.picture_s,
             "phases": PHASES,
             "state": STATE,
             "laps": LAPS if self.who in BY_CAMERA else None,
@@ -273,7 +277,7 @@ class Flight:
             if done > len(times):
                 times.append(now[STATE.index("last")])
         picture = {
-            "t": round(self.frame * 0.01, 2),
+            "t": round(self.frame * self.sim.stick_dt, 2),
             "now": self.now,
             "poses": [p + q for p, q in zip(places, attitudes, strict=True)],
             "state": states,
@@ -308,7 +312,7 @@ class Flight:
 
 def record(path: Path, flight: Flight, seconds: float) -> None:
     pictures, laps = [], None
-    for _ in range(int(seconds / (0.01 * SHOW_EVERY))):
+    for _ in range(int(seconds / flight.picture_s)):
         flight.advance()
         picture = flight.picture()
         if picture["laps"] == laps:  # the page keeps the last ones it was sent
@@ -359,7 +363,7 @@ def serve(flight: Flight, port: int) -> None:
             with changed:
                 latest.update(id=latest["id"] + 1, text=text)
                 changed.notify_all()
-            due += 0.01 * SHOW_EVERY
+            due += flight.picture_s
             wait = due - time.perf_counter()
             if wait > 0:
                 time.sleep(wait)
@@ -459,7 +463,7 @@ def serve(flight: Flight, port: int) -> None:
     def fly_or_stop() -> None:
         try:
             fly()
-        except Exception:  # noqa: BLE001 - without this the page would just stand still
+        except Exception:  # without this the page would just stand still
             traceback.print_exc()
             server.shutdown()
 
@@ -496,10 +500,8 @@ def main() -> None:
     if args.record:
         record(args.record, flight, args.seconds)
         return
-    try:
+    with contextlib.suppress(KeyboardInterrupt):
         serve(flight, args.port)
-    except KeyboardInterrupt:
-        pass
 
 
 if __name__ == "__main__":

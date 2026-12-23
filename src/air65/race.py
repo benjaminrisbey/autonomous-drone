@@ -9,9 +9,12 @@ from dataclasses import dataclass
 import torch
 from torch import Tensor
 
+from . import quat
 from .course import MAX_GATES, Tracks, meet_gates
 from .fast import FastSim
 from .sim import Sim
+
+PATIENCE_S = 8.0  # without a gate, before a drone gives up
 
 
 @dataclass(frozen=True)
@@ -38,7 +41,7 @@ class Race:
         sim: Sim,
         tracks: Tracks,
         radius_m: float = 0.05,  # 65 mm between opposite motors, and 31 mm propellers
-        patience_s: float = 8.0,
+        patience_s: float = PATIENCE_S,
         floor_starts: float = 0.2,  # share of restarts from the floor; the rest are in the air
         start_speed_mps: float = 4.0,  # the most an air start begins with
         seed: int = 0,
@@ -149,9 +152,8 @@ class Race:
         velocity = along * (self.start_speed * speed)[:, None] + 0.3 * drift
         velocity = torch.where(on_floor[:, None], 0.0, velocity)
 
-        half = (torch.atan2(along[:, 1], along[:, 0]) + 0.3 * (2 * yaw - 1)) / 2
-        zero = torch.zeros_like(half)
-        attitude = torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
+        heading = torch.atan2(along[:, 1], along[:, 0]) + 0.3 * (2 * yaw - 1)
+        attitude = quat.from_heading(heading)
         # Any charge will do for the battery; reuse a number rather than draw another.
         charge = 0.3 + 0.7 * ((which * 997.0) % 1.0)
         sim.reset(mask, position=position, velocity=velocity, attitude=attitude, charge=charge)

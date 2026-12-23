@@ -1,7 +1,9 @@
-"""Slowing down after the last gate and landing, by what the filter believes. Nothing here is learned.
+"""Slowing down after the last gate and landing, by what the filter believes.
 
-The drone brakes along the track's line, stops between two gates, sinks slowly until it must be standing on the
-floor, and stops its motors.
+Nothing here is learned.
+
+The drone brakes along the track's line, stops between two gates, sinks slowly until it must be
+standing on the floor, and stops its motors.
 """
 
 from dataclasses import dataclass
@@ -10,7 +12,7 @@ import torch
 from torch import Tensor
 
 from . import quat
-from .course import Tracks
+from .course import Tracks, follow
 from .estimator import Filter
 from .pilot import steer
 from .policy import to_action
@@ -93,26 +95,23 @@ class Lander:
         stopped = (self.left < 0.03) | (self.phase >= self.stop)
         pace = torch.where(stopped, 0.0, pace)
         position, first, second = gates.line(self.phase)
-        length = first.norm(dim=-1)
-        turn = pace / length
-        self.phase = torch.minimum(self.phase + turn * dt, self.stop)
+        motion = follow(first, second, pace)
+        self.phase = torch.minimum(self.phase + motion.turn * dt, self.stop)
         self.left = self.left - pace * dt
-        along = first / length[:, None]
-        bend = second - (second * along).sum(-1, keepdim=True) * along
-        accel = bend * (turn**2)[:, None] - along * (self.brake * ~stopped)[:, None]
-        yaw_rate = turn * (first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]) / length**2
+        accel = motion.accel - motion.along * (self.brake * ~stopped)[:, None]
 
         sinking = torch.where(self.height.isnan(), position[:, 2], self.height + SINK_MPS * dt)
         self.height = torch.where(stopped, sinking, torch.nan)
-        velocity = first * turn[:, None]
         position = torch.where(
             stopped[:, None], torch.cat((position[:, :2], self.height[:, None]), -1), position
         )
-        falls = velocity.new_tensor([0.0, 0.0, SINK_MPS])
-        velocity = torch.where(stopped[:, None], falls, velocity)
+        falls = position.new_tensor([0.0, 0.0, SINK_MPS])
+        velocity = torch.where(stopped[:, None], falls, motion.velocity)
 
-        level = torch.cat((along[:, :2], torch.zeros_like(along[:, 2:])), -1)
-        sticks = steer(f.model, soon(f, late_s), position, velocity, accel, level, yaw_rate, GAINS)
+        level = torch.cat((motion.along[:, :2], torch.zeros_like(motion.along[:, 2:])), -1)
+        sticks = steer(
+            f.model, soon(f, late_s), position, velocity, accel, level, motion.yaw_rate, GAINS
+        )
         self.off = self.off | (self.down & stopped & (self.height > PAST_M))
         cut = torch.zeros_like(sticks)
         return to_action(torch.where(self.off[:, None], cut, sticks))

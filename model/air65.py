@@ -163,8 +163,9 @@ def plate(outline, z0, z1, holes=()):
     for a, b, c in tessellate_polygon(loops):
         pa, pb, pc = flat[a], flat[b], flat[c]
         if (pb - pa).cross(pc - pa).z < 0:
-            b, c = c, b
-        faces += [(a + n, b + n, c + n), (c, b, a)]
+            faces += [(a + n, c + n, b + n), (b, c, a)]
+        else:
+            faces += [(a + n, b + n, c + n), (c, b, a)]
     start = 0
     for number, loop in enumerate(loops):
         for k in range(len(loop)):
@@ -642,8 +643,8 @@ def electronics(b):
     pads = []
     for sx, sy in CORNERS:
         for k in range(3):
-            pads.append(box(1.3, 1.3, FC_THICK + 0.1, (sx * (6.7 - 1.35 * k), sy * (11.9 + 1.3 * k),
-                                                       PCB_Z + FC_THICK / 2)))  # fmt: skip
+            at = (sx * (6.7 - 1.35 * k), sy * (11.9 + 1.3 * k), PCB_Z + FC_THICK / 2)
+            pads.append(box(1.3, 1.3, FC_THICK + 0.1, at))
     b.add("Motor pads", joined(*pads), "gold")
     b.add("Red wire on the board", cord([(9.5, 6.6, top + 0.3), (9.3, 6.6, top + 0.8),
           (-5.6, 6.6, top + 0.8), (-5.8, 6.6, top + 0.3)], 0.28, 6), "wire red")  # fmt: skip
@@ -815,7 +816,7 @@ def canopy(b):
     for sign in (1, -1):
         rows = ribbon([(x, sign * y, z) for x, y, z in arm], wide, out, across, per)
         shapes.append(sheet(rows, 1.0, gaps))
-    spine = SPINE if b.fine else SPINE[::3] + [SPINE[-1]]
+    spine = SPINE if b.fine else [*SPINE[::3], SPINE[-1]]
     wide = [11.0, 11.0, 10.6, 9.6, 8.6, 7.6, 6.4, 5.2, 4.4, 4.2, 2.6]
     wide = wide if b.fine else [*wide[::3], wide[-1]]
     rows = ribbon(spine, wide, out, across, per)
@@ -831,7 +832,7 @@ def canopy(b):
         shapes.append(sheet(ribbon(foot, [2.6, 4.2, 4.2, 4.4, 4.8], out, across, per), 1.0))
         for sign in (1, -1):
             link = [(11.7, sign * 0.6, 17.3), (11.8, sign * 4.5, 18.4), (11.7, sign * 10.2, 19.8)]
-            shapes.append(sheet(ribbon(link, [2.2, 2.0, 2.4], lambda p: (1, 0, -0.5), 2, per), 1.0))
+            shapes.append(sheet(ribbon(link, [2.2, 2.0, 2.4], lambda _: (1, 0, -0.5), 2, per), 1.0))
     b.add("Canopy", joined(*shapes), "canopy clear", rounder=1)
 
     # The collar round the lens, with a hood that reaches further at the top

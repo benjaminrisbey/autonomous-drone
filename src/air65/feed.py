@@ -9,13 +9,11 @@ import torch
 
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Tracks
-from .detector import Detector, Found, corners_in
+from .detector import SURE, Detector, Found, corners_in
 from .race import Race
 from .render import Renderer, random_scenes
-from .train_detector import SURE
+from .seeing import ORANGE
 from .video import Settings, analog
-
-ORANGE = (1.0, 0.18, 0.02)
 
 
 class Feed:

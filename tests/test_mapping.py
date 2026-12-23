@@ -9,7 +9,7 @@ import torch
 from air65.camera import Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import Found
-from air65.estimator import Filter, gate_corners
+from air65.estimator import Filter
 from air65.mapping import GATES, LOOP_MPS, WALLS_M, _loop_at, _loop_s, next_gate
 from air65.seeing import READOUT_S
 
@@ -22,7 +22,7 @@ def seen_from(tracks, position, heading) -> Found:
     half, still = heading / 2, torch.zeros(n, 3)
     attitude = torch.stack((half.cos(), 0 * half, 0 * half, half.sin()), -1)
     view = View(position, attitude, still, still, torch.full((n,), READOUT_S))
-    spot, inside, _ = view.find(gate_corners(tracks), Lens())
+    spot, inside, _ = view.find(tracks.corners().flatten(1, 2), Lens())
     middle, _, _ = view.find(tracks.middles, Lens())
     return Found(spot, middle.repeat_interleave(4, 1), inside.float())
 
