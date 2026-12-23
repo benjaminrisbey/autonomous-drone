@@ -10,6 +10,7 @@ from air65.paths import SAVED
 from air65.radio import Order, Transmitter
 from air65.rates import COMPUTER, RACING_II, as_flown, to_paste
 from air65.remote import RemotePilot, fly, put_down
+from air65.settings import Settings
 from air65.sim import Sim
 from air65.stand_in import SimulatedAir65, practice_track
 
@@ -119,7 +120,7 @@ def test_which_profile_a_channel_chooses(us, profile):
 
 def test_what_to_paste():
     assert (
-        "\n".join(to_paste(DIFF))
+        "\n".join(to_paste(Settings.read(DIFF)))
         == f"""rateprofile 1
 {HAND_LINES}
 rateprofile 2
@@ -144,10 +145,10 @@ save"""
 
 def test_it_makes_room_beside_other_adjustments():
     busy = DIFF.replace("# master", "adjrange 0 0 5 900 2100 1 6 0 0\n\n# master")
-    assert "adjrange 1 0 4 900 2100 12 4" in to_paste(busy)
+    assert "adjrange 1 0 4 900 2100 12 4" in to_paste(Settings.read(busy))
     unused = DIFF.replace("# master", "vtx 0 4 0 0 0 900 900\n\n# master")
-    assert to_paste(unused) == to_paste(DIFF)
-    assert to_paste(DIFF.replace("4.5.3", "4.6.0"))[0].endswith("this is 4.6.0")
+    assert to_paste(Settings.read(unused)) == to_paste(Settings.read(DIFF))
+    assert to_paste(Settings.read(DIFF.replace("4.5.3", "4.6.0")))[0].endswith("this is 4.6.0")
 
 
 @pytest.mark.parametrize(
@@ -166,7 +167,7 @@ def test_it_makes_room_beside_other_adjustments():
 def test_it_refuses_what_it_doesnt_understand(old, new, complaint):
     assert old in DIFF
     with pytest.raises(ValueError, match=complaint):
-        to_paste(DIFF.replace(old, new))
+        to_paste(Settings.read(DIFF.replace(old, new)))
 
 
 @pytest.mark.parametrize("has_it", [True, False], ids=["with the profile", "without"])

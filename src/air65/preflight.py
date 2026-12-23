@@ -1,22 +1,35 @@
 """Whether a real drone is set up the way the pilot needs it to be.
 
     python -m air65.preflight my-drone.txt
+    python -m air65.preflight my-drone.txt --policy policies/pipes.pt --circuit track1
 
-reads what the drone's own `diff all` printed and says what doesn't fit. remote.py asks the same
-before it starts the motors. The file only says what the drone was set to when it was written, so
-write a new one after every change.
+reads what the drone's own `diff all` printed and says what doesn't fit. With a policy, simulated
+drones with those settings fly it as well, as gains that are too different can't be seen from the
+numbers. remote.py asks for both before it starts the motors. The file only says what the drone was
+set to when it was written, so write a new one after every change.
 """
 
 import argparse
+import math
 import sys
 from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
 from . import crsf
 from .betaflight import CENTRED, COMPUTERS_PROFILE, HIGH_US, LOW_US, RATES, channels
+from .circuit import names
+from .joint_sight import JointSight
+from .params import AIR65
 from .rates import COMPUTER, RATE_PROFILE_SELECT, Rates
+from .real import REAL
 from .settings import MASTER, READ_WITH, TUNING, UNKNOWN, Settings
+from .sim import STICK_HZ
+from .train_circuit import test
 
+STICK_DT = 1 / STICK_HZ
+REHEARSALS = 60  # flights
+ENOUGH = 0.8  # of them have to get round
 FIRST_SWITCH = 4  # the four sticks come before AUX1
 ARM, PREARM = 0, 36
 # Modes that take the drone out of the pilot's hands, by Betaflight's permanent numbers.
@@ -102,14 +115,48 @@ def complaints(settings: Settings) -> list[str]:
     return wrong
 
 
+def rehearse(
+    settings: Settings, policy: Path, circuit: str, laps: int, late_s: float, camera_deg: float
+) -> str | None:
+    """What is wrong, if too few simulated drones with these settings fly this policy's laps."""
+    late = max(1, math.ceil(late_s / STICK_DT - 1e-6) - 1)  # a picture is looked at a frame later
+    raced = test(
+        policy,
+        circuit,
+        REHEARSALS,
+        laps,
+        replace(REAL, video_frames=(late, late), camera_deg=camera_deg),
+        drone=replace(AIR65, controller=settings.controller()),
+        sight=JointSight,
+        device="cpu",
+    )
+    print(f"Rehearsal: {raced.finished} of {raced.drones} simulated drones flew {laps} laps.")
+    if raced.finished >= ENOUGH * raced.drones:
+        return None
+    return (
+        f"only {raced.finished} of {raced.drones} simulated drones with its settings flew "
+        f"{laps} laps with {policy.name}"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("settings", type=Path, help="a file with what `diff all` printed")
+    parser.add_argument("--policy", type=Path, help="have simulated drones fly this as well")
+    parser.add_argument("--circuit", choices=names(), default="track1")
+    parser.add_argument("--laps", type=int, default=3)
+    parser.add_argument("--late-ms", type=float, default=40.0, help="how late the video is")
+    parser.add_argument("--camera-deg", type=float, default=REAL.camera_deg)
     args = parser.parse_args()
     try:
-        wrong = complaints(Settings.load(args.settings))
+        settings = Settings.load(args.settings)
     except (OSError, ValueError) as error:
         sys.exit(str(error))
+    wrong = complaints(settings)
+    if args.policy:
+        flown = args.policy, args.circuit, args.laps, args.late_ms / 1000, args.camera_deg
+        if failed := rehearse(settings, *flown):
+            wrong.append(failed)
     if wrong:
         sys.exit("The pilot can't fly this drone yet:\n" + "\n".join(f"- {w}" for w in wrong))
     print("All that can be read from its settings fits the pilot.")

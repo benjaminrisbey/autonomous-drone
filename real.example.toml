@@ -2,6 +2,10 @@
 # to --setup. Files called my-*.toml stay out of git. All of these numbers are examples, and none has
 # been tried on hardware.
 
+# What `diff all` printed in Betaflight's command line, in a file next to this one. The pilot only flies
+# a drone whose settings it can fly with. Save a new one after every change to them.
+settings = "my-drone.txt"
+
 [video]
 # What ffmpeg should open. A USB receiver or capture stick on Linux:
 input = "/dev/video0"

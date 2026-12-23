@@ -149,7 +149,3 @@ class Settings:
         least = int(self.master["dshot_idle_value"]) / 10000
         speed = 100 * int(self.tuning["dyn_idle_min_rpm"]) / drone.quad.full_rotor_speed_rpm
         return max(least, speed ** (1 / drone.quad.command_exponent))
-
-
-def tune_from(path: Path) -> ControllerParams:
-    return Settings.load(path).controller()

@@ -35,7 +35,7 @@ from .circuit_race import (
 )
 from .evaluate import UNSEEN
 from .eyes import Draw
-from .fast import FastSim
+from .fast import FastSim, quickest
 from .joint_sight import JointSight
 from .params import AIR65, TUNES, Drone
 from .policy import HISTORY, Policy
@@ -43,6 +43,7 @@ from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
 from .random_circuits import random_built, random_circuits
 from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
+from .settings import Settings
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
@@ -124,8 +125,19 @@ class Lesson:
 
 
 def tuned(tune: str) -> Drone:
-    """An Air65 with these flight controller settings."""
-    return replace(AIR65, controller=TUNES[tune])
+    """An Air65 with these flight controller settings: of TUNES, or a file with a drone's own."""
+    if tune in TUNES:
+        return replace(AIR65, controller=TUNES[tune])
+    return replace(AIR65, controller=Settings.load(Path(tune)).controller())
+
+
+def _tune(told: str) -> str:
+    """For argparse, so that a bad name or file is noticed before anything starts."""
+    try:
+        tuned(told)
+    except (OSError, ValueError) as error:
+        raise argparse.ArgumentTypeError(f"{told} is no name or settings file: {error}") from error
+    return told
 
 
 def _drones(drone: Drone, n: int, conditions: Conditions, seed: int) -> Drone:
@@ -192,9 +204,10 @@ class Racers:
         seed: int = UNSEEN,
         drone: Drone = AIR65,
         sight: type = CircuitLink,  # what stands between it and the drones
+        device: str = "cuda",
         **more,  # for that
     ):
-        sim = FastSim(_drones(drone, n, conditions, seed), n)
+        sim = quickest(_drones(drone, n, conditions, seed), n, device)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
         policy = Policy.load(path, CIRCUIT_LOOK)
         self.pilot = LearnedPilot(self.race, policy, conditions, seed, sight, **more)
@@ -251,7 +264,11 @@ def test(
 def add_drone_options(parser: argparse.ArgumentParser) -> None:
     """What the drone is like, and what stands between it and the policy."""
     parser.add_argument(
-        "--tune", choices=TUNES, default="simulator", help="whose flight controller settings"
+        "--tune",
+        type=_tune,
+        default="simulator",
+        help=f"whose flight controller settings: {', '.join(TUNES)}, or a file with what a "
+        "drone's `diff all` printed",
     )
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     for name, usual in (("--video", REAL.video_frames), ("--sticks", REAL.stick_frames)):
