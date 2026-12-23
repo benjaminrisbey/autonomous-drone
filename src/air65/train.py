@@ -14,9 +14,10 @@ from torch import Tensor
 from .course import Room, random_tracks
 from .evaluate import evaluate
 from .fast import FastSim
+from .history import KEEP_AFTER, History
 from .params import AIR65
 from .policy import Policy, look
-from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .ppo import ENTROPY, FRAMES, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome, Race
 from .real import EXACT, REAL, Conditions, Link, assorted
 from .seeing import Sight, fly
@@ -84,10 +85,12 @@ def train(
     by_camera: bool = False,
     entropy: float = ENTROPY,
     room: Room | None = None,
+    keep_history: Path | None = None,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash. `resume` picks up a training that was interrupted, if there is one. `by_camera`
-    tells it only what the filter in estimator.py works out from the gates it sees."""
+    tells it only what the filter in estimator.py works out from the gates it sees. `keep_history`
+    is a file for copies of the policy along the way, for live.py to show."""
     room = room or Room()
     settings = repr(
         (minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera, entropy, room)
@@ -111,7 +114,23 @@ def train(
     if carry_on:
         crashes = Crashes(first=crashes.last)
     env = TrackEnv(race, link, speed_limit_mps, crashes.first)
-    Learner(env, policy, out, settings, saved, entropy).learn(Budget(minutes=minutes), crashes)
+    learner = Learner(env, policy, out, settings, saved, entropy)
+
+    history = History(drones, FRAMES)
+    if saved and keep_history and keep_history.exists():
+        history = History.load(keep_history)
+
+    def keep() -> None:
+        history.keep(policy, learner.updates, learner.elapsed_s)
+        history.save(keep_history)
+
+    def watch() -> None:
+        if learner.updates in KEEP_AFTER:
+            keep()
+
+    learner.learn(Budget(minutes=minutes), crashes, watch if keep_history else None)
+    if keep_history:
+        keep()
     return policy
 
 
@@ -127,6 +146,7 @@ def main() -> None:
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
     parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
+    parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
     conditions = EXACT if args.exact else REAL
@@ -143,6 +163,7 @@ def main() -> None:
         args.by_camera,
         args.entropy,
         room,
+        args.keep_history,
     )
     if args.by_camera:
         print(fly(args.out, room=room))

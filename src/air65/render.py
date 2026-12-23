@@ -245,20 +245,19 @@ def _pattern(kind: Tensor, p: Tensor) -> Tensor:
     return out
 
 
-def _obstacles(
-    scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor
+def _board_gates(
+    scene: Scene, gates: Tracks, start: Tensor, way: Tensor
 ) -> tuple[Tensor, Tensor, Tensor]:
-    """Distance to the nearest gate or pipe, its normal there and its colour."""
-    if not isinstance(gates, Tracks):
-        return gates.meet(start, way)
+    """Distance to the nearest gate, its normal there and its colour."""
     far, out, normal, _ = _gates(gates, start, way)
     striped = (out < scene.gate_stripe[:, None])[..., None]
     paint = torch.where(striped, scene.gate_colours[:, None, 1], scene.gate_colours[:, None, 0])
     return far, normal, torch.where((out > 1)[..., None], 0.5, paint)
 
 
-def _colours(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
-    """The colour each ray (b, k, 3) comes back with."""
+def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) -> Tensor:
+    """The colour each ray (b, k, 3) comes back with. `met` is how far each gets
+    before it meets a gate or pipe, the normal there and the colour."""
     far, surface = _room(scene, start, way)
     spot = start + way * far[..., None]
     axis = surface // 2
@@ -292,7 +291,7 @@ def _colours(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor)
         paint = torch.where(framed[..., None], paint[..., 1, :], paint[..., 0, :])
         colour = torch.where(((inside > 0) & ~on_box)[..., None], paint, colour)
 
-    gate_far, gate_normal, paint = _obstacles(scene, gates, start, way)
+    gate_far, gate_normal, paint = met
     on_gate = gate_far < far
     far = torch.where(on_gate, gate_far, far)
     normal = torch.where(on_gate[..., None], gate_normal, normal)
@@ -318,7 +317,8 @@ def _colours(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor)
 def nearest(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
     """How far each ray gets before it meets anything."""
     far = torch.minimum(_room(scene, start, way)[0], _boxes(scene, start, way)[0])
-    return torch.minimum(far, _obstacles(scene, gates, start, way)[0])
+    met = _gates(gates, start, way) if isinstance(gates, Tracks) else gates.meet(start, way)
+    return torch.minimum(far, met[0])
 
 
 class Renderer:
@@ -330,7 +330,17 @@ class Renderer:
 
     def __init__(self, samples: int = 4, compile: bool = True):
         self.samples = samples
-        self._colours = torch.compile(_colours) if compile else _colours
+        self._colours, self._board_gates = _colours, _board_gates
+        if compile:
+            self._colours = torch.compile(_colours)
+            self._board_gates = torch.compile(_board_gates)
+
+    def _light(self, scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
+        if isinstance(gates, Tracks):
+            met = self._board_gates(scene, gates, start, way)
+        else:
+            met = gates.meet(start, way)
+        return self._colours(scene, met, start, way).clamp(max=4.0)
 
     @torch.no_grad()
     def draw(
@@ -353,7 +363,7 @@ class Renderer:
             turn = torch.arange(self.samples, device=device)[:, None]
             moment = ((turn + shift[..., 2]) / self.samples - 0.5).flatten(1) * exposure_s[:, None]
             start, way = view.looking(lens.rays(pixels), view.line_time(pixels[..., 1]) + moment)
-            light = self._colours(scene, gates, start, way).clamp(max=4.0)
+            light = self._light(scene, gates, start, way)
             return light.view(self.samples, HEIGHT, WIDTH, 3).mean(0).permute(2, 0, 1)[None]
         total = torch.zeros(b, HEIGHT * WIDTH, 3, device=device)
         for i in range(self.samples):
@@ -362,7 +372,7 @@ class Renderer:
             moment = ((i + shift[..., 2]) / self.samples - 0.5) * exposure_s[:, None]
             time = view.line_time(pixels[..., 1]) + moment
             start, way = view.looking(lens.rays(pixels), time)
-            total += self._colours(scene, gates, start, way).clamp(max=4.0)
+            total += self._light(scene, gates, start, way)
         return (total / self.samples).transpose(1, 2).reshape(b, 3, HEIGHT, WIDTH)
 
 

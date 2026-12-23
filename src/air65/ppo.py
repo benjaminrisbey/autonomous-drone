@@ -15,6 +15,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from .history import write_whole
 from .policy import Policy
 
 FRAMES = 32  # flown between updates
@@ -121,11 +122,11 @@ class Progress:
 
 
 def save_policy(policy: Policy, out: Path) -> None:
-    _write({k: v.cpu() for k, v in policy.state_dict().items()}, out)
+    write_whole({k: v.cpu() for k, v in policy.state_dict().items()}, out)
 
 
 def save_progress(out: Path, progress: Progress) -> None:
-    _write(vars(progress), out.with_suffix(".progress"))
+    write_whole(vars(progress), out.with_suffix(".progress"))
 
 
 def load_progress(out: Path, settings: str) -> Progress | None:
@@ -137,14 +138,6 @@ def load_progress(out: Path, settings: str) -> Progress | None:
     if saved.settings != settings:
         raise ValueError(f"{path} was trained with other settings: {saved.settings}")
     return saved
-
-
-def _write(what: dict, out: Path) -> None:
-    out.parent.mkdir(parents=True, exist_ok=True)
-    # Written beside it first, so that a crash can't leave half a file.
-    part = out.with_suffix(out.suffix + ".part")
-    torch.save(what, part)
-    part.replace(out)
 
 
 def log_likelihood(action: Tensor, mean: Tensor, log_std: Tensor) -> Tensor:
@@ -195,14 +188,14 @@ class Learner:
         self,
         budget: Budget,
         crashes: Crashes,
-        watch: Callable[[Policy, int, float], None] | None = None,
+        watch: Callable[[], None] | None = None,
     ) -> None:
         """Trains until the budget is used up, saving every ten seconds. `watch` is called before
-        each update with the policy, the updates so far and the seconds spent."""
+        each update."""
         shown, since = time.perf_counter(), 0
         while (spent := budget.spent(self.elapsed_s, self.updates)) < 1.0:
             if watch:
-                watch(self.policy, self.updates, self.elapsed_s)
+                watch()
             fade = 1.0 - max(0.0, (spent - FADES_FROM) / (1.0 - FADES_FROM))
             self.env.crash.fill_(crashes.at(spent))
             self.fly()

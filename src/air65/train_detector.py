@@ -18,12 +18,12 @@ from .course import Room, Tracks, random_tracks
 from .detector import Detector, corners_in, loss, wanted
 from .evaluate import UNSEEN
 from .fast import FastSim
+from .history import write_whole
 from .params import AIR65
 from .policy import Policy
 from .race import Race
 from .real import REAL, LearnedPilot, assorted
 from .render import Corners, Renderer, Scene, find_corners, random_scenes
-from .train import _write
 from .video import analog
 
 PILOT = Path(__file__).parents[2] / "policies" / "real.pt"
@@ -251,8 +251,8 @@ def train(
     learner = torch.compile(detector)
 
     def keep(elapsed: float) -> None:
-        _write({k: v.cpu() for k, v in steady.state_dict().items()}, out)
-        _write(
+        write_whole({k: v.cpu() for k, v in steady.state_dict().items()}, out)
+        write_whole(
             {
                 "settings": [minutes, b, seed],
                 "detector": detector.state_dict(),

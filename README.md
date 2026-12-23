@@ -39,6 +39,15 @@ The page can change the pilot and the track. `--room 6.5 5 2.4` sets the room's 
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
+Watch 1,000 drones at once, at every stage of the training, in a Raylib window:
+
+```bash
+uv run --group live python -m air65.live              # from the first try to the finished policy
+uv run --group live python -m air65.live --trained    # start with the finished one
+```
+
+More about that [below](#watching-it-learn).
+
 ## What's here
 
 | Path | What |
@@ -68,6 +77,10 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
+| `src/air65/live.py` | The Raylib window with many drones |
+| `src/air65/crowd.py`, `swarm.py` | Flying them for it, and drawing them |
+| `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
+| `policies/learning.pt` | Those copies, for one training |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
 
 ```python
@@ -175,6 +188,26 @@ move the count by one or so.
 The delays are in line with tAInyPilot's 36 to 70 ms. The other ranges are guesses until there is a
 drone to measure. Its speed, tilt and height are late but otherwise exact; stages 6 and 7 replace
 them with what the camera can work out.
+
+## Watching it learn
+
+`live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
+falling over to racing. All drones share a track and start again after a crash. Their routes are blue
+where they are slow and yellow where they are fast, and red if they end in a crash. The keys are
+listed in the window.
+
+These are real flights, with the delays, errors and differences above, but not by camera. In training
+the policy also tries things at random, which is left out here.
+
+The training of `real.pt` kept no copies, so `policies/learning.pt` is from a repeat of it with the
+same settings. The graphics card was shared at the time, so it got through 521 updates in its eight
+minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tracks. To make another:
+
+```bash
+uv run python -m air65.train --minutes 8 --out runs/mine.pt --keep-history runs/history.pt
+uv run python -m air65.history runs/history.pt        # measures each copy, for the chart
+uv run --group live python -m air65.live --history runs/history.pt
+```
 
 ## The camera and the gate detector
 

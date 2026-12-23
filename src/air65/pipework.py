@@ -37,31 +37,55 @@ class Pipework:
     def meet(self, start: Tensor, way: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """How far rays (b, k, 3) get before they meet a pipe or joint, in lengths of `way`, its
         normal there and its colour."""
-        best = torch.full_like(way[..., 0], FAR)
-        normal, painted = torch.zeros_like(way), torch.zeros_like(best, dtype=torch.bool)
-        for i in range(self.pipes.shape[1]):
-            end = self.pipes[:, i, None, 0]
-            line = self.pipes[:, i, None, 1] - end
-            length = line.norm(dim=-1, keepdim=True)
-            line = line / length
-            off = start - end
-            along, speed = ((v * line).sum(-1, keepdim=True) for v in (off, way))
-            t, spot = _round(off - along * line, way - speed * line, PIPE_RADIUS_M)
-            place = (along + speed * t[..., None])[..., 0]
-            hit = (place > 0) & (place < length[..., 0]) & (t < best)
-            sleeve = self.sleeve_m[:, None]
-            end_part = (place < sleeve) | (place > length[..., 0] - sleeve)
-            best = torch.where(hit, t, best)
-            normal = torch.where(hit[..., None], spot / PIPE_RADIUS_M, normal)
-            painted = torch.where(hit, end_part, painted)
-        for i in range(self.joints.shape[1]):
-            t, spot = _round(start - self.joints[:, i, None], way, JOINT_RADIUS_M)
-            hit = t < best
-            best = torch.where(hit, t, best)
-            normal = torch.where(hit[..., None], spot / JOINT_RADIUS_M, normal)
-            painted = painted | hit
+        met = (
+            torch.full_like(way[..., 0], FAR),
+            torch.zeros_like(way),
+            torch.zeros_like(way[..., 0], dtype=torch.bool),
+        )
+        # One by one: as a single program these would take minutes to compile.
+        for pipe in self.pipes.unbind(1):
+            met = _meet_pipe(met, pipe, self.sleeve_m, start, way)
+        for joint in self.joints.unbind(1):
+            met = _meet_joint(met, joint, start, way)
+        best, normal, painted = met
         colour = torch.where(painted[..., None], self.paint[:, None], self.plastic[:, None])
         return best, normal, colour
+
+
+# How far each ray gets, the normal there, and whether that is a joint.
+Met = tuple[Tensor, Tensor, Tensor]
+
+
+@torch.compile
+def _meet_pipe(met: Met, pipe: Tensor, sleeve_m: Tensor, start: Tensor, way: Tensor) -> Met:
+    best, normal, painted = met
+    end = pipe[:, None, 0]
+    line = pipe[:, None, 1] - end
+    length = line.norm(dim=-1, keepdim=True)
+    line = line / length
+    off = start - end
+    along, speed = ((v * line).sum(-1, keepdim=True) for v in (off, way))
+    t, spot = _round(off - along * line, way - speed * line, PIPE_RADIUS_M)
+    place = along[..., 0] + speed[..., 0] * t
+    length, sleeve = length[..., 0], sleeve_m[:, None]
+    hit = (place > 0) & (place < length) & (t < best)
+    return (
+        torch.where(hit, t, best),
+        torch.where(hit[..., None], spot / PIPE_RADIUS_M, normal),
+        torch.where(hit, (place < sleeve) | (place > length - sleeve), painted),
+    )
+
+
+@torch.compile
+def _meet_joint(met: Met, joint: Tensor, start: Tensor, way: Tensor) -> Met:
+    best, normal, painted = met
+    t, spot = _round(start - joint[:, None], way, JOINT_RADIUS_M)
+    hit = t < best
+    return (
+        torch.where(hit, t, best),
+        torch.where(hit[..., None], spot / JOINT_RADIUS_M, normal),
+        painted | hit,
+    )
 
 
 def _round(off: Tensor, way: Tensor, radius: float) -> tuple[Tensor, Tensor]:
