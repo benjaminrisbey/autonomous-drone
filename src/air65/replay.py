@@ -2,7 +2,7 @@
 
     python -m air65.replay runs/track1.pt --circuit track1 --out race.html
 
-With --by-camera they only know what they can see.
+With --by-camera they only know what they can see, and --random 7 makes up a circuit from that number.
 
 Give it several policies and they race each other, each in its own colour. The page draws with
 three.js from a CDN, so the browser needs the internet.
@@ -19,6 +19,7 @@ from torch import Tensor
 from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
 from .circuit_race import LAPS_TIMED, CircuitLink
 from .joint_sight import JointSight
+from .random_circuits import random_circuits
 from .train_circuit import Racers
 from .viewer import with_model
 
@@ -54,11 +55,19 @@ def _packed(poses: Tensor) -> str:
 
 
 def replay(
-    policies: list[Path], circuit: str, drones: int, seconds: float, sight: type = CircuitLink
+    policies: list[Path],
+    circuit: str | int,  # its name, or the seed of a random one
+    drones: int,
+    seconds: float,
+    sight: type = CircuitLink,
 ) -> str:
     """The whole page."""
-    circuits = load([circuit])
-    race = about(circuit) | {
+    if isinstance(circuit, int):
+        circuits = random_circuits(1, circuit)
+        titles = {"title": f"Random track {circuit}", "records": {}}
+    else:
+        circuits, titles = load([circuit]), about(circuit)
+    race = titles | {
         "lapsTimed": LAPS_TIMED,
         "pipes": circuits.pipes[0].tolist(),
         "joints": circuits.joints[0].tolist(),
@@ -78,13 +87,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("policies", type=Path, nargs="+")
     parser.add_argument("--circuit", choices=names(), default="track1")
+    parser.add_argument("--random", type=int, metavar="SEED", help="a random circuit instead")
     parser.add_argument("--drones", type=int, default=16, help="for each policy")
     parser.add_argument("--seconds", type=float, default=25.0)
     parser.add_argument("--by-camera", action="store_true", help="know only what they can see")
     parser.add_argument("--out", type=Path, default=Path("runs/race.html"))
     args = parser.parse_args()
     sight = JointSight if args.by_camera else CircuitLink
-    page = replay(args.policies, args.circuit, args.drones, args.seconds, sight)
+    circuit = args.circuit if args.random is None else args.random
+    page = replay(args.policies, circuit, args.drones, args.seconds, sight)
     args.out.write_text(page)
     print(f"Open {args.out} in a browser.")
 
