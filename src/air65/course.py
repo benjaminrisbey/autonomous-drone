@@ -4,6 +4,7 @@ A gate is a square board with a square hole, standing upright. Its legs are not 
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
@@ -111,6 +112,10 @@ class Tracks:
     def ahead(self) -> Tensor:
         return torch.stack((torch.cos(self.headings), torch.sin(self.headings)), -1)
 
+    def to(self, device) -> "Tracks":
+        own = self.middles, self.headings, self.count
+        return Tracks(self.room, *(x.to(device) for x in own))
+
     def pick(self, index: Tensor) -> "Tracks":
         return Tracks(self.room, self.middles[index], self.headings[index], self.count[index])
 
@@ -187,6 +192,21 @@ def meet_gates(
     beside = (d1.abs() < r) & on_board(off_middle(from_middle1))
     touched = (crossed & on_board(off)) | beside
     return forwards & (off <= hole - r), touched, share
+
+
+def placed(room: Room, gates: Sequence[tuple[float, float, float, float]]) -> Tracks:
+    """One track of gates that stand where someone has put them: how far each opening's middle is
+    north and east of the room's middle and above the floor, in m, and the heading to fly through it
+    with, in degrees."""
+    if not 2 <= len(gates) <= MAX_GATES:
+        raise ValueError(f"a track needs 2 to {MAX_GATES} gates, not {len(gates)}")
+    middles = torch.zeros(1, MAX_GATES, 3)
+    middles[..., 2] = FAR_BELOW_M
+    headings = torch.zeros(1, MAX_GATES)
+    for i, (north, east, height, heading_deg) in enumerate(gates):
+        middles[0, i] = torch.tensor([north, east, -height])
+        headings[0, i] = math.radians(heading_deg)
+    return Tracks(room, middles, headings, torch.tensor([len(gates)]))
 
 
 def oval(room: Room, device="cpu", dtype=torch.float32) -> Tracks:

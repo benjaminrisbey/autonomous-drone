@@ -13,6 +13,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from .careful import Careful
 from .circuit import Circuits
 from .eyes import READOUT_S
 from .film import Film
@@ -23,8 +24,10 @@ from .race import Outcome, Race
 from .receiver import Picture
 from .sight import SeeingPilot
 
-PHASES = ("look", "slow lap", "race", "landing", "motors off")
-LOOK, SLOW, RACE, LANDING, OFF = range(len(PHASES))
+PHASES = ("look", "slow lap", "race", "landing", "motors off", "take-off", "hover")
+LOOK, SLOW, RACE, LANDING, OFF, TAKE_OFF, HOVER = range(len(PHASES))
+# The same for each phase that Careful has.
+CAREFUL = (RACE, TAKE_OFF, HOVER, SLOW, LANDING, LANDING, OFF)
 FAINT = 0.1  # corners the detector is less sure of than this are left out
 MOVED_M, TURNED_RAD = 0.01, 0.02  # the map is written again when a gate moves this much
 
@@ -169,8 +172,11 @@ class Recorder:
         if explorer := sight.explorer:
             looking = (explorer.count == 0) & (explorer.target < 0)
             phase = torch.where(explorer.done, RACE, torch.where(looking, LOOK, SLOW))
-        phase = torch.where(lander.down, LANDING, phase)
-        phase = torch.where(lander.off, OFF, phase)
+        if isinstance(lander, Careful):
+            phase = torch.tensor(CAREFUL, device=phase.device)[lander.phase]
+        else:
+            phase = torch.where(lander.down, LANDING, phase)
+            phase = torch.where(lander.off, OFF, phase)
         action = sight.sent[:, 0]
         doubt = f.cov.diagonal(dim1=1, dim2=2)[:, :3].sum(-1).clamp(min=0).sqrt()
         found, taken = sight.found or (None, torch.zeros_like(lander.down))

@@ -1,0 +1,38 @@
+"""Puts drones on the floor where a real one would be put down."""
+
+import math
+
+import torch
+
+from . import quat
+from .circuit import Circuits
+from .circuit_race import CircuitRace
+from .course import Tracks
+from .race import Race
+from .sim import Sim
+
+Place = tuple[float, float, float]  # m north and east of the room's middle, and heading in degrees
+
+
+def stand(course: Tracks | Circuits, sim: Sim, place: Place | None = None, seed: int = 0) -> Race:
+    """The course, with all drones standing at `place` on its floor. Without one, they stand under
+    the line before gate 0."""
+    n, device = sim.n, sim.device
+    everyone = torch.ones(n, dtype=torch.bool, device=device)
+    if isinstance(course, Circuits):
+        race = CircuitRace(sim, course.to(device), patience_s=math.inf, seed=seed)
+        start, then = race.mine.on_guide(torch.tensor([[0.0, 0.05]], device=device))[0]
+        position = torch.cat((start[:2], start.new_zeros(1)))[None]
+        heading = torch.atan2(then[1] - start[1], then[0] - start[0])[None]
+        attitude = quat.from_heading(heading)
+    else:
+        race = Race(sim, course.to(device), patience_s=math.inf, seed=seed)
+        before = torch.full((n,), -0.6, device=device) % race.tracks.count[0]
+        race.begin(everyone, torch.zeros(n, dtype=torch.long, device=device), before)
+        position, attitude = race.mine.on_floor(before)
+    if place:
+        north, east, heading_deg = place
+        position = torch.tensor([[north, east, 0.0]], device=device)
+        attitude = quat.from_heading(torch.tensor([math.radians(heading_deg)], device=device))
+    sim.reset(position=position.expand(n, -1), attitude=attitude.expand(n, -1))
+    return race

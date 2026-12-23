@@ -82,6 +82,8 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
 | `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
+| `src/air65/careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
+| `src/air65/rehearsal.py`, `ground.py` | The same flight by many simulated drones first, from where the real one stands |
 | `src/air65/film.py` | Keeps that video next to the flight's log, and records flights by hand |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
 | `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
@@ -445,9 +447,15 @@ published specifications and tested against stand-ins.
 ```bash
 uv run python -m air65.remote policies/seeing.pt --simulate --laps 3 --log logs   # no hardware needed
 cp real.example.toml my-drone.toml                                                # then fill it in
-uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --video-only
+uv run python -m air65.remote --setup my-drone.toml --video-only                  # look, don't fly
+uv run python -m air65.remote --setup my-drone.toml --log logs                    # take off, hover, land
+uv run python -m air65.remote --setup my-drone.toml --log logs --laps 1           # and a slow lap
 uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
 ```
+
+Fly them in that order. Add `--circuit track1` to each once the pipes are up. Before that, the setup file
+can say where two or more home-made gates stand: the drone finds its place by what its camera sees, so it
+can't even hover in a room with neither.
 
 `remote.py` flies anything that gives pictures and takes sticks. There are two such things:
 
@@ -485,7 +493,30 @@ What is still missing or unknown:
   version 4, or with the pins reassigned.
 - The mode switches are as BETAFPV sets them. Compare them with the Modes tab in Betaflight first.
 - WSL doesn't see USB devices by itself. Running it on Windows itself should work, but hasn't been tried.
-- There is no landing among pipes, only motors off, and no way yet to say where real gates stand.
+
+### The first flights
+
+Without a policy, `careful.py` flies. It knows the course and nothing was learned, so there is less that
+can surprise it. It stands and looks first, to find out to a centimetre or two where it was put down
+(`standing.py`). Then it rises to the line's height, hovers, and flies its laps at up to 1.3 m/s, on the
+racing line moved to at least 0.3 m from every pipe, facing wherever it sees most joints rather than
+where it goes. It lands where nothing is under it. After a race among pipes it takes over from the policy
+and lands in the same way.
+
+It steers by where the drone will be once the sticks already on their way have taken effect
+(`foresee.py`). Without that, a video 60 ms late made it swing into the pipes.
+
+`rehearsal.py` flies whole flights like that, from the floor and back, with many simulated drones that
+all differ a little. With an Air65 II Racing's settings:
+
+| 100 drones, 200 for the hover | Usual delays, camera at 32° | Video 50 to 70 ms and sticks 10 to 30 ms late, camera at 35° |
+|---|---|---|
+| Hover for 5 s and land | 199 of 200 | 199 of 200 |
+| Two slow laps of `track1` and land | 98 | 93 |
+| Two slow laps of `track2` and land | 100 | 99 |
+
+`remote.py` does the same with the real drone's settings before each flight, and doesn't start the motors
+if fewer than 80 % land.
 
 ### The video is kept
 

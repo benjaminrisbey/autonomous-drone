@@ -1,16 +1,17 @@
 """Reading a real drone's settings, and refusing one that the pilot can't fly."""
 
 import re
-from dataclasses import replace
 
 import pytest
 from test_rates import DIFF
 
 from air65 import preflight, remote
+from air65.circuit import load
 from air65.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.paths import SAVED
 from air65.preflight import complaints
 from air65.rates import to_paste
+from air65.rehearsal import Plan, Rehearsal
 from air65.settings import Settings
 from air65.train_circuit import Raced, _lesson, _parser, tuned
 
@@ -146,13 +147,13 @@ def setup_with(settings) -> remote.Setup:
 def test_the_flight_program_refuses(tmp_path, monkeypatch):
     asked = []
 
-    def rehearsal(_settings, _policy, circuit, laps, late_s, camera_deg):
-        asked.append((circuit, laps, late_s, camera_deg))
+    def rehearsal(_settings, *flight):
+        asked.append(flight)
         return "too few"
 
-    monkeypatch.setattr(preflight, "rehearse", rehearsal)
+    monkeypatch.setattr(preflight, "rehearsed", rehearsal)
     path = tmp_path / "my-drone.txt"
-    flight = SAVED / "pipes.pt", "track1", 3
+    flight = Plan(SAVED / "pipes.pt", 3), load(["track1"])
     with pytest.raises(SystemExit, match="Say in the setup file"):
         remote.check_fit(setup_with(None), *flight)
     path.write_text(LISTED)
@@ -162,29 +163,29 @@ def test_the_flight_program_refuses(tmp_path, monkeypatch):
     path.write_text(READY)
     with pytest.raises(SystemExit, match="too few"):
         remote.check_fit(setup_with(path), *flight)
-    assert asked == [("track1", 3, pytest.approx(0.02 + 1 / 59.94), 32.0)]
+    assert asked == [(*flight, pytest.approx(0.02 + 1 / 59.94), 32.0, None)]
 
 
 def test_a_rehearsal_counts_who_gets_round(monkeypatch):
-    """The saved pipe pilot gets some of these drones round one lap. Without gains, none."""
+    """Slowly, nearly all of these drones get round. Without gains, none."""
     monkeypatch.setattr(preflight, "REHEARSALS", 16)
-    settings, policy = Settings.read(READY), SAVED / "pipes.pt"
+    how = Plan(None, 1, hover_s=0.5), load(["track1"]), 0.04, 32.0
     limp = Settings.read(re.sub(r"set (p|i|d|f|d_min)_(\w+) = \d+", r"set \1_\2 = 0", READY))
-    assert "only 0 of 16" in preflight.rehearse(limp, policy, "track1", 1, 0.04, 32.0)
-    monkeypatch.setattr(preflight, "ENOUGH", 1 / 16)
-    assert preflight.rehearse(settings, policy, "track1", 1, 0.04, 32.0) is None
+    assert "only 0 of 16" in preflight.rehearsed(limp, *how)
+    assert preflight.rehearsed(Settings.read(READY), *how) is None
 
 
 def test_steeper_camera_reaches_the_rehearsal(monkeypatch):
     seen = {}
 
-    def flown(*args, drone, **_more):
-        seen.update(conditions=args[4], drone=drone)
-        return replace(RACED, finished=48)
+    def flown(plan, _course, drone, n, conditions, _place):
+        seen.update(conditions=conditions, drone=drone)
+        return Rehearsal(plan, n, 50, 48)
 
-    monkeypatch.setattr(preflight, "test", flown)
-    policy = SAVED / "pipes.pt"
-    assert preflight.rehearse(Settings.read(READY), policy, "track1", 3, 0.052, 35.0) is None
+    monkeypatch.setattr(preflight, "rehearse", flown)
+    plan = Plan(SAVED / "pipes.pt", 3)
+    how = plan, load(["track1"]), 0.052, 35.0
+    assert preflight.rehearsed(Settings.read(READY), *how) is None
     assert seen["conditions"].video_frames == (5, 5)
     assert seen["conditions"].camera_deg == 35
     assert seen["drone"].controller == Settings.read(READY).controller()

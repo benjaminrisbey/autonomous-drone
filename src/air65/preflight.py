@@ -18,14 +18,15 @@ from pathlib import Path
 
 from . import crsf
 from .betaflight import CENTRED, COMPUTERS_PROFILE, HIGH_US, LOW_US, RATES, channels
-from .circuit import names
-from .joint_sight import JointSight
+from .circuit import Circuits, load, names
+from .course import Tracks
+from .ground import Place
 from .params import AIR65
 from .rates import COMPUTER, RATE_PROFILE_SELECT, Rates
 from .real import REAL
+from .rehearsal import Plan, rehearse
 from .settings import MASTER, READ_WITH, TUNING, UNKNOWN, Settings
 from .sim import STICK_HZ
-from .train_circuit import test
 
 STICK_DT = 1 / STICK_HZ
 REHEARSALS = 60  # flights
@@ -115,36 +116,32 @@ def complaints(settings: Settings) -> list[str]:
     return wrong
 
 
-def rehearse(
-    settings: Settings, policy: Path, circuit: str, laps: int, late_s: float, camera_deg: float
+def rehearsed(
+    settings: Settings,
+    plan: Plan,
+    course: Circuits | Tracks,
+    late_s: float,
+    camera_deg: float,
+    place: Place | None = None,
 ) -> str | None:
-    """What is wrong, if too few simulated drones with these settings fly this policy's laps."""
+    """What is wrong, if too few simulated drones with these settings fly this plan and land."""
     late = max(1, math.ceil(late_s / STICK_DT - 1e-6) - 1)  # a picture is looked at a frame later
-    raced = test(
-        policy,
-        circuit,
-        REHEARSALS,
-        laps,
-        replace(REAL, video_frames=(late, late), camera_deg=camera_deg),
-        drone=replace(AIR65, controller=settings.controller()),
-        sight=JointSight,
-        device="cpu",
-    )
-    print(f"Rehearsal: {raced.finished} of {raced.drones} simulated drones flew {laps} laps.")
-    if raced.finished >= ENOUGH * raced.drones:
+    drone = replace(AIR65, controller=settings.controller())
+    conditions = replace(REAL, video_frames=(late, late), camera_deg=camera_deg)
+    flown = rehearse(plan, course, drone, REHEARSALS, conditions, place)
+    print(f"Rehearsal: {flown}")
+    if flown.landed >= ENOUGH * flown.drones:
         return None
-    return (
-        f"only {raced.finished} of {raced.drones} simulated drones with its settings flew "
-        f"{laps} laps with {policy.name}"
-    )
+    return f"only {flown}"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("settings", type=Path, help="a file with what `diff all` printed")
     parser.add_argument("--policy", type=Path, help="have simulated drones fly this as well")
+    parser.add_argument("--slowly", action="store_true", help="or have them fly without a policy")
     parser.add_argument("--circuit", choices=names(), default="track1")
-    parser.add_argument("--laps", type=int, default=3)
+    parser.add_argument("--laps", type=int, default=3, help="0 to only hover")
     parser.add_argument("--late-ms", type=float, default=40.0, help="how late the video is")
     parser.add_argument("--camera-deg", type=float, default=REAL.camera_deg)
     args = parser.parse_args()
@@ -153,9 +150,9 @@ def main() -> None:
     except (OSError, ValueError) as error:
         sys.exit(str(error))
     wrong = complaints(settings)
-    if args.policy:
-        flown = args.policy, args.circuit, args.laps, args.late_ms / 1000, args.camera_deg
-        if failed := rehearse(settings, *flown):
+    if args.policy or args.slowly:
+        how = load([args.circuit]), args.late_ms / 1000, args.camera_deg
+        if failed := rehearsed(settings, Plan(args.policy, args.laps), *how):
             wrong.append(failed)
     if wrong:
         sys.exit("The pilot can't fly this drone yet:\n" + "\n".join(f"- {w}" for w in wrong))

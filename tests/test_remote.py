@@ -256,6 +256,23 @@ def test_a_pilot_that_fails_leaves_the_motors_off_and_its_log_closed(tmp_path, m
     assert read(path).events[-1]["what"] == "the program failed"
 
 
+@pytest.mark.parametrize("pipes", [True, False])
+def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
+    race = put_down(load(["track1"]) if pipes else practice_track(0, "cpu"), "cpu")
+    aircraft = SimulatedAir65(race)
+    aircraft.warm_up()
+    pilot = RemotePilot(race, None, 1 if pipes else 0, aircraft.late_s, hover_s=1.0)
+    pilot.warm_up()
+    assert fly(aircraft, pilot, tmp_path, policy="none") == "landed"
+    assert aircraft.race.gates_passed.item() == (12 if pipes else 0)
+    [log] = tmp_path.glob("*.jsonl")
+    flight = read(log)
+    phases = [e["to"] for e in flight.events if e["what"] == "phase"]
+    lap = ["slow lap"] if pipes else []
+    assert phases == ["take-off", "hover", *lap, "landing", "motors off"]
+    assert flight.events[-1]["what"] == "landed"
+
+
 def test_it_flies_among_pipes():
     race = put_down(load(["track1"]), "cpu")
     aircraft = SimulatedAir65(race)

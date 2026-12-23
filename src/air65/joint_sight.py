@@ -93,12 +93,14 @@ class JointSight(Sight):
 
     @override
     def _take_in(self, found: Found, gates: Circuits, taken: Tensor) -> None:
+        if self.look_first:
+            self._place(found, self.joints, taken)
         self.filter.correct_by_points(found, self.joints, taken)
 
     def _through(self, before: Tensor, after: Tensor, gates: Circuits, gate: Tensor) -> Tensor:
         return self._cross(gates, gate, before, after, SLACK_M)[0]
 
-    def _count_of(self, gates: Circuits) -> Tensor:
+    def gates_in(self, gates: Circuits) -> Tensor:
         return gates.gates
 
     def _told(self, gates: Circuits) -> Tensor:
