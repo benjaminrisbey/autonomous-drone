@@ -5,7 +5,7 @@ real drone. outcome() and everything under "truth" need the simulator.
 """
 
 import math
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -53,6 +53,17 @@ def _named(numbers: list[float], names: dict[str, int]) -> dict[str, Any]:
     return out
 
 
+@dataclass(frozen=True)
+class _Copied:
+    """One frame's numbers on their way from the GPU."""
+
+    time: float
+    numbers: Tensor  # (drones, all of them), to be read once `ready` has happened
+    ready: torch.cuda.Event | None
+    gates: int  # places on the map
+    marks: int  # and how many numbers say what is known of them
+
+
 class Recorder:
     """Make it before the flight, then in every radio frame call frame() after pilot.sticks() and
     outcome() after the race's step. Each drone in `which` gets a log of its own in `folder`."""
@@ -66,6 +77,7 @@ class Recorder:
         self.video_delay: dict[int, float] = {}  # s, for each drone
         self.folder, self.about = folder, about
         self.frames = 0
+        self.copied: _Copied | None = None
 
     @property
     def time(self) -> float:
@@ -109,16 +121,19 @@ class Recorder:
 
     @torch.no_grad()
     def frame(self) -> None:
-        """Writes down what the pilot has just seen, thought and sent."""
+        """Writes down what the pilot has just seen, thought and sent. Waiting for the GPU would hold
+        up the drone, so it only starts copying here and does the writing one frame later."""
         if not self.frames:
             self._begin()
+        self._catch_up()
         if self.logs:
-            self._note()
+            self._copy()
         self.frames += 1
 
-    def _note(self) -> None:
-        sight, lander, row, k = self.pilot.sight, self.pilot.lander, self.row, len(self.row)
-        f, t = sight.filter, self.time
+    def _copy(self) -> None:
+        """Starts bringing everything there is to write about this frame over from the GPU."""
+        sight, lander = self.pilot.sight, self.pilot.lander
+        f = sight.filter
         phase = torch.full_like(sight.passed, RACE)
         if explorer := sight.explorer:
             looking = (explorer.count == 0) & (explorer.target < 0)
@@ -138,19 +153,32 @@ class Recorder:
         if found is not None:
             parts += [found.spot, found.middle, found.sure]
         # All at once: every trip to the GPU takes a while.
-        rows = torch.cat([p[row].reshape(k, -1).float() for p in parts], 1).tolist()
+        numbers = torch.cat([p.reshape(sight.race.sim.n, -1).float() for p in parts], 1)[self.row]
+        ready = None
+        if numbers.is_cuda:
+            numbers = numbers.to("cpu", non_blocking=True)
+            ready = torch.cuda.Event()
+            ready.record()
+        self.copied = _Copied(self.time, numbers, ready, gates.shape[1], sure.shape[1])
 
-        for drone, numbers in zip(self.which, rows, strict=True):
+    def _catch_up(self) -> None:
+        """Writes about the last frame that was copied."""
+        if not (copied := self.copied):
+            return
+        self.copied = None
+        if copied.ready:
+            copied.ready.synchronize()
+        t, g, m = copied.time, copied.gates, copied.marks
+        for drone, numbers in zip(self.which, copied.numbers.tolist(), strict=True):
             if not (log := self.logs.get(drone)):
                 continue
             now, passed, used, has_picture = (int(v) for v in numbers[:4])
             del numbers[:4]
             belief, truth = _named(numbers, BELIEF), _named(numbers, TRUTH)
             belief["next_gate"] = int(belief["next_gate"])
-            g = gates.shape[1]
             places = [numbers[4 * i : 4 * i + 4] for i in range(g)]
-            marks = [bool(v) for v in numbers[4 * g : 4 * g + sure.shape[1]]]
-            del numbers[: 4 * g + sure.shape[1]]
+            marks = [bool(v) for v in numbers[4 * g : 4 * g + m]]
+            del numbers[: 4 * g + m]
             if has_picture:
                 n = len(numbers) // 5
                 spot, middle, certain = numbers[: 2 * n], numbers[2 * n : 4 * n], numbers[4 * n :]
@@ -204,6 +232,7 @@ class Recorder:
         over = out.done[self.row]
         if not self.logs or not over.any():
             return
+        self._catch_up()
         soft = gentle(*before) & self.pilot.lander.down
         race, t = self.pilot.sight.race, self.time
         for drone, ended in zip(self.which, over.tolist(), strict=True):
@@ -222,6 +251,7 @@ class Recorder:
 
     def close(self) -> None:
         """Ends the logs of drones that are still flying."""
+        self._catch_up()
         for log in self.logs.values():
             log.event(self.time, "end of recording")
             log.close()
