@@ -80,6 +80,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
+| `src/air65/rates.py` | Prints the settings that give a drone turn rates for flights by computer |
 | `src/air65/stand_in.py` | A simulated drone behind the same connections |
 | `real.example.toml` | What has to be said about the hardware |
 | `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
@@ -477,6 +478,26 @@ What is still missing or unknown:
 - The mode switches are as BETAFPV sets them. Compare them with the Modes tab in Betaflight first.
 - WSL doesn't see USB devices by itself. Running it on Windows itself should work, but hasn't been tried.
 - There is no landing among pipes, only motors off, and no way yet to say where real gates stand.
+
+### Turn rates for the computer
+
+The policies learned with the first Air65's turn rates. The Air65 II Racing [comes with
+others](https://whooptool.com/samples/air65ii-racing), and in the simulator the pipe pilot can't fly with
+those. So the drone gets a rate profile that only the computer uses, and by hand it flies as it always did.
+
+1. In Betaflight's command line, type `diff all` and save what it prints as `my-drone.txt`. That is also
+   the way back.
+2. `uv run python -m air65.rates my-drone.txt` prints the lines to paste there. It refuses if the drone
+   already uses what it needs: AUX5, and rate profiles 2 and 3.
+3. Take the propellers off and look at the Receiver and PID Tuning tabs. While the computer transmits, AUX5
+   should be at 2000 and rate profile 3 in use. With your own radio it should be profile 1, or 2,
+   which is a copy of it. Don't put a switch of your own radio on AUX5.
+
+The profile only counts while AUX5 arrives. ExpressLRS leaves it out in its 8ch mode; Hybrid and Wide send
+it. `remote.py` can't see which profile the drone is using, so step 3 matters.
+
+This changes only how far a stick turns the drone. A policy also has to have learned with the drone's gains,
+as below.
 
 ### Its factory settings
 
