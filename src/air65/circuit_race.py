@@ -88,7 +88,7 @@ class CircuitRace:
         # When it last crossed gate 0, latest first; nan before that.
         self.starts_of_laps = torch.full((n, LAPS_TIMED + 1), math.nan).to(like)
         if isinstance(sim, FastSim):
-            self._judge, self._place = torch.compile(self._judge), torch.compile(self._place)
+            self._judge, self._restart = torch.compile(self._judge), torch.compile(self._restart)
 
     @property
     def lap_time(self) -> Tensor:
@@ -164,8 +164,11 @@ class CircuitRace:
         somewhere on the guide, already flying along it."""
         sim = self.sim
         chance = torch.rand(sim.n, 11, generator=self.random, device=sim.device, dtype=sim.dtype)
+        self._restart(mask, chance)
+
+    def _restart(self, mask: Tensor, chance: Tensor) -> None:
         position, velocity, attitude, charge, gate = self._place(chance)
-        sim.reset(mask, position=position, velocity=velocity, attitude=attitude, charge=charge)
+        self.sim.reset(mask, position=position, velocity=velocity, attitude=attitude, charge=charge)
         self.next_gate = torch.where(mask, gate, self.next_gate)
         self.gates_passed = self.gates_passed.masked_fill(mask, 0)
         self.laps = self.laps.masked_fill(mask, 0)
