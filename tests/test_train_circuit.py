@@ -43,6 +43,14 @@ def test_without_options_nothing_is_different():
     assert lesson_for("--exact").conditions == EXACT
 
 
+def test_more_flights_can_start_from_the_floor(monkeypatch):
+    monkeypatch.setattr(train_circuit, "FastSim", Sim)
+    for share in (0.0, 1.0):
+        race = lesson_for(f"--circuits track1 --drones 8 --standing {share}").race(seed=0)
+        race.restart(torch.ones(8, dtype=torch.bool))
+        assert (race.sim.on_ground == bool(share)).all()
+
+
 def test_made_up_tracks_can_be_hard():
     plain, hard = (lesson_for(f"--circuits track1 --random 8{more}") for more in ("", " --hard"))
     assert (plain.kind, hard.kind) == (PLAIN, HARD)

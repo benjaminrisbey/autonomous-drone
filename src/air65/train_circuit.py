@@ -114,6 +114,7 @@ class Lesson:
     look_ahead: bool = False  # tell it where it will be when its actions take effect
     last_crash: float = LAST_CRASH
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
+    standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
     discount: float = DISCOUNT  # what a reward is worth a frame later
 
@@ -143,7 +144,8 @@ class Lesson:
         sim = FastSim(
             _drones(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones
         )
-        return CircuitRace(sim, self.tracks().to(sim.device), seed=seed)
+        starts = Starts(self.standing)
+        return CircuitRace(sim, self.tracks().to(sim.device), starts=starts, seed=seed)
 
 
 def tuned(tune: str) -> Drone:
@@ -355,6 +357,12 @@ def _parser() -> argparse.ArgumentParser:
         "only with --by-camera",
     )
     parser.add_argument(
+        "--standing",
+        type=float,
+        default=usual.standing,
+        help="share of flights that start from the floor; the others start on the way",
+    )
+    parser.add_argument(
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
     parser.add_argument(
@@ -387,6 +395,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         look_ahead=args.look_ahead,
         last_crash=args.crash,
         unsure=args.unsure,
+        standing=args.standing,
         entropy=args.entropy,
         discount=args.discount,
     )
