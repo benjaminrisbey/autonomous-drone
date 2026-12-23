@@ -1,0 +1,193 @@
+"""The flight log: one file per flight, the same for simulated and real ones.
+
+A log is text, with one JSON object on each line, so that anything can read it and a flight that ends
+badly still leaves everything up to its last moments. The first line, "start", says what is needed to
+make sense of the rest. After that come, in the order they happened:
+
+    picture  a camera picture has arrived: the corners found in it
+    frame    100 times a second: what the computer believed, and the sticks it sent
+    map      where it thinks the gates are, whenever that changes
+    event    a gate, a lap, lost video, a crash, ...
+
+Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a real
+flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
+"""
+
+import atexit
+import json
+import math
+import sys
+import threading
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from queue import Empty, SimpleQueue
+from typing import Any
+
+FORMAT = 1
+LOST_VIDEO_S = 0.1  # six pictures in a row
+LOST_GATES_S = 0.5  # pictures arrive, but nothing in them fits any gate it knows
+DIGITS = 5
+
+
+def _tidy(value: Any) -> Any:
+    """Rounded, and without the infinities and nans that JSON can't hold."""
+    if isinstance(value, float):
+        return round(value, DIGITS) if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _tidy(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_tidy(v) for v in value]
+    return value
+
+
+class FlightLog:
+    """Writes one flight. The disk has a thread of its own, so a slow one can't hold up the drone.
+    If writing fails, the flight goes on, and close() raises what went wrong."""
+
+    def __init__(self, path: Path, **start: Any):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = path
+        self._file = path.open("x", encoding="utf-8")  # never over an older flight
+        self._waiting: SimpleQueue[dict | None] = SimpleQueue()
+        self._failed: OSError | None = None
+        self._closed = False
+        self._pictures = 0
+        self._last_picture: float | None = None
+        self._last_fit: float | None = None  # when a picture last showed a gate it knows
+        self._video_lost = self._gates_lost = False
+        self._phase: str | None = None
+        self._passed = 0
+        self._thread = threading.Thread(target=self._write, name="flight log", daemon=True)
+        self._thread.start()
+        atexit.register(self.close)
+        now = datetime.now().astimezone().isoformat(timespec="milliseconds")
+        self._put("start", format=FORMAT, written=now, **start)
+
+    def __enter__(self) -> "FlightLog":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _put(self, kind: str, **values: Any) -> None:
+        if not self._closed:
+            self._waiting.put({"kind": kind, **values})
+
+    def _write(self) -> None:
+        while True:
+            try:
+                record = self._waiting.get_nowait()
+            except Empty:  # nothing to do for a moment: hand over what there is
+                self._try(self._file.flush)
+                record = self._waiting.get()
+            if record is None:
+                self._try(self._file.close)
+                return
+            self._try(self._write_line, record)
+
+    def _write_line(self, record: dict) -> None:
+        self._file.write(json.dumps(_tidy(record), separators=(",", ":")) + "\n")
+
+    def _try(self, do, *args: Any) -> None:
+        if self._failed:
+            return
+        try:
+            do(*args)
+        except OSError as error:
+            self._failed = error
+            print(f"The flight log {self.path} has stopped: {error}", file=sys.stderr, flush=True)
+
+    def picture(self, t: float, corners: list[list[float]], fitted: int, **more: Any) -> None:
+        """A picture arrived at `t`. Each corner is x, y, the x and y of its gate's middle, all in
+        pixels, and how sure the detector is. `fitted` of them belong to gates it knows."""
+        self._put("picture", t=t, number=self._pictures, corners=corners, fitted=fitted, **more)
+        self._pictures += 1
+        if self._video_lost:
+            self.event(t, "video back", after_s=t - self._last_picture)
+        self._last_picture, self._video_lost = t, False
+        if fitted:
+            if self._gates_lost:
+                self.event(t, "gates seen again", after_s=t - self._last_fit)
+            self._last_fit, self._gates_lost = t, False
+
+    def frame(self, t: float, phase: str, passed: int, **values: Any) -> None:
+        """New sticks were sent at `t`. `passed` counts the gates it believes it has flown through."""
+        self._put("frame", t=t, phase=phase, passed=passed, **values)
+        if phase != self._phase:
+            self.event(t, "phase", to=phase)
+        if passed > self._passed:
+            self.event(t, "gate", passed=passed)
+        self._phase, self._passed = phase, passed
+        if self._last_picture is None:
+            self._last_picture = t
+        if not self._video_lost and t - self._last_picture > LOST_VIDEO_S:
+            self._video_lost = True
+            self.event(t, "video lost")
+        fit = self._last_fit
+        if not (self._gates_lost or self._video_lost or fit is None) and t - fit > LOST_GATES_S:
+            self._gates_lost = True
+            self.event(t, "no gates seen")
+
+    def map(self, t: float, gates: list[list[float]], **more: Any) -> None:
+        """Where it thinks the gates are: x, y, z and heading of each."""
+        self._put("map", t=t, gates=gates, **more)
+
+    def event(self, t: float, what: str, **more: Any) -> None:
+        self._put("event", t=t, what=what, **more)
+
+    def close(self) -> None:
+        """Waits until all is on the disk."""
+        if self._closed:
+            return
+        self._closed = True
+        atexit.unregister(self.close)
+        self._waiting.put(None)
+        self._thread.join()
+        if self._failed:
+            raise self._failed
+
+
+@dataclass
+class Flight:
+    """A log that has been read back."""
+
+    path: Path
+    start: dict
+    records: list[dict] = field(repr=False)  # all but the start, in order
+
+    def _of(self, kind: str) -> list[dict]:
+        return [r for r in self.records if r["kind"] == kind]
+
+    @property
+    def frames(self) -> list[dict]:
+        return self._of("frame")
+
+    @property
+    def pictures(self) -> list[dict]:
+        return self._of("picture")
+
+    @property
+    def maps(self) -> list[dict]:
+        return self._of("map")
+
+    @property
+    def events(self) -> list[dict]:
+        return self._of("event")
+
+
+def read(path: Path) -> Flight:
+    lines = path.read_text(encoding="utf-8").splitlines()
+    records = []
+    for i, line in enumerate(lines):
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError as error:
+            if i == len(lines) - 1:  # cut off in the middle of writing it
+                break
+            raise ValueError(f"{path}, line {i + 1} is not a log record") from error
+    if not records or records[0].get("kind") != "start":
+        raise ValueError(f"{path} is not a flight log")
+    if records[0]["format"] != FORMAT:
+        raise ValueError(f"{path} has format {records[0]['format']}, and this reads {FORMAT}")
+    return Flight(path, records[0], records[1:])

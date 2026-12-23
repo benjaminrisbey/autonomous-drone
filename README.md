@@ -73,6 +73,9 @@ More about that [below](#watching-it-learn).
 | `src/air65/seeing.py` | Flying by camera, and testing it |
 | `src/air65/mapping.py` | The slow first lap: looking round, and which gate comes next |
 | `src/air65/landing.py` | Braking after the last gate, and landing |
+| `src/air65/flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
+| `src/air65/recorder.py` | Fills them from a pilot that flies by camera |
+| `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
 | `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
@@ -390,6 +393,34 @@ uv run python -m air65.seeing policies/seeing.pt --find-gates          # stand-i
 uv run python -m air65.seeing policies/seeing.pt --loop                # and a loop round the room first
 uv run python -m air65.seeing policies/seeing.pt --find-gates --draw   # every picture drawn
 ```
+
+## Flight logs
+
+```bash
+uv run python -m air65.seeing policies/seeing.pt --drones 24 --laps 3 --log logs --logged 2
+uv run python -m air65.debrief logs/A.jsonl                    # numbers and events
+uv run python -m air65.debrief logs/A.jsonl logs/B.jsonl       # two flights side by side
+uv run python -m air65.debrief logs/A.jsonl --page flight.html # a page that replays it
+uv run python -m air65.debrief logs/A.jsonl --again            # what today's filter makes of it
+```
+
+A log has a line for every picture (when it arrived, and the corners found in it), every radio frame
+(where the drone thought it was, and the sticks it was sent), every change of its map, and every
+event: gates, lost video, no gates in sight, crashes, landings. It is JSON, about 80 kB for each second of flight. A
+separate thread writes it, so a slow disk can't hold up the flight, and a program that dies leaves
+all but the last moments. `flightlog.py` lists what is in it. The pictures themselves are not kept.
+
+The debrief also flies the simulated drone from many moments of the flight on the sticks that were
+sent, for 0.3 s each, and says where it ends up compared with the log. In tests on the simulator it told
+drones with 12 % more thrust, and with more drag, from typical ones. Motors twice as slow barely
+showed.
+
+`--again` shows the logged pictures and sticks to the filter as it is now, so a change to it can be
+tried on flights that have already been flown.
+
+`flightlog.py` and `debrief.py` don't know whether a flight was real. What a real drone still needs is
+the code that receives its video and sends its sticks, which then has to call `recorder.py`, and to say itself
+when the drone has crashed.
 
 ## How close it is
 

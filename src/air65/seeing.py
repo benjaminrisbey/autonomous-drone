@@ -239,6 +239,10 @@ class Sight:
         if sim.position.is_cuda:
             self._tell, self._through = torch.compile(_tell), torch.compile(_through)
         self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
+        # For the flight log: what the filter was last started from (position, velocity, attitude and
+        # charge), and what was found in the pictures that have just arrived, and for which drones.
+        self.began: tuple[Tensor, ...] | None = None
+        self.found: tuple[Found, Tensor] | None = None
 
     @torch.no_grad()
     def forget(self, mask: Tensor) -> None:
@@ -258,13 +262,13 @@ class Sight:
         flying = (~sim.on_ground)[:, None]
         flat = torch.tensor([1.0, 1.0, 0.0], device=sim.device)
         turn = math.radians(3) * wrong(1.0) * torch.where(flying, 1.0, 1 - flat)
-        self.filter.reset(
-            some,
+        self.began = (
             sim.position + wrong(0.05) * torch.where(flying, 1.0, flat),
             sim.velocity + wrong(0.05) * flying,
             quat.integrate(sim.attitude, turn, 1.0),
-            sim.charge,
+            sim.charge.clone(),
         )
+        self.filter.reset(some, *self.began)
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
@@ -301,8 +305,10 @@ class Sight:
 
         taken = (3 * (self.tick - delay)) % 5 < 3  # 60 pictures for 100 radio frames
         self.tick += 1
+        self.found = None
         if taken.any():
-            f.correct(self.eyes.picture(self.truth, taken), gates, taken)
+            self.found = self.eyes.picture(self.truth, taken), taken
+            f.correct(self.found[0], gates, taken)
         self._count(before, gates)
 
         noise = torch.randn(self.race.sim.n, generator=self.eyes.random, device=before.device)
@@ -436,9 +442,12 @@ def fly(
     room: Room | None = None,
     find_gates: bool = False,
     loop: bool = False,
+    logs: Path | None = None,
+    logged: int = 1,
 ) -> Flown:
     """Laps from a standstill on the floor and then a landing, each drone on its own unseen track.
-    With `find_gates` it isn't told where the gates are, and flies a slow lap before the others."""
+    With `find_gates` it isn't told where the gates are, and flies a slow lap before the others.
+    With `logs`, the first `logged` drones each write a flight log in that folder."""
     patience_s = PATIENCE_S
     if find_gates:
         patience_s = LOOP_PATIENCE_S if loop else SLOW_LAP_PATIENCE_S
@@ -454,12 +463,20 @@ def fly(
         find_gates=find_gates,
         loop=loop,
     )
+    recorder = None
+    if logs:
+        from .recorder import Recorder  # it needs this module
+
+        about = {"policy": path.name, "seed": seed, "drawn": draw}
+        recorder = Recorder(pilot, logs, list(range(min(logged, n))), **about)
     finished, failed, crashed, landed, over = (torch.zeros_like(race.sim.crashed) for _ in range(5))
     since = torch.zeros_like(race.time)  # s since the last lap
     lap_time, slow = race.lap_time.clone(), race.gates_passed.clone()
     errors = []
     for frame in range(round(LONGEST_S / race.sim.stick_dt)):
         sticks = pilot.sticks()
+        if recorder:
+            recorder.frame()
         flying = ~finished & ~failed
         if frame % 7 == 0:
             f, (place, attitude, velocity, _) = pilot.sight.filter, pilot.sight.truth
@@ -470,6 +487,8 @@ def fly(
         sim = race.sim
         before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
         out = race.step(sticks)
+        if recorder:
+            recorder.outcome(out, before)
         if find_gates:  # only the fast laps count
             slow = torch.where(pilot.sight.explorer.done, slow, race.gates_passed)
             enough = race.gates_passed - slow >= laps * race.mine.count
@@ -486,6 +505,8 @@ def fly(
         over |= finished & (out.crashed | (since > LAND_WITHIN_S))
         if frame % 100 == 0 and (over | failed).all():
             break
+    if recorder:
+        recorder.close()
     every = torch.cat(errors)
     used = race.mine.middles[..., 2] < 0
     clear = ~((pilot.sight.eyes.hard < UNSEEABLE) & used).any(-1)
@@ -514,6 +535,8 @@ def main() -> None:
     parser.add_argument(
         "--loop", action="store_true", help="and look at the room from a loop round it"
     )
+    parser.add_argument("--log", type=Path, metavar="FOLDER", help="write flight logs there")
+    parser.add_argument("--logged", type=int, default=1, help="how many of the drones do")
     args = parser.parse_args()
     n = args.drones or (64 if args.draw else 1000)
     print(
@@ -526,6 +549,8 @@ def main() -> None:
             UNSEEN + args.set,
             find_gates=args.find_gates or args.loop,
             loop=args.loop,
+            logs=args.log,
+            logged=args.logged,
         )
     )
 
