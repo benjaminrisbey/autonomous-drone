@@ -90,9 +90,8 @@ class Eyes:
             self.detector = Detector.load(DETECTOR).to(device)
             if n == 1 or draw == "first":
                 self.detector = torch.compile(self.detector)
-            self.renderer = Renderer(
-                compile=n == 1 or draw == "first"
-            )  # the number of pictures varies otherwise
+            self.renderer = Renderer()
+            self.at_once = 1 if n == 1 or draw == "first" else 16  # always as many: it is compiled
 
     def then(self, delay: Tensor, fresh: Tensor) -> tuple[Tensor, ...]:
         """Position, attitude, velocity and rate `delay` frames ago, also keeping today's."""
@@ -153,7 +152,9 @@ class Eyes:
         spot, middle = (torch.zeros(n, most, 2, device=device) for _ in range(2))
         sure = torch.zeros(n, most, device=device)
         exposure = torch.full((n,), 0.004, device=device)
-        for some in mask.nonzero()[:, 0].split(64):
+        wanted = (mask & ~self.race.sim.crashed).nonzero()[:, 0]  # those on the floor need none
+        spare = -len(wanted) % self.at_once
+        for some in torch.cat((wanted, wanted[:1].expand(spare))).split(self.at_once):
 
             def pick(thing, some=some):
                 values = (getattr(thing, f) for f in thing.__dataclass_fields__)
@@ -366,6 +367,7 @@ class SeeingPilot:
         late = sight.expected * sight.filter.model.stick_dt
         if (explorer := sight.explorer) and not (was := explorer.done).all():
             slowly = explorer.action(sight.filter, late)
+            sight.filter.needed = explorer.been()
             action = torch.where(was[:, None], action, slowly)
             new = explorer.done & ~was  # it is just past its first gate again
             sight.next_gate = torch.where(new, 1, sight.next_gate)

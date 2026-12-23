@@ -70,6 +70,7 @@ class Explorer:
         self.time, self.u, self.pace, self.sign = (zeros() for _ in range(4))
         self.start, self.way = zeros(3), zeros(3)  # where this stretch of path began
         self.facing = zeros()
+        self.now, self.heading_for = zeros(3), zeros(3)  # where it is on its path, and which way
         self.past = zeros()  # m beyond the last gate, when it has none to go to
         self.target = zeros(dtype=torch.long) - 1
         self.tour = zeros(GATES, dtype=torch.long)
@@ -92,6 +93,11 @@ class Explorer:
         self.way = torch.where(new[:, None], _level(heading), self.way)
         self.facing = torch.where(new, heading, self.facing)
 
+    def been(self) -> Tensor:
+        """Which gates on the map (n, GATES) it has flown through."""
+        flown = torch.arange(GATES, device=self.tour.device) < self.count[:, None]
+        return torch.zeros_like(self.signs).scatter_add(1, self.tour, flown.to(self.signs)) > 0
+
     def tracks(self, f: Filter) -> Tracks:
         """The map as a track: the gates in the order flown, facing the way flown."""
         used = torch.arange(GATES, device=self.tour.device) < self.count[:, None]
@@ -110,11 +116,17 @@ class Explorer:
 
         # Which gate next? It may change its mind early on, as new gates come into view.
         slots = torch.arange(GATES, device=self.tour.device)
+        # If the gate it was flying to is not there after all, it goes on from where it is.
+        target = self.target.clamp(min=0)[:, None]
+        gone = (self.target >= 0) & ~f.known.gather(1, target)[:, 0]
+        self.start = torch.where(gone[:, None], self.now, self.start)
+        self.way = torch.where(gone[:, None], self.heading_for, self.way)
+        self.target = self.target.masked_fill(gone, -1)
+        self.u = self.u.masked_fill(gone, 0.0)
         # Not one it has been through, except the first to finish the lap.
-        flown = slots < self.count[:, None]
-        been = torch.zeros_like(self.signs).scatter_add(1, self.tour, flown.to(self.signs)) > 0
+        been = self.been()
         first_one = (slots == self.tour[:, :1]) & (self.count >= 3)[:, None]
-        allowed = f.known & (~been | first_one)
+        allowed = f.firm & (~been | first_one)
         # Back at the first gate, it goes over its choices again, one each frame, with all it knows.
         leg = self.checked % self.count.clamp(min=1)
         here = self.tour.gather(1, leg[:, None])
@@ -126,12 +138,12 @@ class Explorer:
             torch.where(self.closed[:, None], _level(faces), self.way),
             f.middles,
             f.headings,
-            torch.where(self.closed[:, None], f.known & (slots != here), allowed),
+            torch.where(self.closed[:, None], f.firm & (slots != here), allowed),
         )
         after = ((leg + 1) % self.count.clamp(min=1))[:, None]
         differs = best != self.tour.gather(1, after)[:, 0]
         differs = differs | (sign != self.signs.gather(1, after)[:, 0])
-        differs = differs | (f.known.sum(-1) > self.count)
+        differs = differs | (f.firm.sum(-1) > self.count)
         self.doubtful = self.closed & (self.doubtful | differs)
         self.checked = torch.where(self.closed, self.checked + 1, 0)
         having = self.target >= 0
@@ -175,6 +187,9 @@ class Explorer:
         at = torch.atan2(there[:, 1], there[:, 0])
         off = torch.remainder(at - self.facing + math.pi, 2 * math.pi) - math.pi
         yaw_rate = (4.0 * off).clamp(-TURN_RPS, TURN_RPS)
+
+        self.now = torch.where(going[:, None], position, self.start)
+        self.heading_for = torch.where(going[:, None], first / length[:, None], self.way)
 
         # Or going up and looking round, on the spot, until there is a gate to go to.
         rise = (self.time / RISE_S).clamp(max=1.0)

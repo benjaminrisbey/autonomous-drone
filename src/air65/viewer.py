@@ -176,7 +176,7 @@ class Flight:
             parts.append((sight.filter.position[0] - sight.truth[0][0]).norm()[None])
         if self.who == "finding":
             f = sight.filter
-            own = torch.cat((f.middles[0], f.headings[0, :, None], f.known[0, :, None]), -1)
+            own = torch.cat((f.middles[0], f.headings[0, :, None], f.firm[0, :, None]), -1)
             parts += [sight.explorer.done[:1], own.flatten()]
         # All at once: every trip to the GPU takes a while.
         numbers = torch.cat([p.float() for p in parts]).tolist()

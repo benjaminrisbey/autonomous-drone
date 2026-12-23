@@ -54,6 +54,11 @@ OWN_CORNER_PX, OWN_MAP_M = 1.0, 0.01  # larger as the lens is slightly wrong; th
 FIND_PX = 10.0  # how large an opening has to look before it is put on the map
 MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
 APART_M = 1.0  # another gate can't be this near to one on the map
+# The detector now and then takes a poster or a spot on a wall for a gate. So a gate only counts once
+# FIRM more pictures showed it than failed to, and is dropped after DROP the other way.
+FIRM, MOST, DROP = 5.0, 15.0, -4.0
+MISSED = 1.0  # what a picture without it costs
+CLEAR_PX, CLEAR_WIDE_PX = 12.0, 6.0  # an opening of this size should be seen
 
 
 def _cross_matrix(v: Tensor) -> Tensor:
@@ -120,6 +125,9 @@ class Filter:
         self.middles = torch.zeros(n, own_map, 3).to(like)
         self.headings = torch.zeros(n, own_map).to(like)
         self.known = torch.zeros(n, own_map, dtype=torch.bool, device=like.device)
+        self.score = torch.zeros(n, own_map).to(like)  # pictures that showed it, less those without
+        self.firm = torch.zeros_like(self.known)  # surely a gate
+        self.needed = torch.zeros_like(self.known)  # not to be dropped, as it was flown through
         self.mirror = torch.zeros(n, own_map).to(like)  # how much speaks for its mirror image
         self.whole = torch.zeros(n, dtype=torch.bool, device=like.device)  # has every gate
         self.unfit = torch.zeros_like(self.mass)  # share of late answers that fit nothing
@@ -134,6 +142,7 @@ class Filter:
             self._doubt, self._correct = torch.compile(self._doubt), torch.compile(self._correct)
             self._find_gate = torch.compile(self._find_gate)
             self._mirror = torch.compile(self._mirror)
+            self._weigh = torch.compile(self._weigh)
 
     # What it believes. look() in policy.py reads these like a simulator's.
     position = property(lambda self: self.model.position)
@@ -153,6 +162,8 @@ class Filter:
         self.middles = torch.where(mask[:, None, None], far, self.middles)
         self.headings = self.headings.masked_fill(mask[:, None], 0.0)
         self.mirror = self.mirror.masked_fill(mask[:, None], 0.0)
+        self.score = self.score.masked_fill(mask[:, None], 0.0)
+        self.firm, self.needed = self.firm & ~mask[:, None], self.needed & ~mask[:, None]
         self.known, self.whole = self.known & ~mask[:, None], self.whole & ~mask
 
     @torch.no_grad()
@@ -234,9 +245,20 @@ class Filter:
             middles,
             headings,
             spare,
+            shown,
+            clear,
         ) = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask, self.whole)
         if self.own_map:
             self.middles, self.headings = middles, headings
+            (
+                self.middles,
+                self.headings,
+                self.mirror,
+                self.score,
+                self.known,
+                self.firm,
+                self.cov,
+            ) = self._weigh(shown, clear)
             self.middles, self.headings, self.known, self.cov = self._find_gate(found, spare)
 
     def _correct(
@@ -324,6 +346,13 @@ class Filter:
         place = m.position + move[:, PLACE]
         held = m.on_ground[:, None]
         spare = (found.sure > SURE) & mask[:, None]
+        # Which gates this picture shows, and which it clearly should.
+        shown = paired.unflatten(1, (-1, 4)).sum(-1) >= 3
+        four = spot.unflatten(1, (-1, 4))
+        wide = (four[:, :, 1] - four[:, :, 0]).norm(dim=-1)
+        high = (four[:, :, 3] - four[:, :, 0]).norm(dim=-1)
+        clear = inside.unflatten(1, (-1, 4)).all(-1) & mask[:, None]
+        clear = clear & (wide > CLEAR_WIDE_PX) & (high > CLEAR_PX)
         if self.own_map:
             step = move[:, SIZE:].unflatten(-1, (-1, 4))
             middles, headings = middles + step[..., :3], headings + step[..., 3]
@@ -342,6 +371,26 @@ class Filter:
             middles,
             headings,
             spare,
+            shown,
+            clear,
+        )
+
+    def _weigh(self, shown: Tensor, clear: Tensor):
+        """Keeps count of how sure each gate is, and drops those that turn out not to be there."""
+        change = torch.where(shown, 1.0, torch.where(clear, -MISSED, 0.0))
+        score = torch.where(self.known, (self.score + change).clamp(max=MOST), 0.0)
+        drop = self.known & (score <= DROP) & ~self.needed & ~self.whole[:, None]
+        rows = drop.repeat_interleave(4, 1)
+        rows = torch.cat((torch.zeros_like(self.cov[:, 0, :SIZE], dtype=torch.bool), rows), 1)
+        far = self.middles.new_tensor([0.0, 0.0, FAR_BELOW_M])
+        return (
+            torch.where(drop[..., None], far, self.middles),
+            self.headings.masked_fill(drop, 0.0),
+            self.mirror.masked_fill(drop, 0.0),
+            score.masked_fill(drop, 0.0),
+            self.known & ~drop,
+            (self.firm | (score >= FIRM)) & ~drop,
+            self.cov.masked_fill(rows[:, :, None] | rows[:, None], 0.0),
         )
 
     def _mirror(self, found: Found, mask: Tensor):
