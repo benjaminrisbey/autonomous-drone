@@ -3,6 +3,9 @@
     python -m air65.train_circuit --circuits track1 --updates 3000 --out runs/track1.pt
     python -m air65.train_circuit --test runs/track1.pt --circuits track1
 
+With --by-camera the policy only knows what the drone can see, and with --draw as well, a test draws
+every picture instead of guessing what the detector would find in it.
+
 There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
 and if it is interrupted, run the same command again with --resume.
 """
@@ -25,6 +28,7 @@ from .circuit_race import (
 )
 from .evaluate import UNSEEN
 from .fast import FastSim
+from .joint_sight import JointSight
 from .params import AIR65
 from .policy import Policy
 from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
@@ -42,7 +46,7 @@ LAST_CRASH = -5.0
 class CircuitEnv(Env):
     race: CircuitRace
 
-    def __init__(self, race: CircuitRace, link: CircuitLink, first_crash: float):
+    def __init__(self, race: CircuitRace, link: CircuitLink | JointSight, first_crash: float):
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         super().__init__(race, link, first_crash, FLIGHT_S)
 
@@ -81,10 +85,13 @@ def train(
     last_crash: float = LAST_CRASH,
     entropy: float = ENTROPY,
     resume: bool = False,
+    by_camera: bool = False,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash."""
-    settings = repr((circuits, budget, drones, seed, carry_on, conditions, last_crash, entropy))
+    settings = repr(
+        (circuits, budget, drones, seed, carry_on, conditions, last_crash, entropy, by_camera)
+    )
     saved = load_progress(out, settings) if resume else None
     device = "cuda"
     torch.set_float32_matmul_precision("high")
@@ -100,7 +107,8 @@ def train(
     crashes = Crashes(last=last_crash)
     if carry_on:
         crashes = Crashes(first=last_crash, last=last_crash)
-    link = CircuitLink(race, policy.history, conditions, fresh_seed)
+    kind = JointSight if by_camera else CircuitLink
+    link = kind(race, policy.history, conditions, fresh_seed)
     env = CircuitEnv(race, link, crashes.first)
     Learner(env, policy, out, settings, saved, entropy).learn(budget, crashes)
     return policy
@@ -203,6 +211,8 @@ def main() -> None:
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--crash", type=float, default=LAST_CRASH, help="reward for a crash")
     parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
+    parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
+    parser.add_argument("--draw", action="store_true", help="test by drawing, with 64 drones")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--out", type=Path, default=Path("runs/circuit.pt"))
     parser.add_argument("--test", type=Path, help="only test this saved policy")
@@ -220,9 +230,13 @@ def main() -> None:
             args.crash,
             args.entropy,
             args.resume,
+            args.by_camera,
         )
+    camera = {"sight": JointSight, "draw": args.draw} if args.by_camera or args.draw else {}
+    n = 64 if args.draw else 1000
     for circuit in args.circuits:
-        print(test(args.test or args.out, circuit, conditions=conditions), flush=True)
+        raced = test(args.test or args.out, circuit, n, conditions=conditions, **camera)
+        print(raced, flush=True)
 
 
 if __name__ == "__main__":

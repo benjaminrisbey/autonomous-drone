@@ -143,10 +143,10 @@ def about(name: str) -> dict:
 def load(chosen: list[str]) -> Circuits:
     """The circuits with these names, as float32 on the CPU."""
     layouts = json.loads(LAYOUTS.read_text())
-    return _together([_build(name, layouts[name]) for name in chosen])
+    return together([build(name, layouts[name]) for name in chosen])
 
 
-def _world(points) -> Tensor:
+def world(points) -> Tensor:
     """From a layout's pipe lengths with z up to metres with z down, without mirroring it."""
     return torch.tensor(points, dtype=torch.float64) * PIPE_M * torch.tensor([1.0, -1.0, -1.0])
 
@@ -189,15 +189,15 @@ def crossings(line: Tensor, middle: Tensor, axes: Tensor) -> tuple[Tensor, Tenso
     return i[inside], share[inside], torch.where(ahead[i] < 0, 1.0, -1.0)[inside]
 
 
-def _build(name: str, layout: dict) -> dict[str, Tensor]:
-    pipes, joints = _world(layout["pipes"]), _world(layout["joints"])
-    middle = _world([gate["middle"] for gate in layout["gates"]])
-    axes = _world([_AXES[gate["faces"]] for gate in layout["gates"]]) / PIPE_M
+def build(name: str, layout: dict) -> dict[str, Tensor]:
+    pipes, joints = world(layout["pipes"]), world(layout["joints"])
+    middle = world([gate["middle"] for gate in layout["gates"]])
+    axes = world([_AXES[gate["faces"]] for gate in layout["gates"]]) / PIPE_M
     size = torch.tensor([gate["size"] for gate in layout["gates"]], dtype=torch.float64)
     axes[:, :2] *= size[..., None] * PIPE_M / 2
 
     # The guide goes through the gates in order, which says where along it each one is.
-    lap = smooth_loop(_world(layout["guide"]))
+    lap = smooth_loop(world(layout["guide"]))
     line = torch.cat((lap, lap[:1]))
     along = torch.cat((torch.zeros(1), (line[1:] - line[:-1]).norm(dim=-1).cumsum(0)))
     reached, gate_at, ways = -1, [], []
@@ -244,7 +244,7 @@ def _build(name: str, layout: dict) -> dict[str, Tensor]:
     }
 
 
-def _together(built: list[dict[str, Tensor]]) -> Circuits:
+def together(built: list[dict[str, Tensor]]) -> Circuits:
     """Puts circuits of different sizes in the same tensors, repeating the last of each list."""
 
     def stack(name: str) -> Tensor:

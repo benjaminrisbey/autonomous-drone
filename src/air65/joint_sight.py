@@ -1,28 +1,23 @@
 """Racing round pipes by camera: the drone finds the coloured joints in its video, and works out where
 it is from a plan of the track and the sticks it sent.
 
-    python -m air65.joint_sight policies/pipes.pt --circuit track1            1,000 drones
-    python -m air65.joint_sight policies/pipes.pt --circuit track1 --draw     64, with real pictures
-
 As in seeing.py, a stand-in makes the same mistakes as the detector, for when drawing every picture
 would take too long.
 """
 
-import argparse
 from pathlib import Path
 
 import torch
 from torch import Tensor
 
 from .camera import Lens, View
-from .circuit import Circuits, names
+from .circuit import Circuits
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
 from .detector import Found
 from .estimator import Filter
 from .pipework import Pipework, find_joints, of_circuits
 from .policy import policy_input
 from .seeing import READOUT_S, Eyes, Sight, between
-from .train_circuit import test
 
 DETECTOR = Path(__file__).parents[2] / "policies" / "joints.pt"
 
@@ -105,19 +100,3 @@ class JointSight(Sight):
         f = self.filter
         seen = self._look(gates, f, self.next_gate, f.position, f.velocity)
         return policy_input(seen, self.actions[:, : self.history])
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("policy", type=Path)
-    parser.add_argument("--circuits", nargs="+", choices=names(), default=names())
-    parser.add_argument("--draw", action="store_true", help="draw every picture, for 64 drones")
-    parser.add_argument("--laps", type=int, default=10)
-    args = parser.parse_args()
-    for circuit in args.circuits:
-        n = 64 if args.draw else 1000
-        print(test(args.policy, circuit, n, args.laps, sight=JointSight, draw=args.draw))
-
-
-if __name__ == "__main__":
-    main()
