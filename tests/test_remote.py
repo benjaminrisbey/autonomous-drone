@@ -339,30 +339,23 @@ def test_the_detector_reads_whole_pictures(tmp_path):
 
 
 @needs_ffmpeg
-def test_the_real_thing_as_far_as_that_goes(tmp_path):
+def test_the_real_thing_as_far_as_that_goes(tmp_path, module):
     """Video from a recording and a serial line, in real time. The recording shows no gates, so the
     pilot has to give up."""
-    pytest.importorskip("serial")
-    pytest.importorskip("pty")
-    from test_radio import Module
-
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
-    line = Module()
-    try:
-        race = put_down(load(["track1"]), "cpu")
-        with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
-            aircraft = RealAir65(receiver, radio)
-            pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
-            pilot.warm_up()
-            radio.open()
-            assert "pictures a second" in watch(receiver, pilot.sight.detector, 1.0)
-            why = fly(aircraft, pilot, tmp_path / "logs")
-            assert why.startswith("lost") or why == "the computer is too slow"
-        assert any(armed for _, armed, _ in line.frames)
-        assert not line.drone.armed
-    finally:
-        line.unplug()
+    line = module()
+    race = put_down(load(["track1"]), "cpu")
+    with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
+        aircraft = RealAir65(receiver, radio)
+        pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
+        pilot.warm_up()
+        radio.open()
+        assert "pictures a second" in watch(receiver, pilot.sight.detector, 1.0)
+        why = fly(aircraft, pilot, tmp_path / "logs")
+        assert why.startswith("lost") or why == "the computer is too slow"
+    assert any(armed for _, armed, _ in line.frames)
+    assert not line.drone.armed
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
