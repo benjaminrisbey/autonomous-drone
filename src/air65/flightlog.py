@@ -1,16 +1,16 @@
 """The flight log: one file per flight, the same for simulated and real ones.
 
-A log is text, with one JSON object on each line, so that anything can read it and a flight that ends
-badly still leaves everything up to its last moments. The first line, "start", says what is needed to
-make sense of the rest. After that come, in the order they happened:
+A log is text, with one JSON object on each line, so that anything can read it and a flight that
+ends badly still leaves everything up to its last moments. The first line, "start", says what is
+needed to make sense of the rest. After that come, in the order they happened:
 
     picture  a camera picture has arrived: the corners found in it
     frame    100 times a second: what the computer believed, and the sticks it sent
     map      where it thinks the gates are, whenever that changes
     event    a gate, a lap, lost video, a crash, ...
 
-Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a real
-flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
+Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a
+real flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
 """
 
 import atexit
@@ -54,6 +54,7 @@ class FlightLog:
         self._closed = False
         self._pictures = 0
         self._last_picture: float | None = None
+        self._first_frame: float | None = None
         self._last_fit: float | None = None  # when a picture last showed a gate it knows
         self._video_lost = self._gates_lost = False
         self._phase: str | None = None
@@ -108,24 +109,28 @@ class FlightLog:
         self._last_picture, self._video_lost = t, False
         if fitted:
             if self._gates_lost:
-                self.event(t, "gates seen again", after_s=t - self._last_fit)
+                never = self._last_fit is None
+                since = self._first_frame if never else self._last_fit
+                self.event(t, "gates seen" if never else "gates seen again", after_s=t - since)
             self._last_fit, self._gates_lost = t, False
 
     def frame(self, t: float, phase: str, passed: int, **values: Any) -> None:
-        """New sticks were sent at `t`. `passed` counts the gates it believes it has flown through."""
+        """New sticks were sent at `t`. It believes it has flown through `passed` gates."""
         self._put("frame", t=t, phase=phase, passed=passed, **values)
         if phase != self._phase:
             self.event(t, "phase", to=phase)
         if passed > self._passed:
             self.event(t, "gate", passed=passed)
         self._phase, self._passed = phase, passed
+        if self._first_frame is None:
+            self._first_frame = t
         if self._last_picture is None:
             self._last_picture = t
         if not self._video_lost and t - self._last_picture > LOST_VIDEO_S:
             self._video_lost = True
             self.event(t, "video lost")
-        fit = self._last_fit
-        if not (self._gates_lost or self._video_lost or fit is None) and t - fit > LOST_GATES_S:
+        fit = self._first_frame if self._last_fit is None else self._last_fit
+        if not (self._gates_lost or self._video_lost) and t - fit > LOST_GATES_S:
             self._gates_lost = True
             self.event(t, "no gates seen")
 

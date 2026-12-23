@@ -1,5 +1,5 @@
-"""Sending sticks to a real drone, with a radio module and flight controller that stand in at the other
-end of a serial line."""
+"""Sending sticks to a real drone, with a radio module and flight controller that stand in at the
+other end of a serial line."""
 
 import contextlib
 import math

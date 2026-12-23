@@ -1,14 +1,14 @@
 """How fast the drone turns for a given stick, and a settings profile for flights by computer.
 
-The policies learned with the turn rates of the first Air65. A drone with others, like the Racing II,
-turns at another speed for the same stick, and most policies can't fly that. Betaflight keeps several
-rate profiles and can choose one by a radio channel, so the computer gets a profile of its own, and
-flights by hand keep the rates they had.
+The policies learned with the turn rates of the first Air65. A drone with others, like the Racing
+II, turns at another speed for the same stick, and most policies can't fly that. Betaflight keeps
+several rate profiles and can choose one by a radio channel, so the computer gets a profile of its
+own, and flights by hand keep the rates they had.
 
     python -m air65.rates my-drone.txt
 
-reads what the drone's own `diff all` printed and prints what to paste into Betaflight's command line.
-It changes nothing itself, and refuses if something it needs is already in use.
+reads what the drone's own `diff all` printed and prints what to paste into Betaflight's command
+line. It changes nothing itself, and refuses if something it needs is already in use.
 """
 
 import argparse
@@ -143,7 +143,8 @@ def to_paste(diff: str) -> list[str]:
     found = version[1] if version else "an unknown version"
     return [
         *([] if found == CHECKED_WITH else [f"# Checked with {CHECKED_WITH}, but this is {found}"]),
-        # A radio that leaves the channel in the middle gets the second profile: the same as the first.
+        # A radio that leaves the channel in the middle gets the second profile: the same as the
+        # first.
         f"rateprofile {SPARE}",
         *profiles.get(HAND, []),
         f"rateprofile {COMPUTERS_PROFILE}",

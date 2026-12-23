@@ -6,6 +6,7 @@ If it is interrupted, run the same command again with --resume.
 """
 
 import argparse
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import torch
@@ -18,18 +19,17 @@ from .history import KEEP_AFTER, History
 from .params import AIR65
 from .policy import Policy, look
 from .ppo import ENTROPY, FRAMES, Budget, Crashes, Env, Learner, load_progress
-from .race import Outcome, Race
+from .race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Outcome, Race
 from .real import EXACT, REAL, Conditions, Link, assorted
-from .seeing import Sight, fly
+from .seeing import fly
+from .sight import Sight
+
+TRACKS = 20_000  # to learn on
 
 # Rewards. Metres flown towards the gate earn one each.
 GATE = 1.0
 # Giving up is not punished: the policy isn't told how long it has left, so that would be noise.
-PATIENCE_S = 4.0  # shorter than in a race: less time wasted on lost drones
-# A good policy hardly ever crashes, so it would hardly ever practise taking off. Flights are cut
-# short at random, after this long on average, and half of the new ones start from the floor.
-FLIGHT_S = 10.0
-FLOOR_STARTS = 0.5
+FLIGHT_S = 10.0  # flights are cut short at random, after this long on average, for more take-offs
 TOO_FAST = -0.05  # for each m/s over the limit, each frame
 SPIN = -0.0005  # per (rad/s)^2, each frame
 JERKY = -0.002  # per unit^2 the action changes, each frame
@@ -73,50 +73,53 @@ class TrackEnv(Env):
         )
 
 
-def train(
-    minutes: float,
-    drones: int,
-    seed: int,
-    out: Path,
-    speed_limit_mps: float = 5.0,
-    carry_on: Path | None = None,
-    conditions: Conditions = REAL,
-    resume: bool = False,
-    by_camera: bool = False,
-    entropy: float = ENTROPY,
-    room: Room | None = None,
-    keep_history: Path | None = None,
-) -> Policy:
-    """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
-    cost for a crash. `resume` picks up a training that was interrupted, if there is one. `by_camera`
-    tells it only what the filter in estimator.py works out from the gates it sees. `keep_history`
-    is a file for copies of the policy along the way, for live.py to show."""
-    room = room or Room()
-    settings = repr(
-        (minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera, entropy, room)
-    )
-    saved = load_progress(out, settings) if resume else None
-    updates = saved.updates if saved else 0
-    device = "cuda"
-    torch.set_float32_matmul_precision("high")
-    fresh_seed = seed + 7919 * updates  # so that resuming doesn't repeat the same chances
-    torch.manual_seed(fresh_seed)
-    policy = (Policy.load(carry_on) if carry_on else Policy()).to(device)
-    race = Race(
-        FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
-        random_tracks(room, 20000, seed, device),
-        patience_s=PATIENCE_S,
-        floor_starts=FLOOR_STARTS,
-        seed=fresh_seed,
-    )
-    link = (Sight if by_camera else Link)(race, policy.history, conditions, fresh_seed)
-    crashes = Crashes()
-    if carry_on:
-        crashes = Crashes(first=crashes.last)
-    env = TrackEnv(race, link, speed_limit_mps, crashes.first)
-    learner = Learner(env, policy, out, settings, saved, entropy)
+@dataclass(frozen=True)
+class Lesson:
+    """All that decides what a policy learns. A training can only be resumed with the same."""
 
-    history = History(drones, FRAMES)
+    minutes: float = 8.0
+    drones: int = 16384
+    seed: int = 0
+    speed_limit_mps: float = 5.0
+    carry_on: Path | None = None  # a saved policy to start from, with the full cost for a crash
+    conditions: Conditions = REAL
+    by_camera: bool = False  # it knows only what the filter works out from the gates it sees
+    entropy: float = ENTROPY  # how much to try things out
+    room: Room = field(default_factory=Room)
+
+    def race(self, seed: int) -> Race:
+        exact, n = self.conditions == EXACT, self.drones
+        return Race(
+            FastSim(AIR65 if exact else assorted(AIR65, n, self.seed), n),
+            random_tracks(self.room, TRACKS, self.seed, "cuda"),
+            patience_s=PRACTICE_PATIENCE_S,
+            floor_starts=PRACTICE_FLOOR_STARTS,
+            seed=seed,
+        )
+
+
+def train(
+    lesson: Lesson, out: Path, resume: bool = False, keep_history: Path | None = None
+) -> Policy:
+    """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
+    is one. `keep_history` is a file for copies of the policy along the way, for live.py to show."""
+    settings = repr(lesson)
+    saved = load_progress(out, settings) if resume else None
+    torch.set_float32_matmul_precision("high")
+    # So that resuming doesn't repeat the same chances.
+    seed = lesson.seed + 7919 * (saved.updates if saved else 0)
+    torch.manual_seed(seed)
+    policy = Policy.load(lesson.carry_on) if lesson.carry_on else Policy()
+    race = lesson.race(seed)
+    policy = policy.to(race.sim.device)
+    link = (Sight if lesson.by_camera else Link)(race, policy.history, lesson.conditions, seed)
+    crashes = Crashes()
+    if lesson.carry_on:
+        crashes = Crashes(first=crashes.last)
+    env = TrackEnv(race, link, lesson.speed_limit_mps, crashes.first)
+    learner = Learner(env, policy, out, settings, saved, lesson.entropy)
+
+    history = History(lesson.drones, FRAMES)
     if saved and keep_history and keep_history.exists():
         history = History.load(keep_history)
 
@@ -128,7 +131,7 @@ def train(
         if learner.updates in KEEP_AFTER:
             keep()
 
-    learner.learn(Budget(minutes=minutes), crashes, watch if keep_history else None)
+    learner.learn(Budget(minutes=lesson.minutes), crashes, watch if keep_history else None)
     if keep_history:
         keep()
     return policy
@@ -136,39 +139,38 @@ def train(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--minutes", type=float, default=8.0)
-    parser.add_argument("--drones", type=int, default=16384)
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--speed-limit", type=float, default=5.0, help="m/s")
-    parser.add_argument("--gate", type=float, default=Room().gate_opening_m, help="opening, m")
+    usual = Lesson()
+    parser.add_argument("--minutes", type=float, default=usual.minutes)
+    parser.add_argument("--drones", type=int, default=usual.drones)
+    parser.add_argument("--seed", type=int, default=usual.seed)
+    parser.add_argument("--speed-limit", type=float, default=usual.speed_limit_mps, help="m/s")
+    parser.add_argument("--gate", type=float, default=usual.room.gate_opening_m, help="opening, m")
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
-    parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
+    parser.add_argument(
+        "--entropy", type=float, default=usual.entropy, help="how much to try things out"
+    )
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
-    conditions = EXACT if args.exact else REAL
-    room = Room().with_gates(args.gate)
-    train(
-        args.minutes,
-        args.drones,
-        args.seed,
-        args.out,
-        args.speed_limit,
-        args.carry_on,
-        conditions,
-        args.resume,
-        args.by_camera,
-        args.entropy,
-        room,
-        args.keep_history,
+    lesson = Lesson(
+        minutes=args.minutes,
+        drones=args.drones,
+        seed=args.seed,
+        speed_limit_mps=args.speed_limit,
+        carry_on=args.carry_on,
+        conditions=EXACT if args.exact else REAL,
+        by_camera=args.by_camera,
+        entropy=args.entropy,
+        room=usual.room.with_gates(args.gate),
     )
-    if args.by_camera:
-        print(fly(args.out, room=room))
+    train(lesson, args.out, args.resume, args.keep_history)
+    if lesson.by_camera:
+        print(fly(args.out, room=lesson.room))
     else:
-        print(evaluate(args.out, conditions=conditions, room=room))
+        print(evaluate(args.out, conditions=lesson.conditions, room=lesson.room))
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ from .race import Race
 from .radio import Heard, Phase, Radio, StoppedByHandError, never
 from .receiver import Picture, Receiver, Source
 from .recorder import Recorder
-from .seeing import SeeingPilot, Sight
+from .sight import SeeingPilot, Sight
 from .sim import Sim
 
 DT = 0.01  # s between sticks
@@ -318,13 +318,14 @@ def _black() -> np.ndarray:
 
 @dataclass(frozen=True)
 class Limits:
-    """When to switch the motors off. A 25 g drone that falls does less harm than one that is lost."""
+    """When to switch the motors off. A 25 g drone does less harm if it falls than if it is lost."""
 
     video_s: float = 0.3  # without a picture
     # Without a picture that agrees with where it believes it is: one in which at least `fit` of the
-    # corners it sees, and no fewer than two, are where they should be. After a crash the pilot flies
-    # on in its imagination, and this is what gives it away. In 11 simulated crashes among pipes it
-    # took 0.4 s typically and 2.3 s at worst. Of 28 flights, it ended one that hadn't crashed.
+    # corners it sees, and no fewer than two, are where they should be. After a crash the pilot
+    # flies on in its imagination, and this is what gives it away. In 11 simulated crashes among
+    # pipes it took 0.4 s typically and 2.3 s at worst. Of 28 flights, it ended one that hadn't
+    # crashed.
     unsure_s: float = 0.5
     fit: float = 0.35
     silent_s: float = 2.0  # without a word from the drone
@@ -473,7 +474,7 @@ def fly(
 
 @dataclass(frozen=True)
 class Setup:
-    """What has to be said about the drone, the room and the computer at hand. See real.example.toml."""
+    """What has to be said about the drone, the room and this computer. See real.example.toml."""
 
     source: Source
     port: str

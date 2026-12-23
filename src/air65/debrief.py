@@ -1,4 +1,5 @@
-"""What happened in a flight, from its log, and how that compares with the simulator and other flights.
+"""What happened in a flight, from its log, and how that compares with the simulator and other
+flights.
 
     python -m air65.debrief logs/a.jsonl                       numbers and events
     python -m air65.debrief logs/simulated.jsonl logs/real.jsonl    two flights side by side
@@ -6,14 +7,13 @@
     python -m air65.debrief logs/a.jsonl --again               what today's filter makes of it
 
 The numbers about the simulator come from flying the simulated Air65 from many moments of
-the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the log
-says, the drone and the simulator differ. How strong the drone is
-has a line of its own, and is allowed for here. They mean the same for a simulated and a real flight, so a
-simulated one shows what is normal.
+the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the
+log says, the drone and the simulator differ. How strong the drone is has a line of its own, and is
+allowed for here. They mean the same for a simulated and a real flight, so a simulated one shows
+what is normal.
 """
 
 import argparse
-import json
 import math
 from itertools import pairwise
 from pathlib import Path
@@ -27,6 +27,7 @@ from .course import FAR_BELOW_M, MAX_GATES, Room, Tracks
 from .detector import Found
 from .estimator import Filter
 from .flightlog import Flight, read
+from .pages import filled
 from .params import AIR65
 from .policy import to_sticks
 from .sim import Sim
@@ -35,7 +36,7 @@ PAGE = Path(__file__).with_name("flight.html")
 WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, and between them
 FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_CORNERS = 40
-SENT = 12  # actions the filter is shown, as in seeing.py
+SENT = 12  # actions the filter is shown, as in sight.py
 SHOW_EVERY = 2  # frames for each one on the page
 
 
@@ -43,14 +44,14 @@ def column(rows: list[dict], name: str) -> Tensor:
     return torch.tensor([r[name] for r in rows], dtype=torch.float32)
 
 
+def times(rows: list[dict]) -> Tensor:
+    """In float64, because a real flight's clock may have run for days, and float32 would then lose
+    the 10 ms from one frame to the next."""
+    return torch.tensor([r["t"] for r in rows], dtype=torch.float64)
+
+
 def _middle(values: Tensor) -> float:
     return values.median().item() if len(values) else math.nan
-
-
-def _tilt_between(a: Tensor, b: Tensor) -> Tensor:
-    """Degrees from one attitude to another."""
-    turn = quat.multiply(a * a.new_tensor([1, -1, -1, -1]), b)
-    return 2 * torch.rad2deg(torch.atan2(turn[:, 1:].norm(dim=-1), turn[:, 0].abs()))
 
 
 def in_force(flight: Flight) -> Tensor:
@@ -78,7 +79,7 @@ def against_simulator(flight: Flight) -> dict[str, float]:
     start = torch.arange(WARM_UP, len(frames) - AHEAD, EVERY)
     up = -place[:, 2] > FLYING_M
     # A gap in the log would look like a slow drone.
-    steady = column(frames, "t").diff() < 1.5 * dt
+    steady = times(frames).diff() < 1.5 * dt
     steady = torch.cat((steady, steady[-1:])) if len(frames) > 1 else up
     fine = torch.tensor(
         [bool((up & steady)[i - WARM_UP : i + AHEAD + 1].all()) for i in start.tolist()],
@@ -113,7 +114,7 @@ def against_simulator(flight: Flight) -> dict[str, float]:
     values = (
         (place[end] - sim.position).norm(dim=-1) * 100,
         (velocity[end] - sim.velocity).norm(dim=-1),
-        _tilt_between(sim.attitude, attitude[end]),
+        quat.degrees_between(sim.attitude, attitude[end]),
         -(missing * along).sum(-1),
         (missing * top).sum(-1),
     )
@@ -147,7 +148,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
     frames, pictures = flight.frames, flight.pictures
     if not frames:
         raise ValueError(f"{flight.path} ends before the flight begins")
-    t = column(frames, "t")
+    t = times(frames)
     dt = flight.start["stick_dt"]
     seconds = (t[-1] - t[0]).item()
     speed = column(frames, "velocity").norm(dim=-1)
@@ -205,8 +206,8 @@ def _tracks(room: Room, gates: list) -> Tracks:
 
 @torch.no_grad()
 def again(flight: Flight) -> list[dict]:
-    """Shows the logged pictures and sticks to today's filter. Returns what it believes in each frame,
-    so that a change to the filter can be tried on flights that have already been flown."""
+    """Shows the logged pictures and sticks to today's filter. Returns what it believes in each
+    frame, so that a change to the filter can be tried on flights that have already been flown."""
     start, room = flight.start["filter"], Room(**flight.start["room"])
     own = start["own_map"]
     f = Filter(1, "cpu", room, Lens(), start["readout_s"], own_map=own)
@@ -319,8 +320,7 @@ def page(flight: Flight) -> str:
             for k, v in numbers(flight).items()
         ],
     }
-    text = json.dumps(data, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
-    return PAGE.read_text(encoding="utf-8").replace("/*FLIGHT*/ null", text)
+    return filled(PAGE, FLIGHT=data)
 
 
 def main() -> None:
@@ -344,8 +344,8 @@ def main() -> None:
         new = again(flight)
         off = (column(new, "position") - column(flight.frames, "position")).norm(dim=-1) * 100
         print(
-            f"\nToday's filter puts the drone {_middle(off):.2f} cm from where it thought it was in "
-            f"flight (typically), and at most {off.max():.2f} cm."
+            f"\nToday's filter puts the drone {_middle(off):.2f} cm from where it thought it was "
+            f"in flight (typically), and at most {off.max():.2f} cm."
         )
         if "truth" in flight.frames[0]:
             true = column([f["truth"] for f in flight.frames], "position")

@@ -70,8 +70,11 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/video.py` | What the camera and the analog radio do to it |
 | `src/air65/detector.py`, `train_detector.py` | The network that finds gate corners; teaching and testing it |
 | `policies/detector.pt` | The trained detector |
+| `src/air65/detector_figures.py` | Measures its mistakes, for the stand-in that makes the same ones |
 | `src/air65/estimator.py` | The filter that works out position, speed and tilt |
-| `src/air65/seeing.py` | Flying by camera, and testing it |
+| `src/air65/eyes.py` | Each drone's camera, and a quick stand-in for the detector |
+| `src/air65/sight.py` | Flying by camera: from what was found in the pictures to the sticks |
+| `src/air65/seeing.py` | Testing that |
 | `src/air65/mapping.py` | The slow first lap: looking round, and which gate comes next |
 | `src/air65/landing.py` | Braking after the last gate, and landing |
 | `src/air65/flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
@@ -88,8 +91,10 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
-| `src/air65/live.py` | The Raylib window with many drones |
+| `src/air65/live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
 | `src/air65/solo.py` | The Raylib window with a few that fly by camera |
+| `src/air65/window.py` | What both windows have in common |
+| `src/air65/pages.py` | Web pages that work as one file, for the debrief and the replay |
 | `src/air65/crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
 | `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 in full and as they draw it, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |

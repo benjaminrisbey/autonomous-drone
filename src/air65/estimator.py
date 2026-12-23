@@ -57,8 +57,8 @@ OWN_CORNER_PX, OWN_MAP_M = 1.0, 0.01  # larger as the lens is slightly wrong; th
 FIND_PX = 10.0  # how large an opening has to look before it is put on the map
 MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
 APART_M = 1.0  # another gate can't be this near to one on the map
-# The detector now and then takes a poster or a spot on a wall for a gate. So a gate only counts once
-# FIRM more pictures showed it than failed to, and is dropped after DROP the other way.
+# The detector now and then takes a poster or a spot on a wall for a gate. So a gate only counts
+# once FIRM more pictures showed it than failed to, and is dropped after DROP the other way.
 FIRM, MOST, DROP = 5.0, 15.0, -4.0
 MISSED = 1.0  # what a picture without it costs
 CLEAR_PX, CLEAR_WIDE_PX = 12.0, 6.0  # an opening of this size should be seen
@@ -281,8 +281,8 @@ class Filter:
 
     @torch.no_grad()
     def correct(self, found: Found, tracks: Tracks | None, mask: Tensor) -> None:
-        """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes its
-        own. Drones outside `mask` have no new picture."""
+        """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes
+        its own. Drones outside `mask` have no new picture."""
         if self.own_map:
             self.headings, self.mirror, self.cov = self._mirror(found, mask)
             tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
@@ -534,7 +534,24 @@ class Filter:
 
         Gates stand upright and are all of one size, so the nearer edge of an opening looks taller.
         That gives how far off each edge is, and so where the gate is and which way it faces."""
-        m, opening = self.model, self.room.gate_opening_m
+        m = self.model
+        fine, pixels, size = self._spare_four(found, spare)
+        middle, heading, ok = self._gate_through(pixels)
+        fine = fine & ok & (size > FIND_PX) & ~self.known.all(-1)
+        fine = fine & ((self.middles - middle[:, None]).norm(dim=-1) > APART_M).all(-1)
+        slot = self.known.int().argmin(-1)
+        here = torch.nn.functional.one_hot(slot, self.own_map).bool() & fine[:, None]
+        return (
+            torch.where(here[..., None], middle[:, None], self.middles),
+            torch.where(here, heading[:, None], self.headings),
+            self.known | here,
+            self._with_new_gate(here, middle - m.position, size),
+        )
+
+    @staticmethod
+    def _spare_four(found: Found, spare: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """Four spare corners that point to the same middle: whether there are any, where they are
+        in the picture (n, 4, 2), and how large their gate looks, in pixels."""
         away = found.middle - found.spot
         reach = away.norm(dim=-1)
         apart = (found.middle[:, :, None] - found.middle[:, None]).norm(dim=-1)
@@ -548,7 +565,13 @@ class Filter:
         members = same.gather(1, best[..., None].expand(-1, -1, same.shape[-1]))[:, 0]
         members = members.float().topk(4).indices
         pixels = found.spot.gather(1, members[..., None].expand(-1, -1, 2))
+        size = (2 * reach.gather(1, members).mean(-1) / 2**0.5).clamp(min=1.0)
+        return fine, pixels, size
 
+    def _gate_through(self, pixels: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+        """The middle and heading of the gate with its corners at these places in the picture, and
+        whether that makes sense."""
+        m, opening = self.model, self.room.gate_opening_m
         view = View(m.position, m.attitude, m.velocity, m.rate, self.readout)
         start, way = view.looking(self.lens.rays(pixels), view.line_time(pixels[..., 1]))
         level = way[..., :2].norm(dim=-1).clamp(min=1e-3)
@@ -566,19 +589,15 @@ class Filter:
         middle, across = edge.mean(1), edge[:, 1] - edge[:, 0]
         width = across[:, :2].norm(dim=-1)
         heading = torch.atan2(-across[:, 0], across[:, 1])
-        size = (2 * reach.gather(1, members).mean(-1) / 2**0.5).clamp(min=1.0)  # pixels
-        far = (middle - m.position).norm(dim=-1)
-
-        fine = fine & (size > FIND_PX) & (off.amax(-1) < 8.0)
+        fine = (off.amax(-1) < 8.0) & (middle[:, 2] < -0.3)
         fine = fine & (width < 2 * opening) & (across[:, 2].abs() < opening)
-        fine = fine & (middle[:, 2] < -0.3) & ~self.known.all(-1)
-        fine = fine & ((self.middles - middle[:, None]).norm(dim=-1) > APART_M).all(-1)
+        return middle, heading, fine
 
-        slot = self.known.int().argmin(-1)
-        here = torch.nn.functional.one_hot(slot, self.own_map).bool() & fine[:, None]
-        # Its errors come from the drone's own, and from the corners.
+    def _with_new_gate(self, here: Tensor, rel: Tensor, size: Tensor) -> Tensor:
+        """The covariance with a new gate in the places `here` (n, own_map), `rel` from the drone.
+        Its errors come from the drone's own, and from the corners."""
+        m, far = self.model, rel.norm(dim=-1)
         turned = _rotation(m.attitude)
-        rel = middle - m.position
         rel_body = quat.rotate_inverse(m.attitude, rel)
         j = torch.zeros(self.n, 4, len(self.eye)).to(rel)
         j[:, :3, PLACE] = torch.eye(3).to(rel)
@@ -596,10 +615,4 @@ class Filter:
         place = here[:, :, None, None, None] * here[:, None, :, None, None]  # (n, g, g, 1, 1)
         blocks = (place * new[:, None, None]).permute(0, 1, 3, 2, 4).flatten(3).flatten(1, 2)
         cov = t @ self.cov @ t.transpose(1, 2)
-        cov = cov + torch.nn.functional.pad(blocks, (SIZE, 0, SIZE, 0))
-        return (
-            torch.where(here[..., None], middle[:, None], self.middles),
-            torch.where(here, heading[:, None], self.headings),
-            self.known | here,
-            cov,
-        )
+        return cov + torch.nn.functional.pad(blocks, (SIZE, 0, SIZE, 0))

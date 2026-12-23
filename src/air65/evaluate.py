@@ -46,9 +46,10 @@ class Result:
     fastest_mps: float  # the highest speed any drone reached
 
     def __str__(self) -> str:
+        late = self.drones - self.finished - self.crashed
         return (
             f"{self.finished} of {self.drones} unseen tracks: {self.laps} clean laps. "
-            f"{self.crashed} crashed, {self.drones - self.finished - self.crashed} ran out of time. "
+            f"{self.crashed} crashed, {late} ran out of time. "
             f"Typical lap {self.lap_s:.2f} s, top speed {self.fastest_mps:.1f} m/s."
         )
 

@@ -1,9 +1,9 @@
 """Sends the pilot's sticks to the drone through an ExpressLRS radio module on a serial port.
 
-A process of its own does the sending. An ExpressLRS module repeats the last sticks for a whole second
-after its computer goes quiet, which is long enough for a racing drone to cross a room. So if the
-pilot crashes, hangs or is killed, this process notices within STALE_S and switches the motors off.
-Once off, they stay off: only a new Radio can start them again.
+A process of its own does the sending. An ExpressLRS module repeats the last sticks for a whole
+second after its computer goes quiet, which is long enough for a racing drone to cross a room. So if
+the pilot crashes, hangs or is killed, this process notices within STALE_S and switches the motors
+off. Once off, they stay off: only a new Radio can start them again.
 
 Nothing here needs torch, so that the process starts quickly and has little that can go wrong.
 """
@@ -147,8 +147,8 @@ def _read(shared: Any) -> list[float] | None:
 
 
 def _open(name: str, baud: int) -> Any:
-    """The serial port. pyserial 3.5 can't set unusual speeds, such as CRSF's own, on a Linux with glibc
-    2.42 or later, so there it is done by hand."""
+    """The serial port. pyserial 3.5 can't set unusual speeds, such as CRSF's own, on a Linux with
+    glibc 2.42 or later, so there it is done by hand."""
     import serial  # only needed with a real port
 
     settings = {"timeout": 0, "write_timeout": 0.05}

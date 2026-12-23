@@ -55,7 +55,7 @@ class Scene:
 
 
 def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = False) -> Scene:
-    """Rooms at least as big as `room`. `testing` ones have patterns and light training never has."""
+    """Rooms at least as big as `room`. `testing` ones look like none that training has."""
     device = random.device
 
     def rand(*shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
@@ -329,10 +329,10 @@ class Renderer:
     place in the pixel, which gives motion blur and smooth edges at once.
     """
 
-    def __init__(self, samples: int = 4, compile: bool = True):
+    def __init__(self, samples: int = 4, compiled: bool = True):
         self.samples = samples
         self._colours, self._board_gates = _colours, _board_gates
-        if compile:
+        if compiled:
             self._colours = torch.compile(_colours)
             self._board_gates = torch.compile(_board_gates)
 

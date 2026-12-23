@@ -10,8 +10,9 @@ from air65.camera import Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import Found
 from air65.estimator import Filter
+from air65.eyes import READOUT_S
 from air65.mapping import GATES, LOOP_MPS, WALLS_M, _loop_at, _loop_s, next_gate
-from air65.seeing import READOUT_S
+from air65.seeing import fly
 
 POLICIES = Path(__file__).parents[1] / "policies"
 
@@ -28,8 +29,8 @@ def seen_from(tracks, position, heading) -> Found:
 
 
 def hanging(n: int, back_m: float, aside: float = 0.0):
-    """Tracks, and a filter for drones that know they hang `back_m` before gate 0, at `aside` radians
-    to its axis, and face it."""
+    """Tracks, and a filter for drones that know they hang `back_m` before gate 0, at `aside`
+    radians to its axis, and face it."""
     tracks = random_tracks(Room(), n, 4, oval_share=0.0)
     away = tracks.headings[:, 0] + aside
     way = torch.stack((away.cos(), away.sin(), torch.zeros(n)), -1)
@@ -151,8 +152,6 @@ def test_the_loop_goes_once_round_the_room_and_keeps_off_the_walls():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_it_flies_a_track_nobody_told_it_about():
-    from air65.seeing import fly
-
     result = fly(POLICIES / "seeing.pt", n=300, laps=3, find_gates=True)
     print(f"\n{result}")
     assert result.landed >= 0.8 * result.drones
@@ -161,8 +160,6 @@ def test_it_flies_a_track_nobody_told_it_about():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_it_can_look_at_the_room_from_a_loop():
-    from air65.seeing import fly
-
     result = fly(POLICIES / "seeing.pt", n=200, laps=1, find_gates=True, loop=True)
     print(f"\n{result}")
     assert result.landed >= 0.85 * result.drones

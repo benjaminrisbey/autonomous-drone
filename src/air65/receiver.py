@@ -1,12 +1,12 @@
 """Video from the drone: from a USB receiver or capture stick, or from a recording that stands in.
 
-ffmpeg does the reading, as it knows every kind of capture device on Linux and Windows, and hands over
-plain pixels. Anything else that can put pictures on a pipe or in a file ffmpeg can open will do as
-well, such as a program that receives analog video with a software radio.
+ffmpeg does the reading, as it knows every kind of capture device on Linux and Windows, and hands
+over plain pixels. Anything else that can put pictures on a pipe or in a file ffmpeg can open will
+do as well, such as a program that receives analog video with a software radio.
 
-Analog video sends the odd and the even lines of a picture one after the other, 60 (NTSC) or 50 (PAL)
-such fields a second, each its own moment. Capture sticks weave two of them into one frame. The
-gate finder learned on single fields, so frames are taken apart again.
+Analog video sends the odd and the even lines of a picture one after the other, 60 (NTSC) or 50
+(PAL) such fields a second, each its own moment. Capture sticks weave two of them into one frame.
+The gate finder learned on single fields, so frames are taken apart again.
 """
 
 import contextlib
@@ -40,8 +40,8 @@ class Picture:
 class Source:
     """Where the video comes from.
 
-    `options` say how ffmpeg should open it, such as ("-f", "v4l2", "-video_size", "720x480") on Linux or
-    ("-f", "dshow", "-rtbufsize", "2M") on Windows.
+    `options` say how ffmpeg should open it, such as ("-f", "v4l2", "-video_size", "720x480") on
+    Linux or ("-f", "dshow", "-rtbufsize", "2M") on Windows.
     """
 
     input: str  # /dev/video0, video=USB Video, udp://..., or a file

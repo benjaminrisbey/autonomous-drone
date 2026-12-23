@@ -67,8 +67,8 @@ class ControllerParams:
     tpa_breakpoint: float = 0.35
     stick_smoothing_factor: float = 30.0
     motor_idle: float = 0.055
-    # Betaflight's yaw_motors_reversed. Off, the front left motor turns clockwise from above, and the
-    # propellers' front edges move inwards. On, all four turn the other way.
+    # Betaflight's yaw_motors_reversed. Off, the front left motor turns clockwise from above, and
+    # the propellers' front edges move inwards. On, all four turn the other way.
     props_out: bool = False
 
     def scaled(self, factor: float) -> "ControllerParams":
@@ -158,11 +158,12 @@ AIR65 = Drone(
     ),
 )
 
-# The flight controller settings that a new Air65 comes with, by the listing that Oscar Liang published
-# (intofpv.com/t-cli-dump-for-betafpv-air65-1s-65mm-whoop), in the units above: Betaflight's PTERM_SCALE,
-# ITERM_SCALE and DTERM_SCALE, over its mixer's 1000. Its filters are more elaborate than ours, and the
-# cutoffs here are only near to them. The policies learned with AIR65's own controller, which is as
-# quick in roll and pitch but takes three times as long to reach a yaw rate.
+# The flight controller settings that a new Air65 comes with, by the listing that Oscar Liang
+# published (intofpv.com/t-cli-dump-for-betafpv-air65-1s-65mm-whoop), in the units above:
+# Betaflight's PTERM_SCALE, ITERM_SCALE and DTERM_SCALE, over its mixer's 1000. Its filters are more
+# elaborate than ours, and the cutoffs here are only near to them. The policies learned with AIR65's
+# own controller, which is as quick in roll and pitch but takes three times as long to reach a yaw
+# rate.
 FACTORY_TUNE = ControllerParams(
     kp=(67 * 0.032029e-3, 77 * 0.032029e-3, 67 * 0.032029e-3),
     ki=(119 * 0.244381e-3, 138 * 0.244381e-3, 119 * 0.244381e-3),

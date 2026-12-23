@@ -1,8 +1,9 @@
-"""CRSF, the language that ExpressLRS radio modules speak over a serial port. Nothing here needs torch.
+"""CRSF, the language that ExpressLRS radio modules speak over a serial port. Nothing here needs
+torch.
 
 Stick commands go out as sixteen channels, and the drone's telemetry comes back. Written from TBS's
-specification (github.com/tbs-fpv/tbs-crsf-spec) and checked against ExpressLRS's and Betaflight's own
-sources.
+specification (github.com/tbs-fpv/tbs-crsf-spec) and checked against ExpressLRS's and Betaflight's
+own sources.
 """
 
 import math
@@ -47,7 +48,7 @@ def frame(kind: int, payload: bytes, start: int = SYNC) -> bytes:
 
 
 def channel(us: float) -> int:
-    """The channel value for a servo pulse of so many microseconds, which is how Betaflight counts."""
+    """The channel value for a servo pulse of so many microseconds, as Betaflight counts it."""
     return max(LOWEST, min(HIGHEST, round(MIDDLE + (us - 1500.0) / STEP_US)))
 
 

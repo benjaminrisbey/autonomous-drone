@@ -1,8 +1,8 @@
 """Made-up circuits of pipes, so that a policy can learn to race round one it has never seen.
 
 Each is a ring or a figure of eight with four to eight gates, on the same grid as the real ones. The
-gates are one pipe wide and stand on the floor or one pipe up. Now and then the way goes over the top
-of a gate and through it again, or dives into a box from above and leaves by its side.
+gates are one pipe wide and stand on the floor or one pipe up. Now and then the way goes over the
+top of a gate and through it again, or dives into a box from above and leaves by its side.
 """
 
 import math

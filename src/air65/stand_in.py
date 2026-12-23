@@ -1,8 +1,9 @@
 """A simulated Air65 that remote.py flies as if it were a real one.
 
 It has everything a real one has between the computer and the propellers: pictures that arrive late,
-sticks squeezed into CRSF's channels, Betaflight's switches and BETAFPV's tune, and a battery voltage
-in steps of 0.1 V. Its clock only moves when the pilot waits, so a slow computer flies it just as well.
+sticks squeezed into CRSF's channels, Betaflight's switches and BETAFPV's tune, and a battery
+voltage in steps of 0.1 V. Its clock only moves when the pilot waits, so a slow computer flies it
+just as well.
 """
 
 import math
@@ -16,6 +17,7 @@ from .betaflight import CENTRED, Sticks
 from .circuit_race import CircuitRace
 from .course import Room, Tracks, random_tracks
 from .detector import Found
+from .eyes import Draw, Eyes
 from .joint_sight import JointEyes
 from .params import AIR65, FACTORY_TUNE
 from .race import Race
@@ -23,7 +25,6 @@ from .radio import Heard, Phase, StoppedByHandError, never
 from .rates import as_flown
 from .real import assorted
 from .receiver import Picture
-from .seeing import Eyes
 from .sim import Sim
 
 PICTURES_HZ = 60
@@ -45,7 +46,7 @@ class SimulatedAir65:
         self,
         race: Race | CircuitRace,
         seed: int = 0,
-        draw: bool = False,  # every picture, for the detector to look at; else a stand-in finds things
+        draw: bool = False,  # pictures for the detector, or else a stand-in finds things
         video_late: int = 4,  # frames
         sticks_late: int = 1,
         off_m: float = 0.03,  # typical error in where it was put down, each way
@@ -63,16 +64,17 @@ class SimulatedAir65:
             position=told.position + off_m * off * flat,
             attitude=quat.integrate(told.attitude, turn[None], 1.0),
         )
+        drawn = Draw.ALL if draw else Draw.NONE
         everyone = torch.ones(1, dtype=torch.bool, device=sim.device)
         if isinstance(race, CircuitRace):
             self.race = CircuitRace(sim, race.circuits, patience_s=math.inf)
-            self.eyes = JointEyes(self.race, seed, draw)
+            self.eyes = JointEyes(self.race, seed, drawn)
         else:
             self.race = Race(sim, race.tracks, patience_s=math.inf)
             first = torch.zeros(1, dtype=torch.long, device=sim.device)
             self.race.begin(everyone, first, torch.zeros(1).to(off))
             self.race.next_gate = race.next_gate.clone()
-            self.eyes = Eyes(self.race, seed, draw)
+            self.eyes = Eyes(self.race, seed, drawn)
         self.draw, self.everyone = draw, everyone
         self.video_late, self.sticks_late = video_late, sticks_late
         self.late_s = video_late * sim.stick_dt

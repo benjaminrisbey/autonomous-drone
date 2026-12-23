@@ -2,78 +2,121 @@
 
     python -m air65.realtime policies/seeing.pt
 
-Flies one simulated drone on drawn pictures, laps and landing, and times only the work there would be
-with a real drone: finding the corners, the filter and the policy. Drawing and flying the simulated
-drone are left out. A real drone needs new sticks every 10 ms and sends 60 pictures a second.
+Flies one simulated drone on drawn pictures, laps and landing, and times only the work there would
+be with a real drone: finding the corners, the filter and the policy. Drawing and flying the
+simulated drone are left out. A real drone needs new sticks every 10 ms and sends 60 pictures a
+second.
 """
 
 import argparse
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import torch
+from torch import Tensor, nn
 
 from .detector import corners_in
+from .estimator import Filter
 from .evaluate import UNSEEN, unseen_race
+from .eyes import Draw
 from .params import AIR65
 from .policy import Policy
 from .real import REAL, assorted
-from .seeing import SeeingPilot
+from .sight import SeeingPilot, Sight
 
 WARM_UP = 100  # frames: the first ones build the compiled parts
+LONGEST = 3000  # frames
 
 
 class Clock:
-    """Adds up the time spent in some functions during each frame, waiting for the GPU to finish."""
+    """Adds up the time spent on each part of the work, waiting for the GPU to finish."""
 
     def __init__(self):
         self.spent: dict[str, float] = {}
 
-    def time(self, name: str, do, before=lambda *args: args):
-        def timed(*args):
-            args = before(*args)
-            torch.cuda.synchronize()
-            start = time.perf_counter()
-            result = do(*args)
-            torch.cuda.synchronize()
-            self.spent[name] = self.spent.get(name, 0.0) + time.perf_counter() - start
-            return result
+    @contextmanager
+    def timing(self, part: str) -> Iterator[None]:
+        torch.cuda.synchronize()
+        start = time.perf_counter()
+        yield
+        torch.cuda.synchronize()
+        self.spent[part] = self.spent.get(part, 0.0) + time.perf_counter() - start
 
-        return timed
+    def read(self) -> dict[str, float]:
+        """The milliseconds since the last time, by part."""
+        spent, self.spent = self.spent, {}
+        return {part: 1000 * seconds for part, seconds in spent.items()}
+
+
+class TimedFilter(Filter):
+    def __init__(self, *args, **more):
+        super().__init__(*args, **more)
+        self.clock = Clock()
+
+    def predict(self, *args, **more) -> None:
+        with self.clock.timing("filter, sticks"):
+            super().predict(*args, **more)
+
+    def correct(self, *args, **more) -> None:
+        with self.clock.timing("filter, picture"):
+            super().correct(*args, **more)
+
+
+class TimedSight(Sight):
+    filter_type = TimedFilter
+
+
+class TimedDetector(nn.Module):
+    """Gets its pictures as they come from a video receiver, so not on the GPU yet."""
+
+    def __init__(self, detector: nn.Module, clock: Clock):
+        super().__init__()
+        self.detector, self.clock = detector, clock
+
+    def forward(self, light: Tensor):
+        received = (light * 255).byte().permute(0, 2, 3, 1).cpu()
+        with self.clock.timing("corners"):
+            answer = self.detector(received.cuda().permute(0, 3, 1, 2).float() / 255)
+            corners_in(answer)
+        return answer
+
+
+class TimedPolicy(nn.Module):
+    """Its actions have to reach the CPU, from where the sticks are sent."""
+
+    def __init__(self, act: nn.Module, clock: Clock):
+        super().__init__()
+        self.act, self.clock = act, clock
+
+    def forward(self, told: Tensor) -> Tensor:
+        with self.clock.timing("policy"):
+            action = self.act(told).cpu()
+        return action.to(told.device)
 
 
 @torch.no_grad()
 def measure(path: Path, laps: int = 3, seed: int = UNSEEN) -> dict[str, list[float]]:
     """Milliseconds in each frame, by part."""
     race = unseen_race(1, seed, assorted(AIR65, 1, seed))
-    pilot = SeeingPilot(race, Policy.load(path), REAL, seed, laps, draw=True)
-    clock, sight = Clock(), pilot.sight
-    detector, act = sight.eyes.detector, pilot.policy.act
-
-    def find(picture):  # it comes from the video receiver, so it starts outside the GPU
-        answer = detector(picture.cuda().permute(0, 3, 1, 2).float() / 255)
-        corners_in(answer)
-        return answer
-
-    def received(light):
-        return ((light * 255).byte().permute(0, 2, 3, 1).cpu(),)
-
-    sight.eyes.detector = clock.time("corners", find, received)
-    sight.filter.correct = clock.time("filter, picture", sight.filter.correct)
-    sight.filter.predict = clock.time("filter, sticks", sight.filter.predict)
-    policy = clock.time("policy", lambda seen: act(seen).cpu())
-    pilot.policy.act = None  # a module's part can't be replaced by a plain function
-    object.__setattr__(pilot.policy, "act", lambda seen: policy(seen).cuda())
+    pilot = SeeingPilot(
+        race, Policy.load(path), REAL, seed, laps, sight_type=TimedSight, draw=Draw.ALL
+    )
+    clock, eyes, policy = pilot.sight.filter.clock, pilot.sight.eyes, pilot.policy
+    eyes.detector = TimedDetector(eyes.detector, clock)
+    policy.act = TimedPolicy(policy.act, clock)
 
     frames: list[dict[str, float]] = []
-    for frame in range(3000):
-        clock.spent = {}
+    for frame in range(LONGEST):
         done = race.step(pilot.sticks()).done
+        spent = clock.read()
         if frame >= WARM_UP:
-            frames.append({k: 1000 * v for k, v in clock.spent.items()})
+            frames.append(spent)
         if frame % 20 == 0 and done.any():
             break
-    parts = {name: [f[name] for f in frames if name in f] for name in frames[0] | frames[1]}
+    names = dict.fromkeys(name for spent in frames for name in spent)
+    parts = {name: [f[name] for f in frames if name in f] for name in names}
     parts["all, with a picture"] = [sum(f.values()) for f in frames if "corners" in f]
     parts["all, without"] = [sum(f.values()) for f in frames if "corners" not in f]
     return parts

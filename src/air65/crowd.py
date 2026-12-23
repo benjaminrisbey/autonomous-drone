@@ -17,12 +17,10 @@ from .history import Copy
 from .params import AIR65
 from .paths import SAVED
 from .policy import Policy
-from .race import Race
+from .race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
 from .real import REAL, LearnedPilot, assorted
 
 DOWN_S = 1.0  # how long a crashed drone lies there before it starts again
-PATIENCE_S = 4.0  # without a gate, as in training
-FLOOR_STARTS = 0.5
 PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
 ANY_PIPE_PILOT = SAVED / "any-pipes.pt"  # and this one on made-up tracks as well
 RECENT_S = 4.0  # what the crowd's numbers are an average over
@@ -143,7 +141,13 @@ class Crowd(Flock):
         self.tracks, self.room = tracks, tracks.room
         sim = FastSim(assorted(AIR65, drones, seed), drones)
         one = tracks.pick(torch.zeros(1, dtype=torch.long, device=sim.device))
-        race = Race(sim, one, patience_s=PATIENCE_S, floor_starts=FLOOR_STARTS, seed=seed)
+        race = Race(
+            sim,
+            one,
+            patience_s=PRACTICE_PATIENCE_S,
+            floor_starts=PRACTICE_FLOOR_STARTS,
+            seed=seed,
+        )
         self.policy = Policy()
         super().__init__(race, LearnedPilot(race, self.policy, REAL, seed))
 
@@ -178,7 +182,7 @@ class PipeCrowd(Flock):
     def __init__(self, drones: int, circuits: Circuits, pilots: list[Path], seed: int = 0):
         sim = FastSim(assorted(AIR65, drones, seed), drones)
         self.circuits, self.room = circuits.to(sim.device), circuits.room()
-        starts = Starts(standing=FLOOR_STARTS)
+        starts = Starts(standing=PRACTICE_FLOOR_STARTS)
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
         self.acts = [Policy.load(path, CIRCUIT_LOOK).act.state_dict() for path in pilots]
         self.policy = Policy.load(pilots[0], CIRCUIT_LOOK)

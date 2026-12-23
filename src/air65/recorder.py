@@ -15,11 +15,12 @@ import torch
 from torch import Tensor
 
 from .circuit import Circuits
+from .eyes import READOUT_S
 from .flightlog import FlightLog
 from .landing import gentle
 from .policy import to_sticks
 from .race import Outcome, Race
-from .seeing import READOUT_S, SeeingPilot
+from .sight import SeeingPilot
 
 PHASES = ("look", "slow lap", "race", "landing", "motors off")
 LOOK, SLOW, RACE, LANDING, OFF = range(len(PHASES))
@@ -138,8 +139,8 @@ class Recorder:
 
     @torch.no_grad()
     def frame(self) -> None:
-        """Writes down what the pilot has just seen, thought and sent. Waiting for the GPU would hold
-        up the drone, so it only starts copying here and does the writing one frame later."""
+        """Writes down what the pilot has just seen, thought and sent. Waiting for the GPU would
+        hold up the drone, so it only starts copying here and does the writing one frame later."""
         if not self.frames:
             self._begin()
         self._catch_up()

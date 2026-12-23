@@ -175,7 +175,8 @@ def random_pipework(b: int, random: torch.Generator) -> Pipework:
     chosen = torch.where(order < count, chosen, chosen[:, :1])
     ends = pairs[chosen]  # (b, p, 2)
     used = torch.zeros(b, len(grid), device=device).scatter_(1, ends.flatten(1), 1.0)
-    nodes = (used + 0.5 * torch.rand_like(used)).topk(MOST_JOINTS).indices
+    order = torch.rand(used.shape, generator=random, device=device)
+    nodes = (used + 0.5 * order).topk(MOST_JOINTS).indices
     nodes = torch.where(used.gather(1, nodes) > 0, nodes, nodes[:, :1])
 
     turn = 2 * math.pi * torch.rand(b, 1, generator=random, device=device)

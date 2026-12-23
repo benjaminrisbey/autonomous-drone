@@ -1,7 +1,7 @@
-"""Racing round pipes by camera: the drone finds the coloured joints in its video, and works out where
-it is from a plan of the track and the sticks it sent.
+"""Racing round pipes by camera: the drone finds the coloured joints in its video, and works out
+where it is from a plan of the track and the sticks it sent.
 
-As in seeing.py, a stand-in makes the same mistakes as the detector, for when drawing every picture
+As in eyes.py, a stand-in makes the same mistakes as the detector, for when drawing every picture
 would take too long.
 """
 
@@ -14,16 +14,17 @@ from .camera import Lens, View
 from .circuit import Circuits
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
 from .detector import Found
-from .estimator import Filter
+from .eyes import READOUT_S, Eyes, between
 from .paths import SAVED
 from .pipework import Pipework, find_joints, of_circuits
 from .policy import policy_input
-from .seeing import READOUT_S, Eyes, Sight, between
+from .sight import Sight
 
 DETECTOR = SAVED / "joints.pt"
 
-# The trained detector, measured on pictures from racing drones with a fairly good link: by how large
-# a joint looks in pixels, the share found and the typical error in pixels.
+# The trained detector, measured on pictures from racing drones with a fairly good link: by how
+# large a joint looks in pixels, the share found and the typical error in pixels.
+# detector_figures.py measures them.
 SIZES = (2.8, 3.6, 5.4, 9.6, 16.5)
 FOUND = (0.72, 0.81, 0.86, 0.90, 0.84)
 OFF = (0.46, 0.40, 0.50, 0.68, 1.06)
@@ -75,7 +76,9 @@ class JointSight(Sight):
 
     def _set_up(self) -> None:
         mine, sim = self.race.mine, self.race.sim
-        self.filter = Filter(sim.n, sim.device, None, Lens(), READOUT_S, map_m=JOINT_OFF_M)
+        self.filter = self.filter_type(
+            sim.n, sim.device, None, Lens(), READOUT_S, map_m=JOINT_OFF_M
+        )
         self.joints = mine.joints.clone()
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
 
