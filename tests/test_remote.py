@@ -1,19 +1,26 @@
 """Video from a capture device, and whole flights of a stand-in for the real drone."""
 
+import contextlib
 import math
 import shutil
+import socket
 import subprocess
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
+import torch
 
+from air65 import footage
 from air65.camera import HEIGHT, WIDTH
 from air65.circuit import load
+from air65.circuit_race import CIRCUIT_LOOK
 from air65.flightlog import read
 from air65.paths import SAVED
+from air65.policy import Policy
 from air65.radio import Phase, Radio, never
 from air65.receiver import Receiver, Source
 from air65.remote import RealAir65, RemotePilot, Setup, fly, put_down, watch
@@ -86,6 +93,43 @@ def test_video_that_cant_be_had_says_why():
         assert receiver.over
         time.sleep(0.05)
         assert "no-such-camera" in receiver.trouble
+
+
+def _show(server: socket.socket, sent: list[float], stop: threading.Event) -> None:
+    """What a program that receives the drone's video would do: 60 pictures a second to whoever
+    connects. Each is a little brighter than the one before."""
+    line, _ = server.accept()
+    with line, contextlib.suppress(OSError):
+        due = time.monotonic()
+        while not stop.is_set():
+            level = len(sent) % 200
+            sent.append(time.monotonic())
+            line.sendall(bytes([level]) * (WIDTH * HEIGHT * 3))
+            due += 1 / 60
+            time.sleep(max(0.0, due - time.monotonic()))
+
+
+@needs_ffmpeg
+def test_pictures_from_another_program():
+    as_they_are = ("-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240")
+    sent, stop, pictures = [], threading.Event(), []
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=_show, args=(server, sent, stop), daemon=True).start()
+        address = f"tcp://127.0.0.1:{server.getsockname()[1]}"
+        source = Source(address, (*as_they_are, "-framerate", "60"), 60.0, "", late_s=0.0)
+        with Receiver(source) as receiver:
+            end = time.monotonic() + 3
+            while time.monotonic() < end:
+                pictures += receiver.new()
+                time.sleep(0.002)
+            stop.set()
+            assert not receiver.trouble
+    assert len(pictures) > 150
+    shown = [int(p.seen[0, 0, 0]) for p in pictures]
+    assert all(p.seen.min() == p.seen.max() for p in pictures)  # never two mixed
+    late = [p.taken - sent[i] for p, i in zip(pictures, shown, strict=True)]
+    print(f"{1000 * np.median(late):.1f} ms late, {1000 * max(late[30:]):.1f} at worst")
+    assert np.median(late) < 0.008  # it doesn't wait for the next one
 
 
 def test_the_example_setup_can_be_read():
@@ -214,6 +258,43 @@ def test_a_pilot_that_fails_leaves_the_motors_off_and_its_log_closed(tmp_path, m
     assert read(path).events[-1]["what"] == "the program failed"
 
 
+@pytest.mark.parametrize("pipes", [True, False])
+def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
+    race = put_down(load(["track1"]) if pipes else practice_track(0, "cpu"), "cpu")
+    aircraft = SimulatedAir65(race)
+    aircraft.warm_up()
+    pilot = RemotePilot(race, None, 1 if pipes else 0, aircraft.late_s, hover_s=1.0)
+    pilot.warm_up()
+    assert fly(aircraft, pilot, tmp_path, policy="none") == "landed"
+    assert aircraft.race.gates_passed.item() == (12 if pipes else 0)
+    [log] = tmp_path.glob("*.jsonl")
+    flight = read(log)
+    phases = [e["to"] for e in flight.events if e["what"] == "phase"]
+    lap = ["slow lap"] if pipes else []
+    assert phases == ["take-off", "hover", *lap, "landing", "motors off"]
+    assert flight.events[-1]["what"] == "landed"
+
+
+def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    policy.looks_ahead |= True
+    torch.save(policy.state_dict(), tmp_path / "ahead.pt")
+    race = put_down(load(["track1"]), "cpu")
+    aircraft = SimulatedAir65(race)
+    pilot = RemotePilot(race, tmp_path / "ahead.pt", 2, aircraft.late_s)
+    sight, off = pilot.sight, []
+
+    def stop() -> bool:
+        true, now, ahead = aircraft.race.sim.position, sight.filter.position, sight.ahead.position
+        off.append([(place - true).norm().item() for place in (now, ahead)])
+        return aircraft.now() > 2.5
+
+    fly(aircraft, pilot, asked_to_stop=stop)
+    believed, foreseen = np.array(off[-100:]).mean(0)
+    print(f"{believed:.3f} m behind, {foreseen:.3f} m off looking ahead")
+    assert foreseen < believed / 2
+
+
 def test_it_flies_among_pipes():
     race = put_down(load(["track1"]), "cpu")
     aircraft = SimulatedAir65(race)
@@ -222,7 +303,8 @@ def test_it_flies_among_pipes():
     assert aircraft.race.gates_passed.item() >= 1
 
 
-def test_the_detector_reads_whole_pictures():
+@needs_ffmpeg
+def test_the_detector_reads_whole_pictures(tmp_path):
     aircraft, pilot = ready(draw=True)
     sight, off, used = pilot.sight, [], 0
 
@@ -233,8 +315,23 @@ def test_the_detector_reads_whole_pictures():
             used += sight.filter.used.item()
         return aircraft.now() > aircraft.began + 0.7
 
-    fly(aircraft, pilot, asked_to_stop=look)
-    assert isinstance(aircraft._picture().seen, np.ndarray)  # noqa: SLF001
+    fly(aircraft, pilot, tmp_path, asked_to_stop=look)
+    [log] = tmp_path.glob("*.jsonl")
+    kept = list(footage.pictures(read(log)))
+    assert len(kept) > 30
+    # What is in the video is what the pilot saw: the detector finds the same corners in it.
+    seen = {round(p["taken"], 4): p["corners"] for p in read(log).pictures}
+    compared = 0
+    for picture in kept:
+        corners = [c for c in seen.get(round(picture.taken, 4), []) if c[4] > 0.9]
+        if not corners:
+            continue
+        found = sight._find(picture)  # noqa: SLF001
+        again = found.spot[found.sure > 0.5]
+        near = torch.cdist(torch.tensor(corners)[:, :2], again).min(-1).values
+        compared += len(corners)
+        assert near.median() < 1.0  # pixels
+    assert compared > 20
     assert len(off) > 30
     assert used / len(off) > 2
     assert max(off) < 0.5
@@ -266,4 +363,7 @@ def test_the_real_thing_as_far_as_that_goes(tmp_path):
     finally:
         line.unplug()
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
-    assert read(log).events[-1]["what"] == why
+    flight = read(log)
+    assert flight.events[-1]["what"] == why
+    kept = list(footage.pictures(flight))
+    assert len(kept) == len(flight.films) >= 1  # without a graphics card it soon gives up

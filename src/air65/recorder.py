@@ -7,23 +7,27 @@ says how the flight ended, with end().
 
 import math
 from dataclasses import asdict, dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import torch
 from torch import Tensor
 
+from .careful import Careful
 from .circuit import Circuits
 from .eyes import READOUT_S
-from .flightlog import FlightLog
+from .flightlog import FILM_ENDING, FlightLog
+from .footage import Footage
 from .landing import gentle
 from .policy import to_sticks
 from .race import Outcome, Race
+from .receiver import Picture
 from .sight import SeeingPilot
 
-PHASES = ("look", "slow lap", "race", "landing", "motors off")
-LOOK, SLOW, RACE, LANDING, OFF = range(len(PHASES))
+PHASES = ("look", "slow lap", "race", "landing", "motors off", "take-off", "hover")
+LOOK, SLOW, RACE, LANDING, OFF, TAKE_OFF, HOVER = range(len(PHASES))
+# The same for each phase that Careful has.
+CAREFUL = (RACE, TAKE_OFF, HOVER, SLOW, LANDING, LANDING, OFF)
 FAINT = 0.1  # corners the detector is less sure of than this are left out
 MOVED_M, TURNED_RAD = 0.01, 0.02  # the map is written again when a gate moves this much
 
@@ -78,6 +82,7 @@ class Recorder:
         folder: Path,
         which: list[int],
         source: str = "simulated",
+        film_hz: float | None = None,  # also keep the video, which has so many pictures a second
         **about: Any,
     ):
         self.pilot, self.which, self.source = pilot, which, source
@@ -88,6 +93,7 @@ class Recorder:
         self.maps: dict[int, list] = {}
         self.video_delay: dict[int, float] = {}  # s, for each drone
         self.folder, self.about = folder, about
+        self.film_hz, self.film = film_hz, None
         self.frames = 0
         self.copied: _Copied | None = None
 
@@ -103,12 +109,11 @@ class Recorder:
         truths: list[dict[str, Any]] = [{} for _ in self.which]
         if self.simulated:
             truths = [{"truth": truth} for truth in self._truths()]
-        written = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
         for i, drone in enumerate(self.which):
-            path = self.folder / f"{written}_{self.source}_drone{drone}.jsonl"
-            self.paths.append(path)
-            self.logs[drone] = FlightLog(
-                path,
+            self.logs[drone] = log = FlightLog.new(
+                self.folder,
+                f"{self.source}_drone{drone}",
+                filmed=self.film_hz is not None,
                 source=self.source,
                 drone=drone,
                 **self.about,
@@ -125,6 +130,16 @@ class Recorder:
                 },
                 **truths[i],
             )
+            self.paths.append(log.path)
+            if self.film_hz:
+                self.film = Footage(log.path.with_suffix(FILM_ENDING), log.filmed, self.film_hz)
+
+    def show(self, pictures: list[Picture], began: float) -> None:
+        """Those that have come in, for the video. `began` is when the flight did, on their clock.
+        Call it after frame()."""
+        for picture in pictures:
+            if self.film and picture.taken >= began:
+                self.film.add(picture, picture.taken - began)
 
     def _truths(self) -> list[dict[str, Any]]:
         """What only the simulator knows about each drone in `which`."""
@@ -157,8 +172,11 @@ class Recorder:
         if explorer := sight.explorer:
             looking = (explorer.count == 0) & (explorer.target < 0)
             phase = torch.where(explorer.done, RACE, torch.where(looking, LOOK, SLOW))
-        phase = torch.where(lander.down, LANDING, phase)
-        phase = torch.where(lander.off, OFF, phase)
+        if isinstance(lander, Careful):
+            phase = torch.tensor(CAREFUL, device=phase.device)[lander.phase]
+        else:
+            phase = torch.where(lander.down, LANDING, phase)
+            phase = torch.where(lander.off, OFF, phase)
         action = sight.sent[:, 0]
         doubt = f.cov.diagonal(dim1=1, dim2=2)[:, :3].sum(-1).clamp(min=0).sqrt()
         found, taken = sight.found or (None, torch.zeros_like(lander.down))
@@ -292,7 +310,10 @@ class Recorder:
     def end(self, what: str) -> None:
         """Ends the logs of drones that are still flying, and says why."""
         self._catch_up()
+        trouble, self.film = self.film.close() if self.film else None, None
         for log in self.logs.values():
+            if trouble:
+                log.event(self.time, trouble)
             log.event(self.time, what)
             log.close()
         self.logs = {}

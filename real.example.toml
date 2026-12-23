@@ -18,7 +18,10 @@ frames_hz = 29.97  # 25 for PAL
 # forth, it is the other one. "" if the device gives whole pictures, not two woven together.
 fields = "bff"
 crop = ""        # "704:480:8:0" cuts off 8 columns of black on either side
-late_s = 0.03    # from the camera until a picture is here. Measure it: film a clock with the drone.
+late_s = 0.03    # from the camera until a picture is here: a guess will do for a first hover
+# From sending sticks until the video shows what they did. This one matters to 10 ms. Let the drone
+# hover, and air65.fit --delay works it out from the log.
+# loop_s = 0.045
 
 [radio]
 port = "/dev/ttyUSB0"  # COM5 or so on Windows
@@ -31,6 +34,10 @@ middle_x = 160.0       # of 320
 middle_y = 120.0       # of 240
 tilt_deg = 32.0        # how far up the camera looks
 
+# What air65.fit found out about this very drone. Without it, it is taken to be a typical Air65.
+# [drone]
+# max_thrust_n = 0.17
+
 [room]
 length_m = 10.0
 width_m = 7.0
@@ -40,3 +47,13 @@ ceiling_m = 2.5
 north_m = 0.0
 east_m = -2.0
 heading_deg = 0.0      # 0 is along the room's length, 90 to the right of that
+
+# Gates that stand in the room, 2 to 6 of them in the order they are flown, for flights without
+# --circuit. Each is a square board with a square hole: the middle of the hole, its height above the
+# floor, and the way the drone goes through it. The room can say gate_opening_m = 0.4 (the hole) and
+# gate_board_m = 0.6 (the board).
+# [[gates]]
+# north_m = 2.0
+# east_m = -1.5
+# height_m = 1.0
+# heading_deg = 45.0
