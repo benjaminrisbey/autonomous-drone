@@ -50,7 +50,7 @@ SURE = 0.4
 
 # Making the map. Its zero is where the drone stands at the start, so that is known.
 FIRST = {PLACE: 0.002, SPEED: 0.01, TILT: 0.01, RATE: 0.05, STRENGTH: 0.12, DELAY: 0.9}
-OWN_CORNER_PX, OWN_MAP_M = 1.6, 0.01  # larger as the lens is slightly wrong; the map is not
+OWN_CORNER_PX, OWN_MAP_M = 1.0, 0.01  # larger as the lens is slightly wrong; the map is not
 FIND_PX = 10.0  # how large an opening has to look before it is put on the map
 MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
 APART_M = 1.0  # another gate can't be this near to one on the map

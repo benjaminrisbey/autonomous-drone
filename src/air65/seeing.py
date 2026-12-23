@@ -449,7 +449,7 @@ def fly(
     )
     finished, failed, crashed, landed, over = (torch.zeros_like(everyone) for _ in range(5))
     since = torch.zeros(n, device=device)  # frames since the last lap
-    lap_time = race.lap_time.clone()
+    lap_time, slow = race.lap_time.clone(), race.gates_passed.clone()
     errors = []
     for frame in range(20000):
         sticks = pilot.sticks()
@@ -463,7 +463,12 @@ def fly(
         sim = race.sim
         before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
         out = race.step(sticks)
-        new = (race.laps >= laps + find_gates) & flying
+        if find_gates:  # only the fast laps count
+            slow = torch.where(pilot.sight.explorer.done, slow, race.gates_passed)
+            enough = race.gates_passed - slow >= laps * race.mine.count
+        else:
+            enough = race.laps >= laps
+        new = enough & flying
         lap_time = torch.where(new, race.lap_time, lap_time)
         finished |= new
         crashed |= out.crashed & ~finished & ~failed
