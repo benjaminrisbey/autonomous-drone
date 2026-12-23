@@ -4,13 +4,17 @@ import pytest
 import torch
 
 from air65 import train_circuit
-from air65.circuit_race import CIRCUIT_LOOK
+from air65.circuit import load
+from air65.circuit_race import CIRCUIT_LOOK, CircuitRace
+from air65.estimator import PLACE
 from air65.history import History
+from air65.joint_sight import JointSight
 from air65.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.policy import HISTORY, Policy
 from air65.ppo import load_progress, save_policy, save_progress
 from air65.real import EXACT, REAL
-from air65.train_circuit import Lesson, _lesson, _parser, train, tuned
+from air65.sim import Sim
+from air65.train_circuit import CircuitEnv, Lesson, _lesson, _parser, train, tuned
 
 
 def lesson_for(command: str) -> Lesson:
@@ -44,6 +48,24 @@ def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
     same = Lesson(("track1",), carry_on=tmp_path / "p.pt").policy()
     torch.testing.assert_close(same.state_dict(), saved.state_dict())
     assert Lesson(("track1",), carry_on=tmp_path / "p.pt", remember=12).policy().history == 12
+
+
+def test_being_unsure_of_its_position_costs(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--by-camera --unsure -3").unsure == -3.0
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    env = CircuitEnv(race, JointSight(race, HISTORY), first_crash=-5.0, unsure=-3.0)
+    doubts = torch.tensor([0.0, 0.1, 20.0])
+    env.link.filter.cov[:] = 0.0
+    env.link.filter.cov.diagonal(dim1=1, dim2=2)[:, PLACE] = (doubts**2 / 3)[:, None]
+    torch.testing.assert_close(env.link.filter.doubt, doubts)
+
+    before, still = env.before(), torch.zeros(3, 4)
+    out = race.step(still)
+    earned = env.reward(before, still, still, out)
+    env.unsure = 0.0
+    paid = earned - env.reward(before, still, still, out)
+    torch.testing.assert_close(paid, torch.tensor([0.0, -0.003, -0.015]), atol=1e-6, rtol=0)
 
 
 @pytest.mark.xdist_group("gpu")

@@ -178,7 +178,7 @@ class Recorder:
             phase = torch.where(lander.down, LANDING, phase)
             phase = torch.where(lander.off, OFF, phase)
         action = sight.sent[:, 0]
-        doubt = f.cov.diagonal(dim1=1, dim2=2)[:, :3].sum(-1).clamp(min=0).sqrt()
+        doubt = f.doubt
         found, taken = sight.found or (None, torch.zeros_like(lander.down))
 
         parts = [phase, sight.passed, f.used, taken]

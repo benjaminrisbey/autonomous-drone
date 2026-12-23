@@ -49,6 +49,7 @@ from .settings import Settings, described
 GATE = 0.5
 SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
 JERKY = -0.002  # per unit^2 the action changes, each frame
+MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
 
@@ -56,8 +57,15 @@ LAST_CRASH = -5.0
 class CircuitEnv(Env):
     race: CircuitRace
 
-    def __init__(self, race: CircuitRace, link: CircuitLink | JointSight, first_crash: float):
+    def __init__(
+        self,
+        race: CircuitRace,
+        link: CircuitLink | JointSight,
+        first_crash: float,
+        unsure: float = 0.0,  # reward a second for each metre of doubt about its position
+    ):
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
+        self.unsure = unsure * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     def truth(self) -> Tensor:
@@ -71,7 +79,10 @@ class CircuitEnv(Env):
         (to_go,), race = before, self.race
         # Whoever went through the gate has none of that leg left.
         left = torch.where(out.passed, 0.0, race.to_go)
-        return self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
+        earned = self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
+        if self.unsure:
+            earned = earned + self.unsure * self.link.filter.doubt.clamp(max=MOST_DOUBT_M)
+        return earned
 
 
 def _earn(closer: Tensor, rate: Tensor, change: Tensor, out: Outcome, crash: Tensor) -> Tensor:
@@ -100,6 +111,7 @@ class Lesson:
     by_camera: bool = False  # it knows only what the filter works out from the joints it sees
     look_ahead: bool = False  # tell it where it will be when its actions take effect
     last_crash: float = LAST_CRASH
+    unsure: float = 0.0  # reward a second for each metre of doubt about its position
     entropy: float = ENTROPY  # how much to try things out
     discount: float = DISCOUNT  # what a reward is worth a frame later
 
@@ -170,7 +182,7 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    env = CircuitEnv(race, link, crashes.first)
+    env = CircuitEnv(race, link, crashes.first, lesson.unsure)
     learner = Learner(env, policy, out, settings, saved, lesson.entropy, lesson.discount)
     budget = Budget(updates=lesson.updates)
     if keep_history:
@@ -329,6 +341,13 @@ def _parser() -> argparse.ArgumentParser:
     add_drone_options(parser)
     parser.add_argument("--crash", type=float, default=usual.last_crash, help="reward for a crash")
     parser.add_argument(
+        "--unsure",
+        type=float,
+        default=usual.unsure,
+        help="reward a second for each metre that it is unsure of its position, such as -3; "
+        "only with --by-camera",
+    )
+    parser.add_argument(
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
     parser.add_argument(
@@ -359,13 +378,17 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         by_camera=args.by_camera,
         look_ahead=args.look_ahead,
         last_crash=args.crash,
+        unsure=args.unsure,
         entropy=args.entropy,
         discount=args.discount,
     )
 
 
 def main() -> None:
-    args = _parser().parse_args()
+    parser = _parser()
+    args = parser.parse_args()
+    if args.unsure and not args.by_camera:
+        parser.error("--unsure needs --by-camera: else it is told where it is")
     lesson = _lesson(args)
     if not args.test:
         train(lesson, args.out, args.resume, args.keep_history)
