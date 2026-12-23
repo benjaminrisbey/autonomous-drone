@@ -14,8 +14,8 @@ anything runs on the real drone.
 | 3 | Random tracks: gates, passes, crashes, a viewer | done |
 | 4 | First trained policy, on tracks it hasn't seen | done |
 | 5 | Delays, and a different drone every time | done |
-| 6 | Simulated camera and the gate detector | next |
-| 7 | Position from the detected gates | |
+| 6 | Simulated camera and the gate detector | done |
+| 7 | Position from the detected gates | next |
 | 8 | Ten laps from pictures, told where the gates are | |
 | 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | |
 
@@ -54,9 +54,14 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 | `src/air65/policy.py` | The learned pilot: what it is told, and the network |
 | `src/air65/train.py`, `evaluate.py` | Teaching it, and testing it on unseen tracks |
 | `src/air65/real.py` | Delays, wrong gate positions, and drones that differ |
+| `src/air65/camera.py` | The lens, and where things appear in the picture |
+| `src/air65/render.py` | Draws what the camera sees, in made-up rooms |
+| `src/air65/video.py` | What the camera and the analog radio do to it |
+| `src/air65/detector.py`, `train_detector.py` | The network that finds gate corners; teaching and testing it |
+| `policies/detector.pt` | The trained detector |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
-| `src/air65/viewer.py`, `viewer.html` | The live 3D view, and recordings of it |
+| `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
 
 ```python
@@ -164,6 +169,38 @@ move the count by one or so.
 The delays are in line with tAInyPilot's 36 to 70 ms. The other ranges are guesses until there is a
 drone to measure. Its speed, tilt and height are late but otherwise exact; stages 6 and 7 replace
 them with what the camera can work out.
+
+## The camera and the gate detector
+
+The simulated camera has a 160° lens tilted up 32°, and gives 320 by 240 pictures with motion blur,
+lines read one after another, on-screen text and analog snow. Every training picture has its own
+made-up room, light and gate colour.
+
+The detector finds the corners of each gate's opening, and says which way the middle of that gate
+is, so that corners can be put together into gates. `policies/detector.pt` learned in 15 minutes:
+
+```bash
+uv run python -m air65.train_detector --minutes 15 --out runs/detector.pt
+uv run python -m air65.train_detector --test runs/detector.pt
+```
+
+Tested on 2,048 pictures a row, with tracks, wall patterns and kinds of light that training never
+used:
+
+| Radio link | Corners found | Its answers that are real | Typical error |
+| --- | ---: | ---: | ---: |
+| Good | 87 % | 94 % | 0.45 px |
+| A mixture | 79 % | 92 % | 0.50 px |
+| Poor | 78 % | 92 % | 0.56 px |
+| Awful | 53 % | 87 % | 0.79 px |
+
+A corner counts as found within 3 pixels. Corners under the on-screen text, and gates painted like
+the wall behind them, count as missed. Gates that look smaller than 5 pixels are left out. With a
+good link it finds 91 % within 2 m and 64 % beyond 6 m. Of the corners it finds, over 99 % point to
+the right gate. One picture takes about 2 ms on an RTX 4090.
+
+It has never seen a real picture. It will probably need some real footage before it works on the
+drone.
 
 ## How close it is
 
