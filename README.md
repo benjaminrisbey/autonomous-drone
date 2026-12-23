@@ -94,6 +94,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
 | `src/air65/tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
 | `src/air65/film.py` | Its last half minute, for winding back and replays |
+| `src/air65/flown.py`, `pair.py` | The Raylib window with a logged flight beside another, and putting them on one clock |
 | `src/air65/solo.py` | The Raylib window with a few that fly by camera |
 | `src/air65/window.py` | What both windows have in common |
 | `src/air65/pages.py` | Web pages that work as one file, for the debrief and the replay |
@@ -463,6 +464,33 @@ The debrief also flies the simulated drone from many moments of the flight on th
 sent, for 0.3 s each, and says where it ends up compared with the log. In tests on the simulator it told
 drones with 12 % more thrust, and with more drag, from typical ones. Motors twice as slow barely
 showed.
+
+To watch a flight again, beside another one:
+
+```bash
+uv run --group live python -m air65.flown                            # the newest real flight in logs/
+uv run --group live python -m air65.flown logs/real.jsonl logs/simulated.jsonl
+```
+
+Without names it takes the newest real flight, or the newest flight if none is real, and looks for
+one of another kind round the same gates to put beside it. (`air65.remote --simulate --log logs`
+flies one round any track.) The first is magenta and the second blue,
+and both clocks start at their first gate. The window has both routes, the numbers of the debrief
+side by side, the corners the drone found in its last picture, its sticks, its speed over time, and
+the seconds the first flight lost or gained at each gate. A drone is drawn where it believed it was,
+because a real one knows no better.
+
+| Key | What it does |
+| --- | --- |
+| Space | Pause, and start again from the beginning at the end |
+| Left, Right | Wind half a second (or drag the film) |
+| `,` `.` | One hundredth of a second back or on |
+| `[` `]` | The event before or after this moment |
+| N | Look at the other drone |
+| C | From around, from behind, from above |
+| `+` `-` | Speed |
+| W A S D Q E | Move the view; drag to turn it, wheel to zoom |
+| H, F11 | Hide the numbers, whole screen |
 
 `--again` shows the logged pictures and sticks to the filter as it is now, so a change to it can be
 tried on flights that have already been flown.

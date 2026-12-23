@@ -29,7 +29,7 @@ from . import insight
 from .circuit_race import LAPS_TIMED
 from .crowd import FASTEST_MPS, MOMENT, Flock, Moment
 from .film import Film
-from .glow import MAX_LINES, Glow, Lines
+from .glow import MAX_LINES, Glow, Lines, route_lines
 from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds, Place
 from .history import Copy, History
 from .insight import FASTEST, MARGIN
@@ -56,7 +56,6 @@ BEFORE_S, AFTER_S, REPLAY_SPEED = 1.6, 0.5, 0.25
 SKIP_S = 0.5  # what the arrow keys wind
 NEAR, NEAR_FLYING = 14.0, 40.0  # how close to something a click has to be
 CLICK = 6.0  # if the mouse moves further before the button is let go, it was no click
-WALK_MPS = 2.5
 ENOUGH_CRASHES = 50  # before the worst gates are pointed out
 
 
@@ -213,9 +212,7 @@ class Show(Scene):
         begin = tally.quickest_at - round(tally.quickest_lap_s / self.moment_s)
         route = self.film.route(tally.quickest_drone, begin, tally.quickest_at)
         route = route[:: len(route) // MAX_LINES + 1]
-        light = np.full((len(route), 1), 1.6)
-        ends = np.concatenate((route, light), -1).astype(np.float32)
-        self.fastest_lap.place(np.stack((ends[:-1], ends[1:]), 1))
+        self.fastest_lap.place(route_lines(route, np.full(len(route), 1.6)))
 
     def advance(self, dt: float) -> None:
         """Shows the flight dt seconds further on. This never waits for the GPU."""
@@ -417,15 +414,7 @@ class Show(Scene):
         down = rl.is_key_down
         if down(key.KEY_UP) or down(key.KEY_DOWN):
             self.change_routes(1.02 if down(key.KEY_UP) else 1 / 1.02)
-        right, ahead, up = (
-            WALK_MPS * dt * (down(more) - down(less))
-            for more, less in (
-                (key.KEY_D, key.KEY_A),
-                (key.KEY_W, key.KEY_S),
-                (key.KEY_E, key.KEY_Q),
-            )
-        )
-        self.eye.move(right, ahead, up)
+        self.walk(dt)
 
     # What the mouse does.
 
@@ -498,11 +487,7 @@ class Show(Scene):
     # Drawing.
 
     def _stage_area(self) -> tuple[float, float, float, float]:
-        """Where the track is drawn, between the numbers: left, top, width, height."""
-        ui = self.panels
-        if not self.panelled:
-            return super()._stage_area()
-        return 0, 80, ui.width - MARGIN - insight.COLUMN - 20, ui.height - insight.ROWS - 130
+        return insight.stage_area(self.panels) if self.panelled else super()._stage_area()
 
     @property
     def _labelled(self) -> bool:
@@ -540,7 +525,7 @@ class Show(Scene):
             self.swarm.draw_crash_map()
         self.lines.draw(MAGENTA if self.learns else PIPE_WHITE)
         if self.maps:
-            self.fastest_lap.draw(FASTEST_LIGHT)
+            self.fastest_lap.draw(FASTEST_LIGHT, joined=True)
         rl.end_mode_3d()
         self.glow.end()
 
@@ -666,9 +651,13 @@ class Show(Scene):
         film = self.film
         length = max(film.seen - film.first, 1)
         share = min((film.at - film.first) / length, 1.0)
-        words = f"{self.speed:g}x speed"
-        length_s = length * self.moment_s
-        if insight.film(ui, share, length_s, self.behind_s, words, not self.paused):
+        words, length_s = f"{self.speed:g}x speed", length * self.moment_s
+        where = "live" if self.behind_s < 0.1 else f"{self.behind_s:.1f} s ago"
+
+        def tell(share: float) -> str:
+            return f"{(1 - share) * length_s:.1f} s back"
+
+        if insight.film(ui, share, words, where, not self.paused, tell):
             self.wanted.append(self.pause)
 
     def _details(self, poses: np.ndarray) -> None:

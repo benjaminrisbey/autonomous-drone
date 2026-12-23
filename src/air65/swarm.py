@@ -358,11 +358,7 @@ class Swarm:
         Without `bodies`, only their routes are.
         The drones are where they were `back` moments before the last that was passed."""
         if bodies:
-            self.drone_program.use(self.mesh)
-            self.drone_program.look_up(poses=self.poses.id)
-            self.drone_program.set(size=1.0, followed=followed, every=every)
-            rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
-            put_away()
+            self.draw_bodies(followed, every)
 
         shown = max(1, min(shown, self.points - 1, self.known - back - 1))
         with self.route_program.adding_light(self.no_mesh):
@@ -381,6 +377,14 @@ class Swarm:
 
         if every:
             self._draw_marks(now_s, marks_last_s, 1.2, 0.05)
+
+    def draw_bodies(self, followed: int = -1, every: int = 1, size: float = 1.0) -> None:
+        """The drones alone, `size` times as big as they are."""
+        self.drone_program.use(self.mesh)
+        self.drone_program.look_up(poses=self.poses.id)
+        self.drone_program.set(size=size, followed=followed, every=every)
+        rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
+        put_away()
 
     def draw_crash_map(self) -> None:
         """All the crashes that are remembered, so that places with many of them glow. It is as

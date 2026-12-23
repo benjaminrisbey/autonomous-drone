@@ -14,6 +14,7 @@ PICTURES_A_SECOND = 60  # more would only take the graphics card from the drones
 BEHIND_S = 0.26  # how far the camera flies behind a drone
 NUMBERS_EVERY_S = 0.25  # quicker than this, nobody could read them
 HINT_S = 3.0  # how long the keys are shown after the mouse has moved
+WALK_MPS = 2.5  # with the keys
 FAR_M = 10.0  # from the middle of the room, where there is nothing left to look at
 
 
@@ -137,6 +138,19 @@ class Scene:
 
     def hide_panels(self) -> None:
         self.panelled = not self.panelled
+
+    def walk(self, dt: float) -> None:
+        """Moves the view while W, A, S, D, Q or E is held."""
+        key, down = rl.KeyboardKey, rl.is_key_down
+        right, ahead, up = (
+            WALK_MPS * dt * (down(more) - down(less))
+            for more, less in (
+                (key.KEY_D, key.KEY_A),
+                (key.KEY_W, key.KEY_S),
+                (key.KEY_E, key.KEY_Q),
+            )
+        )
+        self.eye.move(right, ahead, up)
 
     def _stage_area(self) -> tuple[float, float, float, float]:
         """Where the track is drawn: left, top, width, height."""

@@ -5,6 +5,7 @@ Each function draws one part. Where something can be clicked, it returns what wa
 """
 
 import math
+from collections.abc import Callable
 
 import numpy as np
 import pyray as rl
@@ -30,6 +31,11 @@ def percent(share: float) -> str:
     if 0 < whole < 1 or 99 < whole < 100:
         return f"{whole:.1f} %"
     return f"{whole:.0f} %"
+
+
+def stage_area(ui: Panels) -> tuple[float, float, float, float]:
+    """Where the track is drawn, between the numbers: left, top, width, height."""
+    return 0, 80, ui.width - MARGIN - COLUMN - 20, ui.height - ROWS - 130
 
 
 def edges(ui: Panels, area: tuple[float, float, float, float]) -> None:
@@ -153,8 +159,9 @@ def film_area(ui: Panels) -> tuple[float, float, float, float]:
     return left, ui.height - FILM - 14, ui.width - MARGIN - 90 - left, 28
 
 
-def film(ui: Panels, at: float, length_s: float, behind_s: float, words: str, runs: bool) -> bool:
-    """The film: `at` is the share of it before what is shown. Whether its button was clicked."""
+def film(ui: Panels, at: float, words: str, where: str, runs: bool, tell: Callable) -> bool:
+    """The film: `at` is the share of it before what is shown, `where` the words for that, and
+    tell() makes words of any other share. Whether its button was clicked."""
     left, _, wide, _ = film_area(ui)
     y = ui.height - FILM
     if runs:
@@ -167,12 +174,10 @@ def film(ui: Panels, at: float, length_s: float, behind_s: float, words: str, ru
     ui.fill(left, y - 1.5, wide, 3, LINE)
     ui.fill(left, y - 1.5, wide * at, 3, GOOD)
     rl.draw_circle_v((left + wide * at, y), 7, INK)
-    live = behind_s < 0.1
-    shown = "live" if live else f"{behind_s:.1f} s ago"
-    ui.words(shown, ui.width - MARGIN, y + 6, 18, GOOD if live else INK, 1.0)
+    ui.words(where, ui.width - MARGIN, y + 6, 18, GOOD if where == "live" else INK, 1.0)
     if ui.over(*film_area(ui)):
-        back = (1 - (ui.mouse.x - left) / wide) * length_s
-        ui.words(f"{max(back, 0.0):.1f} s back", ui.mouse.x, y - 14, 16, INK, 0.5)
+        share = min(max((ui.mouse.x - left) / wide, 0.0), 1.0)
+        ui.words(tell(share), ui.mouse.x, y - 14, 16, INK, 0.5)
     return ui.clicked(MARGIN - 10, y - 16, NAMES - 10, 32)
 
 
