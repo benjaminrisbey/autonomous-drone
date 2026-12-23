@@ -1,0 +1,28 @@
+name: Video sender
+
+on:
+  push:
+    paths: [video-sender/**, .github/workflows/video-sender.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: video-sender
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --release --locked
+      - run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: video-sender-windows
+          path: |
+            video-sender/target/release/video-sender.exe
+            video-sender/LICENSE
+            video-sender/README.md

@@ -1,0 +1,22 @@
+[package]
+name = "video-sender"
+description = "Receives the drone's analog video with an RTL8812BU Wi-Fi adapter and sends the pictures to air65"
+version = "0.1.0"
+edition = "2024"
+# fpv-snowcatcher's own licence, as this is built on it. The rest of this repository is MIT.
+license = "GPL-2.0-only"
+publish = false
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+env_logger = { version = "0.11", default-features = false }
+log = "0.4"
+fpv-dsp = { git = "https://github.com/Astro-Pete/fpv-snowcatcher", rev = "7e7403ea4d1725bb205a3a00e00f57971968746c" }
+fpv-radio = { git = "https://github.com/Astro-Pete/fpv-snowcatcher", rev = "7e7403ea4d1725bb205a3a00e00f57971968746c" }
+
+# fpv-snowcatcher needs its own version of this one.
+[patch.crates-io]
+nusb = { git = "https://github.com/Astro-Pete/fpv-snowcatcher", rev = "7e7403ea4d1725bb205a3a00e00f57971968746c" }
+
+[profile.release]
+lto = "thin"

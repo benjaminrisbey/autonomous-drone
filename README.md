@@ -81,6 +81,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/recorder.py` | Fills them from a pilot that flies by camera |
 | `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
 | `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
+| `video-sender/`, `src/air65/clock_in_video.py` | Video from a Wi-Fi adapter on Windows, and how late it is (GPL) |
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
 | `src/air65/careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
 | `src/air65/rehearsal.py`, `ground.py` | The same flight by many simulated drones first, from where the real one stands |
@@ -527,20 +528,55 @@ pictures are left out of the video and the log says how many, but the drone's st
 
 `uv run python -m air65.film --setup my-drone.toml --log logs` records a flight that you fly by hand.
 
-### Video from another program
+### Video from a Wi-Fi adapter
 
-Anything that can send plain pictures over a network connection can be the receiver, such as a program that
-receives analog video with a Wi-Fi adapter. It listens on a port, and sends each picture as 320 x 240 x 3
-bytes of red, green and blue, with nothing in between. In the setup file:
+An RTL8812BU Wi-Fi adapter can receive the drone's analog video, with
+[fpv-snowcatcher](https://github.com/Astro-Pete/fpv-snowcatcher). WSL can't see such an adapter, so that part runs
+on Windows and hands its pictures to this program in WSL. `video-sender/` is that part: a small program around
+fpv-snowcatcher's receiver, without a window. In the setup file:
 
 ```toml
 [video]
-input = "tcp://127.0.0.1:5599"
+input = "tcp://0.0.0.0:5599?listen=1"   # waits for video-sender
 options = ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "60"]
 frames_hz = 60.0
-fields = ""       # if it sends each field as a picture of its own
+fields = ""       # each field comes as a picture of its own
 late_s = 0.03     # measure it
 ```
+
+GitHub builds the Windows program: open the newest run of
+[Video sender](https://github.com/benjaminrisbey/autonomous-drone/actions/workflows/video-sender.yml) and download
+`video-sender-windows`. The adapter needs another driver first, as fpv-snowcatcher's user guide explains, and is no
+Wi-Fi adapter as long as it has that. Then, in PowerShell:
+
+```powershell
+$wsl = (wsl hostname -I).Trim().Split(' ')[0]   # another one after every restart of WSL
+.\video-sender.exe --test --to "${wsl}:5599"    # without the adapter: a made-up radio signal
+.\video-sender.exe R1 --to "${wsl}:5599"        # the drone, on channel R1. Enter stops it
+```
+
+It can be started before or after the program in WSL, and connects again by itself. If there is no room on the
+connection, it leaves pictures out rather than send old ones. **Don't send to `localhost`:** Windows then holds
+the end of each picture back until the next one comes.
+
+The made-up picture has a clock in it. While `video-sender --test` runs, this tells how late the pictures are:
+
+```bash
+uv run python -m air65.clock_in_video --setup my-drone.toml
+```
+
+| Measured on 2026-12-23, without an adapter | |
+|---|---|
+| Decoding, sending and ffmpeg, all in WSL | 1.7 ms, 5 to 7 ms at worst |
+| From Windows to WSL's own address | 0.2 ms, 0.9 ms at worst |
+| From Windows to `localhost` | 17 ms |
+
+A picture is only complete 8 ms after its middle line, which comes on top, as do the camera, the transmitter and
+the adapter. **It hasn't received a real drone yet.** To build it yourself, with Rust:
+`cargo build --release` in `video-sender/`.
+
+Any other program can send pictures in the same way: 320 x 240 x 3 bytes of red, green and blue each, with
+nothing in between.
 
 ### Turn rates for the computer
 

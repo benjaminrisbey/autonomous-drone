@@ -13,6 +13,7 @@ options = ["-f", "v4l2", "-input_format", "yuyv422", "-video_size", "720x480"]
 # On Windows (`ffmpeg -list_devices true -f dshow -i dummy` lists the names):
 # input = "video=USB Video"
 # options = ["-f", "dshow", "-rtbufsize", "2M"]
+# From video-sender, with a Wi-Fi adapter: see "Video from a Wi-Fi adapter" in the README.
 frames_hz = 29.97  # 25 for PAL
 # Which half of the lines was sent first: "bff" or "tff". If things that move seem to jump back and
 # forth, it is the other one. "" if the device gives whole pictures, not two woven together.

@@ -6,3 +6,4 @@ build/
 runs/
 logs/
 my-*.toml
+target/
