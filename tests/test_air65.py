@@ -144,3 +144,23 @@ def test_cell_voltage_falls_with_charge():
     v = cell_voltage(torch.linspace(0, 1, 50, dtype=torch.float64))
     assert (v.diff() > 0).all()
     assert v[0].item() == pytest.approx(3.30) and v[-1].item() == pytest.approx(4.35)
+
+
+def test_the_compiled_simulator_flies_the_same():
+    plain, quick = Sim(AIR65, 2), Sim(AIR65, 2)
+    random = torch.Generator().manual_seed(1)
+    if not quick.compile():
+        pytest.skip("needs a C++ compiler")
+    with torch.no_grad():
+        for frame in range(200):
+            sticks = torch.rand(2, 4, generator=random) * torch.tensor([0.6, 0.6, 0.6, 0.4])
+            sticks = sticks + torch.tensor([-0.3, -0.3, -0.3, 0.3])
+            for sim in (plain, quick):
+                if frame == 100:  # as the filter does
+                    sim.set_mass(sim.quad.mass_kg * 1.2)
+                    sim.crashed = torch.zeros_like(sim.crashed)
+                if frame == 150:
+                    sim.reset(torch.tensor([True, False]))
+                sim.step(sticks)
+    for name in ("position", "velocity", "attitude", "rate", "voltage"):
+        assert torch.allclose(getattr(plain, name), getattr(quick, name), atol=2e-3), name

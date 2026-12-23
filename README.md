@@ -80,6 +80,11 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
 | `src/air65/recorder.py` | Fills them from a pilot that flies by camera |
 | `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
+| `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
+| `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
+| `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
+| `src/air65/stand_in.py` | A simulated drone behind the same connections |
+| `real.example.toml` | What has to be said about the hardware |
 | `src/air65/realtime.py` | Times the work for one drone, from a picture to the sticks |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
@@ -425,9 +430,76 @@ showed.
 `--again` shows the logged pictures and sticks to the filter as it is now, so a change to it can be
 tried on flights that have already been flown.
 
-`flightlog.py` and `debrief.py` don't know whether a flight was real. What a real drone still needs is
-the code that receives its video and sends its sticks, which then has to call `recorder.py`, and to say itself
-when the drone has crashed.
+`flightlog.py` and `debrief.py` don't know whether a flight was real. `remote.py` writes the same logs
+for a real drone, only without the part that says where it truly was.
+
+## A real drone
+
+**No real drone, radio or video receiver has been connected to this yet.** It was written from the
+published specifications and tested against stand-ins.
+
+```bash
+uv run python -m air65.remote policies/seeing.pt --simulate --laps 3 --log logs   # no hardware needed
+cp real.example.toml my-drone.toml                                                # then fill it in
+uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --video-only
+uv run python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
+```
+
+`remote.py` flies anything that gives pictures and takes sticks. There are two such things:
+
+- **The real one.** `receiver.py` has ffmpeg read any capture device it knows, on Linux or Windows, and
+  takes interlaced frames apart into single fields. `radio.py` sends the sticks 250 times a second to an
+  ExpressLRS module on a serial port, in its own language, CRSF, and reads the drone's telemetry.
+- **A stand-in** (`stand_in.py`), which is a simulated drone with everything in between: late pictures,
+  sticks rounded to CRSF's steps, Betaflight's rules for arming, and BETAFPV's own tune. With `--draw`
+  it draws each picture for the detector to look at.
+
+One drone flies on the processor, where it takes 2.4 to 4 ms for each 10 ms of flight, of which 2 to 2.4 are the
+pilot's. A graphics card is about 20 times slower at this, and only worth it for the detector, which
+takes 11 to 33 ms a picture without one. It starts with some seconds of compiling, which needs g++.
+
+The motors stop, and don't start again, when
+
+- the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within
+  0.1 s. Without it the radio module would repeat the last sticks for a second.
+- the video stops for 0.3 s, or for 0.5 s shows something other than what the pilot expects, as after a
+  crash. In 11 crashes of the stand-in among pipes the motors stopped after 0.4 s typically, and 2.3 s at worst.
+- the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
+  the pilot believes; or its battery is empty.
+- the pilot believes it is outside the room, falls behind, or has flown for two minutes.
+- someone presses Enter.
+
+**Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a
+mattress under it.
+
+What is still missing or unknown:
+
+- How late the video really is. `late_s` has to be measured; the policies learned with at most 50 ms.
+- The lens, which needs a calibration, and whether the detector finds anything in real video. It has
+  only seen drawn pictures.
+- The serial speed. ExpressLRS 3 modules want CRSF on their own pins, and take it over USB only from
+  version 4, or with the pins reassigned.
+- The mode switches are as BETAFPV sets them. Compare them with the Modes tab in Betaflight first.
+- WSL doesn't see USB devices by itself. Running it on Windows itself should work, but hasn't been tried.
+- There is no landing among pipes, only motors off, and no way yet to say where real gates stand.
+
+### Its factory settings
+
+A listing of a new Air65's settings, [published by Oscar
+Liang](https://intofpv.com/t-cli-dump-for-betafpv-air65-1s-65mm-whoop), agrees with the simulator on
+the rates, motor idle and stick smoothing. It differs in two ways:
+
+- **Its propellers turn the other way**, with the front left one counterclockwise. The simulator now has
+  that too. It never affected which way the drone yaws.
+- **Its gains are about six times higher.** In roll and pitch it is as quick as the simulated one, and it reaches
+  a yaw rate in 20 ms instead of 70. `FACTORY_TUNE` in `params.py` has its numbers. Training still uses
+  the old ones.
+
+**Don't fly a policy that learned with the old gains on a drone with the factory ones.** The gate pilot
+hardly minds: of 200 simulated drones flying three laps by camera on unseen tracks, 187 made it as it
+was, 187 with the propellers turned round, and 183 with the factory tune. A pipe pilot does: in a test
+of 1,000 drones a track, clean finishers fell from 775 to 202 on one track and from 756 to 321 on the
+other. Pilots for the real drone have to learn with `FACTORY_TUNE`.
 
 ## How close it is
 
@@ -441,7 +513,7 @@ when the drone has crashed.
   the hover figure. Inertia, drag, motor lag and battery resistance are guesses until there is a
   drone to measure.
 
-Not modelled: the drone's angle mode, arming and failsafe, gyro noise, air moving near walls and the
+Not modelled: the drone's angle mode and failsafe, gyro noise, air moving near walls and the
 floor, and bouncing. Touching the ground in flight counts as a crash.
 
 ## Licence

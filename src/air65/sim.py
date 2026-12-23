@@ -8,13 +8,14 @@ after that, touching it sets `crashed` and the drone stays where it hit until it
 """
 
 import math
-from collections.abc import Sequence
+import sys
+from collections.abc import Callable, Sequence
 
 import torch
 from torch import Tensor
 
 from . import quat
-from .controller import FORWARD, RIGHT, SPIN, RateController
+from .controller import FORWARD, RIGHT, RateController, spin
 from .params import AIR_DENSITY, GRAVITY, Drone, to_tensors
 
 STICK_HZ = 100.0  # new sticks a second, over the radio
@@ -23,6 +24,21 @@ VORTEX_RING_SINK_MPS = 3.0
 # Resting voltage of one LiHV cell against the charge left. A typical shape, not a measurement.
 _CELL_CHARGE = (0.0, 0.1, 0.5, 1.0)
 _CELL_VOLTS = (3.30, 3.60, 3.85, 4.35)
+
+
+STATE = (
+    "position",
+    "velocity",
+    "attitude",
+    "rate",
+    "rotor",
+    "commands",
+    "charge",
+    "voltage",
+    "current",
+    "on_ground",
+    "crashed",
+)
 
 
 def cell_voltage(charge: Tensor) -> Tensor:
@@ -61,7 +77,11 @@ class Sim:
         def vec(values: Sequence[float]) -> Tensor:
             return torch.tensor(values, device=self.device, dtype=dtype)
 
-        self._forward, self._right, self._spin = vec(FORWARD), vec(RIGHT), vec(SPIN)
+        self._forward, self._right, self._spin = (
+            vec(FORWARD),
+            vec(RIGHT),
+            vec(spin(drone.controller)),
+        )
         self.gravity = vec((0.0, 0.0, GRAVITY))
         self._inertia = torch.stack((p.inertia_x, p.inertia_y, p.inertia_z), -1)
         self._drag_area = torch.stack((p.drag_area_x, p.drag_area_y, p.drag_area_z), -1)
@@ -84,6 +104,7 @@ class Sim:
         self.current = zeros()  # A
         self.on_ground = torch.zeros(n, dtype=torch.bool, device=self.device)
         self.crashed = torch.zeros(n, dtype=torch.bool, device=self.device)
+        self._compiled: Callable[[], None] | None = None  # _substep, once compile() has been
         self.reset()
 
     def reset(
@@ -128,9 +149,34 @@ class Sim:
     def step(self, sticks: Tensor) -> None:
         """Flies every drone for one radio frame with `sticks` (n, 4)."""
         self.controller.take_sticks(sticks)
+        substep = self._compiled or self._substep
         for _ in range(self.substeps):
-            commands = self.controller.step(torch.rad2deg(self.rate))
-            self.step_physics(commands)
+            substep()
+
+    def _substep(self) -> None:
+        self.step_physics(self.controller.step(torch.rad2deg(self.rate)))
+
+    @torch.no_grad()
+    def compile(self) -> bool:
+        """Makes step() about nine times quicker for a few drones on the processor, by having a C++
+        compiler join one physics step's sums. That takes up to ten seconds. Without a compiler it
+        stays as it was, and this returns False."""
+        homes = [(self, name) for name in STATE]
+        homes += [(self.controller, name) for name in self.controller.STATE]
+        before = [getattr(owner, name).clone() for owner, name in homes]
+        compiled = torch.compile(self._substep)
+        try:
+            for _ in range(3):
+                compiled()
+            self._compiled = compiled
+        except RuntimeError as error:  # what all of torch's own for this are
+            print(
+                f"The simulator stays slow: {type(error).__name__} in compiling it.",
+                file=sys.stderr,
+            )
+        for (owner, name), value in zip(homes, before, strict=True):
+            setattr(owner, name, value)
+        return self._compiled is not None
 
     def step_physics(self, commands: Tensor) -> None:
         """Moves the drones on by dt with these motor commands, 0 to 1 each."""

@@ -1,7 +1,8 @@
 """Fills flight logs from a pilot that flies by camera.
 
-What the pilot believed, saw and sent comes from the pilot alone, so that part stays the same with a
-real drone. outcome() and everything under "truth" need the simulator.
+What the pilot believed, saw and sent comes from the pilot alone, so that part is the same with a
+real drone. outcome() and everything under "truth" need the simulator. With a real drone the caller
+says how the flight ended, with end().
 """
 
 import math
@@ -13,6 +14,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from .circuit import Circuits
 from .eyes import READOUT_S
 from .flightlog import FlightLog
 from .landing import gentle
@@ -63,14 +65,23 @@ class _Copied:
     ready: torch.cuda.Event | None
     gates: int  # places on the map
     marks: int  # and how many numbers say what is known of them
+    taken_at: float | None  # when the picture was taken, if the pilot knows
 
 
 class Recorder:
     """Make it before the flight, then in every radio frame call frame() after pilot.sticks() and
     outcome() after the race's step. Each drone in `which` gets a log of its own in `folder`."""
 
-    def __init__(self, pilot: SeeingPilot, folder: Path, which: list[int], **about: Any):
-        self.pilot, self.which = pilot, which
+    def __init__(
+        self,
+        pilot: SeeingPilot,
+        folder: Path,
+        which: list[int],
+        source: str = "simulated",
+        **about: Any,
+    ):
+        self.pilot, self.which, self.source = pilot, which, source
+        self.simulated = source == "simulated"
         self.row = torch.tensor(which, device=pilot.sight.race.sim.device)
         self.logs: dict[int, FlightLog] = {}  # those still being written
         self.paths: list[Path] = []
@@ -87,20 +98,18 @@ class Recorder:
 
     def _begin(self) -> None:
         sight, row = self.pilot.sight, self.row
-        race, f, link = sight.race, sight.filter, sight.link
+        race, f = sight.race, sight.filter
         began = torch.cat([x[row].view(len(row), -1) for x in sight.began], 1).tolist()
-        true = torch.cat((race.mine.middles, race.mine.headings[..., None]), -1)[row].tolist()
-        count, seen_late, sticks_late = (
-            x[row].tolist() for x in (race.mine.count, link.video_delay, link.stick_delay)
-        )
+        truths: list[dict[str, Any]] = [{} for _ in self.which]
+        if self.simulated:
+            truths = [{"truth": truth} for truth in self._truths()]
         written = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
         for i, drone in enumerate(self.which):
-            path = self.folder / f"{written}_simulated_drone{drone}.jsonl"
+            path = self.folder / f"{written}_{self.source}_drone{drone}.jsonl"
             self.paths.append(path)
-            self.video_delay[drone] = (seen_late[i] + 1) * race.sim.stick_dt
             self.logs[drone] = FlightLog(
                 path,
-                source="simulated",
+                source=self.source,
                 drone=drone,
                 **self.about,
                 room=asdict(race.room),
@@ -113,12 +122,20 @@ class Recorder:
                     "readout_s": READOUT_S,
                     "own_map": f.own_map,
                 },
-                truth={
-                    "gates": true[i][: count[i]],
-                    "video_delay": seen_late[i] + 1,
-                    "stick_delay": sticks_late[i],
-                },
+                **truths[i],
             )
+
+    def _truths(self) -> list[dict[str, Any]]:
+        """What only the simulator knows about each drone in `which`."""
+        sight, row = self.pilot.sight, self.row
+        mine, link = sight.race.mine, sight.link
+        gates = torch.cat((mine.middles, mine.headings[..., None]), -1)[row].tolist()
+        numbers = (x[row].tolist() for x in (mine.count, link.video_delay, link.stick_delay))
+        truths = []
+        for drone, where, count, seen, sticks in zip(self.which, gates, *numbers, strict=True):
+            self.video_delay[drone] = (seen + 1) * sight.race.sim.stick_dt
+            truths.append({"gates": where[:count], "video_delay": seen + 1, "stick_delay": sticks})
+        return truths
 
     @torch.no_grad()
     def frame(self) -> None:
@@ -148,7 +165,8 @@ class Recorder:
         parts = [phase, sight.passed, f.used, taken]
         parts += [f.position, f.velocity, f.attitude, f.rate, f.strength, f.delay, doubt]
         parts += [f.model.charge, f.voltage, sight.next_gate, action, to_sticks(action)]
-        parts += sight.truth
+        if self.simulated:
+            parts += sight.truth
         gates, sure = self._map()
         parts += [gates, sure]
         if found is not None:
@@ -160,7 +178,14 @@ class Recorder:
             numbers = numbers.to("cpu", non_blocking=True)
             ready = torch.cuda.Event()
             ready.record()
-        self.copied = _Copied(self.time, numbers, ready, gates.shape[1], sure.shape[1])
+        self.copied = _Copied(
+            self.time,
+            numbers,
+            ready,
+            gates.shape[1],
+            sure.shape[1],
+            None if self.simulated else sight.taken_at,
+        )
 
     def _catch_up(self) -> None:
         """Writes about the last frame that was copied."""
@@ -175,7 +200,8 @@ class Recorder:
                 continue
             now, passed, used, has_picture = (int(v) for v in numbers[:4])
             del numbers[:4]
-            belief, truth = _named(numbers, BELIEF), _named(numbers, TRUTH)
+            belief = _named(numbers, BELIEF)
+            truth = {"truth": _named(numbers, TRUTH)} if self.simulated else {}
             belief["next_gate"] = int(belief["next_gate"])
             places = [numbers[4 * i : 4 * i + 4] for i in range(g)]
             marks = [bool(v) for v in numbers[4 * g : 4 * g + m]]
@@ -188,8 +214,11 @@ class Recorder:
                     for i in range(n)
                     if certain[i] > FAINT
                 ]
-                log.picture(t, corners, used, truth={"taken": t - self.video_delay[drone]})
-            log.frame(t, PHASES[now], passed, **belief, truth=truth)
+                when = {"taken": copied.taken_at}
+                if self.simulated:
+                    when = {"truth": {"taken": t - self.video_delay[drone]}}
+                log.picture(t, corners, used, **when)
+            log.frame(t, PHASES[now], passed, **belief, **truth)
             self._note_map(drone, log, t, places, marks)
 
     def _map(self) -> tuple[Tensor, Tensor]:
@@ -201,6 +230,11 @@ class Recorder:
             gates = torch.cat((f.middles, f.headings[..., None]), -1)
             return gates, torch.cat((f.known, f.firm, f.needed, f.whole[:, None]), 1)
         told = sight.map()
+        if isinstance(told, Circuits):
+            heading = torch.atan2(told.front[..., 1], told.front[..., 0])
+            slots = torch.arange(heading.shape[1], device=heading.device)
+            gates = torch.cat((told.middle, heading[..., None]), -1)
+            return gates, slots < told.gates[:, None]
         slots = torch.arange(told.middles.shape[1], device=told.count.device)
         used = slots < told.count[:, None]
         return torch.cat((told.middles, told.headings[..., None]), -1), used
@@ -252,9 +286,13 @@ class Recorder:
 
     def close(self) -> None:
         """Ends the logs of drones that are still flying."""
+        self.end("end of recording")
+
+    def end(self, what: str) -> None:
+        """Ends the logs of drones that are still flying, and says why."""
         self._catch_up()
         for log in self.logs.values():
-            log.event(self.time, "end of recording")
+            log.event(self.time, what)
             log.close()
         self.logs = {}
 

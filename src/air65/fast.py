@@ -11,21 +11,7 @@ import torch
 from torch import Tensor
 
 from .params import Drone
-from .sim import Sim
-
-_SIM_STATE = (
-    "position",
-    "velocity",
-    "attitude",
-    "rate",
-    "rotor",
-    "commands",
-    "charge",
-    "voltage",
-    "current",
-    "on_ground",
-    "crashed",
-)
+from .sim import STATE, Sim
 
 
 class FastSim(Sim):
@@ -43,7 +29,7 @@ class FastSim(Sim):
             raise ValueError("FastSim needs an NVIDIA GPU; use Sim on anything else")
         self._homes = [
             (owner, name, getattr(owner, name).clone())
-            for owner, names in ((self, _SIM_STATE), (self.controller, self.controller.STATE))
+            for owner, names in ((self, STATE), (self.controller, self.controller.STATE))
             for name in names
         ]
         self._sticks = torch.zeros(n, 4, device=self.device, dtype=self.dtype)
@@ -84,6 +70,3 @@ class FastSim(Sim):
         for (_, _, home), value in zip(self._homes, before, strict=True):
             home.copy_(value)
         self._graph = graph
-
-    def _substep(self) -> None:
-        self.step_physics(self.controller.step(torch.rad2deg(self.rate)))

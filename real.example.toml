@@ -1,0 +1,38 @@
+# What air65.remote has to know to fly a real drone. Copy it, fill in what you have, and pass the copy
+# to --setup. Files called my-*.toml stay out of git. All of these numbers are examples, and none has
+# been tried on hardware.
+
+[video]
+# What ffmpeg should open. A USB receiver or capture stick on Linux:
+input = "/dev/video0"
+options = ["-f", "v4l2", "-input_format", "yuyv422", "-video_size", "720x480"]
+# On Windows (`ffmpeg -list_devices true -f dshow -i dummy` lists the names):
+# input = "video=USB Video"
+# options = ["-f", "dshow", "-rtbufsize", "2M"]
+frames_hz = 29.97  # 25 for PAL
+# Which half of the lines was sent first: "bff" or "tff". If things that move seem to jump back and
+# forth, it is the other one. "" if the device gives whole pictures, not two woven together.
+fields = "bff"
+crop = ""        # "704:480:8:0" cuts off 8 columns of black on either side
+late_s = 0.03    # from the camera until a picture is here. Measure it: film a clock with the drone.
+
+[radio]
+port = "/dev/ttyUSB0"  # COM5 or so on Windows
+baud = 400000          # depends on the module and its firmware
+
+[lens]                 # from a calibration
+diagonal_deg = 160.0
+bend = 0.0
+middle_x = 160.0       # of 320
+middle_y = 120.0       # of 240
+tilt_deg = 32.0        # how far up the camera looks
+
+[room]
+length_m = 10.0
+width_m = 7.0
+ceiling_m = 2.5
+
+[start]                # where it stands: metres from the middle of the room, and which way it looks
+north_m = 0.0
+east_m = -2.0
+heading_deg = 0.0      # 0 is along the room's length, 90 to the right of that
