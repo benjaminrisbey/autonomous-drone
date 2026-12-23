@@ -8,12 +8,17 @@ every picture instead of guessing what the detector would find in it.
 
 With --random 500 it trains on 500 made-up circuits as well, and is tested on others.
 
+For a real drone, say whose flight controller settings it has and how late its video and sticks may
+be, in training and in tests alike. The longer the delays, the more it has to remember:
+
+    ... --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12
+
 There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
 and if it is interrupted, run the same command again with --resume.
 """
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import torch
@@ -31,8 +36,8 @@ from .circuit_race import (
 from .evaluate import UNSEEN
 from .fast import FastSim
 from .joint_sight import JointSight
-from .params import AIR65
-from .policy import Policy
+from .params import AIR65, TUNES, Drone
+from .policy import HISTORY, Policy
 from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
 from .random_circuits import random_built, random_circuits
@@ -77,67 +82,82 @@ def _earn(closer: Tensor, rate: Tensor, change: Tensor, out: Outcome, crash: Ten
     )
 
 
-def train(
-    circuits: list[str],
-    budget: Budget,
-    drones: int,
-    seed: int,
-    out: Path,
-    carry_on: Path | None = None,
-    conditions: Conditions = REAL,
-    last_crash: float = LAST_CRASH,
-    entropy: float = ENTROPY,
-    resume: bool = False,
-    by_camera: bool = False,
-    discount: float = DISCOUNT,
-    made_up: int = 0,
-) -> Policy:
-    """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
-    cost for a crash. `made_up` is how many random circuits to add."""
-    settings = repr(
-        (
-            circuits,
-            budget,
-            drones,
-            seed,
-            carry_on,
-            conditions,
-            last_crash,
-            entropy,
-            by_camera,
-            discount,
-            made_up,
+@dataclass(frozen=True)
+class Lesson:
+    """All that decides what a policy learns. A training can only be resumed with the same."""
+
+    circuits: tuple[str, ...]
+    made_up: int = 0  # random circuits to add
+    updates: int = 3000
+    drones: int = 16384
+    seed: int = 0
+    carry_on: Path | None = None  # a saved policy to start from, with the full cost for a crash
+    remember: int | None = None  # of its last actions, if not as many as it did or HISTORY
+    tune: str = "simulator"  # one of TUNES
+    conditions: Conditions = REAL
+    by_camera: bool = False  # it knows only what the filter works out from the joints it sees
+    last_crash: float = LAST_CRASH
+    entropy: float = ENTROPY  # how much to try things out
+    discount: float = DISCOUNT  # what a reward is worth a frame later
+
+    def policy(self) -> Policy:
+        """As it is before the first update."""
+        if not self.carry_on:
+            return Policy(self.remember or HISTORY, look=CIRCUIT_LOOK)
+        policy = Policy.load(self.carry_on, CIRCUIT_LOOK)
+        return policy.remembering(self.remember) if self.remember else policy
+
+    def tracks(self) -> Circuits:
+        """The named ones, and any made-up ones. The drones share them out evenly, so the
+        named ones are in it often enough for a fifth of the drones."""
+        named = built(self.circuits)
+        if self.made_up:
+            named = named * max(1, self.made_up // (4 * len(named)))
+        return together(named + random_built(self.made_up, self.seed))
+
+    def race(self, seed: int) -> CircuitRace:
+        sim = FastSim(
+            _drones(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones
         )
-    )
+        return CircuitRace(sim, self.tracks().to(sim.device), seed=seed)
+
+
+def tuned(tune: str) -> Drone:
+    """An Air65 with these flight controller settings."""
+    return replace(AIR65, controller=TUNES[tune])
+
+
+def _drones(drone: Drone, n: int, conditions: Conditions, seed: int) -> Drone:
+    return drone if conditions == EXACT else assorted(drone, n, seed)
+
+
+def train(
+    lesson: Lesson, out: Path, resume: bool = False, keep_history: Path | None = None
+) -> Policy:
+    """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
+    is one. `keep_history` is a file for copies of the policy along the way, for live.py to show."""
+    settings = repr(lesson)
     saved = load_progress(out, settings) if resume else None
-    device = "cuda"
     torch.set_float32_matmul_precision("high")
-    fresh_seed = seed + 7919 * (saved.updates if saved else 0)  # not the same chances again
-    torch.manual_seed(fresh_seed)
-    policy = Policy.load(carry_on, CIRCUIT_LOOK) if carry_on else Policy(look=CIRCUIT_LOOK)
-    policy = policy.to(device)
-    race = CircuitRace(
-        FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
-        _tracks(circuits, made_up, seed).to(device),
-        seed=fresh_seed,
+    # So that resuming doesn't repeat the same chances.
+    seed = lesson.seed + 7919 * (saved.updates if saved else 0)
+    torch.manual_seed(seed)
+    policy, race = lesson.policy(), lesson.race(seed)
+    policy = policy.to(race.sim.device)
+    link = (JointSight if lesson.by_camera else CircuitLink)(
+        race, policy.history, lesson.conditions, seed
     )
-    crashes = Crashes(last=last_crash)
-    if carry_on:
-        crashes = Crashes(first=last_crash, last=last_crash)
-    kind = JointSight if by_camera else CircuitLink
-    link = kind(race, policy.history, conditions, fresh_seed)
+    crashes = Crashes(last=lesson.last_crash)
+    if lesson.carry_on:
+        crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
     env = CircuitEnv(race, link, crashes.first)
-    Learner(env, policy, out, settings, saved, entropy, discount).learn(budget, crashes)
+    learner = Learner(env, policy, out, settings, saved, lesson.entropy, lesson.discount)
+    budget = Budget(updates=lesson.updates)
+    if keep_history:
+        learner.learn_and_keep(budget, crashes, keep_history)
+    else:
+        learner.learn(budget, crashes)
     return policy
-
-
-def _tracks(circuits: list[str], made_up: int, seed: int) -> Circuits:
-    """The named ones, and any made-up ones. The drones share them out evenly, so the
-    named ones are in it often enough for a fifth of the drones."""
-    named = built(circuits)
-    if made_up:
-        named = named * max(1, made_up // (4 * len(named)))
-    return together(named + random_built(made_up, seed))
 
 
 @dataclass(frozen=True)
@@ -169,11 +189,11 @@ class Racers:
         n: int,
         conditions: Conditions = REAL,
         seed: int = UNSEEN,
+        drone: Drone = AIR65,
         sight: type = CircuitLink,  # what stands between it and the drones
         **more,  # for that
     ):
-        drone = AIR65 if conditions == EXACT else assorted(AIR65, n, seed)
-        sim = FastSim(drone, n)
+        sim = FastSim(_drones(drone, n, conditions, seed), n)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
         policy = Policy.load(path, CIRCUIT_LOOK)
         self.pilot = LearnedPilot(self.race, policy, conditions, seed, sight, **more)
@@ -227,55 +247,91 @@ def test(
     )
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--circuits", nargs="+", choices=names(), default=names())
-    parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
-    parser.add_argument("--updates", type=int, default=3000)
-    parser.add_argument("--drones", type=int, default=16384)
-    parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
-    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
-    parser.add_argument("--crash", type=float, default=LAST_CRASH, help="reward for a crash")
-    parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
+def add_drone_options(parser: argparse.ArgumentParser) -> None:
+    """What the drone is like, and what stands between it and the policy."""
     parser.add_argument(
-        "--discount", type=float, default=DISCOUNT, help="what a reward is worth a frame later"
+        "--tune", choices=TUNES, default="simulator", help="whose flight controller settings"
     )
+    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
+    for name, usual in (("--video", REAL.video_frames), ("--sticks", REAL.stick_frames)):
+        parser.add_argument(
+            name,
+            type=int,
+            nargs=2,
+            default=usual,
+            metavar=("LEAST", "MOST"),
+            help="how late they may be, in frames of 10 ms",
+        )
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
-    parser.add_argument("--draw", action="store_true", help="test by drawing, with 64 drones")
+
+
+def conditions_from(args: argparse.Namespace) -> Conditions:
+    if args.exact:
+        return EXACT
+    return replace(REAL, video_frames=tuple(args.video), stick_frames=tuple(args.sticks))
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    usual = Lesson(tuple(names()))
+    parser.add_argument("--circuits", nargs="+", choices=names(), default=usual.circuits)
+    parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
+    parser.add_argument("--updates", type=int, default=usual.updates)
+    parser.add_argument("--drones", type=int, default=usual.drones)
+    parser.add_argument("--seed", type=int, default=usual.seed)
+    parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
+    parser.add_argument("--remember", type=int, help="how many of its last actions it is told")
+    add_drone_options(parser)
+    parser.add_argument("--crash", type=float, default=usual.last_crash, help="reward for a crash")
+    parser.add_argument(
+        "--entropy", type=float, default=usual.entropy, help="how much to try things out"
+    )
+    parser.add_argument(
+        "--discount",
+        type=float,
+        default=usual.discount,
+        help="what a reward is worth a frame later",
+    )
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
+    parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
     parser.add_argument("--out", type=Path, default=Path("runs/circuit.pt"))
     parser.add_argument("--test", type=Path, help="only test this saved policy")
-    args = parser.parse_args()
-    conditions = EXACT if args.exact else REAL
+    parser.add_argument("--draw", action="store_true", help="test by drawing, with 64 drones")
+    return parser
+
+
+def _lesson(args: argparse.Namespace) -> Lesson:
+    return Lesson(
+        circuits=tuple(args.circuits),
+        made_up=args.random,
+        updates=args.updates,
+        drones=args.drones,
+        seed=args.seed,
+        carry_on=args.carry_on,
+        remember=args.remember,
+        tune=args.tune,
+        conditions=conditions_from(args),
+        by_camera=args.by_camera,
+        last_crash=args.crash,
+        entropy=args.entropy,
+        discount=args.discount,
+    )
+
+
+def main() -> None:
+    args = _parser().parse_args()
+    lesson = _lesson(args)
     if not args.test:
-        train(
-            args.circuits,
-            Budget(updates=args.updates),
-            args.drones,
-            args.seed,
-            args.out,
-            args.carry_on,
-            conditions,
-            args.crash,
-            args.entropy,
-            args.resume,
-            args.by_camera,
-            args.discount,
-            args.random,
-        )
-    camera = {"sight": JointSight, "draw": args.draw} if args.by_camera or args.draw else {}
-    n = 64 if args.draw else 1000
-    for circuit in args.circuits:
-        raced = test(args.test or args.out, circuit, n, conditions=conditions, **camera)
-        print(raced, flush=True)
-    if args.random:
+        train(lesson, args.out, args.resume, args.keep_history)
+    like_that = {"n": 64 if args.draw else 1000, "conditions": lesson.conditions}
+    like_that["drone"] = tuned(lesson.tune)
+    if args.by_camera or args.draw:
+        like_that |= {"sight": JointSight, "draw": args.draw}
+    for circuit in lesson.circuits:
+        print(test(args.test or args.out, circuit, **like_that), flush=True)
+    if lesson.made_up:
         unseen = random_circuits(200, UNSEEN)
-        print(
-            test(
-                args.test or args.out, "unseen", n, conditions=conditions, circuits=unseen, **camera
-            )
-        )
+        print(test(args.test or args.out, "unseen", circuits=unseen, **like_that))
 
 
 if __name__ == "__main__":

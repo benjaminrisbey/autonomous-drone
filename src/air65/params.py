@@ -173,3 +173,20 @@ FACTORY_TUNE = ControllerParams(
     tpa_rate=0.55,
     props_out=True,
 )
+
+# And those of an Air65 II Racing, by a listing of its settings
+# (whooptool.com/samples/air65ii-racing), with Betaflight's FEEDFORWARD_SCALE as well. Betaflight
+# moves D between two values, and this is halfway. Nothing else about that drone is in here yet.
+RACING_II_TUNE = replace(
+    FACTORY_TUNE,
+    kp=(45 * 0.032029e-3, 49 * 0.032029e-3, 45 * 0.032029e-3),
+    ki=(63 * 0.244381e-3, 70 * 0.244381e-3, 63 * 0.244381e-3),
+    kd=(32 * 0.000529e-3, 34.5 * 0.000529e-3, 0.0),
+    kf=(47 * 0.00013754e-3, 52 * 0.00013754e-3, 47 * 0.00013754e-3),
+)
+
+TUNES = {
+    "simulator": AIR65.controller,
+    "air65": FACTORY_TUNE,
+    "air65-ii-racing": RACING_II_TUNE,
+}

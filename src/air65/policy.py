@@ -113,3 +113,18 @@ class Policy(nn.Module):
         policy = cls((inputs - look) // 4, judged > inputs, look)
         policy.load_state_dict(saved)
         return policy
+
+    def remembering(self, history: int) -> "Policy":
+        """A copy that is told more of its last actions, for longer delays. It flies the same at
+        first, because the new inputs count for nothing until it learns to use them."""
+        if history < self.history:
+            raise ValueError(f"it already remembers {self.history} actions, more than {history}")
+        judge_sees_truth = self.judge[0].in_features > self.inputs
+        longer = Policy(history, judge_sees_truth, self.inputs - 4 * self.history)
+        weights, oldest = self.state_dict(), MOTION + 4 * self.history
+        for name in ("act.0.weight", "judge.0.weight"):
+            old = weights[name]
+            blank = old.new_zeros(len(old), 4 * (history - self.history))
+            weights[name] = torch.cat((old[:, :oldest], blank, old[:, oldest:]), 1)
+        longer.load_state_dict(weights)
+        return longer

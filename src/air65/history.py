@@ -21,7 +21,7 @@ from .real import REAL, LearnedPilot, assorted
 
 # The policy is kept after these many updates, and at the end. Most of the learning happens early
 # on, so most of the copies are from then.
-KEEP_AFTER = (0, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 450, 700, 1000)
+KEEP_AFTER = (0, 5, 10, 20, 35, 50, 75, 100, 150, 200, 300, 450, 700, 1000, 1500, 2200)
 
 SETTLE_S, MEASURE_S = 3.0, 7.0
 
