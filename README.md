@@ -39,8 +39,8 @@ uv run --group live python -m air65.live --track gates    # learning, from the f
 ```
 
 The keys 1 to 4 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks and gates, and 3 or
-4 again gives another one. The pipe pilot has only practised on Tracks 1 and 2, so it crashes a lot on
-the made-up ones. More about that [below](#watching-it-learn).
+4 again gives another one. The made-up ones are flown by
+`policies/any-pipes.pt`, which practised on 1,000 other made-up tracks. More about that [below](#watching-it-learn).
 
 Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
 

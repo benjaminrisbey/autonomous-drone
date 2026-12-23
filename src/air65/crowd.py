@@ -3,6 +3,7 @@ training, or on circuits of pipes, flown by the finished pipe pilot."""
 
 from dataclasses import dataclass, fields
 from math import inf
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -22,7 +23,8 @@ from .real import REAL, LearnedPilot, assorted
 DOWN_S = 1.0  # how long a crashed drone lies there before it starts again
 PATIENCE_S = 4.0  # without a gate, as in training
 FLOOR_STARTS = 0.5
-PIPE_PILOT = SAVED / "pipes.pt"
+PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
+ANY_PIPE_PILOT = SAVED / "any-pipes.pt"  # and this one on made-up tracks as well
 RECENT_S = 4.0  # what the crowd's numbers are an average over
 
 MOMENT = 2  # radio frames from one Moment to the next: 20 ms
@@ -171,16 +173,17 @@ class Crowd(Flock):
 
 
 class PipeCrowd(Flock):
-    """Drones on circuits of pipes, flown by the finished pipe pilot."""
+    """Drones on circuits of pipes. `pilots` has the saved policy for each circuit."""
 
-    def __init__(self, drones: int, circuits: Circuits, seed: int = 0, pilot=PIPE_PILOT):
+    def __init__(self, drones: int, circuits: Circuits, pilots: list[Path], seed: int = 0):
         sim = FastSim(assorted(AIR65, drones, seed), drones)
         self.circuits, self.room = circuits.to(sim.device), circuits.room()
         starts = Starts(standing=FLOOR_STARTS)
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
-        policy = Policy.load(pilot, CIRCUIT_LOOK)
+        self.acts = [Policy.load(path, CIRCUIT_LOOK).act.state_dict() for path in pilots]
+        self.policy = Policy.load(pilots[0], CIRCUIT_LOOK)
         self._show(race, 0)
-        super().__init__(race, LearnedPilot(race, policy, REAL, seed, CircuitLink))
+        super().__init__(race, LearnedPilot(race, self.policy, REAL, seed, CircuitLink))
 
     def _show(self, race: CircuitRace, track: int) -> None:
         # In place, because the race's compiled steps hold on to these tensors.
@@ -190,6 +193,7 @@ class PipeCrowd(Flock):
 
     def _put_up(self, track: int) -> None:
         self._show(self.race, track)
+        self.policy.act.load_state_dict(self.acts[track])
 
     def _note_runs(self) -> None:
         self.best_run.copy_(torch.fmin(self.best_run, self.race.run_time.nan_to_num(inf).amin()))

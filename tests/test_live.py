@@ -6,7 +6,16 @@ import torch
 
 from air65.circuit import built, load, together
 from air65.course import Room, random_tracks
-from air65.crowd import DOWN_S, FASTEST_MPS, MOMENT, PIPE_PILOT, Crowd, Moment, PipeCrowd
+from air65.crowd import (
+    ANY_PIPE_PILOT,
+    DOWN_S,
+    FASTEST_MPS,
+    MOMENT,
+    PIPE_PILOT,
+    Crowd,
+    Moment,
+    PipeCrowd,
+)
 from air65.history import Copy, History
 from air65.policy import Policy
 from air65.random_circuits import random_built
@@ -141,7 +150,7 @@ class TestPipeCrowd:
     @classmethod
     def crowd(cls):
         circuits = together(built(["track1", "track2"]) + random_built(1, 0))
-        return PipeCrowd(64, circuits)
+        return PipeCrowd(64, circuits, [PIPE_PILOT, PIPE_PILOT, ANY_PIPE_PILOT])
 
     @pytest.mark.parametrize("track", [1, 2, 0])
     def test_everyone_flies_the_chosen_track(self, crowd, track):
@@ -151,6 +160,9 @@ class TestPipeCrowd:
         torch.testing.assert_close(mine.pipes, wanted.pipes[track].expand_as(mine.pipes))
         *_, last = crowd.fly(100)
         assert last.gates_per_s > 1.0
+        saved = torch.load(ANY_PIPE_PILOT if track == 2 else PIPE_PILOT, weights_only=True)
+        flown = crowd.policy.act[0].weight.cpu()
+        torch.testing.assert_close(flown, saved["act.0.weight"])
 
     def test_spare_pipes_far_below_are_left_out(self, crowd):
         crowd.go_to(0)

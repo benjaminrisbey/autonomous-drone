@@ -26,7 +26,17 @@ import torch
 from .circuit import about, built, together
 from .circuit_race import LAPS_TIMED
 from .course import Room, random_tracks
-from .crowd import FASTEST_MPS, MOMENT, Crowd, Flock, Moment, PipeCrowd
+from .crowd import (
+    ANY_PIPE_PILOT,
+    FASTEST_MPS,
+    MOMENT,
+    PIPE_PILOT,
+    Crowd,
+    Flock,
+    Moment,
+    PipeCrowd,
+)
+from .evaluate import UNSEEN  # training never uses these seeds
 from .glow import Glow, Lines, gate_lines, pipe_lines
 from .history import History
 from .panels import (
@@ -258,8 +268,11 @@ class Grounds:
 
     def _pipes(self, choice: str, number: int) -> Place:
         if not self.pipes:
-            circuits = together(built(list(REAL_TRACKS)) + random_built(MADE_UP, self.seed))
-            self.pipes = PipeCrowd(self.drones, circuits, self.seed)
+            circuits = together(
+                built(list(REAL_TRACKS)) + random_built(MADE_UP, UNSEEN + self.seed)
+            )
+            pilots = [PIPE_PILOT] * len(REAL_TRACKS) + [ANY_PIPE_PILOT] * MADE_UP
+            self.pipes = PipeCrowd(self.drones, circuits, pilots, self.seed)
         crowd = self.pipes
         real = choice in REAL_TRACKS
         crowd.go_to(REAL_TRACKS.index(choice) if real else len(REAL_TRACKS) + number)
@@ -562,7 +575,7 @@ class Show(Scene):
 
     def _pilot(self) -> str:
         real = self.place.choice in REAL_TRACKS
-        return "Flown by the finished pilot" if real else "New to the pilot"
+        return "Flown by the finished pilot" if real else "The pilot never practised on this one"
 
     def _practice(self, left: float, base: float) -> None:
         """How much they had flown by this stage of the training."""
