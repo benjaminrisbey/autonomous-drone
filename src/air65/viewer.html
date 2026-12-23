@@ -48,6 +48,7 @@
     <dt>Speed</dt><dd id="speed">0.0 m/s</dd>
     <dt>Height</dt><dd id="height">0.00 m</dd>
     <dt>Battery</dt><dd id="battery">0.00 V</dd>
+    <dt data-off hidden>Position error</dt><dd data-off id="off" hidden></dd>
     <dt>Time</dt><dd id="time">0 s</dd>
   </dl>
   <div id="motors" title="The four motors' commands"><div><i></i></div><div><i></i></div><div><i></i></div><div><i></i></div></div>
@@ -55,7 +56,7 @@
 <div id="fpv" class="panel"><canvas id="video" width="640" height="480" hidden></canvas><span id="fpvText">Drone's camera</span></div>
 <div id="controls" class="panel">
   <label>View <select id="view"><option value="around">Whole track</option><option value="chase">Follow the drone</option></select></label>
-  <label id="pilotBox">Pilot <select id="pilot"><option value="real">Trained for real life</option><option value="first">First policy</option><option value="script">Script</option></select></label>
+  <label id="pilotBox">Pilot <select id="pilot"><option value="seeing">By camera</option><option value="real">Told where it is</option><option value="first">First policy</option><option value="script">Script</option></select></label>
   <label id="realBox"><input id="real" type="checkbox"> Real-life delays and errors</label>
   <span id="trackBox"><button id="random">New random track</button> <button id="oval">Oval</button></span>
   <label id="paceBox">Speed <input id="pace" type="range" step="0.1"><span id="paceText"></span></label>
@@ -107,7 +108,11 @@ function layOut(setup) {
   for (const o of $("pilot").options) o.hidden = !setup.pilots.includes(o.value);
   $("pilotBox").style.display = $("realBox").style.display = RECORDING ? "none" : "";
   $("paceBox").style.display = who !== "script" || RECORDING ? "none" : "";
-  $("who").textContent = who === "script"
+  $("realBox").style.display = RECORDING || who === "seeing" ? "none" : "";
+  for (const e of document.querySelectorAll("[data-off]")) e.hidden = who !== "seeing";
+  $("who").textContent = who === "seeing"
+    ? "Flies by camera. It works out where it is from the gate corners seen in its video and the sticks it sent, starting from a map of the gates. To keep up live, these drones use a stand-in that finds, misses and misplaces corners as often as the real detector. The detector itself is at work in the video window."
+    : who === "script"
     ? "Steered by a simple script that knows its exact position. Nothing here is learned." + (real ? " Each drone is slightly different." : "")
     : (who === "real" ? "Steered by a network trained with real-life delays." : "Steered by the first network, trained without delays.")
       + (real ? " What it is told is 30 to 70 ms late, the gates are slightly off, and each drone is different."
@@ -215,6 +220,7 @@ function show(picture) {
   $("speed").textContent = lead.speed.toFixed(1) + " m/s";
   $("height").textContent = lead.height.toFixed(2) + " m";
   $("battery").textContent = lead.volts.toFixed(2) + " V, " + Math.round(lead.charge * 100) + " %";
+  if (lead.off !== undefined) $("off").textContent = lead.off.toFixed(0) + " cm";
   $("time").textContent = Math.floor(picture.t) + " s" + (lead.crashed ? ", crashed" : "");
   document.querySelectorAll("#motors i").forEach((bar, i) => { bar.style.height = lead.motors[i] * 100 + "%"; });
   const at = drones[0].position;

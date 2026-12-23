@@ -29,10 +29,14 @@ from .sim import Sim
 
 PAGE = Path(__file__).with_name("viewer.html")
 SAVED = Path(__file__).parents[2] / "policies"
-POLICIES = {"real": SAVED / "real.pt", "first": SAVED / "first.pt"}
+POLICIES = {"seeing": SAVED / "seeing.pt", "real": SAVED / "real.pt", "first": SAVED / "first.pt"}
 DETECTOR = SAVED / "detector.pt"
 SHOW_EVERY = 2  # radio frames for each picture: 50 a second
 SPEEDS = (1.5, 5.5)
+
+
+def can_fly(who: str) -> bool:
+    return POLICIES[who].exists() and (who != "seeing" or torch.cuda.is_available())
 
 
 class Flight:
@@ -44,27 +48,50 @@ class Flight:
         # real-life delays, errors and differences.
         self.want = want
         self.frame = 0
+        self.by_camera = None  # the race and pilot for that: slow to make, so made once
         self.set_up()
 
     def set_up(self) -> None:
         self.now = self.want
         self.track, self.who, self.real = self.now
         n = self.drones
-        self.sim = Sim(assorted(AIR65, n, seed=1) if self.real else AIR65, n)
-        self.race = Race(self.sim, self.tracks)
         # Spread out round the track, but not taking off right under a gate.
         place = torch.arange(n) * self.tracks.count[self.track].item() / n
         self.start = torch.floor(place) + 0.25 + 0.45 * (place % 1.0)
+        if self.who == "seeing":
+            self.see()
+        else:
+            self.know()
+        self.down_since = torch.zeros(n, device=self.sim.device)
+        self.restart(torch.ones(n, dtype=torch.bool, device=self.sim.device))
+
+    def see(self) -> None:
+        """Sets up flying by camera. The filter is too slow for real time without the GPU."""
+        from .fast import FastSim
+        from .seeing import SeeingPilot
+
+        self.start = self.start.cuda()
+        if self.by_camera is None:
+            t = self.tracks
+            tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
+            race = Race(FastSim(assorted(AIR65, self.drones, seed=1), self.drones), tracks)
+            self.by_camera = race, SeeingPilot(race, Policy.load(POLICIES["seeing"]))
+        self.race, self.pilot = self.by_camera
+        self.sim = self.race.sim
+
+    def know(self) -> None:
+        """Sets up flying with everything known."""
+        n = self.drones
+        self.sim = Sim(assorted(AIR65, n, seed=1) if self.real else AIR65, n)
+        self.race = Race(self.sim, self.tracks)
         if self.who == "script":
             self.pilot = ScriptedPilot(self.sim, self.race.mine, self.start, self.speed)
         else:
             conditions = REAL if self.real else EXACT
             self.pilot = LearnedPilot(self.race, Policy.load(POLICIES[self.who]), conditions)
-        self.down_since = torch.zeros(n)
-        self.restart(torch.ones(n, dtype=torch.bool))
 
     def restart(self, mask: torch.Tensor) -> None:
-        self.race.start_on_floor(mask, torch.full((self.sim.n,), self.track), self.start)
+        self.race.start_on_floor(mask, torch.full_like(self.race.next_gate, self.track), self.start)
         if self.who == "script":
             self.pilot.restart(mask)
         else:
@@ -91,7 +118,7 @@ class Flight:
         headings = tracks.headings[track, :used].tolist()
         return {
             "now": self.now,
-            "pilots": [who for who, path in POLICIES.items() if path.exists()] + ["script"],
+            "pilots": [who for who in POLICIES if can_fly(who)] + ["script"],
             "gates": [
                 {"position": p, "heading": h} for p, h in zip(middles, headings, strict=True)
             ],
@@ -118,6 +145,10 @@ class Flight:
             "lap": None if math.isnan(lap) else round(lap, 2),
             "crashed": s.crashed[0].item(),
         }
+        if self.who == "seeing":
+            sight = self.pilot.sight
+            off = (sight.filter.position[0] - sight.truth[0][0]).norm().item()
+            lead["off"] = round(100 * off, 1)  # cm
         poses = [[round(v, 4) for v in row] for row in pose.tolist()]
         time_s = round(self.frame * 0.01, 2)
         return {
@@ -143,6 +174,9 @@ def serve(flight: Flight, port: int) -> None:
         from .feed import Feed
 
         feed = Feed(DETECTOR)
+    print("Getting ready, which can take a minute...", flush=True)
+    for _ in range(5):
+        flight.advance()
     latest = {"id": 0, "text": ""}
     changed = threading.Condition()
 
@@ -194,7 +228,9 @@ def serve(flight: Flight, port: int) -> None:
         def do_POST(self) -> None:
             url = urlparse(self.path)
             track, who, real = flight.want
-            if url.path == "/pilot" and url.query in (*POLICIES, "script"):
+            if url.path == "/pilot" and (
+                url.query == "script" or (url.query in POLICIES and can_fly(url.query))
+            ):
                 flight.want = (track, url.query, real)
             elif url.path == "/conditions":
                 flight.want = (track, who, url.query == "real")
@@ -244,7 +280,7 @@ def main() -> None:
     parser.add_argument(
         "--room", type=float, nargs=3, metavar=("LENGTH", "WIDTH", "CEILING"), help="metres"
     )
-    parser.add_argument("--pilot", choices=[*POLICIES, "script"], default="real")
+    parser.add_argument("--pilot", choices=[*POLICIES, "script"])
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--random", action="store_true", help="start on a random track")
     parser.add_argument("--seed", type=int, default=0, help="which random tracks")
@@ -257,7 +293,8 @@ def main() -> None:
     if args.room:  # in a small one the gates have to stand nearer the walls
         room = Room(*args.room, clearance_m=min(room.clearance_m, 0.2 * min(args.room[:2])))
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
-    want = (1 if args.random else 0, args.pilot, not args.exact)
+    pilot = args.pilot or ("seeing" if can_fly("seeing") else "real")
+    want = (1 if args.random else 0, pilot, not args.exact)
     flight = Flight(args.drones, args.speed, tracks, want)
     if args.record:
         record(args.record, flight, args.seconds)
