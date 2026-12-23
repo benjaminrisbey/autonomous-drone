@@ -4,6 +4,9 @@ An extended Kalman filter for n drones at once. Between pictures it flies the si
 of a typical Air65 with the sticks that were sent. Each picture then pulls that guess towards what
 was seen. It is not told how strong its drone is, nor how late its sticks arrive: it works those out
 on the way. Nothing here is learned.
+
+Given no map, it makes one: gates it finds join what it keeps track of, with their own errors, and
+every picture improves both the drone's place and theirs.
 """
 
 import math
@@ -13,7 +16,7 @@ from torch import Tensor
 
 from . import quat
 from .camera import Lens, View
-from .course import Room, Tracks
+from .course import FAR_BELOW_M, Room, Tracks
 from .detector import Found
 from .fast import FastSim
 from .params import AIR65, GRAVITY, Drone
@@ -44,6 +47,13 @@ TRUST_PX = 5.0  # how far off an answer may be without cause, before it is taken
 AIM_PX, AIM_SHARE = 2.5, 0.35  # and the same for the way to its gate's middle
 AIM_WEIGHT = 1.0
 SURE = 0.4
+
+# Making the map. Its zero is where the drone stands at the start, so that is known.
+FIRST = {PLACE: 0.002, SPEED: 0.01, TILT: 0.01, RATE: 0.05, STRENGTH: 0.12, DELAY: 0.9}
+OWN_CORNER_PX, OWN_MAP_M = 1.6, 0.01  # larger as the lens is slightly wrong; the map is not
+FIND_PX = 10.0  # how large an opening has to look before it is put on the map
+MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
+APART_M = 1.0  # another gate can't be this near to one on the map
 
 
 def _cross_matrix(v: Tensor) -> Tensor:
@@ -81,7 +91,14 @@ def gate_corners(tracks: Tracks) -> Tensor:
 
 class Filter:
     def __init__(
-        self, n: int, device, room: Room, lens: Lens, readout_s: float, drone: Drone = AIR65
+        self,
+        n: int,
+        device,
+        room: Room,
+        lens: Lens,
+        readout_s: float,
+        drone: Drone = AIR65,
+        own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
     ):
         self.n, self.room, self.lens = n, room, lens
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
@@ -96,18 +113,27 @@ class Filter:
         self.model._weight = self.model.quad.mass_kg * GRAVITY
         self.strength = torch.zeros_like(self.mass)  # log of how much stronger than typical
         self.delay = torch.zeros_like(self.mass)  # frames more than expected
-        self.cov = torch.zeros(n, SIZE, SIZE).to(like)
-        self.eye = torch.eye(SIZE).to(like)
+        size = SIZE + 4 * own_map  # each gate has a place and a heading
+        self.cov = torch.zeros(n, size, size).to(like)
+        self.eye = torch.eye(size).to(like)
+        self.own_map = own_map
+        self.middles = torch.zeros(n, own_map, 3).to(like)
+        self.headings = torch.zeros(n, own_map).to(like)
+        self.known = torch.zeros(n, own_map, dtype=torch.bool, device=like.device)
+        self.mirror = torch.zeros(n, own_map).to(like)  # how much speaks for its mirror image
+        self.whole = torch.zeros(n, dtype=torch.bool, device=like.device)  # has every gate
         self.unfit = torch.zeros_like(self.mass)  # share of late answers that fit nothing
         self.flown = torch.zeros_like(self.mass)  # frames since it left the floor
-        self.drift, self.start = (torch.zeros(SIZE).to(like) for _ in range(2))
+        self.drift, self.start = (torch.zeros(size).to(like) for _ in range(2))
         for part, v in DRIFT.items():
             self.drift[part] = v**2
-        for part, v in START.items():
+        for part, v in (FIRST if own_map else START).items():
             self.start[part] = v**2
 
         if self.model.position.is_cuda:
             self._doubt, self._correct = torch.compile(self._doubt), torch.compile(self._correct)
+            self._find_gate = torch.compile(self._find_gate)
+            self._mirror = torch.compile(self._mirror)
 
     # What it believes. look() in policy.py reads these like a simulator's.
     position = property(lambda self: self.model.position)
@@ -123,6 +149,11 @@ class Filter:
         self.unfit = self.unfit.masked_fill(mask, 0.0)
         self.flown = self.flown.masked_fill(mask, 0.0)
         self.cov = torch.where(mask[:, None, None], torch.diag(self.start), self.cov)
+        far = self.middles.new_tensor([0.0, 0.0, FAR_BELOW_M])
+        self.middles = torch.where(mask[:, None, None], far, self.middles)
+        self.headings = self.headings.masked_fill(mask[:, None], 0.0)
+        self.mirror = self.mirror.masked_fill(mask[:, None], 0.0)
+        self.known, self.whole = self.known & ~mask[:, None], self.whole & ~mask
 
     @torch.no_grad()
     def predict(self, sent: Tensor, expected: float) -> None:
@@ -183,10 +214,13 @@ class Filter:
         return spot[:, :-g], spot[:, -g:], inside[:, :-g]
 
     @torch.no_grad()
-    def correct(self, found: Found, tracks: Tracks, mask: Tensor) -> None:
-        """Takes in a picture. `tracks` is the map: where we think the gates are. Drones outside
-        `mask` have no new picture."""
+    def correct(self, found: Found, tracks: Tracks | None, mask: Tensor) -> None:
+        """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes its
+        own. Drones outside `mask` have no new picture."""
         m = self.model
+        if self.own_map:
+            self.headings, self.mirror, self.cov = self._mirror(found, mask)
+            tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
         (
             m.position,
             m.velocity,
@@ -197,10 +231,16 @@ class Filter:
             self.cov,
             self.unfit,
             self.used,
-        ) = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask)
+            middles,
+            headings,
+            spare,
+        ) = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask, self.whole)
+        if self.own_map:
+            self.middles, self.headings = middles, headings
+            self.middles, self.headings, self.known, self.cov = self._find_gate(found, spare)
 
     def _correct(
-        self, found: Found, middles: Tensor, headings: Tensor, count: Tensor, mask: Tensor
+        self, found: Found, middles: Tensor, headings: Tensor, count: Tensor, mask: Tensor, whole
     ):
         m, tracks = self.model, Tracks(self.room, middles, headings, count)
         corners = gate_corners(tracks)
@@ -218,11 +258,21 @@ class Filter:
         by_body = torch.stack(
             [(self.lens.pixels(body + step * axes[i])[0] - base) / step for i in range(3)], -1
         )  # (n, k, 2, 3)
-        h = torch.zeros(*spot.shape, SIZE).to(spot)
-        h[..., PLACE] = -by_body @ turned.transpose(1, 2)[:, None]
+        by_world = by_body @ turned.transpose(1, 2)[:, None]
+        h = torch.zeros(*spot.shape, len(self.eye)).to(spot)
+        h[..., PLACE] = -by_world
+        if self.own_map:
+            each = torch.nn.functional.one_hot(gate, self.own_map).to(h)[None, :, None, :, None]
+            side = torch.cat((-tracks.ahead, torch.zeros_like(tracks.ahead[..., :1])), -1)[:, gate]
+            half = self.room.gate_opening_m / 2 * torch.tensor([-1.0, 1.0, 1.0, -1.0]).to(h)
+            side = side * half.repeat(self.own_map)[None, :, None]  # how it moves as the gate turns
+            to_gate = torch.cat((by_world, by_world @ side[..., None]), -1)
+            h[..., SIZE:] = (to_gate[..., None, :] * each).flatten(-2)
         h[..., TILT] = by_body @ _cross_matrix(body)
         blur = by_body.square().sum((-1, -2)) / 2  # (pixels per metre)^2
         noise = CORNER_PX**2 + MAP_M**2 * blur
+        if self.own_map:
+            noise = OWN_CORNER_PX**2 + OWN_MAP_M**2 * blur
         doubt = ((h @ self.cov[:, None]) * h).sum(-1).amax(-1)  # pixels^2, from its own error
 
         # Which answer belongs to which corner: near it, and with its gate's middle the same way and
@@ -246,6 +296,8 @@ class Filter:
         fits = (paired.sum(-1) / answers.clamp(min=1)).clamp(max=1.0)
         telling = mask & (answers >= 3)
         unfit = torch.where(telling, 0.7 * self.unfit + 0.3 * (1 - fits), self.unfit)
+        if self.own_map:  # until it has them all, a gate that fits nothing is just a new one
+            telling = telling & whole
         lost = (telling & (unfit > LOST))[:, None]
         doubts = torch.zeros_like(self.cov[:, 0])
         doubts[:, PLACE], doubts[:, SPEED], doubts[:, TILT] = LOST_M**2, LOST_MPS**2, LOST_RAD**2
@@ -271,6 +323,12 @@ class Filter:
         new = torch.where(fine[..., None], new, self.cov)
         place = m.position + move[:, PLACE]
         held = m.on_ground[:, None]
+        spare = (found.sure > SURE) & mask[:, None]
+        if self.own_map:
+            step = move[:, SIZE:].unflatten(-1, (-1, 4))
+            middles, headings = middles + step[..., :3], headings + step[..., 3]
+            taken = torch.zeros_like(found.sure).scatter_add(1, which, paired.to(found.sure))
+            spare = spare & (taken == 0)
         return (
             torch.cat((place[:, :2], place[:, 2:].clamp(max=-1e-6)), -1),
             torch.where(held, m.velocity, m.velocity + move[:, SPEED]),
@@ -281,4 +339,112 @@ class Filter:
             0.5 * (new + new.transpose(1, 2)),
             unfit,
             paired.sum(-1),
+            middles,
+            headings,
+            spare,
+        )
+
+    def _mirror(self, found: Found, mask: Tensor):
+        """Turns round gates that are on the map as their mirror image.
+
+        From far off, a gate turned a little to the left looks the same as one turned as much to the
+        right. Pictures from elsewhere tell which it is, but by then small corrections can't take it
+        from one to the other. So this keeps count of how well both fit."""
+        m, count = self.model, self.known.sum(-1)
+        way = self.middles - m.position[:, None]
+        other = 2 * torch.atan2(way[..., 1], way[..., 0]) - self.headings
+        misfit, whole = [], self.known & mask[:, None]
+        for headings in (self.headings, other):
+            tracks = Tracks(self.room, self.middles, headings, count)
+            spot, _, inside = self._expected(gate_corners(tracks), tracks)
+            gap = (found.spot[:, None] - spot[:, :, None]).norm(dim=-1)
+            gap = torch.where((found.sure > SURE)[:, None], gap, 1e6)
+            near, which = gap.min(-1)
+            off = found.spot.gather(1, which[..., None].expand(-1, -1, 2)) - spot
+            off = off.unflatten(1, (-1, 4))
+            whole = whole & ((near < 15.0) & inside).unflatten(1, (-1, 4)).all(-1)
+            off = off - off.mean(2, keepdim=True)  # it may be a little out itself
+            misfit.append((off.square().sum(-1) / (2 * MIRROR_PX**2)).clamp(max=4.0).sum(-1))
+        more = (misfit[0] - misfit[1]).clamp(-4.0, 4.0)
+        score = (self.mirror + torch.where(whole, more, 0.0)).clamp(min=-3 * MIRRORED)
+        turn = score > MIRRORED
+        rows = torch.zeros_like(self.cov[:, 0], dtype=torch.bool)
+        rows[:, SIZE + 3 :: 4] = turn
+        cov = self.cov.masked_fill(rows[:, :, None] | rows[:, None], 0.0)
+        cov = cov + torch.diag_embed(0.3**2 * rows.to(cov))
+        return torch.where(turn, other, self.headings), score.masked_fill(turn, 0.0), cov
+
+    def _find_gate(self, found: Found, spare: Tensor):
+        """Puts a gate on each map if there are four spare corners that make one.
+
+        Gates stand upright and are all of one size, so the nearer edge of an opening looks taller.
+        That gives how far off each edge is, and so where the gate is and which way it faces."""
+        m, opening = self.model, self.room.gate_opening_m
+        away = found.middle - found.spot
+        reach = away.norm(dim=-1)
+        apart = (found.middle[:, :, None] - found.middle[:, None]).norm(dim=-1)
+        both = reach[:, :, None] + reach[:, None]
+        same = apart < 2.0 + 0.2 * both
+        same = same & (reach[:, :, None] < 2.5 * reach[:, None] + 2)
+        same = same & spare[:, :, None] & spare[:, None]
+        four = same.sum(-1) == 4
+        best = torch.where(four, reach, -1.0).argmax(-1)[:, None]
+        fine = four.gather(1, best)[:, 0]
+        members = same.gather(1, best[..., None].expand(-1, -1, same.shape[-1]))[:, 0]
+        members = members.float().topk(4).indices
+        pixels = found.spot.gather(1, members[..., None].expand(-1, -1, 2))
+
+        view = View(m.position, m.attitude, m.velocity, m.rate, self.readout)
+        start, way = view.looking(self.lens.rays(pixels), view.line_time(pixels[..., 1]))
+        level = way[..., :2].norm(dim=-1).clamp(min=1e-3)
+        middle_way = (way / level[..., None]).mean(1, keepdim=True)
+        sideways = middle_way[..., 0] * way[..., 1] - middle_way[..., 1] * way[..., 0]
+        order = (sideways / level).argsort(-1)  # the two on the left first
+        slope = (way[..., 2] / level).gather(1, order).view(-1, 2, 2)
+        flat = (way[..., :2] / level[..., None]).gather(1, order[..., None].expand(-1, -1, 2))
+        flat = flat.view(-1, 2, 2, 2).mean(2)
+        tall = (slope[..., 0] - slope[..., 1]).abs().clamp(min=1e-3)
+        off = opening / tall  # metres to each edge, along the floor
+        edge = start.mean(1, keepdim=True) + torch.cat(
+            (flat * off[..., None], (slope.mean(-1) * off)[..., None]), -1
+        )
+        middle, across = edge.mean(1), edge[:, 1] - edge[:, 0]
+        width = across[:, :2].norm(dim=-1)
+        heading = torch.atan2(-across[:, 0], across[:, 1])
+        size = 2 * reach.gather(1, members).mean(-1) / 2**0.5  # pixels
+        far = (middle - m.position).norm(dim=-1)
+
+        fine = fine & (size > FIND_PX) & (off.amax(-1) < 8.0)
+        fine = fine & (width < 2 * opening) & (across[:, 2].abs() < opening)
+        fine = fine & (middle[:, 2] < -0.3) & ~self.known.all(-1)
+        fine = fine & ((self.middles - middle[:, None]).norm(dim=-1) > APART_M).all(-1)
+
+        slot = self.known.int().argmin(-1)
+        here = torch.nn.functional.one_hot(slot, self.own_map).bool() & fine[:, None]
+        # Its errors come from the drone's own, and from the corners.
+        turned = _rotation(m.attitude)
+        rel = middle - m.position
+        rel_body = quat.rotate_inverse(m.attitude, rel)
+        j = torch.zeros(self.n, 4, len(self.eye)).to(rel)
+        j[:, :3, PLACE] = torch.eye(3).to(rel)
+        j[:, :3, TILT] = -turned @ _cross_matrix(rel_body)
+        j[:, 3, TILT] = turned[:, 2]
+        rows = here.repeat_interleave(4, 1)  # (n, 4 * gates)
+        rows = torch.cat((torch.zeros_like(self.cov[:, 0, :SIZE], dtype=torch.bool), rows), 1)
+        t = torch.where(rows[..., None], j[:, (torch.arange(len(self.eye)) - SIZE) % 4], self.eye)
+        ray = rel / far[:, None]
+        deep = (1.5 * far / size)[:, None, None]
+        new = torch.zeros(self.n, 4, 4).to(rel)
+        new[:, :3, :3] = deep**2 * ray[..., None] * ray[:, None]
+        new[:, :3, :3] += (0.02 + 0.01 * far)[:, None, None] ** 2 * torch.eye(3).to(rel)
+        new[:, 3, 3] = (3 * deep[:, 0, 0]).clamp(0.1, 0.8) ** 2
+        place = here[:, :, None, None, None] * here[:, None, :, None, None]  # (n, g, g, 1, 1)
+        blocks = (place * new[:, None, None]).permute(0, 1, 3, 2, 4).flatten(3).flatten(1, 2)
+        cov = t @ self.cov @ t.transpose(1, 2)
+        cov = cov + torch.nn.functional.pad(blocks, (SIZE, 0, SIZE, 0))
+        return (
+            torch.where(here[..., None], middle[:, None], self.middles),
+            torch.where(here, heading[:, None], self.headings),
+            self.known | here,
+            cov,
         )

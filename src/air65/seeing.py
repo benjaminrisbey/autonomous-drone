@@ -23,6 +23,7 @@ from .estimator import Filter
 from .evaluate import UNSEEN
 from .fast import FastSim
 from .landing import Lander, gentle
+from .mapping import GATES, Explorer
 from .params import AIR65
 from .policy import Policy, look, policy_input
 from .race import Race
@@ -209,12 +210,15 @@ class Sight:
         seed: int = 0,
         draw: bool | str = False,  # every picture, or with "first" only the first drone's
         on_truth: bool = False,  # let the policy fly on the truth and the filter only watch
+        find_gates: bool = False,  # no map: it has to make one on a slow first lap
     ):
         self.race, sim = race, race.sim
         self.history = history
         self.link = Link(race, history, conditions, seed)
         self.eyes = Eyes(race, seed, draw)
-        self.filter = Filter(sim.n, sim.device, race.room, Lens(), READOUT_S)
+        own = GATES if find_gates else 0
+        self.filter = Filter(sim.n, sim.device, race.room, Lens(), READOUT_S, own_map=own)
+        self.explorer = Explorer(sim.n, sim.position) if find_gates else None
         self.on_truth = on_truth
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
@@ -241,6 +245,8 @@ class Sight:
 
         def wrong(size: float) -> Tensor:
             like = sim.position
+            if self.explorer:  # wherever it stands is where its map begins
+                return torch.zeros_like(like)
             return size * torch.randn(like.shape, generator=random, device=like.device)
 
         flying = (~sim.on_ground)[:, None]
@@ -257,9 +263,14 @@ class Sight:
         self.age = self.age.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
         self.passed = self.passed.masked_fill(some, 0)
+        if self.explorer:
+            w, _, _, z = sim.attitude.unbind(-1)
+            self.explorer.begin(some, sim.position, 2 * torch.atan2(z, w))
 
     def map(self) -> Tracks:
-        """Where it has been told the gates are."""
+        """Where it has been told the gates are, or has found them."""
+        if self.explorer:
+            return self.explorer.tracks(self.filter)
         mine, link = self.race.mine, self.link
         return Tracks(
             self.race.room,
@@ -310,6 +321,8 @@ class Sight:
     def _count(self, before: Tensor, gates: Tracks) -> None:
         """Moves on to the next gate when it believes it has flown through this one."""
         through = self._through(before, self.filter.position, gates, self.next_gate)
+        if self.explorer:
+            through = through & self.explorer.done
         self.next_gate = (self.next_gate + through) % gates.count
         self.passed = self.passed + through
 
@@ -350,13 +363,20 @@ class SeeingPilot:
     def sticks(self) -> Tensor:
         sight, lander = self.sight, self.lander
         action = self.policy.act(sight.see())
+        late = sight.expected * sight.filter.model.stick_dt
+        if (explorer := sight.explorer) and not (was := explorer.done).all():
+            slowly = explorer.action(sight.filter, late)
+            action = torch.where(was[:, None], action, slowly)
+            new = explorer.done & ~was  # it is just past its first gate again
+            sight.next_gate = torch.where(new, 1, sight.next_gate)
+            sight.passed = torch.where(new, 1, sight.passed)
+            sight.filter.whole = sight.filter.whole | new
         if self.laps is not None:
             gates = sight.map()
             new = (sight.passed > self.laps * gates.count) & ~lander.down
             if new.any():
                 lander.begin(new, sight.filter, gates, (sight.next_gate - 1) % gates.count)
             if lander.down.any():
-                late = sight.expected * self.sight.filter.model.stick_dt
                 landing = lander.action(sight.filter, gates, late)
                 action = torch.where(lander.down[:, None], landing, action)
         return sight.send(action)
@@ -402,19 +422,30 @@ def fly(
     seed: int = UNSEEN,
     conditions: Conditions = REAL,
     room: Room | None = None,
+    find_gates: bool = False,
 ) -> Flown:
-    """Laps from a standstill on the floor and then a landing, each drone on its own unseen track."""
+    """Laps from a standstill on the floor and then a landing, each drone on its own unseen track.
+    With `find_gates` it isn't told where the gates are, and flies a slow lap before the others."""
     device = "cuda"
     course = random_tracks(room or Room(), n + 1, seed, device, oval_share=0.0)
     race = Race(
         FastSim(assorted(AIR65, n, seed), n), course.pick(torch.arange(1, n + 1, device=device))
     )
+    if find_gates:
+        race.patience = 30.0
     everyone = torch.ones(n, dtype=torch.bool, device=device)
     race.start_on_floor(
         everyone, torch.arange(n, device=device), torch.full((n,), 0.4, device=device)
     )
     pilot = SeeingPilot(
-        race, Policy.load(path), conditions, seed, laps, draw=draw, on_truth=on_truth
+        race,
+        Policy.load(path),
+        conditions,
+        seed,
+        laps,
+        draw=draw,
+        on_truth=on_truth,
+        find_gates=find_gates,
     )
     finished, failed, crashed, landed, over = (torch.zeros_like(everyone) for _ in range(5))
     since = torch.zeros(n, device=device)  # frames since the last lap
@@ -432,7 +463,7 @@ def fly(
         sim = race.sim
         before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
         out = race.step(sticks)
-        new = (race.laps >= laps) & flying
+        new = (race.laps >= laps + find_gates) & flying
         lap_time = torch.where(new, race.lap_time, lap_time)
         finished |= new
         crashed |= out.crashed & ~finished & ~failed
@@ -464,9 +495,20 @@ def main() -> None:
     parser.add_argument("--laps", type=int, default=10)
     parser.add_argument("--on-truth", action="store_true", help="the filter only watches")
     parser.add_argument("--set", type=int, default=0, help="another set of tracks and drones")
+    parser.add_argument("--find-gates", action="store_true", help="fly without being given a map")
     args = parser.parse_args()
     n = args.drones or (64 if args.draw else 1000)
-    print(fly(args.policy, n, args.laps, args.draw, args.on_truth, UNSEEN + args.set))
+    print(
+        fly(
+            args.policy,
+            n,
+            args.laps,
+            args.draw,
+            args.on_truth,
+            UNSEEN + args.set,
+            find_gates=args.find_gates,
+        )
+    )
 
 
 if __name__ == "__main__":

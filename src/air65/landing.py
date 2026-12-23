@@ -35,6 +35,11 @@ class _Soon:
     attitude: Tensor
 
 
+def soon(f: Filter, late_s: float) -> _Soon:
+    turned = quat.integrate(f.attitude, f.rate, late_s)
+    return _Soon(f.position + f.velocity * late_s, f.velocity, turned)
+
+
 class Lander:
     def __init__(self, n: int, like: Tensor):
         self.down = torch.zeros(n, dtype=torch.bool, device=like.device)  # is landing, or has
@@ -106,13 +111,8 @@ class Lander:
         falls = velocity.new_tensor([0.0, 0.0, SINK_MPS])
         velocity = torch.where(stopped[:, None], falls, velocity)
 
-        soon = _Soon(
-            f.position + f.velocity * late_s,
-            f.velocity,
-            quat.integrate(f.attitude, f.rate, late_s),
-        )
         level = torch.cat((along[:, :2], torch.zeros_like(along[:, 2:])), -1)
-        sticks = steer(f.model, soon, position, velocity, accel, level, yaw_rate, GAINS)
+        sticks = steer(f.model, soon(f, late_s), position, velocity, accel, level, yaw_rate, GAINS)
         self.off = self.off | (self.down & stopped & (self.height > PAST_M))
         cut = torch.zeros_like(sticks)
         return to_action(torch.where(self.off[:, None], cut, sticks))
