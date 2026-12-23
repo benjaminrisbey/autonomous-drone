@@ -82,6 +82,13 @@ def names() -> list[str]:
     return list(json.loads(LAYOUTS.read_text()))
 
 
+def about(name: str) -> dict:
+    """Its title, and its records: the best times known for three laps in a row, s, by who flew
+    them."""
+    layout = json.loads(LAYOUTS.read_text())[name]
+    return {"title": layout["title"], "records": layout["records"]}
+
+
 def load(chosen: list[str]) -> Circuits:
     """The circuits with these names, as float32 on the CPU."""
     layouts = json.loads(LAYOUTS.read_text())

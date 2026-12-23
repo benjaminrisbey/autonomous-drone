@@ -125,6 +125,32 @@ class Raced:
         )
 
 
+class Racers:
+    """A policy flying drones unlike any it trained with, from a standstill with full batteries."""
+
+    def __init__(
+        self,
+        path: Path,
+        circuits: Circuits,
+        n: int,
+        conditions: Conditions = REAL,
+        seed: int = UNSEEN,
+    ):
+        drone = AIR65 if conditions == EXACT else assorted(AIR65, n, seed)
+        sim = FastSim(drone, n)
+        self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
+        self.policy = Policy.load(path, CIRCUIT_LOOK).to(sim.device)
+        self.link = CircuitLink(self.race, self.policy.history, conditions, seed)
+        everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
+        self.race.restart(everyone)
+        sim.reset(position=sim.position, attitude=sim.attitude)  # battery full
+        self.link.forget(everyone)
+
+    def step(self) -> Outcome:
+        """Flies one radio frame."""
+        return self.race.step(self.link.send(self.policy.act(self.link.see())))
+
+
 @torch.no_grad()
 def test(
     path: Path,
@@ -135,23 +161,14 @@ def test(
     seed: int = UNSEEN,
     circuits: Circuits | None = None,
 ) -> Raced:
-    """Each drone, unlike any it trained with, takes off from a standstill with a full battery."""
-    device = "cuda"
-    drone = AIR65 if conditions == EXACT else assorted(AIR65, n, seed)
-    race = CircuitRace(
-        FastSim(drone, n), (circuits or load([circuit])).to(device), starts=Starts(1.0), seed=seed
-    )
-    policy = Policy.load(path, CIRCUIT_LOOK).to(device)
-    link = CircuitLink(race, policy.history, conditions, seed)
-    everyone = torch.ones(n, dtype=torch.bool, device=device)
-    race.restart(everyone)
-    race.sim.reset(position=race.sim.position, attitude=race.sim.attitude)  # battery full
-    link.forget(everyone)
-    finished, failed = torch.zeros_like(everyone), torch.zeros_like(everyone)
+    racers = Racers(path, circuits or load([circuit]), n, conditions, seed)
+    race = racers.race
+    device = race.sim.device
+    finished, failed = (torch.zeros(n, dtype=torch.bool, device=device) for _ in range(2))
     best_run, best_lap = (torch.full((n,), torch.inf, device=device) for _ in range(2))
     fastest = torch.zeros((), device=device)
     for frame in range(12000):
-        out = race.step(link.send(policy.act(link.see())))
+        out = racers.step()
         going = ~finished & ~failed & ~out.done
         for best, new in ((best_run, race.run_time), (best_lap, race.lap_time)):
             torch.where(going, torch.fmin(best, new), best, out=best)
