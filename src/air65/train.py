@@ -1,4 +1,4 @@
-"""Teaches a policy to race: python -m air65.train --minutes 8 --out runs/mine.pt
+"""Teaches a policy to race: air65 train --minutes 8 --out runs/mine.pt
 
 How it learns is in ppo.py. Here is what it is taught, and what earns a reward.
 

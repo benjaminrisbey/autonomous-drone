@@ -1,4 +1,4 @@
-"""How fast FastSim runs on this GPU: python -m air65.speed. Takes about a minute."""
+"""How fast FastSim runs on this GPU: air65 speed. Takes about a minute."""
 
 import argparse
 import gc

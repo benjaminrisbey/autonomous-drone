@@ -1,6 +1,6 @@
 """Write a page that replays a race round a circuit of pipes, with slow motion:
 
-    python -m air65.replay runs/track1.pt --circuit track1 --out race.html
+    air65 replay runs/track1.pt --circuit track1 --out race.html
 
 With --by-camera they only know what they can see, and --random 7 makes up a circuit from that
 number. --tune, --video and --sticks are as in train_circuit.py.

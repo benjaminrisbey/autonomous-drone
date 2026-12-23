@@ -1,6 +1,6 @@
 """Teaches a detector to find the coloured joints of pipes, on made-up pictures:
 
-    python -m air65.train_joints --minutes 15
+    air65 train-joints --minutes 15
 
 It goes on after an interruption with --resume, and only tests with --test, as train_detector does.
 """
@@ -66,5 +66,9 @@ class JointPictures(Pictures):
         return find_joints(scene, gates, view, lens)
 
 
-if __name__ == "__main__":
+def main() -> None:
     run(__doc__, JointPictures, Path("runs/joints.pt"))
+
+
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,7 @@ II, turns at another speed for the same stick, and most policies can't fly that.
 several rate profiles and can choose one by a radio channel, so the computer gets a profile of its
 own, and flights by hand keep the rates they had.
 
-    python -m air65.rates my-drone.txt
+    air65 rates my-drone.txt
 
 reads what the drone's own `diff all` printed and prints what to paste into Betaflight's command
 line. It changes nothing itself, and refuses if something it needs is already in use.

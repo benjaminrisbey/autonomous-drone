@@ -1,7 +1,7 @@
-"""Teaches the detector on made-up pictures: python -m air65.train_detector --minutes 15
+"""Teaches the detector on made-up pictures: air65 train-detector --minutes 15
 
 If it is interrupted, run the same command again with --resume. With --test it only tests:
-python -m air65.train_detector --test policies/detector.pt
+air65 train-detector --test policies/detector.pt
 """
 
 import argparse
@@ -387,5 +387,9 @@ def run(about: str, kind: type[Pictures], out: Path) -> None:
     report(detector, kind, args.real)
 
 
-if __name__ == "__main__":
+def main() -> None:
     run(__doc__, Pictures, Path("runs/detector.pt"))
+
+
+if __name__ == "__main__":
+    main()

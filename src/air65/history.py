@@ -2,7 +2,7 @@
 
 train.py --keep-history writes the file. This adds how well each copy flies:
 
-    python -m air65.history policies/learning.pt
+    air65 history policies/learning.pt
 """
 
 import argparse

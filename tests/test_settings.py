@@ -113,7 +113,7 @@ def test_a_drone_that_is_ready_gets_no_complaints():
 def test_a_new_one_is_told_what_is_missing():
     wrong = complaints(Settings.read(LISTED))
     assert len(wrong) == 2
-    assert "air65.rates" in wrong[0]
+    assert "air65 rates" in wrong[0]
     assert "TELEMETRY" in wrong[1]
 
 
@@ -176,7 +176,7 @@ def test_a_rehearsal_counts_who_gets_round(monkeypatch):
     limp = Settings.read(re.sub(r"set (p|i|d|f|d_min)_(\w+) = \d+", r"set \1_\2 = 0", READY))
     said = preflight.rehearsed(built({}, limp), *how)
     assert "only 0 of 16" in said
-    assert "air65.fit" in said  # as nobody has measured the delay
+    assert "air65 fit" in said  # as nobody has measured the delay
     assert preflight.rehearsed(built({}, Settings.read(READY)), *how) is None
 
 

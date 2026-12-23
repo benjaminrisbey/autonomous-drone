@@ -1,7 +1,7 @@
 """Whether a real drone is set up the way the pilot needs it to be.
 
-    python -m air65.preflight my-drone.txt
-    python -m air65.preflight my-drone.txt --policy policies/pipes.pt --circuit track1
+    air65 preflight my-drone.txt
+    air65 preflight my-drone.txt --policy policies/pipes.pt --circuit track1
 
 reads what the drone's own `diff all` printed and says what doesn't fit. With a policy, simulated
 drones with those settings fly it as well, as gains that are too different can't be seen from the
@@ -67,7 +67,7 @@ def _chosen_rates(settings: Settings) -> str | None:
         w for w in settings.commands if w[0] == "adjrange" and w[6] == str(RATE_PROFILE_SELECT)
     ]
     if [(*w[3:6], w[7]) for w in chooses] != [(*full, channel)]:
-        return "it has no turn rates for the computer: paste what python -m air65.rates prints"
+        return "it has no turn rates for the computer: paste what air65 rates prints"
     values = settings.rate_values(COMPUTERS_PROFILE)
     straight = values["thr_expo"] == "0" and values["throttle_limit_type"] == "OFF"
     if Rates.of(settings, COMPUTERS_PROFILE) != COMPUTER or not straight:
@@ -151,7 +151,7 @@ def rehearsed(
         return None
     hint = ""
     if conditions.measured_to is None:
-        hint = " Nobody has measured how late it obeys: let it hover, and show the log to air65.fit"
+        hint = " Nobody has measured how late it obeys: let it hover, and show the log to air65 fit"
     return f"only {flown}{hint}"
 
 

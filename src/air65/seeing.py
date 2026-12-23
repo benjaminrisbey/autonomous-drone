@@ -1,7 +1,7 @@
 """Tests a policy that flies by camera:
 
-    python -m air65.seeing policies/real.pt            1,000 drones, with a stand-in detector
-    python -m air65.seeing policies/real.pt --draw     64 drones, with every picture really drawn
+    air65 seeing policies/real.pt            1,000 drones, with a stand-in detector
+    air65 seeing policies/real.pt --draw     64 drones, with every picture really drawn
 
 The flying itself is in sight.py, and the pictures and the stand-in are in eyes.py.
 """

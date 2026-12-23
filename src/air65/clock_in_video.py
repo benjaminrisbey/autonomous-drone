@@ -1,10 +1,10 @@
 """How late the video link is, from the clock in the test picture of video-sender:
 
     video-sender --test                             # wherever the video will be received
-    python -m air65.clock_in_video --setup my-drone.toml
+    air65 clock-in-video --setup my-drone.toml
 
 That is the part of the delay behind the adapter: decoding, sending, and ffmpeg. The camera, the
-transmitter and the adapter add theirs, and `air65.fit --delay` measures all of it in flight. If the
+transmitter and the adapter add theirs, and `air65 fit --delay` measures all of it in flight. If the
 sender runs on Windows and this in WSL, their clocks can differ by some milliseconds.
 """
 

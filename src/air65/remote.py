@@ -1,11 +1,11 @@
 """Flies one drone from the computer, real or simulated: its pictures in, sticks out.
 
-    python -m air65.remote policies/seeing.pt --simulate            practise without a drone
-    python -m air65.remote --setup my-drone.toml --video-only       look at the real one's video
-    python -m air65.remote --setup my-drone.toml --log logs         take off, hover and land
-    python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml   how late it obeys, and more
-    python -m air65.remote --setup my-drone.toml --log logs --laps 1                  a slow lap
-    python -m air65.remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
+    air65 remote policies/seeing.pt --simulate            practise without a drone
+    air65 remote --setup my-drone.toml --video-only       look at the real one's video
+    air65 remote --setup my-drone.toml --log logs         take off, hover and land
+    air65 fit logs/*_real_*.jsonl --setup my-drone.toml   how late it obeys, and more
+    air65 remote --setup my-drone.toml --log logs --laps 1                  a slow lap
+    air65 remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
 
 THE REAL FLIGHTS HAVE NEVER BEEN TRIED ON A REAL DRONE. Take the propellers off for the first runs.
 Press Enter to stop the motors at any time.

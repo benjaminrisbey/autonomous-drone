@@ -1,7 +1,7 @@
 """Look at a flight again, beside another one, in a window drawn with Raylib.
 
-    uv run --group live python -m air65.flown                    the newest real flight in logs/
-    uv run --group live python -m air65.flown logs/real.jsonl logs/simulated.jsonl
+    uv run --group live air65 flown                    the newest real flight in logs/
+    uv run --group live air65 flown logs/real.jsonl logs/simulated.jsonl
 
 It is meant for a real flight beside a simulated one round the same gates, but takes any flight
 logs. Both start their clocks at the first gate. The look is that of live.py.

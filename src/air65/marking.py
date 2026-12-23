@@ -1,13 +1,13 @@
 """Marks the gates' corners or the pipes' joints in a real video, to teach the detector with it:
 
-    python -m air65.marking logs/2026-..._by-hand.jsonl --setup my-drone.toml --circuit track1
+    air65 marking logs/2026-..._by-hand.jsonl --setup my-drone.toml --circuit track1
 
-`python -m air65.footage` records such a video while someone flies by hand, beginning on the floor.
+`air65 footage` records such a video while someone flies by hand, beginning on the floor.
 Slowly is best. It works out where the camera was all along (tracing.py), and so where every joint
 is in each picture, also where the detector missed it. It writes the marked pictures to a file, and
 a page to look through them. Those that are wrong can then be left out:
 
-    python -m air65.marking --drop labels/2026-..._by-hand.pt 14 203
+    air65 marking --drop labels/2026-..._by-hand.pt 14 203
 
 It also finds out what the lens is like, and prints that for the setup file.
 """
@@ -191,7 +191,7 @@ def mark(
     if not traces:
         raise ValueError(
             "it is nowhere clear where the camera was. Does the plan fit what stands there, and "
-            "does the detector find anything? `air65.remote --video-only` tells."
+            "does the detector find anything? `air65 remote --video-only` tells."
         )
     return times, tracer, traces, marked(flight, times, found, tracer, traces)
 

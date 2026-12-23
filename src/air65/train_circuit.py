@@ -1,7 +1,7 @@
 """Teaches a policy to race round pipes, as fast as it can:
 
-    python -m air65.train_circuit --circuits track1 --updates 3000 --out runs/track1.pt
-    python -m air65.train_circuit --test runs/track1.pt --circuits track1
+    air65 train-circuit --circuits track1 --updates 3000 --out runs/track1.pt
+    air65 train-circuit --test runs/track1.pt --circuits track1
 
 With --by-camera the policy only knows what the drone can see, and with --draw as well, a test draws
 every picture instead of guessing what the detector would find in it.

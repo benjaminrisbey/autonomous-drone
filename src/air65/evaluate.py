@@ -1,4 +1,4 @@
-"""Tests a trained policy: python -m air65.evaluate policies/real.pt
+"""Tests a trained policy: air65 evaluate policies/real.pt
 
 One drone on each of 1,000 random tracks that training never used, from a standstill on the floor,
 with a full battery. It has to fly ten laps without touching anything. Every drone differs, and has

@@ -1,6 +1,6 @@
 """Corrects the simulator's numbers for one real drone, from the logs of its flights.
 
-    python -m air65.fit logs/*_real_*.jsonl --setup my-drone.toml
+    air65 fit logs/*_real_*.jsonl --setup my-drone.toml
 
 prints how strong its motors are, how much the air holds it back, how its lens looks at the world
 and so on, as lines to paste into the setup file. The rehearsal before each flight then flies that
@@ -308,7 +308,7 @@ def to_paste(answer: Answer, flights: Sequence[Flight], sure: float = 0.7) -> st
             lines[number.part].append(f"{name} = {value:.4g}  # to about {about}")
     names = ", ".join(flight.path.name for flight in flights)
     drone = [*lines["quad"], *lines["battery"]]
-    out = [f"# Found by air65.fit from {names}", *top]
+    out = [f"# Found by air65 fit from {names}", *top]
     out += ["[drone]", *drone, ""] if drone else []
     out += ["[lens]", *lines["lens"]] if lines["lens"] else []
     return "\n".join(out).rstrip()

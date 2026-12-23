@@ -1,10 +1,10 @@
 """What happened in a flight, from its log, and how that compares with the simulator and other
 flights.
 
-    python -m air65.debrief logs/a.jsonl                       numbers and events
-    python -m air65.debrief logs/simulated.jsonl logs/real.jsonl    two flights side by side
-    python -m air65.debrief logs/a.jsonl --page a.html         a page that replays it
-    python -m air65.debrief logs/a.jsonl --again               what today's filter makes of it
+    air65 debrief logs/a.jsonl                       numbers and events
+    air65 debrief logs/simulated.jsonl logs/real.jsonl    two flights side by side
+    air65 debrief logs/a.jsonl --page a.html         a page that replays it
+    air65 debrief logs/a.jsonl --again               what today's filter makes of it
 
 The numbers about the simulator come from flying the simulated Air65 from many moments of
 the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the

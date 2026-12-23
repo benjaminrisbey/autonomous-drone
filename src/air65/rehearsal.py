@@ -1,7 +1,7 @@
 """Whole flights of many simulated drones like a real one, from the floor and back.
 
-    python -m air65.rehearsal --circuit track1 --tune air65-ii-racing                 slowly
-    python -m air65.rehearsal policies/pipes.pt --circuit track1 --tune my-drone.txt
+    air65 rehearsal --circuit track1 --tune air65-ii-racing                 slowly
+    air65 rehearsal policies/pipes.pt --circuit track1 --tune my-drone.txt
 
 They know only what their camera sees. Each is a little unlike the others, as in training.
 """

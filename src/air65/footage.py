@@ -1,6 +1,6 @@
 """Keeps the video of a flight, in a file next to its log.
 
-    python -m air65.footage --setup my-drone.toml --log logs      records a flight by hand
+    air65 footage --setup my-drone.toml --log logs      records a flight by hand
 
 The pictures are those that the detector looks at, 320 by 240, nearly as sharp as they came. The log
 says when each of them was taken, because pictures over the air don't come evenly. ffmpeg does the

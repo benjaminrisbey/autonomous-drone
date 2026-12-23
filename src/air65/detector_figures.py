@@ -1,7 +1,7 @@
 """Measures how well a detector does, for the stand-ins that make the same mistakes without drawing:
 
-    python -m air65.detector_figures policies/detector.pt            for eyes.py
-    python -m air65.detector_figures policies/joints.pt --joints     for joint_sight.py
+    air65 detector-figures policies/detector.pt            for eyes.py
+    air65 detector-figures policies/joints.pt --joints     for joint_sight.py
 
 Run it after teaching a detector something new, and put what it prints at the top of that file.
 """

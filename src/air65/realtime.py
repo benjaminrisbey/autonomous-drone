@@ -1,6 +1,6 @@
 """How long the computer needs for one drone, from a picture to the sticks.
 
-    python -m air65.realtime policies/seeing.pt
+    air65 realtime policies/seeing.pt
 
 Flies one simulated drone on drawn pictures, laps and landing, and times only the work there would
 be with a real drone: finding the corners, the filter and the policy. Drawing and flying the

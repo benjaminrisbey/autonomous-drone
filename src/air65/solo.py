@@ -1,6 +1,6 @@
 """Watch a few drones race by camera, live, in a window drawn with Raylib.
 
-    uv run --group live python -m air65.solo
+    uv run --group live air65 solo
 
 It shows the first drone's video and the map it makes, and every drone's laps. The look is that of
 live.py.

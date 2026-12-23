@@ -1,6 +1,6 @@
 """Watch thousands of drones race, live, in a window drawn with Raylib.
 
-    uv run --group live python -m air65.live
+    uv run --group live air65 live
 
 The keys 1 to 4 choose the track: two real race tracks built from pipes, made-up ones, or gates. The
 real tracks are flown by the newest pilot that was trained, if runs/latest/ has one. On the gates it
