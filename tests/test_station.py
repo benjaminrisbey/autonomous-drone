@@ -142,7 +142,7 @@ def test_stop_ends_a_flight_and_land_brings_it_down(station, tmp_path):
     station.order("stop")
     over = until(station, st.STOPPED, st.LANDED)
     assert over["state"] == st.STOPPED
-    assert over["why"] == "You pressed Esc."
+    assert over["why"].startswith("You pressed Esc.")
     [path] = tmp_path.glob("*.jsonl")
     assert read(path).events[-1]["what"] == "stopped by hand"
 
@@ -157,6 +157,15 @@ def test_a_page_that_goes_away_ends_the_flight(station, monkeypatch):
     time.sleep(1.0)  # without asking
     over = until(station, st.STOPPED, st.LANDED, seconds=60)
     assert "stopped asking" in over["why"]
+
+
+@pytest.mark.parametrize(
+    "station", [{"draw": True}, {"draw": True, "track": "track1"}], indirect=True
+)
+def test_its_video_is_drawn_beside_the_flight_not_in_it(station):
+    until(station, st.NOT_READY, seconds=120, and_also=lambda view: view["picture"] > 0)
+    assert len(station.picture[1]) == 320 * 240 * 3
+    assert max(station.picture[1]) > 60  # not black
 
 
 @pytest.mark.parametrize("station", [{"track": "track1"}], indirect=True)

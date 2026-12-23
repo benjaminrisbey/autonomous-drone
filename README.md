@@ -502,9 +502,11 @@ Three things to know before trusting it with a real drone:
 - Only the ground station's own page can start a flight, and only from the same computer. Any other
   web page that tries is refused; it could stop the motors and nothing more.
 
-The stand-in's video is drawn when there is a graphics card (`--no-draw` and `--draw` say otherwise, and
-so does Setup). Without one a picture takes over a second, so the window then says that the video is not
-drawn and shows only where the stand-in says the corners are.
+The stand-in's video is drawn for the window when there is a graphics card (`--no-draw` and `--draw` say otherwise, and
+so does Setup). A thread of its own draws it as often as it manages, so that a slow drawing never slows
+the flight; the pilot goes by the stand-in's finder either way. Without a graphics card a picture takes
+over a second, so the window then says that the video is not drawn. The track can be changed from the top
+bar whenever the drone is on the ground.
 
 ### Its factory settings
 

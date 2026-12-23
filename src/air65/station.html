@@ -53,7 +53,7 @@ label b{font-weight:700}
     <div class="brand">Ground station</div>
     <button class="tab on" data-tab="fly">Fly</button><button class="tab" data-tab="flights">Flights</button><button class="tab" data-tab="setup">Setup</button>
     <div style="width:20px"></div>
-    <div class="meta"><span>Track</span><b id="m-track">–</b></div>
+    <label class="meta"><span>Track</span><select id="m-track" style="font:inherit;font-weight:700;font-size:16px;line-height:20px;border:0;background:none;color:inherit;margin-left:-4px;cursor:pointer;max-width:230px"></select></label>
     <div class="meta"><span>Pilot</span><b id="m-pilot">–</b></div>
     <div class="meta"><span>Flight</span><b id="m-flight">–</b></div>
     <div class="meta"><span>Time</span><b id="m-time">–</b></div>
@@ -155,7 +155,12 @@ function chips() {
   $("chips").innerHTML = rows.map(([k, val, c]) => `<div class="chip ${c}"><span>${k}</span><b>${esc(val)}</b></div>`).join("");
   $("motors").innerHTML = s.motors ? hazard(112, 62)
     : '<div class="n" style="width:112px;height:62px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;white-space:nowrap">Motors off</div>';
-  $("m-track").textContent = scene.title || "–";
+  const pick = $("m-track"), free = can("choose") || can("clear");
+  if (pick.dataset.version !== String(sceneVersion) && document.activeElement !== pick) {
+    pick.innerHTML = (scene.circuits || []).map(n => `<option value="${n}" ${n === (scene.choice || {}).track ? "selected" : ""}>${n === "practice" ? "Practice gates " + scene.choice.number : n === scene.choice.track ? esc(scene.title) : "Pipes: " + n}</option>`).join("");
+    pick.dataset.version = sceneVersion;
+  }
+  pick.disabled = !free;
   $("m-pilot").textContent = scene.pilot ? (scene.pilot === "pipes" ? "Pipe racer" : "Gate racer") + (scene.real ? "" : ", simulated") : "–";
   $("m-flight").textContent = s.flight ? String(s.flight).padStart(4, "0") : "–";
   $("m-time").textContent = new Date().toLocaleTimeString("en-GB");
@@ -425,6 +430,7 @@ $("f-list").onclick = e => { const b = e.target.closest(".pick"); if (b) showFli
 const stop = () => { holdFrom = null; order("stop"); };
 const startHold = () => { if (can("start") && holdFrom == null) holdFrom = performance.now(); };
 const endHold = () => { holdFrom = null; };
+$("m-track").onchange = e => { order("choose", {track: e.target.value, find_gates: false}); e.target.blur(); };
 $("stop").onclick = stop;
 $("land").onclick = () => can("land") && order("land");
 $("go").onpointerdown = () => can("clear") ? order("clear") : startHold();

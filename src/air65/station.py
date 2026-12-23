@@ -36,14 +36,17 @@ from . import circuit
 from .betaflight import CENTRED, Sticks
 from .camera import HEIGHT, WIDTH
 from .circuit import Circuits
+from .circuit_race import CircuitRace
 from .course import FAR_BELOW_M, Tracks
 from .detector import Detector, Found, corners_in
 from .flightlog import Flight, read
+from .joint_sight import JointEyes
 from .params import AIR65
 from .paths import SAVED
 from .radio import Heard, Phase, Radio
 from .receiver import Picture, Receiver
 from .remote import SURE, Aircraft, Limits, RealAir65, RemotePilot, Setup, fly, put_down
+from .seeing import Eyes
 from .stand_in import SimulatedAir65, practice_track
 
 PAGE = Path(__file__).with_name("station.html")
@@ -57,6 +60,7 @@ FRESH_S = 1.0  # how old the drone's last word may be on the ground
 TRAIL = 400  # places behind the drone on the map
 SERIES = 600  # points in each curve of a flight that is looked at afterwards
 EVENTS = 12
+PAINT_S = 0.02  # the painter rests this long after each picture
 OURS = "X-Ground-Station"  # on every order from our own page
 LEFT_GROUND_M = 0.2
 AROUND_M = 0.9  # of floor that the map shows round a circuit of pipes
@@ -102,7 +106,7 @@ class Choice:
     number: int = 1  # which practice track, and which simulated drone
     laps: int = 3
     find_gates: bool = False  # map the gates on a slow lap first; only for gates
-    draw: bool = False  # draw the simulated drone's video, which needs a graphics card
+    draw: bool = False  # draw what the simulated drone sees, for the page; needs a graphics card
     start_volts: float = 4.0  # at rest, the least to start with
     limits: Limits = field(default_factory=Limits)
 
@@ -292,6 +296,36 @@ def detail(flight: Flight) -> dict[str, Any]:
     }
 
 
+class Painter:
+    """Draws what a simulated drone's camera sees, as often as the computer manages, for the page
+    alone. The pilot goes by what the stand-in's finder says, so a slow drawing holds up nothing."""
+
+    def __init__(self, aircraft: SimulatedAir65, seed: int, keep: Callable[[Picture], None]):
+        self.aircraft, self.keep = aircraft, keep
+        race = aircraft.race
+        self.eyes = (JointEyes if isinstance(race, CircuitRace) else Eyes)(race, seed, True)
+        self.over = threading.Event()
+        self.thread = threading.Thread(target=self._paint, name="painter", daemon=True)
+
+    def __enter__(self) -> "Painter":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.over.set()
+        self.thread.join()
+
+    @torch.no_grad()
+    def _paint(self) -> None:
+        aircraft, sim = self.aircraft, self.aircraft.race.sim
+        while not self.over.is_set():
+            state = tuple(x.clone() for x in (sim.position, sim.attitude, sim.velocity, sim.rate))
+            self.eyes.picture(state, aircraft.everyone)
+            pixels = (self.eyes.latest[0] * 255).round().byte().permute(1, 2, 0)
+            self.keep(Picture(aircraft.now(), pixels.cpu().numpy()))
+            self.over.wait(PAINT_S)
+
+
 class Watched:
     """An aircraft whose pictures the page gets to see as well."""
 
@@ -456,7 +490,9 @@ class Station:
                 radio = held.enter_context(Radio(setup.port, setup.baud))
                 aircraft: Aircraft = RealAir65(receiver, radio)
             else:
-                aircraft = SimulatedAir65(race, choice.number, draw=choice.draw)
+                aircraft = SimulatedAir65(race, choice.number)
+                if choice.draw:
+                    held.enter_context(Painter(aircraft, choice.number, self._keep))
             lens = setup.lens if setup else None
             pilot = RemotePilot(race, policy, choice.laps, aircraft.late_s, lens, choice.find_gates)
             pilot.warm_up()
@@ -566,6 +602,8 @@ class Station:
                 state=READY if ready else NOT_READY,
                 why=f"Hold Space for one second. It takes off and flies {laps}."
                 if ready
+                else "Press R once nobody is near the track."
+                if left == ["room"]
                 else "Still to do: " + ", ".join(left) + ".",
                 motors=False,
                 can=["start", "choose"] if ready else ["choose"],
@@ -585,7 +623,7 @@ class Station:
                 self.note("Stop pressed on the ground", "bad")
                 self.show(
                     state=STOPPED,
-                    why="You pressed Esc. The motors were off already.",
+                    why="You pressed Esc. The motors were off already. Press Enter to get ready again.",
                     motors=False,
                     can=["clear"],
                 )
@@ -610,9 +648,9 @@ class Station:
         """The newest picture, for the page, if there is anything to show of it."""
         if isinstance(picture.seen, Found):
             return
-        number = self.picture[0] + 1 if self.picture else 1
+        pixels = picture.seen.tobytes()
         with self.lock:
-            self.picture = (number, picture.seen.tobytes())
+            self.picture = (self.picture[0] + 1 if self.picture else 1, pixels)
 
     def _flight(self, hardware: Hardware) -> None:
         aircraft, choice = hardware.aircraft, self.choice
@@ -643,6 +681,7 @@ class Station:
         with self.lock:
             last = dict(self.view)
         self.note(says, "good" if state in (LANDED, FINISHED) else "bad")
+        says += " Press Enter for a new flight."
         ended = {"state": state, "why": says, "motors": False, "can": ["clear"], "ended": True}
         self.show(**last | ended)
         self._wait_for("clear", "choose")
