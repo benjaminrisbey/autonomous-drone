@@ -132,7 +132,7 @@ class Filter:
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
         map_m: float = MAP_M,  # typical error of the places it is given
     ):
-        self.n, self.room, self.lens = n, room, lens
+        self.n, self.room, self.lens, self.drone = n, room, lens, drone
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
             drone, n, device=device
         )
@@ -164,7 +164,10 @@ class Filter:
             self.start[part] = v**2
 
         if self.model.position.is_cuda:
-            self._doubt, self._correct = torch.compile(self._doubt), torch.compile(self._correct)
+            # A GPU that has other work to do as well makes every single sum wait its turn.
+            self._in_force, self._drift_on = map(torch.compile, (self._in_force, self._drift_on))
+            self._start_over = torch.compile(self._start_over)
+            self._correct = torch.compile(self._correct)
             self._correct_by_points = torch.compile(self._correct_by_points)
             self._find_gate = torch.compile(self._find_gate)
             self._mirror = torch.compile(self._mirror)
@@ -180,6 +183,11 @@ class Filter:
         self, mask: Tensor, position: Tensor, velocity: Tensor, attitude: Tensor, charge: Tensor
     ) -> None:
         """Starts the drones in `mask` afresh from roughly known places."""
+        self._start_over(mask, position, velocity, attitude, charge)
+
+    def _start_over(
+        self, mask: Tensor, position: Tensor, velocity: Tensor, attitude: Tensor, charge: Tensor
+    ) -> None:
         self.model.reset(mask, position, velocity, attitude, charge)
         self.strength = self.strength.masked_fill(mask, 0.0)
         self.delay = self.delay.masked_fill(mask, 0.0)
@@ -212,9 +220,17 @@ class Filter:
         `expected` which of them we expect to have been in force: 5.5 is between 5 and 6. Drones
         outside `moving` stay as they are, because nothing they were sent has had any effect yet."""
         m = self.model
-        held = None
-        if moving is not None and not moving.all():
-            held = {name: getattr(m, name).clone() for name in HELD}, self.cov.clone()
+        sticks, change = self._in_force(sent, expected)
+        before = {name: getattr(m, name).clone() for name in HELD}
+        m.step(sticks)
+        if moving is None:
+            moving = torch.ones_like(m.crashed)
+        self._drift_on(before, change, moving)
+
+    def _in_force(self, sent: Tensor, expected: float) -> tuple[Tensor, Tensor]:
+        """The sticks that the drones should be obeying now, and how much the rate they ask for
+        would change if they were a frame older. It also gives the model each drone's strength."""
+        m = self.model
         at = (expected + self.delay).clamp(0, sent.shape[1] - 1.001)
         low = at.floor()
         share = (at - low)[:, None]
@@ -228,17 +244,20 @@ class Filter:
         ]
 
         m.set_mass(self.mass * torch.exp(-self.strength))
-        attitude, rate, before = m.attitude.clone(), m.rate.clone(), m.velocity.clone()
-        m.step(sticks)
+        return sticks, wants[1] - wants[0]
+
+    def _drift_on(self, before: dict[str, Tensor], change: Tensor, moving: Tensor) -> None:
+        """Doubts more after the model's move from `before`. Drones outside `moving` go back."""
+        m = self.model
         # The model stops dead when it touches the floor. The filter may just have been too low.
         m.crashed = torch.zeros_like(m.crashed)
-        self.cov, self.flown = self._doubt(attitude, rate, before, wants[1] - wants[0])
-        if held is not None:
-            state, cov = held
-            for name, old in state.items():
-                mask = moving.view(-1, *[1] * (old.dim() - 1))
-                setattr(m, name, torch.where(mask, getattr(m, name), old))
-            self.cov = torch.where(moving[:, None, None], self.cov, cov)
+        cov, self.flown = self._doubt(
+            before["attitude"], before["rate"], before["velocity"], change
+        )
+        for name, old in before.items():
+            mask = moving.view(-1, *[1] * (old.dim() - 1))
+            setattr(m, name, torch.where(mask, getattr(m, name), old))
+        self.cov = torch.where(moving[:, None, None], cov, self.cov)
 
     def _doubt(
         self, attitude: Tensor, rate: Tensor, before: Tensor, change: Tensor

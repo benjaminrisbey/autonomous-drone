@@ -98,16 +98,20 @@ class Lesson:
     tune: str = "simulator"  # one of TUNES
     conditions: Conditions = REAL
     by_camera: bool = False  # it knows only what the filter works out from the joints it sees
+    look_ahead: bool = False  # tell it where it will be when its actions take effect
     last_crash: float = LAST_CRASH
     entropy: float = ENTROPY  # how much to try things out
     discount: float = DISCOUNT  # what a reward is worth a frame later
 
     def policy(self) -> Policy:
         """As it is before the first update."""
-        if not self.carry_on:
-            return Policy(self.remember or HISTORY, look=CIRCUIT_LOOK)
-        policy = Policy.load(self.carry_on, CIRCUIT_LOOK)
-        return policy.remembering(self.remember) if self.remember else policy
+        if self.carry_on:
+            policy = Policy.load(self.carry_on, CIRCUIT_LOOK)
+            policy = policy.remembering(self.remember) if self.remember else policy
+        else:
+            policy = Policy(self.remember or HISTORY, look=CIRCUIT_LOOK)
+        policy.looks_ahead |= self.look_ahead
+        return policy
 
     def tracks(self) -> Circuits:
         """The named ones, and any made-up ones. The drones share them out evenly, so the
@@ -161,7 +165,7 @@ def train(
     policy, race = lesson.policy(), lesson.race(seed)
     policy = policy.to(race.sim.device)
     link = (JointSight if lesson.by_camera else CircuitLink)(
-        race, policy.history, lesson.conditions, seed
+        race, policy.history, lesson.conditions, seed, looks_ahead=bool(policy.looks_ahead)
     )
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
@@ -316,6 +320,12 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=int, default=usual.seed)
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
     parser.add_argument("--remember", type=int, help="how many of its last actions it is told")
+    parser.add_argument(
+        "--look-ahead",
+        action="store_true",
+        help="tell it where it will be when its actions take effect; without --by-camera, that is "
+        "the same as no delays",
+    )
     add_drone_options(parser)
     parser.add_argument("--crash", type=float, default=usual.last_crash, help="reward for a crash")
     parser.add_argument(
@@ -347,6 +357,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         tune=args.tune,
         conditions=conditions_from(args),
         by_camera=args.by_camera,
+        look_ahead=args.look_ahead,
         last_crash=args.crash,
         entropy=args.entropy,
         discount=args.discount,

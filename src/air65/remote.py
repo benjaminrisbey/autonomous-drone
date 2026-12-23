@@ -161,7 +161,7 @@ class Live(Sight):
     def connect(self, detector: Detector, lens: Lens, wait: int, sticks_late_s: float) -> None:
         self.detector, self.filter.lens, self.lens = detector, lens, lens
         self.wait, self.expected = wait, max(0.0, wait + sticks_late_s / DT)
-        self.sent = self.sent.new_zeros(1, math.ceil(self.expected) + 6, 4)
+        self._keep_sent(math.ceil(self.expected) + 1)
         self.waiting: deque[Picture] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
         self.too_late = 0
@@ -271,9 +271,12 @@ class RemotePilot(SeeingPilot):
             self.policy = self.policy.to(sim.device, sim.dtype)
         self.lander = lander_for(race, self.policy)
         kind = LiveJointSight if pipes else LiveSight
-        history = self.policy.history if self.policy else 1
-        drone = Drone(sim.quad, sim.controller.cfg, sim.battery)
-        self.sight = kind(race, history, find_gates=find_gates, look_first=True, drone=drone)
+        own = {"find_gates": find_gates, "look_first": True}
+        own["drone"] = Drone(sim.quad, sim.controller.cfg, sim.battery)
+        history = 1
+        if self.policy:
+            history, own["looks_ahead"] = self.policy.history, bool(self.policy.looks_ahead)
+        self.sight = kind(race, history, **own)
         detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR)
         detector = detector.to(look_on or sim.device)
         if next(detector.parameters()).is_cuda:
@@ -288,8 +291,9 @@ class RemotePilot(SeeingPilot):
     @torch.no_grad()
     def warm_up(self) -> None:
         """Flies a moment in its imagination, on black pictures, so that everything is compiled."""
-        if not self.sight.age.is_cuda:
-            self.sight.filter.model.compile()
+        sight = self.sight
+        if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
+            sight.ahead.compile()
         super().warm_up()
         for frame in range(WARM_UP):
             now = frame * DT
