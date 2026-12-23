@@ -84,8 +84,10 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
-| `src/air65/live.py` | The Raylib window with many drones |
+| `src/air65/live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
 | `src/air65/solo.py` | The Raylib window with a few that fly by camera |
+| `src/air65/window.py` | What both windows have in common |
+| `src/air65/pages.py` | Web pages that work as one file, for the debrief and the replay |
 | `src/air65/crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
 | `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 in full and as they draw it, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |

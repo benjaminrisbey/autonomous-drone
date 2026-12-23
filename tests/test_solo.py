@@ -3,7 +3,11 @@
 from collections import deque
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
+
+from air65.crowd import FASTEST_MPS
+from air65.viewer import CRASHED, RACE, STATE, Picture, Setup, Want
 
 solo = pytest.importorskip("air65.solo", reason="needs the live group", exc_type=ImportError)
 
@@ -11,7 +15,23 @@ PICTURE_S = 0.02
 
 
 def shot(flight: int, number: int):
-    return solo.Shot(flight, number, {}, {"dt": PICTURE_S}, None)  # a number instead of the moment
+    setup = Setup(Want(0, "script", True), [], 0.4, 0.6, PICTURE_S, None)
+    return solo.Shot(flight, number, None, setup, None)  # a number instead of the moment
+
+
+def test_a_new_start_is_a_new_flight():
+    def picture(time_s: float, phase: int) -> Picture:
+        state = dict.fromkeys(STATE, 0.0) | {"time": time_s, "phase": phase, "speed": 3.2}
+        rows = np.array([[1.0, 2.0, -1.0, 1.0, 0.0, 0.0, 0.0]]), np.array([list(state.values())])
+        return Picture(*rows, laps=[[]], best=[None], off_cm=None, own_map=[])
+
+    poses = solo.Poses(1)
+    flying = poses.moment(picture(1.0, RACE), 0.02).poses[0]
+    down = [poses.moment(picture(1.02, CRASHED), 0.02).poses[0] for _ in range(2)]
+    again = poses.moment(picture(0.02, RACE), 0.02).poses[0]
+    np.testing.assert_allclose(flying[0], [1.0, 2.0, -1.0, 3.2 / FASTEST_MPS])
+    assert [p[2, 3] for p in (flying, *down, again)] == pytest.approx([0.0, 0.02, 0.04, 0.0])
+    assert [int(p[0, 3]) for p in (flying, *down, again)] == [0, 0, 0, 1]
 
 
 class Window(solo.Solo):

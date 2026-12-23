@@ -12,6 +12,7 @@ from .swarm import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
 
 MAX_LINES = 512
 HALF_FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+DEPTHS = 19  # the format that Raylib's own LoadRenderTexture() gives a picture's depths
 SMALLER = 4  # the glow is worked out in a picture this many times smaller
 
 # One instance is one line. It takes its ends, brightness and colour from a picture of numbers.
@@ -82,14 +83,16 @@ class Canvas:
         self.id = rl.rl_load_framebuffer()
         colour = rl.rl_load_texture(rl.ffi.NULL, width, height, HALF_FLOATS, 1)
         depth = rl.rl_load_texture_depth(width, height, True)
-        rl.rl_framebuffer_attach(self.id, colour, 0, 100, 0)  # colour, a plain texture
-        rl.rl_framebuffer_attach(self.id, depth, 100, 200, 0)  # depth, a renderbuffer
+        for picture, part, kind in (
+            (colour, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D),
+            (depth, rl.RL_ATTACHMENT_DEPTH, rl.RL_ATTACHMENT_RENDERBUFFER),
+        ):
+            rl.rl_framebuffer_attach(self.id, picture, part, kind, 0)
         if not rl.rl_framebuffer_complete(self.id):
             raise RuntimeError("the graphics card refused a picture of floats")
         self.texture = rl.Texture(colour, width, height, 1, HALF_FLOATS)
-        self.target = rl.RenderTexture(
-            self.id, self.texture, rl.Texture(depth, width, height, 1, 19)
-        )
+        depths = rl.Texture(depth, width, height, 1, DEPTHS)
+        self.target = rl.RenderTexture(self.id, self.texture, depths)
         rl.set_texture_filter(self.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         rl.set_texture_wrap(self.texture, rl.TextureWrap.TEXTURE_WRAP_CLAMP)
 
@@ -162,9 +165,11 @@ class Lines:
 
     def place(self, lines: np.ndarray) -> None:
         """Lines are (n, 2, 4): both ends in the simulator's axes, each with the brightness."""
-        self.count = min(len(lines), MAX_LINES)
+        if len(lines) > MAX_LINES:
+            raise ValueError(f"{len(lines)} lines, and there is only room for {MAX_LINES}")
+        self.count = len(lines)
         if self.count:
-            self.numbers.write(0, lines[: self.count])
+            self.numbers.write(0, lines)
 
     def draw(self, colour: tuple[float, float, float]) -> None:
         """Call between begin_mode_3d and end_mode_3d."""

@@ -7,7 +7,6 @@ live.py.
 """
 
 import argparse
-import json
 import threading
 import time
 import traceback
@@ -22,8 +21,8 @@ import torch
 from .camera import HEIGHT, WIDTH
 from .course import Room
 from .crowd import FASTEST_MPS, Moment
+from .feed import Feed, Video
 from .glow import Glow, Lines, gate_lines
-from .live import BEHIND_S, HINT_S, NUMBERS_EVERY_S, Scene, open_window
 from .panels import BAD, FAINT, GOOD, HALL, INK, QUIET, SLOW
 from .paths import DETECTOR
 from .swarm import MAGENTA, Swarm
@@ -34,12 +33,15 @@ from .viewer import (
     PHASES,
     POLICIES,
     SPEEDS,
-    STATE,
     Flight,
+    Picture,
+    Setup,
+    Want,
     add_options,
     can_fly,
     flight_from,
 )
+from .window import BEHIND_S, HINT_S, NUMBERS_EVERY_S, Scene, open_window
 
 AHEAD = 10  # pictures flown before they are shown, so that a busy graphics card is not noticed
 VIDEO_EVERY, VIDEO_SELDOM = 2, 50  # pictures: 25 a second, or one if the graphics card is busy
@@ -69,34 +71,25 @@ class Shot:
 
     flight: int  # another one for each choice of track, pilot and conditions
     moment: Moment
-    picture: dict  # from Flight.picture()
-    setup: dict
-    video: tuple[bytes, str] | None  # the first drone's, as from feed.packed()
-
-    def state(self, drone: int) -> dict[str, float]:
-        return dict(zip(STATE, self.picture["state"][drone], strict=True))
+    picture: Picture
+    setup: Setup
+    video: Video | None  # the first drone's
 
 
 class Poses:
     """Turns a Flight's pictures into Moments: numbers the flights, and notes who is down."""
 
-    def __init__(self):
-        self.flights = self.times = self.down_s = None
+    def __init__(self, drones: int):
+        self.flights, self.times, self.down_s = np.zeros((3, drones), dtype=np.float32)
 
-    def moment(self, picture: dict, dt: float) -> Moment:
-        state = np.array(picture["state"], dtype=np.float32)  # None becomes nan
-        places = np.array(picture["poses"], dtype=np.float32)
-        times, down = state[:, STATE.index("time")], state[:, STATE.index("phase")] == CRASHED
-        if self.times is None or len(self.times) != len(times):
-            self.flights = np.zeros(len(times), dtype=np.float32)
-            self.down_s = np.zeros(len(times), dtype=np.float32)
-        else:
-            self.flights = (self.flights + (times < self.times)) % 1024
+    def moment(self, picture: Picture, dt: float) -> Moment:
+        times, down = picture.column("time"), picture.column("phase") == CRASHED
+        self.flights = (self.flights + (times < self.times)) % 1024
         self.times = times
         self.down_s = np.where(down, self.down_s + dt, 0.0)
         poses = np.zeros((len(times), 3, 4), dtype=np.float32)
-        poses[:, 0, :3], poses[:, 1] = places[:, :3], places[:, 3:]
-        speed = state[:, STATE.index("speed")] / FASTEST_MPS
+        poses[:, 0, :3], poses[:, 1] = picture.poses[:, :3], picture.poses[:, 3:]
+        speed = picture.column("speed") / FASTEST_MPS
         poses[:, 0, 3] = self.flights + speed.clip(0.0, 0.99)
         poses[:, 2, 3] = self.down_s
         return Moment(poses, 0.0, 0.0)
@@ -126,10 +119,8 @@ class Pilots(threading.Thread):
         flight = self.flight = self.make()
         feed = None
         if DETECTOR.exists() and torch.cuda.is_available():
-            from .feed import Feed
-
             feed = Feed(DETECTOR)
-        poses, wait, number = Poses(), 0, 0
+        poses, wait, number = Poses(flight.drones), 0, 0
         while not self.stopped:
             while self.changes:
                 self.changes.popleft()(flight)
@@ -148,18 +139,16 @@ class Pilots(threading.Thread):
                 wait = min(max(wait, VIDEO_EVERY), VIDEO_SELDOM)
             picture = flight.picture()
             if changed:
-                poses, number = Poses(), number + 1
+                poses, number = Poses(flight.drones), number + 1
             moment = poses.moment(picture, flight.picture_s)
             self.shots.append(Shot(number, moment, picture, flight.setup(), video))
             self.settling = False
 
     @staticmethod
-    def _look(flight: Flight, feed) -> tuple[bytes, str]:
-        from .feed import packed
-
+    def _look(flight: Flight, feed: Feed) -> Video:
         eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
         if eyes and eyes.latest:  # the very picture it is flying on
-            return packed(*eyes.latest)
+            return Video.of(*eyes.latest)
         return feed.picture(flight.race, flight.track)
 
 
@@ -171,7 +160,8 @@ class Solo(Scene):
         self.pilots, self.room, self.drones = pilots, room, drones
         self.shot: Shot | None = None  # what is shown is `share` of the way from here to the next
         self.share, self.paused, self.followed = 0.0, False, 0
-        self.now_s, self.numbers_s, self.numbers = 0.0, 0.0, {}
+        self.now_s, self.numbers_s = 0.0, 0.0
+        self.numbers: dict[str, float] = {}
         self.slow_s = 0.0  # how long the simulator has been too slow
         self.glow, self.gates, self.map = Glow(), Lines(), Lines()
         self.swarm: Swarm | None = None
@@ -185,7 +175,7 @@ class Solo(Scene):
 
     # What the keys do.
 
-    def _want(self, change: Callable[[tuple], tuple]) -> None:
+    def _want(self, change: Callable[[Want], Want]) -> None:
         def ask(flight: Flight) -> None:
             flight.want = change(flight.want)
 
@@ -193,17 +183,19 @@ class Solo(Scene):
 
     def change_track(self) -> None:
         def ask(flight: Flight) -> None:
-            track, *others = flight.want
-            flight.want = ((track + 1) % len(flight.tracks), *others)
+            following = (flight.want.track + 1) % len(flight.tracks)
+            flight.want = flight.want._replace(track=following)
 
         self.pilots.changes.append(ask)
 
     def change_pilot(self) -> None:
         ways = [who for who in PILOTS if who == "script" or (who in POLICIES and can_fly(who))]
-        self._want(lambda want: (want[0], ways[(ways.index(want[1]) + 1) % len(ways)], want[2]))
+        self._want(
+            lambda want: want._replace(who=ways[(ways.index(want.who) + 1) % len(ways)]),
+        )
 
     def change_conditions(self) -> None:
-        self._want(lambda want: (*want[:2], not want[2]))
+        self._want(lambda want: want._replace(real=not want.real))
 
     def change_pace(self, step: float) -> None:
         def ask(flight: Flight) -> None:
@@ -246,7 +238,7 @@ class Solo(Scene):
             return
         if self.paused or self.shot is None:
             return
-        picture_s = self.shot.setup["dt"]
+        picture_s = self.shot.setup.picture_s
         self.share += dt / picture_s
         while self.share >= 1.0 and len(shots) > 1 and shots[0].flight == self.shot.flight:
             self.share -= 1.0
@@ -257,10 +249,11 @@ class Solo(Scene):
 
     def _begin(self, shot: Shot) -> None:
         """Another track or pilot."""
-        self.swarm = self.swarm or Swarm(self.drones, round(ROUTE_S / shot.setup["dt"]) + 2)
+        picture_s = shot.setup.picture_s
+        self.swarm = self.swarm or Swarm(self.drones, round(ROUTE_S / picture_s) + 2)
         self.swarm.forget()
-        self.eye.look_at(np.array([g["position"] for g in shot.setup["gates"]]))
-        self.trail = deque(maxlen=round(BEHIND_S / shot.setup["dt"]))
+        self.eye.look_at(np.array([middle for middle, _ in shot.setup.gates]))
+        self.trail = deque(maxlen=round(BEHIND_S / picture_s))
         self.share, self.corners = 0.0, None
         self._pass(shot)
 
@@ -269,20 +262,19 @@ class Solo(Scene):
         self.swarm.pass_moment(shot.moment, self.now_s)
         self.trail.append(shot.moment.poses[:, 0, :3])
         setup = shot.setup
-        due = int(shot.state(self.followed)["next"])
+        due = int(shot.picture.of(self.followed)["next"])
         parts = [
-            gate_lines([(g["position"], g["heading"])], setup["opening"], setup["board"])
-            * (1, 1, 1, 2.2 if i == due else 0.8)
-            for i, g in enumerate(setup["gates"])
+            gate_lines([gate], setup.opening_m, setup.board_m) * (1, 1, 1, 2.2 if i == due else 0.8)
+            for i, gate in enumerate(setup.gates)
         ]
         self.gates.place(np.concatenate(parts))
-        own = [(gate[:3], gate[3]) for gate in shot.picture.get("map", {}).values()]
         # Only the hole, and a little smaller, or it can't be told from the gate itself.
-        self.map.place(gate_lines(own, 0.8 * setup["opening"], 0.8 * setup["opening"]))
+        size = 0.8 * setup.opening_m
+        self.map.place(gate_lines(shot.picture.own_map, size, size))
         if shot.video:
-            pixels, corners = shot.video
-            rl.update_texture(self.video, rl.ffi.cast("void *", rl.ffi.from_buffer(pixels)))
-            self.corners = json.loads(corners)
+            pixels = rl.ffi.from_buffer(shot.video.pixels)
+            rl.update_texture(self.video, rl.ffi.cast("void *", pixels))
+            self.corners = shot.video.corners
 
     # Drawing.
 
@@ -305,7 +297,7 @@ class Solo(Scene):
         self.glow.begin()
         rl.begin_mode_3d(self.camera)
         self._aim()
-        shown = round(ROUTE_S / self.shot.setup["dt"])
+        shown = round(ROUTE_S / self.shot.setup.picture_s)
         self.swarm.draw(self.now_s, shown, 0.8, 1.5, self.followed, bodies=True)
         self.gates.draw(MAGENTA)
         self.map.draw(FOUND)
@@ -340,22 +332,23 @@ class Solo(Scene):
         self.numbers_s -= dt
         if self.numbers_s <= 0 or not self.numbers:
             self.numbers_s = NUMBERS_EVERY_S
-            self.numbers = self.shot.state(self.followed)
+            self.numbers = self.shot.picture.of(self.followed)
 
     def _labels(self, now: np.ndarray) -> None:
-        close = self.eye.way == "behind"
-        for number, gate in enumerate(self.shot.setup["gates"] if not close else [], 1):
-            north, east, down = gate["position"]
-            if at := self._on_screen(north, -down + self.shot.setup["board"] / 2 + 0.12, east):
+        if self.eye.way == "behind":
+            return
+        setup = self.shot.setup
+        for number, ((north, east, down), _) in enumerate(setup.gates, 1):
+            if at := self._on_screen(north, -down + setup.board_m / 2 + 0.12, east):
                 self.panels.words(str(number), at[0], at[1], 24, QUIET, 0.5)
-        if not close and (at := self._on_screen(now[0], -now[2], now[1])):
+        if at := self._on_screen(now[0], -now[2], now[1]):
             rl.draw_ring(at, 17, 18.2, 0, 360, 48, INK)
 
     def _captions(self, dt: float) -> None:
         ui, now = self.panels, self.numbers
         left, base = 80, ui.height - 64
         ui.words("SIMULATION", left, 100, 21, QUIET, gap=2.6)
-        _, who, real = self.shot.setup["now"]
+        _, who, real = self.shot.setup.now
         ui.words(PILOTS[who], left, 132, 22, FAINT)
         if not real:
             words = "No delays, and all drones alike" if who in BY_CAMERA else EXACTLY
@@ -368,7 +361,7 @@ class Solo(Scene):
             ui.words(DOING[PHASES[int(now["phase"])]], left - 3, base - 38, 80, INK)
         words = f"Drone {self.followed + 1}"
         if laps:
-            goal = f" of {self.shot.setup['laps']}" if self.shot.setup["laps"] else ""
+            goal = f" of {self.shot.setup.laps}" if self.shot.setup.laps else ""
             words += f", {int(now['laps'])}{goal} laps, best {best:.2f} s"
         ui.words(words, left, base, 26, QUIET)
 
@@ -392,8 +385,8 @@ class Solo(Scene):
             self.hint_s = HINT_S
 
     def _laps_of(self, drone: int) -> tuple[list[float], float | None]:
-        picture = self.shot.picture
-        return [lap for lap in picture["laps"][drone] if lap], picture["best"][drone]
+        """Its latest laps, and its best."""
+        return self.shot.picture.laps[drone], self.shot.picture.best[drone]
 
     def _details(self) -> None:
         """The followed drone's numbers, down the left side."""
@@ -405,8 +398,9 @@ class Solo(Scene):
             ("Flight time", f"{now['time']:.0f} s"),
             ("Battery", f"{100 * now['charge']:.0f} %, {now['volts']:.2f} V"),
         ]
-        if self.followed == 0 and "off" in self.shot.picture:
-            rows.append(("Position error", f"{self.shot.picture['off']:.0f} cm"))
+        off_cm = self.shot.picture.off_cm
+        if self.followed == 0 and off_cm is not None:
+            rows.append(("Position error", f"{off_cm:.0f} cm"))
         y = 216
         for name, value in rows:
             ui.words(name, left, y, 21, FAINT)
@@ -432,10 +426,10 @@ class Solo(Scene):
         for x, name in ((right - 152, "done"), (right - 76, "last"), (right, "best")):
             ui.words(name, x, y, 19, FAINT, 1.0)
         high = min(26.0, (ui.height - 500) / self.drones)
-        bests = [best for best in self.shot.picture["best"] if best]
+        bests = [best for best in self.shot.picture.best if best]
         for drone in range(self.drones):
             y += high
-            state = self.shot.state(drone)
+            state = self.shot.picture.of(drone)
             laps, best = self._laps_of(drone)
             colour = INK if drone == self.followed else FAINT
             ui.words(f"Drone {drone + 1}", right - 292, y, 20, colour)

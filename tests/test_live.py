@@ -179,21 +179,3 @@ class TestPipeCrowd:
         assert 7.0 < last.best_run_s < 13.0
         crowd.go_to(1)
         assert crowd.fly(1)[0].best_run_s == np.inf
-
-
-def test_a_new_start_is_a_new_flight_in_the_solo_window():
-    solo = pytest.importorskip("air65.solo", reason="needs the live group", exc_type=ImportError)
-
-    def picture(time_s: float, phase: int) -> dict:
-        state = dict.fromkeys(solo.STATE, 0.0) | {"time": time_s, "phase": phase, "speed": 3.2}
-        state["last"] = None  # before the first lap
-        return {"poses": [[1.0, 2.0, -1.0, 1.0, 0.0, 0.0, 0.0]], "state": [list(state.values())]}
-
-    poses = solo.Poses()
-    race = solo.PHASES.index("race")
-    flying = poses.moment(picture(1.0, race), 0.02).poses[0]
-    down = [poses.moment(picture(1.02, solo.CRASHED), 0.02).poses[0] for _ in range(2)]
-    again = poses.moment(picture(0.02, race), 0.02).poses[0]
-    np.testing.assert_allclose(flying[0], [1.0, 2.0, -1.0, 3.2 / FASTEST_MPS])
-    assert [p[2, 3] for p in (flying, *down, again)] == pytest.approx([0.0, 0.02, 0.04, 0.0])
-    assert [int(p[0, 3]) for p in (flying, *down, again)] == [0, 0, 0, 1]

@@ -2,7 +2,10 @@
 
 import argparse
 import math
+from dataclasses import dataclass
+from typing import NamedTuple
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -45,10 +48,51 @@ STATE = (
     "laps",  # finished; the slow one doesn't count
     "part",  # gates passed in this lap
     "next",  # the gate it is due at
-    "last",  # s, its latest lap, or null
+    "last",  # s, its latest lap, or nan
     *("rear right", "front right", "rear left", "front left"),  # motor commands, 0 to 1
 )
 SAME_GATE_M = 1.5  # a gate on its map this near to a real one is meant to be that one
+
+
+class Want(NamedTuple):
+    """What to watch."""
+
+    track: int  # the oval is 0
+    who: str  # one of POLICIES, or the script
+    real: bool  # with real-life delays, errors and differences
+
+
+type Gate = tuple[list[float], float]  # middle and heading
+
+
+@dataclass(frozen=True)
+class Setup:
+    """What stays the same until something else is chosen."""
+
+    now: Want
+    gates: list[Gate]
+    opening_m: float
+    board_m: float
+    picture_s: float  # from one picture to the next
+    laps: int | None  # to fly before landing
+
+
+@dataclass(frozen=True)
+class Picture:
+    """Where the drones are, and how they do."""
+
+    poses: np.ndarray  # (n, 7): position and attitude
+    state: np.ndarray  # (n, STATE)
+    laps: list[list[float]]  # the latest of each drone, s
+    best: list[float | None]
+    off_cm: float | None  # by camera: how far the first drone is from where it thinks it is
+    own_map: list[Gate]  # the gates it has found, if it has to find them
+
+    def column(self, name: str) -> np.ndarray:
+        return self.state[:, STATE.index(name)]
+
+    def of(self, drone: int) -> dict[str, float]:
+        return dict(zip(STATE, self.state[drone].tolist(), strict=True))
 
 
 def laid_over(own: Tensor, gates: Tensor, *more: Tensor) -> tuple[Tensor, ...]:
@@ -78,6 +122,15 @@ def laid_over(own: Tensor, gates: Tensor, *more: Tensor) -> tuple[Tensor, ...]:
     )
 
 
+def fetched(parts: list[Tensor]) -> list[np.ndarray]:
+    """All of them at once from the GPU, because every trip there takes a while."""
+    numbers = torch.cat([part.float().flatten() for part in parts]).cpu().numpy()
+    ends = np.cumsum([part.numel() for part in parts])[:-1]
+    return [
+        some.reshape(part.shape) for some, part in zip(np.split(numbers, ends), parts, strict=True)
+    ]
+
+
 def can_fly(who: str) -> bool:
     return POLICIES[who].exists() and (who not in BY_CAMERA or torch.cuda.is_available())
 
@@ -85,13 +138,11 @@ def can_fly(who: str) -> bool:
 class Flight:
     """The drones being watched, all on the same track."""
 
-    def __init__(self, drones: int, speed: float, tracks: Tracks, want: tuple[int, str, bool]):
+    def __init__(self, drones: int, speed: float, tracks: Tracks, want: Want):
         self.tracks, self.drones, self.speed = tracks, drones, speed
-        # What was asked for last: the track (0 is the oval), who flies, and whether with
-        # real-life delays, errors and differences.
-        self.want = want
-        self.frame = 0
-        self.by_camera = {}  # the race and pilot for each way of that: slow to make, so made once
+        self.want = want  # what was asked for last
+        # The race and pilot for each way of flying by camera: slow to make, so made once.
+        self.by_camera: dict[tuple[str, bool], tuple[Race, SeeingPilot]] = {}
         self.set_up()
 
     @property
@@ -172,35 +223,25 @@ class Flight:
             if self.who in BY_CAMERA:
                 new = s.crashed & ~before[3] & self.pilot.lander.down
                 self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
-            self.frame += 1
         # Start again a while after a crash or a landing, or with a fresh battery when it runs low.
         self.down_since = torch.where(done, self.down_since + self.picture_s, 0.0)
         again = self.down_since > torch.where(self.landed, LANDED_S, AGAIN_S)
         if again.any():
             self.restart(again)
 
-    def setup(self) -> dict:
+    def setup(self) -> Setup:
         track, tracks = self.track, self.race.tracks
         room, used = tracks.room, tracks.count[track]
         middles = tracks.middles[track, :used].tolist()
         headings = tracks.headings[track, :used].tolist()
-        return {
-            "now": self.now,
-            "pilots": [who for who in POLICIES if can_fly(who)] + ["script"],
-            "gates": [
-                {"position": p, "heading": h} for p, h in zip(middles, headings, strict=True)
-            ],
-            "opening": room.gate_opening_m,
-            "board": room.gate_board_m,
-            "room": [room.length_m, room.width_m, room.ceiling_m],
-            "drones": self.sim.n,
-            "speeds": SPEEDS,
-            "speed": self.speed,
-            "dt": self.picture_s,
-            "phases": PHASES,
-            "state": STATE,
-            "laps": LAPS if self.who in BY_CAMERA else None,
-        }
+        return Setup(
+            self.now,
+            list(zip(middles, headings, strict=True)),
+            room.gate_opening_m,
+            room.gate_board_m,
+            self.picture_s,
+            LAPS if self.who in BY_CAMERA else None,
+        )
 
     def progress(self) -> tuple[Tensor, Tensor, Tensor]:
         """For each drone: what it is doing, how many laps it has finished, and how many gates it
@@ -224,7 +265,7 @@ class Flight:
         phase = torch.where(s.crashed, torch.where(self.landed, LANDED, CRASHED), phase)
         return phase, laps, part
 
-    def picture(self) -> dict:
+    def picture(self) -> Picture:
         s, race = self.sim, self.race
         phase, laps, part = self.progress()
         columns = (
@@ -240,44 +281,24 @@ class Flight:
             race.lap_time,  # nan before the first lap
         )
         state = torch.cat((torch.stack([c.float() for c in columns], -1), s.commands.float()), -1)
-        parts = [s.position, s.attitude, state]
+        parts = [torch.cat((s.position, s.attitude), -1), state]
         if self.who in BY_CAMERA:
             parts += self.beliefs()
-        # All at once: every trip to the GPU takes a while.
-        numbers = torch.cat([p.float().flatten() for p in parts]).tolist()
-
-        def rows(width: int, digits: int) -> list[list[float]]:
-            nonlocal numbers
-            size = width * s.n
-            taken, numbers = numbers[:size], numbers[size:]
-            return [
-                [None if math.isnan(v) else round(v, digits) for v in taken[i : i + width]]
-                for i in range(0, size, width)
-            ]
-
-        places, attitudes = rows(3, 4), rows(4, 4)
-        states = rows(len(STATE), 3)
-        for times, now in zip(self.lap_times, states, strict=True):
-            done = int(now[STATE.index("laps")])
-            if done > len(times):
-                times.append(now[STATE.index("last")])
-        picture = {
-            "t": round(self.frame * self.sim.stick_dt, 2),
-            "now": self.now,
-            "poses": [p + q for p, q in zip(places, attitudes, strict=True)],
-            "state": states,
-            "laps": [times[-BOARD:] for times in self.lap_times],
-            "best": [min(times, default=None) for times in self.lap_times],
-        }
-        if self.who in BY_CAMERA:
-            picture["off"] = round(100 * numbers.pop(0), 1)  # cm
-        if self.who == "finding":
-            own = [numbers[i : i + 5] for i in range(0, len(numbers), 5)]
-            # By their place on its map, so that the page can tell which is which.
-            picture["map"] = {
-                i: [round(v, 3) for v in gate[:4]] for i, gate in enumerate(own) if gate[4]
-            }
-        return picture
+        poses, state, *beliefs = fetched(parts)
+        for times, now in zip(self.lap_times, state, strict=True):
+            if now[STATE.index("laps")] > len(times):
+                times.append(float(now[STATE.index("last")]))
+        # A lap is without a time if it had the number of gates wrong.
+        timed = [[t for t in times if not math.isnan(t)] for times in self.lap_times]
+        found = beliefs[1].tolist() if self.who == "finding" else []
+        return Picture(
+            poses,
+            state,
+            laps=[times[-BOARD:] for times in timed],
+            best=[min(times, default=None) for times in timed],
+            off_cm=100 * float(beliefs[0]) if beliefs else None,
+            own_map=[(gate[:3], gate[3]) for gate in found if gate[4]],
+        )
 
     def beliefs(self) -> list[Tensor]:
         """How far the first drone is from where it thinks it is, in metres. If it makes its own map,
@@ -292,7 +313,7 @@ class Flight:
             shown = torch.zeros_like(own)
             shown[firm], believed = laid_over(own[firm], used, believed)
             parts.append(torch.cat((shown, firm[:, None]), -1))
-        return [(believed - sight.truth[0][0]).norm()[None], *parts]
+        return [(believed - sight.truth[0][0]).norm(), *parts]
 
 
 def add_options(parser: argparse.ArgumentParser) -> None:
@@ -316,5 +337,5 @@ def flight_from(args: argparse.Namespace) -> Flight:
     room = room.with_gates(args.gate)
     tracks = random_tracks(room, 200, seed=args.seed, oval_share=0.0)
     pilot = args.pilot or ("finding" if can_fly("finding") else "real")
-    want = (1 if args.random else 0, pilot, not args.exact)
+    want = Want(1 if args.random else 0, pilot, not args.exact)
     return Flight(args.drones, args.speed, tracks, want)

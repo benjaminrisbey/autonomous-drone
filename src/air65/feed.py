@@ -1,10 +1,11 @@
 """The first drone's video as the computer would get it, and what the detector finds in it, for
 solo.py. Needs an NVIDIA GPU."""
 
-import json
+from dataclasses import dataclass
 from pathlib import Path
 
 import torch
+from torch import Tensor
 
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Tracks
@@ -15,17 +16,34 @@ from .render import Renderer, random_scenes
 from .video import Settings, analog
 
 
+@dataclass(frozen=True)
+class Video:
+    """One picture, and what was found in it."""
+
+    pixels: bytes  # RGBA
+    corners: list[list[float]]  # x, y, and the x and y of the middle of its gate, in pixels
+
+    @classmethod
+    @torch.no_grad()
+    def of(cls, picture: Tensor, found: Found) -> "Video":
+        """From a picture (3, HEIGHT, WIDTH) and what the detector says of it."""
+        good = found.sure > SURE
+        corners = torch.cat((found.spot[good], found.middle[good]), -1)
+        rgba = torch.ones(HEIGHT, WIDTH, 4, device=picture.device)
+        rgba[..., :3] = picture.permute(1, 2, 0)
+        return cls((rgba * 255).round().byte().cpu().numpy().tobytes(), corners.tolist())
+
+
 class Feed:
     def __init__(self, detector: Path):
         self.detector = Detector.load(detector).cuda()
-        self.renderer = Renderer(compile=False)  # quick enough for one picture at a time
+        self.renderer = Renderer(compiled=False)  # quick enough for one picture at a time
         self.random = torch.Generator(device="cuda")
         self.track, self.scene, self.settings = None, None, None
 
     @torch.no_grad()
-    def picture(self, race: Race, track: int) -> tuple[bytes, str]:
-        """The picture now, as RGBA bytes, and JSON for the corners found in it: x, y, and the x
-        and y of the middle of its gate. Only one thread may ask at a time."""
+    def picture(self, race: Race, track: int) -> Video:
+        """What the first drone sees now. Only one thread may ask at a time."""
         sim, mine = race.sim, race.mine
         if track != self.track:  # another track, another made-up room
             self.random.manual_seed(track + 100)
@@ -33,7 +51,7 @@ class Feed:
             self.settings = Settings.random(1, self.random)
             self.track = track
 
-        def first(x: torch.Tensor) -> torch.Tensor:
+        def first(x: Tensor) -> Tensor:
             x = x[:1].cuda()
             return x.float() if x.is_floating_point() else x
 
@@ -43,15 +61,4 @@ class Feed:
         light = self.renderer.draw(self.scene, tracks, view, Lens(), some / 2, self.random)
         video = analog(light, self.random, 0.1, self.settings)
         found = corners_in(self.detector(video))
-        return packed(video[0], Found(found.spot[0], found.middle[0], found.sure[0]))
-
-
-@torch.no_grad()
-def packed(video: torch.Tensor, found: Found) -> tuple[bytes, str]:
-    """One picture (3, HEIGHT, WIDTH) and what was found in it, as Feed.picture() gives them."""
-    good = found.sure > SURE
-    corners = torch.cat((found.spot[good], found.middle[good]), -1)
-    rgba = torch.ones(HEIGHT, WIDTH, 4, device="cuda")
-    rgba[..., :3] = video.permute(1, 2, 0)
-    data = (rgba * 255).round().byte().cpu().numpy().tobytes()
-    return data, json.dumps([[round(v, 1) for v in row] for row in corners.tolist()])
+        return Video.of(video[0], Found(found.spot[0], found.middle[0], found.sure[0]))
