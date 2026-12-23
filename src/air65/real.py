@@ -1,5 +1,7 @@
-"""What makes real life harder than the simulator: late pictures, late sticks, gates that are not quite
-where they were measured, and drones that are not quite alike.
+"""What makes real life harder than the simulator.
+
+Late pictures, late sticks, gates that are not quite where they were measured, and drones that
+are not quite alike.
 
 The delays add up to 30 to 70 ms. tAInyPilot's whole loop takes 36 to 70 ms. The other ranges are
 guesses, made wide on purpose, until there is a drone to measure.
@@ -12,7 +14,7 @@ import torch
 from torch import Tensor
 
 from .course import Tracks
-from .params import Drone
+from .params import BatteryParams, Drone, QuadParams
 from .policy import LOOK, Policy, look, policy_input, to_sticks
 from .race import Race
 
@@ -54,7 +56,7 @@ def assorted(drone: Drone, n: int, seed: int) -> Drone:
     """n drones that each differ from `drone` in every number of SPREAD, evenly over its range."""
     random = torch.Generator().manual_seed(seed)
 
-    def vary(params, spread: dict[str, float]):
+    def vary[P: (QuadParams, BatteryParams)](params: P, spread: dict[str, float]) -> P:
         return replace(
             params,
             **{

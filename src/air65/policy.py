@@ -8,13 +8,13 @@ already on their way when it decides. real.py makes what it is told old and slig
 
 from itertools import pairwise
 from pathlib import Path
+from typing import Protocol
 
 import torch
 from torch import Tensor, nn
 
 from . import quat
 from .course import Tracks
-from .race import Race
 
 GATES_SEEN = 3
 MOTION = 11  # numbers about the drone itself, before those about the gates
@@ -23,7 +23,24 @@ HISTORY = 8  # actions: 80 ms, a little longer than the longest delay
 HOVER_THROTTLE = 0.33
 
 
-def look(race: Race, gates: Tracks) -> Tensor:
+class Body(Protocol):
+    """A drone's own state, as the simulator knows it or as the filter believes it."""
+
+    position: Tensor
+    velocity: Tensor
+    attitude: Tensor
+    rate: Tensor
+    voltage: Tensor
+
+
+class Racing(Protocol):
+    """What look() needs of a race, or of what a drone believes about one."""
+
+    sim: Body
+    next_gate: Tensor
+
+
+def look(race: Racing, gates: Tracks) -> Tensor:
     """(n, LOOK), each scaled to be roughly between -1 and 1. `gates` are where the policy is told
     they are: race.mine for the truth."""
     sim = race.sim

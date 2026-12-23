@@ -5,7 +5,7 @@ As in seeing.py, a stand-in makes the same mistakes as the detector, for when dr
 would take too long.
 """
 
-from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -15,11 +15,12 @@ from .circuit import Circuits
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
 from .detector import Found
 from .estimator import Filter
+from .paths import SAVED
 from .pipework import Pipework, find_joints, of_circuits
 from .policy import policy_input
 from .seeing import READOUT_S, Eyes, Sight, between
 
-DETECTOR = Path(__file__).parents[2] / "policies" / "joints.pt"
+DETECTOR = SAVED / "joints.pt"
 
 # The trained detector, measured on pictures from racing drones with a fairly good link: by how large
 # a joint looks in pixels, the share found and the typical error in pixels.
@@ -87,6 +88,7 @@ class JointSight(Sight):
     def map(self) -> Circuits:
         return self.race.mine
 
+    @override
     def _take_in(self, found: Found, gates: Circuits, taken: Tensor) -> None:
         self.filter.correct_by_points(found, self.joints, taken)
 

@@ -18,6 +18,7 @@ from .render import Corners
 
 CELL = 2  # pixels; the answers are on a grid this coarse, plus a finer correction
 TO_MIDDLE = 32.0  # pixels for 1 in the network's answer
+SURE = 0.4  # answers less sure than this are not used
 
 
 def _block(into: int, out: int, stride: int = 1) -> nn.Sequential:

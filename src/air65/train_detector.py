@@ -15,20 +15,20 @@ from torch import Tensor
 
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Room, Tracks, random_tracks
-from .detector import Detector, corners_in, loss, wanted
+from .detector import SURE, Detector, corners_in, loss, wanted
 from .evaluate import UNSEEN
 from .fast import FastSim
 from .history import write_whole
 from .params import AIR65
+from .paths import SAVED
 from .policy import Policy
 from .race import Race
 from .real import REAL, LearnedPilot, assorted
 from .render import Corners, Renderer, Scene, find_corners, random_scenes
 from .video import analog
 
-PILOT = Path(__file__).parents[2] / "policies" / "real.pt"
+PILOT = SAVED / "real.pt"
 NEAR_PX = 3.0  # a corner counts as found if the answer is this close
-SURE = 0.4
 
 
 class Pictures:
@@ -281,9 +281,9 @@ def train(
         for x, c in ((light, corners), mirrored(light, corners)):
             for group in adam.param_groups:
                 group["lr"] = 2e-3 * min(1, (updates + 1) / 300) * (0.01 + 0.99 * (1 - done) ** 1.0)
-            x = analog(x, pictures.random).to(memory_format=torch.channels_last)
+            video = analog(x, pictures.random).to(memory_format=torch.channels_last)
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                answer = learner(x)
+                answer = learner(video)
             miss = loss(answer, c)
             adam.zero_grad(set_to_none=True)
             miss.backward()

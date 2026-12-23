@@ -15,10 +15,25 @@ from .course import Room, random_tracks
 from .fast import FastSim
 from .params import AIR65, Drone
 from .policy import Policy
-from .race import Race
+from .race import PATIENCE_S, Race
 from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 
 UNSEEN = 1_000_003  # seed for the tracks; training must not use it
+START_PHASE = 0.4  # where on the line each drone stands: some way before the second gate
+LONGEST_S = 200.0  # when a test ends, whatever is still flying
+
+
+def unseen_race(
+    n: int, seed: int, drone: Drone, room: Room | None = None, patience_s: float = PATIENCE_S
+) -> Race:
+    """n drones standing on the floor, each on a random track of its own."""
+    # One more track, because the first is always the oval.
+    course = random_tracks(room or Room(), n + 1, seed, "cuda", oval_share=0.0)
+    mine = torch.arange(1, n + 1, device="cuda")
+    race = Race(FastSim(drone, n), course.pick(mine), patience_s=patience_s)
+    everyone = torch.ones(n, dtype=torch.bool, device="cuda")
+    race.start_on_floor(everyone, mine - 1, torch.full((n,), START_PHASE, device="cuda"))
+    return race
 
 
 @dataclass(frozen=True)
@@ -50,18 +65,11 @@ def evaluate(
 ) -> Result:
     if drone is None:
         drone = AIR65 if conditions == EXACT else assorted(AIR65, tracks, seed)
-    device = "cuda"
-    # One more, because the first is always the oval.
-    course = random_tracks(room or Room(), tracks + 1, seed, device, oval_share=0.0)
-    race = Race(FastSim(drone, tracks), course.pick(torch.arange(1, tracks + 1, device=device)))
-    everyone = torch.ones(tracks, dtype=torch.bool, device=device)
-    race.start_on_floor(
-        everyone, torch.arange(tracks, device=device), torch.full((tracks,), 0.4, device=device)
-    )
+    race = unseen_race(tracks, seed, drone, room)
     pilot = LearnedPilot(race, Policy.load(path), conditions, seed)
-    finished, failed, crashed = (torch.zeros_like(everyone) for _ in range(3))
-    lap_time, fastest = race.lap_time.clone(), torch.zeros((), device=device)
-    for frame in range(20000):
+    finished, failed, crashed = (torch.zeros_like(race.sim.crashed) for _ in range(3))
+    lap_time, fastest = race.lap_time.clone(), torch.zeros((), device="cuda")
+    for frame in range(round(LONGEST_S / race.sim.stick_dt)):
         out = race.step(pilot.sticks())
         new = (race.laps >= laps) & ~finished & ~failed
         lap_time = torch.where(new, race.lap_time, lap_time)

@@ -41,9 +41,10 @@ from .panels import (
     WALL,
     Panels,
 )
+from .paths import SAVED
 from .swarm import CRASHED, FULL_COLOUR_MPS, ROUTE_COLOURS, Swarm
 
-SAVED = Path(__file__).parents[2] / "policies" / "learning.pt"
+LEARNING = SAVED / "learning.pt"
 STAGE_S = 10.0  # each stage is shown this long, while they play by themselves
 SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)
 LONGEST_ROUTE_S, SHORTEST_ROUTE_S = 6.0, 0.25
@@ -498,13 +499,13 @@ class Show:
         at = left
         for (start, colour), (end, following) in pairwise(ROUTE_COLOURS):
             part = wide * (end - start)
-            one, other = (tuple(round(255 * v) for v in c) + (255,) for c in (colour, following))
+            one, other = ((*(round(255 * v) for v in c), 255) for c in (colour, following))
             rl.draw_rectangle_gradient_ex((at, y + 48, part, 10), one, one, other, other)
             at += part
         ui.text("0", left, y + 64, 17, FAINT)
         ui.text(f"{FULL_COLOUR_MPS / 2:.0f}", left + wide / 2, y + 64, 17, FAINT, 0.5)
         ui.text(f"{FULL_COLOUR_MPS:.0f} m/s or more", right, y + 64, 17, FAINT, 1.0)
-        ui.fill(left, y + 95, 26, 4, tuple(round(255 * v) for v in CRASHED) + (255,))
+        ui.fill(left, y + 95, 26, 4, (*(round(255 * v) for v in CRASHED), 255))
         ui.text("ended in a crash", left + 36, y + 87, 18, FAINT)
         step, clicked = ui.button(left, y + 118, "Shorter", "Down")
         if clicked:
@@ -601,7 +602,7 @@ def open_window(width: int = 1600, height: int = 900) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--drones", type=int, default=1000)
-    parser.add_argument("--history", type=Path, default=SAVED, help="from train --keep-history")
+    parser.add_argument("--history", type=Path, default=LEARNING, help="from train --keep-history")
     parser.add_argument("--trained", action="store_true", help="start with the finished policy")
     parser.add_argument("--seed", type=int, default=0, help="which tracks and drones")
     args = parser.parse_args()

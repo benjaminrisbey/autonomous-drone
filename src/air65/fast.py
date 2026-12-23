@@ -5,6 +5,8 @@ torch.compile joins one physics step's sums together, and a CUDA graph records a
 so that Python asks once a frame. The first step takes several seconds to set that up.
 """
 
+from typing import Any
+
 import torch
 from torch import Tensor
 
@@ -30,18 +32,18 @@ class FastSim(Sim):
     """Used like Sim, with two differences.
 
     step() writes the new state into the same tensors, so clone any you want to keep. And the
-    recording reads the drones' numbers (quad, battery, controller) where they are: change them in
-    place, as in sim.quad.mass_kg[:] = ..., because assigning a new tensor has no effect. Those
-    that Sim.__init__ works out from them, such as _inertia, need the same.
+    recording reads the drones' numbers (quad, battery, controller) where they are, so assigning a
+    new tensor has no effect. Use set_mass() for the mass. Any other number has to be changed in
+    place, along with what Sim.__init__ works out from it, such as _inertia.
     """
 
-    def __init__(self, drone: Drone, n: int, device: str | torch.device = "cuda", **kwargs):
+    def __init__(self, drone: Drone, n: int, device: str | torch.device = "cuda", **kwargs: Any):
         super().__init__(drone, n, device=device, **kwargs)
         if self.device.type != "cuda":
             raise ValueError("FastSim needs an NVIDIA GPU; use Sim on anything else")
         self._homes = [
             (owner, name, getattr(owner, name).clone())
-            for owner, names in ((self, _SIM_STATE), (self.controller, self.controller._STATE))
+            for owner, names in ((self, _SIM_STATE), (self.controller, self.controller.STATE))
             for name in names
         ]
         self._sticks = torch.zeros(n, 4, device=self.device, dtype=self.dtype)

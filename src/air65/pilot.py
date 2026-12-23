@@ -4,11 +4,13 @@ It reads the simulator's exact state, which no real drone has. It is here to loo
 with and to test the tracks, and as a yardstick for the first trained policy.
 """
 
+from typing import Protocol
+
 import torch
 from torch import Tensor
 
 from . import quat
-from .course import Tracks
+from .course import Tracks, follow
 from .params import GRAVITY
 from .sim import Sim
 
@@ -18,6 +20,14 @@ TILT_GAIN = 14.0  # rad/s per rad
 YAW_GAIN = 5.0
 TAKEOFF_S = 1.5
 SPEED_UP_MPS2 = 2.0
+
+
+class Pose(Protocol):
+    """Where a drone is and how it moves: a simulator, a filter, or a guess at either."""
+
+    position: Tensor
+    velocity: Tensor
+    attitude: Tensor
 
 
 class ScriptedPilot:
@@ -46,25 +56,19 @@ class ScriptedPilot:
         self.pace = torch.where(climbing >= 1.0, self.pace + step, self.pace)
 
         position, first, second = self.tracks.line(self.phase)
-        length = first.norm(dim=-1)
-        turn = self.pace / length  # phase per second
-        self.phase = self.phase + turn * dt
+        motion = follow(first, second, self.pace)
+        self.phase = self.phase + motion.turn * dt
         # Rise smoothly from the floor.
         rise = climbing * climbing * (3 - 2 * climbing)
         position = torch.cat((position[:, :2], position[:, 2:] * rise[:, None]), -1)
-        velocity = first * turn[:, None]
-        # Steady pace: the only acceleration is the turn, square to the line.
-        along = first / length[:, None]
-        bend = second - (second * along).sum(-1, keepdim=True) * along
-        accel = bend * (turn**2)[:, None]
-
-        yaw_rate = turn * (first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]) / length**2
-        return steer(sim, sim, position, velocity, accel, along, yaw_rate)
+        return steer(
+            sim, sim, position, motion.velocity, motion.accel, motion.along, motion.yaw_rate
+        )
 
 
 def steer(
     model: Sim,
-    now,
+    now: Pose,
     position: Tensor,
     velocity: Tensor,
     accel: Tensor,

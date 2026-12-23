@@ -5,9 +5,12 @@ A gate is a square board with a square hole, standing upright. Its legs are not 
 
 import math
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import torch
 from torch import Tensor
+
+from . import quat
 
 MAX_GATES = 6
 FAR_BELOW_M = 1000.0  # where the unused gates of a short track are kept, out of everyone's way
@@ -18,6 +21,42 @@ TIGHTEST_TURN_M = 0.6
 LINE_TO_WALL_M = 0.5
 LINE_TO_OTHER_GATES_M = 0.85  # from their middles; a board's corner is 0.42 m from its middle
 CHECKS_PER_TRACK = 288
+
+
+def curve(p0: Tensor, d0: Tensor, p1: Tensor, d1: Tensor, u: Tensor) -> tuple[Tensor, ...]:
+    """A cubic curve that leaves p0 in direction d0 and reaches p1 in direction d1: where it is at u,
+    from 0 to 1, and its first and second derivatives."""
+    # 1.1 makes the line through four gates on a circle nearly a circle.
+    reach = 1.1 * (p1 - p0).norm(dim=-1, keepdim=True)
+    t0, t1 = d0 * reach, d1 * reach
+    c2 = 3 * (p1 - p0) - 2 * t0 - t1
+    c3 = 2 * (p0 - p1) + t0 + t1
+    u = u[..., None]
+    return (
+        p0 + u * (t0 + u * (c2 + u * c3)),
+        t0 + u * (2 * c2 + 3 * u * c3),
+        2 * c2 + 6 * u * c3,
+    )
+
+
+class Motion(NamedTuple):
+    """How a point moves that goes along a curve at a steady pace."""
+
+    turn: Tensor  # (n,), how fast the curve's own parameter goes, per second
+    along: Tensor  # (n, 3), unit
+    velocity: Tensor  # (n, 3)
+    accel: Tensor  # (n, 3), square to the curve
+    yaw_rate: Tensor  # (n,), if it faces along the curve
+
+
+def follow(first: Tensor, second: Tensor, pace: Tensor) -> Motion:
+    """The motion at `pace` m/s (n,) where a curve has these derivatives (n, 3)."""
+    length = first.norm(dim=-1).clamp(min=1e-3)
+    turn = pace / length
+    along = first / length[:, None]
+    bend = second - (second * along).sum(-1, keepdim=True) * along
+    yaw_rate = turn * (first[:, 0] * second[:, 1] - first[:, 1] * second[:, 0]) / length**2
+    return Motion(turn, along, first * turn[:, None], bend * (turn**2)[:, None], yaw_rate)
 
 
 @dataclass(frozen=True)
@@ -72,6 +111,20 @@ class Tracks:
     def pick(self, index: Tensor) -> "Tracks":
         return Tracks(self.room, self.middles[index], self.headings[index], self.count[index])
 
+    def corner_ways(self) -> Tensor:
+        """From each gate's middle towards its opening's corners, (n, g, 4, 3): top left, top right,
+        bottom right and bottom left. 1 is half the opening's width or height."""
+        ahead = self.ahead
+        right = torch.stack((-ahead[..., 1], ahead[..., 0], torch.zeros_like(ahead[..., 0])), -1)
+        down = torch.zeros_like(right)
+        down[..., 2] = 1.0
+        signs = right.new_tensor([[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]])
+        return signs[:, :1] * right[..., None, :] + signs[:, 1:] * down[..., None, :]
+
+    def corners(self) -> Tensor:
+        """The corners of every opening, (n, g, 4, 3), in the order of corner_ways()."""
+        return self.middles[..., None, :] + self.room.gate_opening_m / 2 * self.corner_ways()
+
     def gate_after(self, phase: Tensor) -> Tensor:
         """The first gate at or past this place on the line."""
         return torch.ceil(phase).long() % self.count
@@ -80,9 +133,7 @@ class Tracks:
         """Position and attitude for standing on the floor under the line, facing along it."""
         position, first, _ = self.line(phase)
         position = torch.cat((position[:, :2], torch.zeros_like(position[:, 2:])), -1)
-        half = torch.atan2(first[:, 1], first[:, 0]) / 2
-        zero = torch.zeros_like(half)
-        return position, torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
+        return position, quat.from_heading(torch.atan2(first[:, 1], first[:, 0]))
 
     def line(self, phase: Tensor) -> tuple[Tensor, Tensor, Tensor]:
         """Where the line is at `phase`, (n,) or (n, k), and its first and second derivatives.
@@ -91,7 +142,6 @@ class Tracks:
         """
         many = phase.view(len(self), -1)
         leg = torch.floor(many)
-        u = (many - leg)[..., None]
         start = leg.long() % self.count[:, None]
         end = (start + 1) % self.count[:, None]
 
@@ -100,14 +150,7 @@ class Tracks:
 
         p0, p1 = at(self.middles, start), at(self.middles, end)
         ahead = torch.cat((self.ahead, torch.zeros_like(self.middles[..., :1])), -1)
-        # 1.1 makes the line through four gates on a circle nearly a circle.
-        reach = 1.1 * (p1 - p0).norm(dim=-1, keepdim=True)
-        t0, t1 = at(ahead, start) * reach, at(ahead, end) * reach
-        c2 = 3 * (p1 - p0) - 2 * t0 - t1
-        c3 = 2 * (p0 - p1) + t0 + t1
-        position = p0 + u * (t0 + u * (c2 + u * c3))
-        first = t0 + u * (2 * c2 + 3 * u * c3)
-        second = 2 * c2 + 6 * u * c3
+        position, first, second = curve(p0, at(ahead, start), p1, at(ahead, end), many - leg)
         if phase.dim() == 1:
             return position[:, 0], first[:, 0], second[:, 0]
         return position, first, second

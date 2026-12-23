@@ -41,6 +41,12 @@ def multiply(a: Tensor, b: Tensor) -> Tensor:
     )
 
 
+def from_heading(heading: Tensor) -> Tensor:
+    """Level, with the nose this many radians from north towards east."""
+    half, zero = heading / 2, torch.zeros_like(heading)
+    return torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
+
+
 def integrate(q: Tensor, rate_rps: Tensor, dt: float) -> Tensor:
     """Turns q by a body rate held for dt seconds, then renormalises."""
     half = 0.5 * dt * rate_rps
@@ -49,8 +55,3 @@ def integrate(q: Tensor, rate_rps: Tensor, dt: float) -> Tensor:
     step = torch.cat((torch.cos(angle), half * torch.sinc(angle / torch.pi)), -1)
     out = multiply(q, step)
     return out / out.norm(dim=-1, keepdim=True)
-
-
-def up_component(q: Tensor) -> Tensor:
-    """Cosine of the tilt: 1 level, 0 on its side, -1 upside down."""
-    return 1.0 - 2.0 * (q[..., 1] ** 2 + q[..., 2] ** 2)

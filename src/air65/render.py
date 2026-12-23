@@ -14,7 +14,7 @@ import torch
 from torch import Tensor
 
 from .camera import HEIGHT, WIDTH, Lens, View
-from .course import Tracks
+from .course import Room, Tracks
 
 if TYPE_CHECKING:
     from .pipework import Pipework
@@ -54,14 +54,14 @@ class Scene:
     daylight: Tensor  # (b, 3), from everywhere
 
 
-def random_scenes(b: int, room, random: torch.Generator, testing: bool = False) -> Scene:
+def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = False) -> Scene:
     """Rooms at least as big as `room`. `testing` ones have patterns and light training never has."""
     device = random.device
 
-    def rand(*shape, low=0.0, high=1.0) -> Tensor:
+    def rand(*shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
         return low + (high - low) * torch.rand(b, *shape, generator=random, device=device)
 
-    def colour(*shape, vivid=0.35) -> Tensor:
+    def colour(*shape: int, vivid: float = 0.35) -> Tensor:
         grey = rand(*shape, 1, low=0.08, high=0.95)
         return (grey + vivid * (rand(*shape, 3) - 0.5) * 2 * rand(*shape, 1)).clamp(0.02, 1.0)
 
@@ -149,7 +149,7 @@ def _boxes(scene: Scene, start: Tensor, way: Tensor) -> tuple[Tensor, Tensor, Te
     for i in range(BOXES):
         c, s = torch.cos(scene.box_turn[:, i, None]), torch.sin(scene.box_turn[:, i, None])
 
-        def turned(v: Tensor, c=c, s=s) -> Tensor:
+        def turned(v: Tensor, c: Tensor = c, s: Tensor = s) -> Tensor:
             return torch.stack(
                 (c * v[..., 0] + s * v[..., 1], c * v[..., 1] - s * v[..., 0], v[..., 2]), -1
             )
@@ -393,17 +393,10 @@ class Corners:
 @torch.no_grad()
 def find_corners(scene: Scene, tracks: Tracks, view: View, lens: Lens) -> Corners:
     b, g = tracks.headings.shape
-    ahead = tracks.ahead
-    right = torch.stack((-ahead[..., 1], ahead[..., 0], torch.zeros_like(ahead[..., 0])), -1)
-    down = torch.zeros_like(right)
-    down[..., 2] = 1.0
-    signs = torch.tensor([[-1.0, -1], [1, -1], [1, 1], [-1, 1]], device=right.device)
-    out = signs[:, :1] * right[..., None, :] + signs[:, 1:] * down[..., None, :]  # (b, g, 4, 3)
-    hole = tracks.room.gate_opening_m / 2
-    points = tracks.middles[..., None, :] + hole * out
+    points = tracks.corners()
     spot, inside, time = view.find(points.view(b, -1, 3), lens)
     # Look at a place on the board just beside the corner, and see if anything is nearer.
-    beside = (points + 0.01 * out).view(b, -1, 3)
+    beside = (points + 0.01 * tracks.corner_ways()).view(b, -1, 3)
     start = view.position[:, None] + view.velocity[:, None] * time[..., None]
     way = beside - start
     seen = inside & (nearest(scene, tracks, start, way) > 0.98)

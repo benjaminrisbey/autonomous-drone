@@ -15,13 +15,14 @@ from .circuit import load, names
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, Starts
 from .fast import FastSim
 from .params import AIR65
+from .paths import SAVED
 from .pipework import Pipework, find_joints, of_circuits, random_pipework
 from .policy import Policy
 from .real import REAL, LearnedPilot, assorted
 from .render import Corners, Scene
 from .train_detector import Pictures, run
 
-PILOT = Path(__file__).parents[2] / "policies" / "pipes.pt"
+PILOT = SAVED / "pipes.pt"
 RACING = Starts(standing=0.05, fastest_mps=8.0)
 
 
