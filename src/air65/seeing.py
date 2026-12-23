@@ -22,6 +22,7 @@ from .detector import Detector, Found, corners_in
 from .estimator import Filter
 from .evaluate import UNSEEN
 from .fast import FastSim
+from .landing import Lander, gentle
 from .params import AIR65
 from .policy import Policy, look, policy_input
 from .race import Race
@@ -192,6 +193,7 @@ class Sight:
         self.tick = 0
         self.age = torch.zeros(sim.n, device=sim.device)
         self.next_gate = race.next_gate.clone()
+        self.passed = torch.zeros_like(self.next_gate)  # gates it believes it has flown through
         self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
         self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
 
@@ -221,8 +223,10 @@ class Sight:
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
+        self.passed = self.passed.masked_fill(some, 0)
 
-    def _map(self) -> Tracks:
+    def map(self) -> Tracks:
+        """Where it has been told the gates are."""
         mine, link = self.race.mine, self.link
         return Tracks(
             self.race.room,
@@ -239,7 +243,7 @@ class Sight:
         delay = self.link.video_delay + 1
         self.truth = self.eyes.then(delay, self.fresh)
         self.fresh = torch.zeros_like(self.fresh)
-        gates, f = self._map(), self.filter
+        gates, f = self.map(), self.filter
 
         before = f.position.clone()
         if (self.age > self.wait).all():
@@ -282,6 +286,7 @@ class Sight:
         now = (off[:, :2] * ahead).sum(-1)
         through = (was < 0) & (now >= 0) & (off.norm(dim=-1) < 0.6)
         self.next_gate = (self.next_gate + through) % gates.count
+        self.passed = self.passed + through
 
     @torch.no_grad()
     def send(self, action: Tensor) -> Tensor:
@@ -296,19 +301,40 @@ class Sight:
 
 
 class SeeingPilot:
-    """Flies a race with a trained policy, by camera."""
+    """Flies a race with a trained policy, by camera. With `laps`, it lands after that many."""
 
-    def __init__(self, race: Race, policy: Policy, conditions: Conditions = REAL, seed=0, **sight):
+    def __init__(
+        self,
+        race: Race,
+        policy: Policy,
+        conditions: Conditions = REAL,
+        seed: int = 0,
+        laps: int | None = None,
+        **sight,
+    ):
+        self.laps, self.lander = laps, Lander(race.sim.n, race.sim.position)
         self.policy = policy.to(race.sim.device, race.sim.dtype)
         self.sight = Sight(race, policy.history, conditions, seed, **sight)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""
         self.sight.forget(mask)
+        self.lander.forget(mask)
 
     @torch.no_grad()
     def sticks(self) -> Tensor:
-        return self.sight.send(self.policy.act(self.sight.see()))
+        sight, lander = self.sight, self.lander
+        action = self.policy.act(sight.see())
+        if self.laps is not None:
+            gates = sight.map()
+            new = (sight.passed > self.laps * gates.count) & ~lander.down
+            if new.any():
+                lander.begin(new, sight.filter, gates, (sight.next_gate - 1) % gates.count)
+            if lander.down.any():
+                late = sight.expected * self.sight.filter.model.stick_dt
+                landing = lander.action(sight.filter, gates, late)
+                action = torch.where(lander.down[:, None], landing, action)
+        return sight.send(action)
 
 
 @dataclass(frozen=True)
@@ -317,6 +343,7 @@ class Flown:
     laps: int
     finished: int
     crashed: int
+    landed: int
     lap_s: float
     place_cm: tuple[float, float]  # error of the filter's position: the middle one, and 95 in 100
     speed_mps: tuple[float, float]
@@ -334,7 +361,8 @@ class Flown:
             )
         )
         return (
-            f"{self.finished} of {self.drones} flew {self.laps} clean laps, {self.crashed} crashed, "
+            f"{self.finished} of {self.drones} flew {self.laps} clean laps, and {self.landed} "
+            f"of those then landed. {self.crashed} crashed before that, "
             f"typical lap {self.lap_s:.2f} s. Typical errors: {errors}."
         )
 
@@ -350,7 +378,7 @@ def fly(
     conditions: Conditions = REAL,
     room: Room | None = None,
 ) -> Flown:
-    """Ten laps from a standstill on the floor, each drone on its own unseen track."""
+    """Laps from a standstill on the floor and then a landing, each drone on its own unseen track."""
     device = "cuda"
     course = random_tracks(room or Room(), n + 1, seed, device, oval_share=0.0)
     race = Race(
@@ -360,8 +388,11 @@ def fly(
     race.start_on_floor(
         everyone, torch.arange(n, device=device), torch.full((n,), 0.4, device=device)
     )
-    pilot = SeeingPilot(race, Policy.load(path), conditions, seed, draw=draw, on_truth=on_truth)
-    finished, failed, crashed = (torch.zeros_like(everyone) for _ in range(3))
+    pilot = SeeingPilot(
+        race, Policy.load(path), conditions, seed, laps, draw=draw, on_truth=on_truth
+    )
+    finished, failed, crashed, landed, over = (torch.zeros_like(everyone) for _ in range(5))
+    since = torch.zeros(n, device=device)  # frames since the last lap
     lap_time = race.lap_time.clone()
     errors = []
     for frame in range(20000):
@@ -373,13 +404,19 @@ def fly(
             tilt = 2 * torch.rad2deg(torch.atan2(turn[:, 1:].norm(dim=-1), turn[:, 0].abs()))
             off = (f.position - place).norm(dim=-1) * 100, (f.velocity - velocity).norm(dim=-1)
             errors.append(torch.stack((*off, tilt), -1)[flying])
+        sim = race.sim
+        before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
         out = race.step(sticks)
         new = (race.laps >= laps) & flying
         lap_time = torch.where(new, race.lap_time, lap_time)
         finished |= new
         crashed |= out.crashed & ~finished & ~failed
         failed |= out.done & ~finished
-        if frame % 100 == 0 and (finished | failed).all():
+        # Then down: gently, on the floor, and within ten seconds.
+        landed |= out.crashed & finished & ~over & gentle(*before)
+        since += finished
+        over |= finished & (out.crashed | (since > 1000))
+        if frame % 100 == 0 and (over | failed).all():
             break
     every = torch.cat(errors)
     middle, most = (every.kthvalue(int(q * len(every)) + 1, 0)[0].tolist() for q in (0.5, 0.95))
@@ -388,6 +425,7 @@ def fly(
         laps,
         int(finished.sum()),
         int(crashed.sum()),
+        int(landed.sum()),
         lap_time[finished].median().item() if finished.any() else math.nan,
         *((a, b) for a, b in zip(middle, most, strict=True)),
     )

@@ -58,6 +58,11 @@ def to_sticks(action: Tensor) -> Tensor:
     return torch.cat((turn, throttle), -1)
 
 
+def to_action(sticks: Tensor) -> Tensor:
+    """to_sticks() backwards."""
+    return torch.cat((sticks[:, :3], (sticks[:, 3:] - HOVER_THROTTLE) / 0.4), -1)
+
+
 def _layers(into: int, out: int, last_gain: float) -> nn.Sequential:
     sizes = (into, 256, 256, 128)
     layers: list[nn.Module] = []
