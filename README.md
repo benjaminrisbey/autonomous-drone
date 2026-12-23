@@ -484,8 +484,11 @@ the rates, motor idle and stick smoothing. It differs in two ways:
   a yaw rate in 20 ms instead of 70. `FACTORY_TUNE` in `params.py` has its numbers. Training still uses
   the old ones.
 
-Neither changes much for the trained pilot: of 200 drones flying three laps by camera on unseen
-tracks, 187 made it as it was, 187 with the propellers turned round, and 183 with the factory tune.
+**Don't fly a policy that learned with the old gains on a drone with the factory ones.** The gate pilot
+hardly minds: of 200 simulated drones flying three laps by camera on unseen tracks, 187 made it as it
+was, 187 with the propellers turned round, and 183 with the factory tune. A pipe pilot does: in a test
+of 1,000 drones a track, clean finishers fell from 775 to 202 on one track and from 756 to 321 on the
+other. Pilots for the real drone have to learn with `FACTORY_TUNE`.
 
 ## How close it is
 
