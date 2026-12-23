@@ -1,4 +1,4 @@
-"""Watch hundreds of drones learn to race, live, in a window drawn with Raylib.
+"""Watch thousands of drones learn to race, live, in a window drawn with Raylib.
 
     uv run --group live python -m air65.live
 
@@ -23,39 +23,37 @@ import torch
 
 from .course import Room, random_tracks
 from .crowd import FASTEST_MPS, MOMENT, Crowd, Moment
+from .glow import Glow, Lines, gate_lines
 from .history import History
 from .panels import (
     BAD,
     DOCK,
     FAINT,
-    FLOOR,
-    GATE,
     GOOD,
     HALL,
     INK,
-    LEG,
     LINE,
-    METRES,
+    QUIET,
     RAISED,
     SLOW,
-    WALL,
     Panels,
 )
 from .paths import SAVED
-from .swarm import CRASHED, FULL_COLOUR_MPS, ROUTE_COLOURS, Swarm
+from .swarm import FULL_LIGHT_MPS, MAGENTA, Swarm
 
 LEARNING = SAVED / "learning.pt"
 STAGE_S = 10.0  # each stage is shown this long, while they play by themselves
 SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)
-LONGEST_ROUTE_S, SHORTEST_ROUTE_S = 6.0, 0.25
+LONGEST_ROUTE_S, SHORTEST_ROUTE_S = 6.0, 0.1
 # The GPU flies this far ahead of what is shown, so that the picture runs on while it is busy with
 # other work. Below the second number, the film slows down until the GPU has caught up.
 AHEAD_S, SHORT_S = 0.4, 0.15
 BATCH = 5  # moments flown at a time
-MARKS_LAST_S = 5.0
+MARKS_LAST_S = 0.7
 BEHIND_S = 0.26  # how far the camera flies behind a drone
 TOP, DOCK_WIDE, CHART_HIGH = 52, 340, 206  # sizes of the panels
 NUMBERS_EVERY_S = 0.25  # quicker than this, nobody could read them
+HINT_S = 3.0  # how long the keys are shown after the mouse has moved
 
 
 def use_the_graphics_card() -> None:
@@ -69,11 +67,20 @@ def use_the_graphics_card() -> None:
             os.environ["XDG_SESSION_TYPE"] = "x11"
 
 
-def duration(seconds: float) -> str:
-    for unit, size in (("days", 86400.0), ("hours", 3600.0), ("minutes", 60.0)):
-        if seconds >= 1.5 * size:
-            return f"{seconds / size:.0f} {unit}"
-    return f"{seconds:.0f} seconds"
+def duration(seconds: float) -> tuple[str, str]:
+    """A number and its unit."""
+    for unit, size in (
+        ("year", 365.25 * 86400.0),
+        ("month", 30.44 * 86400.0),
+        ("day", 86400.0),
+        ("hour", 3600.0),
+        ("minute", 60.0),
+        ("second", 1.0),
+    ):
+        if seconds >= (0.95 if unit == "year" else 1.5) * size:
+            break
+    number = f"{seconds / size:.0f}"
+    return number, unit if number == "1" else unit + "s"
 
 
 @dataclass
@@ -83,9 +90,17 @@ class Eye:
     ways = ("around", "behind", "above")
     way: str = "around"
     turn: float = 0.6  # rad
-    lift: float = 0.62
-    away: float = 10.0  # m
+    lift: float = 0.36
+    away: float = 6.0  # m
+    middle: tuple[float, float] = (0.0, 0.0)  # m north and east, what it turns round
     drifts: bool = True  # turns slowly until somebody drags
+
+    def look_at(self, gates: list) -> None:
+        """Goes as near as it can with the whole track in the picture."""
+        places = np.array([middle[:2] for middle, _ in gates])
+        lowest, highest = places.min(0), places.max(0)
+        self.middle = tuple((lowest + highest) / 2)
+        self.away = float(np.clip(1.05 * np.linalg.norm(highest - lowest), 4.0, 12.0))
 
     def next(self) -> None:
         self.way = self.ways[(self.ways.index(self.way) + 1) % len(self.ways)]
@@ -106,11 +121,12 @@ class Eye:
         if self.way == "around":
             self.turn += 0.06 * dt * self.drifts
             flat = self.away * math.cos(self.lift)
-            middle = rl.Vector3(0, 0.6, 0)
+            north, east = self.middle
+            middle = rl.Vector3(north, 1.0, east)
             place = rl.Vector3(
-                flat * math.cos(self.turn),
-                0.6 + self.away * math.sin(self.lift),
-                flat * math.sin(self.turn),
+                north + flat * math.cos(self.turn),
+                1.0 + self.away * math.sin(self.lift),
+                east + flat * math.sin(self.turn),
             )
         elif self.way == "above":
             tall = 1.15 * max(room.width_m, room.length_m * 0.6)
@@ -142,20 +158,22 @@ class Show:
         self.coming: Future[list[Moment]] | None = None
         points = round(LONGEST_ROUTE_S / self.moment_s) + 1
         self.swarm = Swarm(len(crowd), points)
-        self.panels, self.panelled = Panels(), True
+        self.panels, self.panelled = Panels(), False
+        self.glow, self.lines, self.hint_s = Glow(), Lines(), 2 * HINT_S
         self.eye = Eye()
         self.camera = rl.Camera3D(
             rl.Vector3(8, 6, 6), rl.Vector3(0, 0, 0), rl.Vector3(0, 1, 0), 50.0, 0
         )
         self.plays, self.paused = plays, False
-        self.speed, self.route_s, self.followed = 1.0, 1.5, 0
+        self.speed, self.route_s, self.followed = 1.0, 0.16, 0
         self.shown_s = self.now_s = 0.0
         self.numbers_s = 0.0  # until the numbers in the panels are read again
         self.numbers: dict[str, float] = {}
         self.wanted: list[Callable[[], None]] = []  # by clicks, for when the picture is finished
         # Where everyone was lately, oldest first.
         self.trail: deque[np.ndarray] = deque(maxlen=round(BEHIND_S / self.moment_s))
-        self.go_to(stage)
+        self.stage = min(max(stage, 0), len(history.copies) - 1)
+        self._start_again(lambda: self.crowd.fly_like(self.copy))
 
     @property
     def copy(self):
@@ -163,7 +181,8 @@ class Show:
 
     def go_to(self, stage: int) -> None:
         self.stage = min(max(stage, 0), len(self.history.copies) - 1)
-        self._start_again(lambda: self.crowd.fly_like(self.copy))
+        self.shown_s = 0.0
+        self.pilots.submit(self.crowd.fly_like, self.copy)
 
     def _start_again(self, change: Callable[[], None]) -> None:
         """Makes a change to the crowd, and shows it from there on."""
@@ -182,6 +201,9 @@ class Show:
         used = int(tracks.count[track])
         middles, headings = tracks.middles[track, :used], tracks.headings[track, :used]
         self.gates = list(zip(middles.tolist(), headings.tolist(), strict=True))
+        self.eye.look_at(self.gates)
+        room = tracks.room
+        self.lines.place(gate_lines(self.gates, room.gate_opening_m, room.gate_board_m))
         self.trail.clear()
         self.shown_s = 0.0
         self.share, self.rate = 0.0, self.speed
@@ -281,7 +303,7 @@ class Show:
         """Where the room is drawn, between the panels: left, top, width, height."""
         ui = self.panels
         if not self.panelled:
-            return 0, 0, ui.width, ui.height
+            return 0, 0, ui.width, 0.84 * ui.height  # the captions are below
         return 0, TOP, ui.width - DOCK_WIDE, ui.height - TOP - CHART_HIGH
 
     def draw(self, dt: float) -> None:
@@ -292,26 +314,29 @@ class Show:
         self.camera = self.eye.camera(now, was, dt, room, self.camera)
         picked = self.followed if self.eye.way == "behind" else -1
         self._read_numbers(poses, dt)
-        rl.begin_drawing()
-        rl.clear_background(HALL)
-        rl.begin_mode_3d(self.camera)
-        self._aim()
-        self._room(room)
-        self._gates(room)
+        close = picked >= 0  # then a few others are enough
+        every = max(len(self.crowd) // 40, 1) if close else 1
         shown = round(self.route_s / self.moment_s)
         # The more routes lie on top of each other, the fainter each is.
-        strength = min(0.9, 9.0 / math.sqrt(len(self.crowd) * self.route_s))
-        every = 25 if picked >= 0 else 1
-        self.swarm.draw(self.now_s, shown, strength, 1.0, MARKS_LAST_S, picked, every)
+        strength = 1.0 if close else min(1.5, 24.0 / math.sqrt(len(self.crowd) * self.route_s))
+        self.glow.begin()
+        rl.begin_mode_3d(self.camera)
+        self._aim()
+        self.swarm.draw(self.now_s, shown, strength, MARKS_LAST_S, picked, every, bodies=close)
+        self.lines.draw(MAGENTA)
         rl.end_mode_3d()
+        self.glow.end()
+        rl.begin_drawing()
+        rl.clear_background(HALL)
+        self.glow.show()
         self.panels.begin()
-        self._labels(room, now)
         if self.panelled:
+            self._labels(room, now)
             self._toolbar()
             self._dock()
             self._timeline()
         else:
-            self.panels.text("Press H to show the panels", 18, self.panels.height - 32, 17, FAINT)
+            self._captions(dt)
         self.panels.end()
         rl.end_drawing()
         for action in self.wanted:
@@ -342,45 +367,6 @@ class Show:
         inside = left < at[0] < left + wide and top < at[1] < top + high
         return at if inside else None
 
-    def _room(self, room: Room) -> None:
-        a, b, top = room.length_m / 2, room.width_m / 2, room.ceiling_m
-        corners = [(-a, -b), (-a, b), (a, b), (a, -b)]
-        low = [rl.Vector3(x, 0, z) for x, z in corners]
-        rl.draw_triangle_3d(low[0], low[1], low[2], FLOOR)
-        rl.draw_triangle_3d(low[0], low[2], low[3], FLOOR)
-        # The walls face inwards, so the near ones don't show.
-        for (x, z), (x2, z2) in zip(corners, corners[1:] + corners[:1], strict=True):
-            foot, next_foot = rl.Vector3(x, 0, z), rl.Vector3(x2, 0, z2)
-            head, next_head = rl.Vector3(x, top, z), rl.Vector3(x2, top, z2)
-            rl.draw_triangle_3d(foot, head, next_head, WALL)
-            rl.draw_triangle_3d(foot, next_head, next_foot, WALL)
-        lift = 0.004  # over the floor, or they flicker
-        for i in range(math.ceil(-a), math.floor(a) + 1):
-            rl.draw_line_3d((i, lift, -b), (i, lift, b), METRES)
-        for i in range(math.ceil(-b), math.floor(b) + 1):
-            rl.draw_line_3d((-a, lift, i), (a, lift, i), METRES)
-        rl.draw_cube_wires((0, top / 2, 0), 2 * a, top, 2 * b, METRES)
-
-    def _gates(self, room: Room) -> None:
-        hole, board = room.gate_opening_m, room.gate_board_m
-        edge, thick = (board - hole) / 2, 0.02
-        for (north, east, down), heading in self.gates:
-            rl.rl_push_matrix()
-            rl.rl_translatef(north, -down, east)
-            rl.rl_rotatef(-math.degrees(heading), 0, 1, 0)
-            legs = -down - board / 2
-            for side in (-1, 1):
-                off = side * (hole + edge) / 2
-                rl.draw_cube((0, off, 0), thick, edge, board, GATE)
-                rl.draw_cube((0, 0, off), thick, hole, edge, GATE)
-                rl.draw_cube((0, -(board + legs) / 2, off), thick, legs, thick, LEG)
-            # An arrow on top points the way through.
-            high = board / 2 + 0.05
-            tip, left, right = (0.13, high, 0), (-0.05, high, -0.07), (-0.05, high, 0.07)
-            rl.draw_triangle_3d(tip, left, right, INK)
-            rl.draw_triangle_3d(tip, right, left, INK)
-            rl.rl_pop_matrix()
-
     def _labels(self, room: Room, now: np.ndarray) -> None:
         for number, ((north, east, down), _) in enumerate(self.gates, 1):
             if at := self._on_screen(north, -down + room.gate_board_m / 2 + 0.22, east):
@@ -389,6 +375,67 @@ class Show:
         if self.eye.way != "behind" and (at := self._on_screen(now[0], -now[2], now[1])):
             rl.draw_ring(at, 13, 15, 0, 360, 36, INK)
             self.panels.text(f"Drone {self.followed + 1}", at[0] + 21, at[1] - 9, 17, INK)
+
+    def _captions(self, dt: float) -> None:
+        """How much they have flown and how they do, in few words around the picture."""
+        ui, copy = self.panels, self.copy
+        left, right, base = 80, ui.width - 80, ui.height - 64
+        ui.words("SIMULATION", left, 100, 21, QUIET, gap=2.6)
+        number, unit = duration(self.history.flown_s(copy))
+        x = left + ui.words(f"{number} {unit}", left - 3, base - 38, 80, INK) + 16
+        ui.words("of flight", x, base - 38, 36, QUIET)
+        if copy.updates:
+            ui.words(
+                f"after {' '.join(duration(copy.elapsed_s))} of training", left, base, 26, QUIET
+            )
+        else:
+            ui.words("before any training", left, base, 26, QUIET)
+
+        crashes = self.numbers["crashes"]
+        number = f"{crashes:.0f}" if crashes >= 9.5 or crashes < 0.05 else f"{crashes:.1f}"
+        ui.words(number, right, base - 172, 58, INK, 1.0)
+        ui.words("crashes a second", right, base - 138, 26, QUIET, 1.0)
+        self._score(right - 462, base - 104, 462, 104)
+
+        if self.paused or self.rate < 0.9 * self.speed or self.speed != 1.0:
+            words, colour = self._speed_in_words()
+            ui.words(words, right, 100, 21, colour, 1.0)
+        elif self.hint_s > 0:
+            shade = round(150 * min(self.hint_s, 1.0))
+            keys = "H  all numbers and buttons      C  view      T  track      A  play the training"
+            ui.words(keys, right, 100, 21, (*FAINT[:3], shade), 1.0)
+        self.hint_s -= dt
+        moved = rl.get_mouse_delta()
+        if moved.x or moved.y:
+            self.hint_s = HINT_S
+
+    def _score(self, x: float, y: float, wide: float, high: float) -> None:
+        """How the score grew in training, up to the stage that flies. Clicking goes to a stage."""
+        ui, copies = self.panels, self.history.copies
+        ui.words("Score", x, y - 6, 22, QUIET)
+        ui.words("gates a minute", x + 62, y - 6, 17, FAINT)
+        rl.draw_line_ex((x, y + high), (x + wide, y + high), 1.5, (92, 92, 96, 255))
+        last_s = copies[-1].elapsed_s or 1.0
+        most = max(c.gates_per_s or 0.0 for c in copies) or 1.0
+        points = [
+            rl.Vector2(
+                x + wide * c.elapsed_s / last_s,
+                y + high - 0.86 * high * (c.gates_per_s or 0) / most,
+            )
+            for c in copies
+        ]
+        for i, (a, b) in enumerate(pairwise(points)):
+            colour = GOOD if i < self.stage else (*GOOD[:3], 70)
+            rl.draw_line_ex(a, b, 2.4, colour)
+            if i < self.stage:
+                rl.draw_circle_v(b, 1.2, colour)
+        at = points[self.stage]
+        rl.draw_circle_v(at, 5.5, INK)
+        score = f"{60 * (self.copy.gates_per_s or 0):.0f}"
+        ui.words(score, at.x, at.y - 13, 20, INK, 0.5)
+        if ui.clicked(x - 8, y, wide + 16, high + 12):
+            near = min(range(len(points)), key=lambda i: abs(points[i].x - ui.mouse.x))
+            self.wanted.append(partial(self.pick_stage, near))
 
     def _toolbar(self) -> None:
         ui = self.panels
@@ -427,6 +474,7 @@ class Show:
         flying = poses[:, 2, 3] == 0
         speed = poses[:, 0, 3] % 1.0 * FASTEST_MPS
         self.numbers = {
+            "crashes": self.moments[0].crashes_per_s * len(self.crowd),
             "flying": int(flying.sum()),
             "speed": float(speed[flying].mean()) if flying.any() else 0.0,
             "its speed": float(speed[self.followed]),
@@ -456,7 +504,7 @@ class Show:
 
         y = TOP + 20
         ui.text(self._stage_in_words(), left, y, 28)
-        flown = duration(self.history.flown_s(copy))
+        flown = " ".join(duration(self.history.flown_s(copy)))
         practice = f"{flown} of flying practice in all" if copy.updates else "It has never flown"
         ui.text(practice, left, y + 36, 18, FAINT)
 
@@ -496,16 +544,13 @@ class Show:
         ui, wide = self.panels, right - left
         ui.text("Routes", left, y + 16, 20)
         ui.text(f"last {self.route_s:.1f} s", right, y + 17, 18, INK, 1.0)
-        at = left
-        for (start, colour), (end, following) in pairwise(ROUTE_COLOURS):
-            part = wide * (end - start)
-            one, other = ((*(round(255 * v) for v in c), 255) for c in (colour, following))
-            rl.draw_rectangle_gradient_ex((at, y + 48, part, 10), one, one, other, other)
-            at += part
-        ui.text("0", left, y + 64, 17, FAINT)
-        ui.text(f"{FULL_COLOUR_MPS / 2:.0f}", left + wide / 2, y + 64, 17, FAINT, 0.5)
-        ui.text(f"{FULL_COLOUR_MPS:.0f} m/s or more", right, y + 64, 17, FAINT, 1.0)
-        ui.fill(left, y + 95, 26, 4, (*(round(255 * v) for v in CRASHED), 255))
+        dark, pale = (70, 12, 50, 255), (255, 190, 236, 255)
+        half = wide / 2
+        rl.draw_rectangle_gradient_ex((left, y + 48, half, 10), dark, dark, GOOD, GOOD)
+        rl.draw_rectangle_gradient_ex((left + half, y + 48, half, 10), GOOD, GOOD, pale, pale)
+        ui.text("Slow", left, y + 64, 17, FAINT)
+        ui.text(f"{FULL_LIGHT_MPS:.0f} m/s, or many together", right, y + 64, 17, FAINT, 1.0)
+        ui.fill(left, y + 95, 26, 4, BAD)
         ui.text("ended in a crash", left + 36, y + 87, 18, FAINT)
         step, clicked = ui.button(left, y + 118, "Shorter", "Down")
         if clicked:
@@ -601,7 +646,7 @@ def open_window(width: int = 1600, height: int = 900) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--drones", type=int, default=1000)
+    parser.add_argument("--drones", type=int, default=4000)
     parser.add_argument("--history", type=Path, default=LEARNING, help="from train --keep-history")
     parser.add_argument("--trained", action="store_true", help="start with the finished policy")
     parser.add_argument("--seed", type=int, default=0, help="which tracks and drones")
@@ -611,7 +656,6 @@ def main() -> None:
     open_window()
     tracks = random_tracks(Room(), 50, args.seed, "cuda", oval_share=0.0)
     crowd = Crowd(args.drones, tracks, args.seed)
-    crowd.change_track()  # the first is a plain oval
     last = len(history.copies) - 1
     Show(crowd, history, last if args.trained else 0, plays=not args.trained).run()
     rl.close_window()

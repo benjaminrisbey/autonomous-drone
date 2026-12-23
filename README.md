@@ -40,7 +40,7 @@ list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
-Watch 1,000 drones at once, at every stage of the training, in a Raylib window:
+Watch 4,000 drones at once, at every stage of the training, in a Raylib window:
 
 ```bash
 uv run --group live python -m air65.live              # from the first try to the finished policy
@@ -82,7 +82,7 @@ More about that [below](#watching-it-learn).
 | `policies/real.pt` | The one trained for real-life conditions |
 | `src/air65/viewer.py`, `viewer.html`, `feed.py` | The live 3D view with the drone's video, and recordings |
 | `src/air65/live.py` | The Raylib window with many drones |
-| `src/air65/crowd.py`, `swarm.py`, `panels.py` | Flying them for it, drawing them, and its panels |
+| `src/air65/crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
 | `src/air65/air65.glb`, `air65.npy`, `model/` | The Air65 they draw, and the Blender script that makes it |
 | `src/air65/history.py` | Copies of a policy as it learns, and how well each flies |
 | `policies/learning.pt` | Those copies, for one training |
@@ -201,9 +201,10 @@ them with what the camera can work out.
 ## Watching it learn
 
 `live.py` flies copies of one policy, kept while it was learning, so that you can see it go from
-falling over to racing. All drones share a track and start again after a crash. Their routes are blue
-where they are slow and yellow where they are fast, and red if they end in a crash. Every button in
-the window shows its key. Click a stage in the chart to go there.
+falling over to racing. All drones share a track and start again after a crash. Each is a streak of
+light: brighter where it is fast, paler where many fly together, and orange if it ends in a crash.
+The captions say how long they have practised, how many crash each second and how the score grew.
+Click the curve to go to a stage. H shows all the numbers, and buttons with their keys.
 
 These are real flights, with the delays, errors and differences above, but not by camera. In training
 the policy also tries things at random, which is left out here.
