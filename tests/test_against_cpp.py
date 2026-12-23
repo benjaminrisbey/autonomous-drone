@@ -17,8 +17,8 @@ import torch
 
 from air65.params import AIR65, FIVE_INCH, ControllerParams, Drone
 from air65.sim import Sim
+from shared import ROOT
 
-ROOT = Path(__file__).parent.parent
 PROJECT = Path(os.environ.get("DRONE_PROJECT", Path.home() / "drone-project"))
 
 # Same model as the C++ one: no battery, straight throttle.

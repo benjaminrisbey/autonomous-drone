@@ -4,7 +4,6 @@ import re
 from dataclasses import replace
 
 import pytest
-from test_rates import DIFF
 
 from air65 import preflight, remote
 from air65.circuit import load
@@ -16,6 +15,7 @@ from air65.real import REAL
 from air65.rehearsal import Plan, Rehearsal
 from air65.settings import Settings, built
 from air65.train_circuit import Raced, _lesson, _parser, tuned
+from shared import DIFF
 
 # The rest of what an Air65 II Racing's listing says that has to do with flying.
 LISTED = DIFF.replace(

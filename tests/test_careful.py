@@ -2,7 +2,6 @@
 
 import math
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 import torch
@@ -24,11 +23,10 @@ from air65.rehearsal import Plan, rehearse
 from air65.remote import Setup
 from air65.sim import Sim
 from air65.standing import find_place
+from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
 
 # What the real one is expected to have.
 LATE = replace(REAL, video_frames=(5, 7), stick_frames=(1, 3), camera_deg=35)
-TWO_GATES = (0.0, -1.0, 0.8, 0.0), (0.0, 1.0, 0.8, 180.0)
-SMALL_ROOM = Room(5.0, 4.0, 2.5, clearance_m=1.0)
 
 
 @pytest.mark.parametrize("name", ["track1", "track2"])
@@ -108,8 +106,8 @@ def test_gates_that_someone_has_put_up():
 
 
 def test_the_setup_file_says_where_they_stand(tmp_path):
-    example = (Path(__file__).parents[1] / "real.example.toml").read_text(encoding="utf-8")
-    assert Setup.read(Path(__file__).parents[1] / "real.example.toml").gates is None
+    example = EXAMPLE_SETUP.read_text(encoding="utf-8")
+    assert Setup.read(EXAMPLE_SETUP).gates is None
     gate = "\n[[gates]]\nnorth_m = {}\neast_m = {}\nheight_m = {}\nheading_deg = {}\n"
     path = tmp_path / "my-drone.toml"
     path.write_text(example + "".join(gate.format(*g) for g in TWO_GATES), encoding="utf-8")

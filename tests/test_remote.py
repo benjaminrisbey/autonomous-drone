@@ -25,6 +25,7 @@ from air65.radio import Phase, Radio, never
 from air65.receiver import Receiver, Source
 from air65.remote import RealAir65, RemotePilot, Setup, fly, put_down, watch
 from air65.stand_in import SimulatedAir65, practice_track
+from shared import EXAMPLE_SETUP
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 FRAMES = 30
@@ -133,7 +134,7 @@ def test_pictures_from_another_program():
 
 
 def test_the_example_setup_can_be_read():
-    setup = Setup.read(Path(__file__).parents[1] / "real.example.toml")
+    setup = Setup.read(EXAMPLE_SETUP)
     assert setup.source.pictures_hz == pytest.approx(59.94)
     assert setup.place == (0.0, -2.0, 0.0)
     assert setup.lens.diagonal_deg == 160.0

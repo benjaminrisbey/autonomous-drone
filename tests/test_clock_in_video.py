@@ -12,8 +12,9 @@ import pytest
 from air65.camera import HEIGHT, WIDTH
 from air65.clock_in_video import BIT_HEIGHT, BIT_WIDTH, BITS, LEFT, TOP, clock_in, measured
 from air65.receiver import Receiver, Source
+from shared import ROOT
 
-BUILT = Path(__file__).parents[1] / "video-sender" / "target" / "release" / "video-sender"
+BUILT = ROOT / "video-sender" / "target" / "release" / "video-sender"
 SENDER = Path(os.environ.get("VIDEO_SENDER", BUILT))
 
 

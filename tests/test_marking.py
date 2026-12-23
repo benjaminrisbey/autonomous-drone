@@ -5,11 +5,9 @@ import math
 import re
 import shutil
 from dataclasses import fields, replace
-from pathlib import Path
 
 import pytest
 import torch
-from test_careful import SMALL_ROOM, TWO_GATES
 
 from air65 import footage, marking
 from air65.camera import HEIGHT, WIDTH, Lens
@@ -32,6 +30,7 @@ from air65.sight import SeeingPilot
 from air65.sim import Sim
 from air65.tracing import Poses, Scenery, Tracer, calibrated, clear, joined, slopes
 from air65.train_detector import with_real
+from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
 
 SECONDS = 5.0
 
@@ -164,7 +163,7 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     log.close()
     flight = read(log.path)
     monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))
-    setup = Setup.read(Path(__file__).parents[1] / "real.example.toml")
+    setup = Setup.read(EXAMPLE_SETUP)
     setup = replace(setup, place=None)
     _, _, traces, marks = mark(flight, setup, Scenery.of(load(["track1"])), None, "cpu")
 

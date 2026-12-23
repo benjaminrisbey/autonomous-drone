@@ -1,7 +1,6 @@
 """Working out the position from the gates seen, and flying on it."""
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 import torch
@@ -16,14 +15,13 @@ from air65.estimator import DELAY, STRENGTH, Filter
 from air65.eyes import READOUT_S
 from air65.joint_sight import JointSight
 from air65.params import AIR65, RACING_II_TUNE
+from air65.paths import SAVED
 from air65.policy import Policy
 from air65.race import Race
 from air65.real import EXACT, REAL, LearnedPilot
 from air65.seeing import fly
 from air65.sight import SeeingPilot, Sight
 from air65.sim import Sim
-
-POLICIES = Path(__file__).parents[1] / "policies"
 
 
 def perfect_pictures(n: int, seed: int = 0):
@@ -100,7 +98,7 @@ def test_it_follows_real_flights_and_learns_strength_and_delay():
     torch.manual_seed(0)
     race = Race(Sim(assorted(AIR65, n, 5), n), random_tracks(Room(), n, 5, oval_share=0.0))
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
-    pilot = SeeingPilot(race, Policy.load(POLICIES / "real.pt"), REAL, 5, on_truth=True)
+    pilot = SeeingPilot(race, Policy.load(SAVED / "real.pt"), REAL, 5, on_truth=True)
     alive = torch.ones(n, dtype=torch.bool)
     for _ in range(250):
         alive &= ~race.step(pilot.sticks()).done
@@ -120,7 +118,7 @@ def test_it_follows_real_flights_and_learns_strength_and_delay():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_the_seeing_policy_flies_by_camera():
-    result = fly(POLICIES / "seeing.pt", n=500, laps=5)
+    result = fly(SAVED / "seeing.pt", n=500, laps=5)
     print(f"\n{result}")
     assert result.finished >= 0.9 * result.drones
     assert result.landed >= 0.98 * result.finished
@@ -134,7 +132,7 @@ def test_late_pictures_and_sticks_and_a_steeper_camera():
     race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
     everyone = torch.ones(n, dtype=torch.bool)
     race.start_on_floor(everyone, torch.arange(n), torch.full((n,), 0.4))
-    policy = Policy.load(POLICIES / "real.pt")
+    policy = Policy.load(SAVED / "real.pt")
     sight = SeeingPilot(race, policy, late, 5, on_truth=True).sight
     assert (sight.eyes.lens.tilt_deg - 45).abs().max() <= 0.5
     assert sight.filter.lens.tilt_deg == 45

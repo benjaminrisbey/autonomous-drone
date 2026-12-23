@@ -32,10 +32,14 @@ packages = ["src/air65"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--dist loadgroup"  # keeps the GPU tests on one worker when run with -n
+# No test can import another: what several of them use is in tests/shared.py.
+pythonpath = ["tests"]
+# loadgroup keeps the GPU tests on one worker when run with -n.
+addopts = "--import-mode=importlib --dist loadgroup"
 
 [tool.ruff]
 line-length = 100
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "UP", "B", "C4", "SIM", "RET", "PERF", "ARG", "PLE", "PLW", "SLF", "RUF"]

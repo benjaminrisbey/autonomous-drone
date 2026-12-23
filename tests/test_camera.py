@@ -1,7 +1,6 @@
 """The lens, the pictures, the corners' labels, and the detector."""
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 import torch
@@ -10,10 +9,9 @@ from air65 import quat
 from air65.camera import HEIGHT, WIDTH, Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import CELL, TO_MIDDLE, corners_in, loss, wanted
+from air65.paths import DETECTOR
 from air65.render import _gates, find_corners, nearest, random_scenes
 from air65.video import Settings, analog
-
-SAVED = Path(__file__).parents[1] / "policies" / "detector.pt"
 
 
 def setting(b: int, seed: int = 0, moving: float = 1.0):
@@ -156,7 +154,9 @@ def test_the_saved_detector_finds_gates_in_rooms_it_never_saw():
     from air65.evaluate import UNSEEN
     from air65.train_detector import Pictures, test
 
-    score = test(Detector.load(SAVED).cuda(), Pictures(64, UNSEEN, testing=True), 8, badness=0.05)
+    score = test(
+        Detector.load(DETECTOR).cuda(), Pictures(64, UNSEEN, testing=True), 8, badness=0.05
+    )
     print(f"\n{score}")
     assert score.found > 0.8 and score.real > 0.9 and score.middle_px < 1.0
 

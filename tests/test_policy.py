@@ -1,20 +1,20 @@
 """What the policy is told, its sticks, and that the saved one still flies."""
 
 import math
-from pathlib import Path
 
 import pytest
 import torch
 
 from air65.course import Room, Tracks, oval, random_tracks
 from air65.params import AIR65
+from air65.paths import SAVED
 from air65.policy import LOOK, Policy, look, policy_input, to_sticks
 from air65.race import Race
 from air65.real import EXACT, REAL
 from air65.sim import Sim
 
-FIRST = Path(__file__).parents[1] / "policies" / "first.pt"
-REAL_LIFE = FIRST.with_name("real.pt")
+FIRST = SAVED / "first.pt"
+REAL_LIFE = SAVED / "real.pt"
 
 
 def turned(tracks: Tracks, angle: float, shift: torch.Tensor) -> Tracks:

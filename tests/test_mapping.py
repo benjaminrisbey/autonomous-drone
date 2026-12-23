@@ -1,7 +1,6 @@
 """Finding the gates without being told where they are."""
 
 import math
-from pathlib import Path
 
 import pytest
 import torch
@@ -12,9 +11,8 @@ from air65.detector import Found
 from air65.estimator import Filter
 from air65.eyes import READOUT_S
 from air65.mapping import GATES, LOOP_MPS, WALLS_M, _loop_at, _loop_s, next_gate
+from air65.paths import SAVED
 from air65.seeing import fly
-
-POLICIES = Path(__file__).parents[1] / "policies"
 
 
 def seen_from(tracks, position, heading) -> Found:
@@ -152,7 +150,7 @@ def test_the_loop_goes_once_round_the_room_and_keeps_off_the_walls():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_it_flies_a_track_nobody_told_it_about():
-    result = fly(POLICIES / "seeing.pt", n=300, laps=3, find_gates=True)
+    result = fly(SAVED / "seeing.pt", n=300, laps=3, find_gates=True)
     print(f"\n{result}")
     assert result.landed >= 0.8 * result.drones
 
@@ -160,6 +158,6 @@ def test_it_flies_a_track_nobody_told_it_about():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_it_can_look_at_the_room_from_a_loop():
-    result = fly(POLICIES / "seeing.pt", n=200, laps=1, find_gates=True, loop=True)
+    result = fly(SAVED / "seeing.pt", n=200, laps=1, find_gates=True, loop=True)
     print(f"\n{result}")
     assert result.landed >= 0.85 * result.drones

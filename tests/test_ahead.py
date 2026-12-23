@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from itertools import pairwise
-from pathlib import Path
 
 import pytest
 import torch
@@ -15,12 +14,13 @@ from air65.estimator import Filter
 from air65.eyes import READOUT_S
 from air65.joint_sight import JointSight
 from air65.params import AIR65
+from air65.paths import SAVED
 from air65.policy import Policy, to_sticks
 from air65.ppo import save_policy
 from air65.real import REAL
 from air65.sim import Sim
 
-PIPES = Path(__file__).parents[1] / "policies/pipes.pt"
+PIPES = SAVED / "pipes.pt"
 FRAMES = 9
 
 
