@@ -260,11 +260,11 @@ function draw() {
   orbit.enabled = view === "around";
   if (view === "chase") follow(seconds * pace);
   else if (view === "around") orbit.update();
-  const trails = drones.filter((d) => d.trail.visible);
-  const inside = (paintIt) => {  // its own trail would fill the picture
-    lead.trail.visible = false;
+  const inside = (paintIt) => {  // each drone flies alone: the others are only drawn together
+    const hidden = [lead.trail, ...drones.filter((d) => d !== lead).flatMap((d) => [d.trail, d.model])].filter((o) => o.visible);
+    hidden.forEach((o) => { o.visible = false; });
     paintIt();
-    lead.trail.visible = trails.includes(lead);
+    hidden.forEach((o) => { o.visible = true; });
   };
   $("fpv").hidden = view === "eye";
   if (view === "eye") return inside(() => paint(eye, 0, 0, width, height));
