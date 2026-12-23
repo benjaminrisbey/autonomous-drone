@@ -72,7 +72,11 @@ class Link:
 
     Each radio frame, call see() for what the policy is told, then send() its action and fly the
     sticks that come back.
+
+    What is told is look(), with an error in where each gate is. A subclass can change both.
     """
+
+    look_size = LOOK
 
     def __init__(self, race: Race, history: int, conditions: Conditions, seed: int = 0):
         self.race, self.history, self.conditions = race, history, conditions
@@ -81,11 +85,9 @@ class Link:
         like = {"device": sim.device, "dtype": sim.dtype}
         kept = max(history, conditions.stick_frames[1] + 1)
         self.actions = torch.zeros(n, kept, 4, **like)  # newest first
-        self.looks = torch.zeros(n, conditions.video_frames[1] + 2, LOOK, **like)
+        self.looks = torch.zeros(n, conditions.video_frames[1] + 2, self.look_size, **like)
         self.video_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
         self.stick_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
-        self.gate_off = torch.zeros_like(race.mine.middles)
-        self.gate_turned = torch.zeros_like(race.mine.headings)
         self.fresh = torch.ones(n, dtype=torch.bool, device=sim.device)
         self._update = torch.compile(self._refresh) if sim.device.type == "cuda" else self._refresh
         self.forget(self.fresh)
@@ -103,14 +105,37 @@ class Link:
 
         self.video_delay = delay(c.video_frames, self.video_delay)
         self.stick_delay = delay(c.stick_frames, self.stick_delay)
+        self._draw_errors(mask)
+        self.actions = self.actions.masked_fill(mask[:, None, None], 0.0)
+        self.fresh = self.fresh | mask
+
+    def _draw_errors(self, mask: Tensor) -> None:
+        """Gives the drones in `mask` new errors in what they are told."""
+        c, mine = self.conditions, self.race.mine
+        if not hasattr(self, "gate_off"):
+            self.gate_off = torch.zeros_like(mine.middles)
+            self.gate_turned = torch.zeros_like(mine.headings)
         wrong = torch.randn(
-            *self.gate_turned.shape, 4, generator=self.random, device=device, dtype=sim.dtype
+            *mine.headings.shape,
+            4,
+            generator=self.random,
+            device=mine.headings.device,
+            dtype=mine.headings.dtype,
         )
         off, turned = c.gate_off_m * wrong[..., :3], math.radians(c.gate_turned_deg) * wrong[..., 3]
         self.gate_off = torch.where(mask[:, None, None], off, self.gate_off)
         self.gate_turned = torch.where(mask[:, None], turned, self.gate_turned)
-        self.actions = self.actions.masked_fill(mask[:, None, None], 0.0)
-        self.fresh = self.fresh | mask
+
+    def _look(self) -> Tensor:
+        """What a picture taken now would tell the policy, errors and all."""
+        mine = self.race.mine
+        told = Tracks(
+            self.race.room,
+            mine.middles + self.gate_off,
+            mine.headings + self.gate_turned,
+            mine.count,
+        )
+        return look(self.race, told)
 
     @torch.no_grad()
     def see(self) -> Tensor:
@@ -119,19 +144,12 @@ class Link:
         return self._update(late)
 
     def _refresh(self, late: Tensor) -> Tensor:
-        mine = self.race.mine
-        told = Tracks(
-            self.race.room,
-            mine.middles + self.gate_off,
-            mine.headings + self.gate_turned,
-            mine.count,
-        )
-        new = look(self.race, told)[:, None]
+        new = self._look()[:, None]
         older = torch.where(self.fresh[:, None, None], new, self.looks[:, :-1])
         self.looks = torch.cat((new, older), 1)
         self.fresh = torch.zeros_like(self.fresh)
         age = self.video_delay + (late < self.conditions.video_jitter)
-        seen = self.looks.gather(1, age[:, None, None].expand(-1, 1, LOOK))[:, 0]
+        seen = self.looks.gather(1, age[:, None, None].expand(-1, 1, self.look_size))[:, 0]
         return policy_input(seen, self.actions[:, : self.history])
 
     @torch.no_grad()

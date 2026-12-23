@@ -1,0 +1,154 @@
+"""Circuits of pipes: their layouts, the rules, and what the policy is told."""
+
+import math
+
+import pytest
+import torch
+
+from air65 import quat
+from air65.circuit import LAYOUTS, PIPE_M, PIPE_RADIUS_M, Circuits, load, names
+from air65.circuit_race import (
+    CIRCUIT_LOOK,
+    CircuitLink,
+    CircuitRace,
+    Starts,
+    apart,
+    circuit_look,
+    nearest_on,
+)
+from air65.params import AIR65
+from air65.real import REAL
+from air65.sim import Sim
+
+BALL_M = 0.05
+
+
+def racing(circuit: str, n: int = 1, standing: float = 1.0) -> CircuitRace:
+    race = CircuitRace(Sim(AIR65, n), load([circuit]), starts=Starts(standing))
+    race.restart(torch.ones(n, dtype=torch.bool))
+    return race
+
+
+def follow(race: CircuitRace, laps: int, step_m: float = 0.05) -> int:
+    """Slides every drone along the guide, through judge(). Returns the frames flown."""
+    race.sim.on_ground[:] = False
+    length = race.mine.lap_m[0].item()
+    frames = math.ceil((laps + 0.5) * length / step_m)
+    for i in range(frames):
+        before = race.mine.on_guide(torch.full((race.sim.n, 1), i * step_m))[:, 0]
+        race.sim.position = race.mine.on_guide(torch.full((race.sim.n, 1), (i + 1) * step_m))[:, 0]
+        out = race.judge(before)
+        assert not out.done.any(), f"frame {i}, before gate {race.next_gate.tolist()}"
+    return frames
+
+
+@pytest.mark.parametrize("name", names())
+def test_the_guide_flies_clean_laps(name):
+    race = racing(name)
+    follow(race, laps=3)
+    count = race.mine.gates[0].item()
+    assert race.laps.item() == 3
+    assert race.gates_passed.item() >= 3 * count + 1
+    expected = race.mine.lap_m.item() / 0.05 * race.sim.stick_dt
+    assert race.lap_time.item() == pytest.approx(expected, abs=0.02)
+    assert race.run_time.item() == pytest.approx(3 * expected, abs=0.04)
+
+
+@pytest.mark.parametrize("name", names())
+def test_pipes_are_whole_lengths_that_end_at_joints_or_in_the_air(name):
+    c = load([name])
+    lengths = (c.pipes[0, :, 1] - c.pipes[0, :, 0]).norm(dim=-1)
+    torch.testing.assert_close(lengths, torch.full_like(lengths, PIPE_M))
+    assert (c.pipes[..., 2] <= 0).all()  # nothing under the floor
+    ends = (c.joints[0][:, None] - c.pipes[0].flatten(0, 1)).norm(dim=-1)
+    assert (ends.amin(-1) < 1e-6).all()  # every joint holds a pipe
+
+
+def test_the_layouts_are_not_mirrored():
+    """Track 1 as its designer drew it: the first gate is on the right when flying through it."""
+    c = load(["track1"])
+    right = torch.linalg.cross(torch.tensor([0.0, 0.0, 1.0]), c.front[0, 0])
+    assert (c.middle[0, 0] - torch.zeros(3)) @ right > 0
+
+
+def test_circuits_of_different_sizes_go_together():
+    both, one = load(names()), load(names()[:1])
+    assert len(both) == len(names()) and LAYOUTS.exists()
+    k = int(one.gates[0])
+    torch.testing.assert_close(both.middle[0, :k], one.middle[0])
+    assert isinstance(both.pick(torch.tensor([1, 0, 1])), Circuits)
+
+
+def test_apart_against_many_small_steps():
+    random = torch.Generator().manual_seed(0)
+    a0, a1, b0, b1 = torch.randn(4, 300, 3, generator=random, dtype=torch.float64)
+    b1[:50] = b0[:50] + (a1 - a0)[:50]  # some parallel
+    a1[50:60] = a0[50:60]  # some that don't move
+    u = torch.linspace(0, 1, 2001, dtype=torch.float64)[:, None, None]
+    near, _ = nearest_on(a0 + (a1 - a0) * u, b0, b1)
+    slow = (near - (a0 + (a1 - a0) * u)).norm(dim=-1).amin(0)
+    torch.testing.assert_close(apart(a0, a1, b0, b1), slow, atol=2e-3, rtol=0)
+
+
+def test_a_fast_drone_cannot_jump_over_a_pipe():
+    race = racing("track1")
+    pipe = race.mine.pipes[0, 1]  # the top of the first gate
+    middle, way = pipe.mean(0), race.mine.front[0, 0]
+    race.sim.on_ground[:] = False
+    for miss, hits in ((0.0, True), (BALL_M + PIPE_RADIUS_M + 0.01, False)):
+        race.sim.crashed[:] = False
+        off = torch.tensor([0.0, 0.0, -miss])
+        race.sim.position = (middle + 0.15 * way + off)[None]
+        assert race.judge((middle - 0.15 * way + off)[None]).crashed.item() is hits
+
+
+def test_a_gate_counts_only_forwards_and_only_when_due():
+    race = racing("track1")
+    race.sim.on_ground[:] = False
+    middle, front = race.mine.middle[0], race.mine.front[0]
+
+    def cross(gate: int, way: int) -> bool:
+        race.sim.position = (middle[gate] + 0.02 * way * front[gate])[None]
+        return race.judge((middle[gate] - 0.02 * way * front[gate])[None]).passed.item()
+
+    assert not cross(0, -1)
+    assert not cross(3, 1)
+    assert cross(0, 1)
+    assert not cross(0, 1)
+
+
+def test_starts_fly_along_the_guide_or_stand_before_the_first_gate():
+    race = racing("track2", n=2000, standing=0.3)
+    sim, standing = race.sim, race.sim.on_ground
+    assert 0.25 < standing.float().mean() < 0.35
+    assert (race.next_gate[standing] == 0).all() and race.next_gate.unique().numel() == 14
+    assert (sim.velocity[standing] == 0).all()
+    assert (race.to_go <= race.mine.leg_m.gather(1, race.next_gate[:, None])[:, 0] + 1e-5).all()
+
+
+def test_what_it_is_told_does_not_depend_on_where_north_is():
+    race = racing("track1", n=64, standing=0.0)
+    race.sim.voltage[:] = 3.8
+    told = circuit_look(race, race.sim.position, race.sim.velocity)
+    assert told.shape == (64, CIRCUIT_LOOK)
+
+    turn = torch.tensor([math.cos(0.4), 0.0, 0.0, math.sin(0.4)])
+    mine, sim = race.mine, race.sim
+    for name in ("middle", "front", "across", "upright", "pipes", "guide", "legs"):
+        value = getattr(mine, name)
+        value.copy_(quat.rotate(turn.expand(*value.shape[:-1], 4), value))
+    q = turn.expand(64, 4)
+    sim.attitude = quat.multiply(q, sim.attitude)
+    position, velocity = quat.rotate(q, sim.position), quat.rotate(q, sim.velocity)
+    torch.testing.assert_close(circuit_look(race, position, velocity), told, atol=2e-4, rtol=0)
+
+
+def test_the_link_tells_the_truth_a_little_late_and_wrong():
+    race = racing("track1", n=500, standing=0.0)
+    link = CircuitLink(race, 8, REAL)
+    link.forget(torch.ones(500, dtype=torch.bool))
+    seen = link.see()
+    assert seen.shape == (500, CIRCUIT_LOOK + 32)
+    truth = circuit_look(race, race.sim.position, race.sim.velocity)
+    height = seen[:, 9] - truth[:, 9]
+    assert 0.01 < height.std() < 0.04

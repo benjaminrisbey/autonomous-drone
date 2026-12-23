@@ -80,19 +80,19 @@ class Policy(nn.Module):
     """`act` picks the action. `judge` guesses the reward to come; only training needs it, so it may
     also be shown a second look, the true one as it is now."""
 
-    def __init__(self, history: int = HISTORY, judge_sees_truth: bool = True):
+    def __init__(self, history: int = HISTORY, judge_sees_truth: bool = True, look: int = LOOK):
         super().__init__()
         self.history = history
-        self.inputs = LOOK + 4 * history
+        self.inputs = look + 4 * history
         self.act = _layers(self.inputs, 4, 0.01)
-        self.judge = _layers(self.inputs + LOOK * judge_sees_truth, 1, 1.0)
+        self.judge = _layers(self.inputs + look * judge_sees_truth, 1, 1.0)
         self.log_std = nn.Parameter(torch.full((4,), -0.7))
 
     @classmethod
-    def load(cls, path: Path) -> "Policy":
-        """Reads a saved policy, working out its shape from the file."""
+    def load(cls, path: Path, look: int = LOOK) -> "Policy":
+        """Reads a saved policy that is told `look` numbers, working out the rest from the file."""
         saved = torch.load(path, map_location="cpu", weights_only=True)
         inputs, judged = saved["act.0.weight"].shape[1], saved["judge.0.weight"].shape[1]
-        policy = cls((inputs - LOOK) // 4, judged > inputs)
+        policy = cls((inputs - look) // 4, judged > inputs, look)
         policy.load_state_dict(saved)
         return policy

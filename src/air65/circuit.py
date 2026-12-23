@@ -1,0 +1,201 @@
+"""Circuits: race tracks built from plastic pipes, with coloured joints where the pipes meet.
+
+A gate here is a flat, rectangular patch of air that has to be crossed one way. Pipes bound some of
+its sides, and the others are open. The same patch can come up more than once in a lap, and gates
+can lie flat, to be dived through.
+
+circuits.json has the layouts of real race tracks (racegow.com), measured in lengths of one 24-inch
+pipe, with z up. The positions come from GeddyV's track previews at racegow.geddyv.lt. Each has a
+rough line to fly, the guide, which says which way round everything goes.
+"""
+
+import json
+from dataclasses import dataclass, fields
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+LAYOUTS = Path(__file__).with_name("circuits.json")
+PIPE_M = 0.6096  # from joint to joint
+PIPE_RADIUS_M = 0.0107  # half-inch PVC pipe
+JOINT_RADIUS_M = 0.017
+MARGIN_M = 1.5  # free air round the pipes, up to the walls
+CEILING_M = 2.6
+GUIDE_POINTS = 512  # in a lap
+LEG_POINTS = 48  # on the stretch of guide up to each gate
+
+# Which way a gate's width, height and front point, by the axis it faces along.
+_AXES = {
+    "x": ((0, 1, 0), (0, 0, 1), (1, 0, 0)),
+    "y": ((1, 0, 0), (0, 0, 1), (0, 1, 0)),
+    "z": ((1, 0, 0), (0, 1, 0), (0, 0, 1)),
+}
+
+
+@dataclass(frozen=True)
+class Circuits:
+    """c circuits, in world axes (north, east, down) and metres.
+
+    They have up to g gates, p pipes and j joints. Shorter lists repeat their last entry, which
+    changes nothing: `gates` says how many gates a lap has.
+    """
+
+    gates: Tensor  # (c,)
+    middle: Tensor  # (c, g, 3)
+    front: Tensor  # (c, g, 3), the way to fly through, length 1
+    across: Tensor  # (c, g, 3), from the middle to the edge at one side
+    upright: Tensor  # (c, g, 3), and to the edge at the top
+    pipes: Tensor  # (c, p, 2, 3), both ends
+    joints: Tensor  # (c, j, 3)
+    guide: Tensor  # (c, GUIDE_POINTS, 3), evenly spaced round a lap, starting before gate 0
+    lap_m: Tensor  # (c,), the length of the guide
+    gate_at: Tensor  # (c, g), how far along the guide each gate is, m
+    legs: Tensor  # (c, g, LEG_POINTS, 3), the guide from the gate before up to each gate
+    leg_m: Tensor  # (c, g), the length of that
+    low: Tensor  # (c, 3), one corner of the room
+    high: Tensor  # (c, 3), the opposite one
+
+    def __len__(self) -> int:
+        return len(self.gates)
+
+    def pick(self, index: Tensor) -> "Circuits":
+        return Circuits(*(getattr(self, f.name)[index] for f in fields(self)))
+
+    def to(self, device) -> "Circuits":
+        return Circuits(*(getattr(self, f.name).to(device) for f in fields(self)))
+
+    def on_guide(self, along_m: Tensor) -> Tensor:
+        """Where the guide is this far into a lap: (c, k) metres to (c, k, 3)."""
+        place = along_m / self.lap_m[:, None] * GUIDE_POINTS
+        whole = torch.floor(place)
+        first = whole.long() % GUIDE_POINTS
+
+        def at(index: Tensor) -> Tensor:
+            return self.guide.gather(1, index[..., None].expand(-1, -1, 3))
+
+        start, end = at(first), at((first + 1) % GUIDE_POINTS)
+        return start + (end - start) * (place - whole)[..., None]
+
+
+def names() -> list[str]:
+    return list(json.loads(LAYOUTS.read_text()))
+
+
+def load(chosen: list[str]) -> Circuits:
+    """The circuits with these names, as float32 on the CPU."""
+    layouts = json.loads(LAYOUTS.read_text())
+    return _together([_build(name, layouts[name]) for name in chosen])
+
+
+def _world(points) -> Tensor:
+    """From a layout's pipe lengths with z up to metres with z down, without mirroring it."""
+    return torch.tensor(points, dtype=torch.float64) * PIPE_M * torch.tensor([1.0, -1.0, -1.0])
+
+
+def smooth_loop(points: Tensor, samples: int = 200) -> Tensor:
+    """A closed curve through the points: a centripetal Catmull-Rom spline, `samples` for each."""
+    before, start, end, after = (points.roll(shift, 0) for shift in (1, 0, -1, -2))
+
+    def gap(a: Tensor, b: Tensor) -> Tensor:
+        return (b - a).norm(dim=-1, keepdim=True).sqrt()
+
+    d0, d1, d2 = gap(before, start), gap(start, end), gap(end, after)
+    leave = ((start - before) / d0 - (end - before) / (d0 + d1) + (end - start) / d1) * d1
+    arrive = ((end - start) / d1 - (after - start) / (d1 + d2) + (after - end) / d2) * d1
+    u = (torch.arange(samples, dtype=points.dtype) / samples)[:, None, None]
+    c2 = 3 * (end - start) - 2 * leave - arrive
+    c3 = 2 * (start - end) + leave + arrive
+    return (start + u * (leave + u * (c2 + u * c3))).transpose(0, 1).flatten(0, 1)
+
+
+def resample(line: Tensor, count: int) -> tuple[Tensor, Tensor]:
+    """`count` points evenly spaced along an open line (k, 3), ends included, and its length."""
+    along = torch.cat((torch.zeros(1).to(line), (line[1:] - line[:-1]).norm(dim=-1).cumsum(0)))
+    want = torch.linspace(0, 1, count).to(line) * along[-1]
+    i = torch.searchsorted(along, want).clamp(1, len(line) - 1)
+    share = ((want - along[i - 1]) / (along[i] - along[i - 1]).clamp(min=1e-12)).clamp(0, 1)
+    return line[i - 1] + (line[i] - line[i - 1]) * share[:, None], along[-1]
+
+
+def crossings(line: Tensor, middle: Tensor, axes: Tensor) -> tuple[Tensor, Tensor, Tensor]:
+    """Where a line (k, 3) goes through a rectangle, whose axes are half its width, half its height
+    and its front: the index before each crossing, the share of the way to the next, and 1 or -1 for
+    which way through."""
+    off = line - middle
+    ahead = off @ axes[2]
+    i = ((ahead[:-1] < 0) != (ahead[1:] < 0)).nonzero()[:, 0]
+    share = ahead[i] / (ahead[i] - ahead[i + 1])
+    there = off[i] + (off[i + 1] - off[i]) * share[:, None]
+    inside = ((there @ axes[:2].T).abs() <= axes[:2].square().sum(-1)).all(-1)
+    return i[inside], share[inside], torch.where(ahead[i] < 0, 1.0, -1.0)[inside]
+
+
+def _build(name: str, layout: dict) -> dict[str, Tensor]:
+    pipes, joints = _world(layout["pipes"]), _world(layout["joints"])
+    middle = _world([gate["middle"] for gate in layout["gates"]])
+    axes = _world([_AXES[gate["faces"]] for gate in layout["gates"]]) / PIPE_M
+    size = torch.tensor([gate["size"] for gate in layout["gates"]], dtype=torch.float64)
+    axes[:, :2] *= size[..., None] * PIPE_M / 2
+
+    # The guide goes through the gates in order, which says where along it each one is.
+    lap = smooth_loop(_world(layout["guide"]))
+    line = torch.cat((lap, lap[:1]))
+    along = torch.cat((torch.zeros(1), (line[1:] - line[:-1]).norm(dim=-1).cumsum(0)))
+    reached, gate_at, ways = -1, [], []
+    for number, (centre, gate_axes) in enumerate(zip(middle, axes, strict=True)):
+        index, share, way = crossings(line, centre, gate_axes)
+        later = (index > reached).nonzero()[:, 0]
+        if not len(later):
+            raise ValueError(f"the guide of {name} misses gate {number}")
+        first = later[0]
+        reached = int(index[first])
+        gate_at.append(along[reached] + share[first] * (along[reached + 1] - along[reached]))
+        ways.append(way[first])
+    at, front = torch.stack(gate_at), axes[:, 2] * torch.stack(ways)[:, None]
+
+    twice = torch.cat((line, lap[1:], lap[:1]))
+    twice_along = torch.cat((along, along[1:] + along[-1]))
+    legs, leg_m = [], []
+    for i in range(len(at)):
+        start, end = at[i - 1], at[i]
+        if end <= start:
+            end = end + along[-1]
+        on_leg = twice[(twice_along > start) & (twice_along < end)]
+        leg, length = resample(on_leg, LEG_POINTS)
+        legs.append(leg)
+        leg_m.append(length)
+    room = torch.cat((pipes.flatten(0, 1), lap))
+    low, high = room.amin(0) - MARGIN_M, room.amax(0) + MARGIN_M
+    low[2], high[2] = -CEILING_M, 0.0
+    return {
+        "gates": torch.tensor(len(middle)),
+        "middle": middle,
+        "front": front,
+        "across": axes[:, 0],
+        "upright": axes[:, 1],
+        "pipes": pipes,
+        "joints": joints,
+        "guide": resample(line, GUIDE_POINTS + 1)[0][:-1],
+        "lap_m": along[-1],
+        "gate_at": at,
+        "legs": torch.stack(legs),
+        "leg_m": torch.stack(leg_m),
+        "low": low,
+        "high": high,
+    }
+
+
+def _together(built: list[dict[str, Tensor]]) -> Circuits:
+    """Puts circuits of different sizes in the same tensors, repeating the last of each list."""
+
+    def stack(name: str) -> Tensor:
+        parts = [one[name] for one in built]
+        if name == "gates":
+            return torch.stack(parts)
+        if parts[0].dim() and name not in ("guide", "low", "high"):
+            most = max(len(part) for part in parts)
+            parts = [torch.cat((p, p[-1:].expand(most - len(p), *p.shape[1:]))) for p in parts]
+        return torch.stack(parts).float()
+
+    return Circuits(**{f.name: stack(f.name) for f in fields(Circuits)})

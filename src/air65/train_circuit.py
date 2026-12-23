@@ -1,0 +1,209 @@
+"""Teaches a policy to race round pipes, as fast as it can:
+
+    python -m air65.train_circuit --circuits track1 --updates 3000 --out runs/track1.pt
+    python -m air65.train_circuit --test runs/track1.pt --circuits track1
+
+There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
+and if it is interrupted, run the same command again with --resume.
+"""
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+
+import torch
+from torch import Tensor
+
+from .circuit import Circuits, load, names
+from .circuit_race import (
+    CIRCUIT_LOOK,
+    LAPS_TIMED,
+    CircuitLink,
+    CircuitRace,
+    Starts,
+    circuit_look,
+)
+from .evaluate import UNSEEN
+from .fast import FastSim
+from .params import AIR65
+from .policy import Policy
+from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .race import Outcome
+from .real import EXACT, REAL, Conditions, assorted
+
+# Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
+GATE = 0.5
+SPIN = -0.0002  # per (rad/s)^2, each frame
+JERKY = -0.002  # per unit^2 the action changes, each frame
+FLIGHT_S = 8.0
+LAST_CRASH = -5.0
+
+
+class CircuitEnv(Env):
+    race: CircuitRace
+
+    def __init__(self, race: CircuitRace, link: CircuitLink, first_crash: float):
+        self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
+        super().__init__(race, link, first_crash, FLIGHT_S)
+
+    def truth(self) -> Tensor:
+        sim = self.race.sim
+        return self._look(self.race, sim.position, sim.velocity)
+
+    def before(self) -> tuple[Tensor, ...]:
+        return (self.race.to_go,)
+
+    def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome):
+        (to_go,), race = before, self.race
+        # Whoever went through the gate has none of that leg left.
+        left = torch.where(out.passed, 0.0, race.to_go)
+        return self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
+
+
+def _earn(closer: Tensor, rate: Tensor, change: Tensor, out: Outcome, crash: Tensor) -> Tensor:
+    return (
+        closer
+        + GATE * out.passed
+        + crash * out.crashed
+        + SPIN * rate.square().sum(-1)
+        + JERKY * change.square().sum(-1)
+    )
+
+
+def train(
+    circuits: list[str],
+    budget: Budget,
+    drones: int,
+    seed: int,
+    out: Path,
+    carry_on: Path | None = None,
+    conditions: Conditions = REAL,
+    last_crash: float = LAST_CRASH,
+    entropy: float = ENTROPY,
+    resume: bool = False,
+) -> Policy:
+    """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
+    cost for a crash."""
+    settings = repr((circuits, budget, drones, seed, carry_on, conditions, last_crash, entropy))
+    saved = load_progress(out, settings) if resume else None
+    device = "cuda"
+    torch.set_float32_matmul_precision("high")
+    fresh_seed = seed + 7919 * (saved.updates if saved else 0)  # not the same chances again
+    torch.manual_seed(fresh_seed)
+    policy = Policy.load(carry_on, CIRCUIT_LOOK) if carry_on else Policy(look=CIRCUIT_LOOK)
+    policy = policy.to(device)
+    race = CircuitRace(
+        FastSim(AIR65 if conditions == EXACT else assorted(AIR65, drones, seed), drones),
+        load(circuits).to(device),
+        seed=fresh_seed,
+    )
+    crashes = Crashes(last=last_crash)
+    if carry_on:
+        crashes = Crashes(first=last_crash, last=last_crash)
+    link = CircuitLink(race, policy.history, conditions, fresh_seed)
+    env = CircuitEnv(race, link, crashes.first)
+    Learner(env, policy, out, settings, saved, entropy).learn(budget, crashes)
+    return policy
+
+
+@dataclass(frozen=True)
+class Raced:
+    circuit: str
+    drones: int
+    laps: int
+    finished: int
+    run_s: float  # LAPS_TIMED laps in a row: the middle one of the finishers' best
+    best_run_s: float  # and the quickest of all
+    best_lap_s: float
+    fastest_mps: float
+
+    def __str__(self) -> str:
+        return (
+            f"{self.circuit}: {self.finished} of {self.drones} flew {self.laps} clean laps. "
+            f"{LAPS_TIMED} laps in a row take {self.run_s:.2f} s, {self.best_run_s:.2f} s at best. "
+            f"Best lap {self.best_lap_s:.2f} s, top speed {self.fastest_mps:.1f} m/s."
+        )
+
+
+@torch.no_grad()
+def test(
+    path: Path,
+    circuit: str,
+    n: int = 1000,
+    laps: int = 10,
+    conditions: Conditions = REAL,
+    seed: int = UNSEEN,
+    circuits: Circuits | None = None,
+) -> Raced:
+    """Each drone, unlike any it trained with, takes off from a standstill with a full battery."""
+    device = "cuda"
+    drone = AIR65 if conditions == EXACT else assorted(AIR65, n, seed)
+    race = CircuitRace(
+        FastSim(drone, n), (circuits or load([circuit])).to(device), starts=Starts(1.0), seed=seed
+    )
+    policy = Policy.load(path, CIRCUIT_LOOK).to(device)
+    link = CircuitLink(race, policy.history, conditions, seed)
+    everyone = torch.ones(n, dtype=torch.bool, device=device)
+    race.restart(everyone)
+    race.sim.reset(position=race.sim.position, attitude=race.sim.attitude)  # battery full
+    link.forget(everyone)
+    finished, failed = torch.zeros_like(everyone), torch.zeros_like(everyone)
+    best_run, best_lap = (torch.full((n,), torch.inf, device=device) for _ in range(2))
+    fastest = torch.zeros((), device=device)
+    for frame in range(12000):
+        out = race.step(link.send(policy.act(link.see())))
+        going = ~finished & ~failed & ~out.done
+        for best, new in ((best_run, race.run_time), (best_lap, race.lap_time)):
+            torch.where(going, torch.fmin(best, new), best, out=best)
+        fastest = torch.maximum(fastest, (race.sim.velocity.norm(dim=-1) * going).max())
+        finished |= going & (race.laps >= laps)
+        failed |= out.done & ~finished
+        if frame % 100 == 0 and (finished | failed).all():
+            break
+    run = best_run[finished].median().item() if finished.any() else float("nan")
+    return Raced(
+        circuit,
+        n,
+        laps,
+        int(finished.sum()),
+        run,
+        best_run.min().item(),
+        best_lap.min().item(),
+        fastest.item(),
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--circuits", nargs="+", choices=names(), default=names())
+    parser.add_argument("--updates", type=int, default=3000)
+    parser.add_argument("--drones", type=int, default=16384)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
+    parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
+    parser.add_argument("--crash", type=float, default=LAST_CRASH, help="reward for a crash")
+    parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
+    parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
+    parser.add_argument("--out", type=Path, default=Path("runs/circuit.pt"))
+    parser.add_argument("--test", type=Path, help="only test this saved policy")
+    args = parser.parse_args()
+    conditions = EXACT if args.exact else REAL
+    if not args.test:
+        train(
+            args.circuits,
+            Budget(updates=args.updates),
+            args.drones,
+            args.seed,
+            args.out,
+            args.carry_on,
+            conditions,
+            args.crash,
+            args.entropy,
+            args.resume,
+        )
+    for circuit in args.circuits:
+        print(test(args.test or args.out, circuit, conditions=conditions), flush=True)
+
+
+if __name__ == "__main__":
+    main()
