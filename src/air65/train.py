@@ -121,11 +121,14 @@ def train(
     conditions: Conditions = REAL,
     resume: bool = False,
     by_camera: bool = False,
+    entropy: float = ENTROPY,
 ) -> Policy:
     """Saves to `out` every ten seconds. `carry_on` starts from a saved policy, and with the full
     cost for a crash. `resume` picks up a training that was interrupted, if there is one. `by_camera`
     tells it only what the filter in estimator.py works out from the gates it sees."""
-    settings = repr((minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera))
+    settings = repr(
+        (minutes, drones, seed, speed_limit_mps, carry_on, conditions, by_camera, entropy)
+    )
     saved = load_progress(out, settings) if resume else None
     updates = saved["updates"] if saved else 0
     device = "cuda"
@@ -206,7 +209,7 @@ def train(
                 miss = torch.maximum(
                     (value - targets[pick]).square(), (near - targets[pick]).square()
                 )
-                loss = -gain.mean() + 0.5 * miss.mean() - fade * ENTROPY * policy.log_std.sum()
+                loss = -gain.mean() + 0.5 * miss.mean() - fade * entropy * policy.log_std.sum()
                 adam.zero_grad(set_to_none=True)
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
@@ -305,6 +308,7 @@ def main() -> None:
     parser.add_argument("--carry-on", type=Path, help="start from this saved policy")
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
+    parser.add_argument("--entropy", type=float, default=ENTROPY, help="how much to try things out")
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
@@ -319,6 +323,7 @@ def main() -> None:
         conditions,
         args.resume,
         args.by_camera,
+        args.entropy,
     )
     print(fly(args.out) if args.by_camera else evaluate(args.out, conditions=conditions))
 
