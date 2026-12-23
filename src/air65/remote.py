@@ -152,6 +152,7 @@ class Live(Sight):
     def connect(self, detector: Detector, lens: Lens, wait: int) -> None:
         self.detector, self.filter.lens = detector, lens
         self.wait, self.expected = wait, wait + STICKS_LATE
+        self.sent = self.sent.new_zeros(1, math.ceil(self.expected) + 6, 4)
         self.waiting: deque[Picture] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
         self.too_late = 0

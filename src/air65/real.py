@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 import torch
 from torch import Tensor
 
+from .camera import Lens
 from .course import Tracks
 from .params import BatteryParams, Drone, QuadParams
 from .policy import LOOK, Policy, look, policy_input, to_sticks
@@ -28,6 +29,7 @@ class Conditions:
     stick_frames: tuple[int, int] = (1, 2)  # from the decision until the drone obeys
     gate_off_m: float = 0.03  # typical error in each measured gate position, each way
     gate_turned_deg: float = 3.0
+    camera_deg: float = Lens.tilt_deg  # how far up the camera looks
 
 
 REAL = Conditions()

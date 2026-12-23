@@ -67,14 +67,17 @@ class Sight:
         self.race, sim = race, race.sim
         self.history = history
         self.link = self.link_type(race, history, conditions, seed)
-        self.eyes = self.eyes_type(race, seed, draw)
+        self.eyes = self.eyes_type(race, seed, draw, conditions)
+        self.lens = Lens(tilt_deg=conditions.camera_deg)  # as the filter believes it is
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
         self.on_truth = on_truth
         self._set_up()
         # Every picture has arrived after this many frames, even the latest ones.
         self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
         self.expected = self.wait + sum(conditions.stick_frames) / 2
-        self.sent = torch.zeros(sim.n, 12, 4, device=sim.device, dtype=sim.dtype)
+        # The oldest one that may still be in force, and a few more, as the filter can be wrong.
+        kept = conditions.video_frames[1] + conditions.stick_frames[1] + 6
+        self.sent = torch.zeros(sim.n, kept, 4, device=sim.device, dtype=sim.dtype)
         self.tick = 0
         self.age = torch.zeros(sim.n, device=sim.device)
         self.next_gate = race.next_gate.clone()
@@ -92,7 +95,7 @@ class Sight:
     def _set_up(self) -> None:
         sim, own = self.race.sim, GATES if self.explorer else 0
         self.filter = self.filter_type(
-            sim.n, sim.device, self.race.room, Lens(), READOUT_S, own_map=own
+            sim.n, sim.device, self.race.room, self.lens, READOUT_S, own_map=own
         )
         self._tell, self._through = _tell, _through
         if sim.position.is_cuda:

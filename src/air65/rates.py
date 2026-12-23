@@ -12,18 +12,18 @@ line. It changes nothing itself, and refuses if something it needs is already in
 """
 
 import argparse
-import re
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 from .betaflight import CENTRED, COMPUTERS_PROFILE, RATES, Sticks
 from .params import AIR65
+from .settings import AXES, Settings
 
 CHECKED_WITH = "4.5.3"  # the Betaflight whose source this was checked against
 HAND, SPARE = 0, 1  # rate profiles, counted from 0 as the command line does
 RATE_PROFILE_SELECT = 12  # Betaflight's number for "this channel chooses the rate profile"
-AXES = ("roll", "pitch", "yaw")
 Three = tuple[int, int, int]
 
 
@@ -35,6 +35,16 @@ class Rates:
     rc_rate: Three
     srate: Three
     expo: Three
+
+    @classmethod
+    def of(cls, settings: Settings, profile: int) -> "Rates":
+        """What this drone's rate profile is, counted from 0."""
+        told = settings.rate_values(profile)
+
+        def three(name: str) -> Three:
+            return tuple(int(told[f"{axis}_{name}"]) for axis in AXES)
+
+        return cls(told["rates_type"], three("rc_rate"), three("srate"), three("expo"))
 
     def dps(self, stick: float, axis: int) -> float:
         """Degrees a second for a stick from -1 to 1."""
@@ -95,7 +105,7 @@ def as_flown(sticks: Sticks, profile: int, by_hand: Rates = RACING_II) -> Sticks
     return (roll, pitch, yaw, sticks[3])
 
 
-def _uses(words: list[str], channel: int) -> bool:
+def _uses(words: Sequence[str], channel: int) -> bool:
     """Whether a line of `diff all` gives this switch channel a job."""
     kind, numbers = words[0], [int(w) for w in words[1:] if w.lstrip("-").isdigit()]
     if kind == "aux" and len(numbers) >= 5:  # place, mode, channel, from, to
@@ -107,46 +117,33 @@ def _uses(words: list[str], channel: int) -> bool:
     return False
 
 
-def to_paste(diff: str) -> list[str]:
+def to_paste(settings: Settings) -> list[str]:
     """Command lines that give this drone a rate profile for the computer."""
-    lines = [line.strip() for line in diff.splitlines()]
-    if "defaults nosave" not in lines or not any(re.match(r"rateprofile \d", x) for x in lines):
-        raise ValueError("this isn't all that `diff all` prints")
-    profiles: dict[int, list[str]] = {}
-    current, chosen, places = None, HAND, set()
-    channel = RATES - 4  # switch channels are counted from 0 after the four sticks
-    for line in lines:
-        words = line.split()
-        if not words or words[0].startswith("#"):
-            continue
-        if words[0] == "rateprofile":
-            current = chosen = int(words[1])  # the last such line says which one is in use
-        elif words[0] == "profile":
-            current = None
-        elif words[0] == "set" and current is not None:
-            if not words[1].startswith("rateprofile_name"):
-                profiles.setdefault(current, []).append(line)
-        elif words[0] == "adjrange":
+    channel, places = RATES - 4, set()  # switch channels are counted from 0 after the four sticks
+    for words in settings.commands:
+        if words[0] == "adjrange":
             places.add(int(words[1]))
             if words[6] == str(RATE_PROFILE_SELECT):
                 raise ValueError("a channel already chooses the rate profile on this drone")
         if _uses(words, channel):
+            line = " ".join(words)
             raise ValueError(f"AUX{channel + 1} already has a job on this drone: {line}")
-    if chosen != HAND:
+    if (chosen := settings.rate_profile) != HAND:
         raise ValueError(f"this drone flies with rate profile {chosen + 1}, and not with the first")
     for taken in (SPARE, COMPUTERS_PROFILE):
-        if profiles.get(taken):
+        if settings.rate_profiles.get(taken):
             raise ValueError(f"rate profile {taken + 1} isn't empty on this drone")
     place = next(i for i in range(30) if i not in places)
 
-    version = re.search(r"^# Betaflight / .*? (\d+\.\d+\.\d+)", diff, re.MULTILINE)
-    found = version[1] if version else "an unknown version"
+    by_hand = settings.rate_profiles.get(HAND, {})
+    version = settings.version or "an unknown version"
+    checked = version == CHECKED_WITH
     return [
-        *([] if found == CHECKED_WITH else [f"# Checked with {CHECKED_WITH}, but this is {found}"]),
+        *([] if checked else [f"# Checked with {CHECKED_WITH}, but this is {version}"]),
         # A radio that leaves the channel in the middle gets the second profile: the same as the
         # first.
         f"rateprofile {SPARE}",
-        *profiles.get(HAND, []),
+        *(f"set {name} = {v}" for name, v in by_hand.items() if name != "rateprofile_name"),
         f"rateprofile {COMPUTERS_PROFILE}",
         *COMPUTER.settings(),
         "set thr_mid = 50",
@@ -163,7 +160,7 @@ def main() -> None:
     parser.add_argument("diff", type=Path, help="a file with what the drone's `diff all` printed")
     args = parser.parse_args()
     try:
-        print("\n".join(to_paste(args.diff.read_text(encoding="utf-8-sig", errors="replace"))))
+        print("\n".join(to_paste(Settings.load(args.diff))))
     except (OSError, ValueError) as error:
         sys.exit(f"Nothing to paste: {error}")
 

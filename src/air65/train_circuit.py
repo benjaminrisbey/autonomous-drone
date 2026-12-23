@@ -11,7 +11,7 @@ With --random 500 it trains on 500 made-up circuits as well, and is tested on ot
 For a real drone, say whose flight controller settings it has and how late its video and sticks may
 be, in training and in tests alike. The longer the delays, the more it has to remember:
 
-    ... --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12
+    ... --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12 --camera-deg 35
 
 There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
 and if it is interrupted, run the same command again with --resume.
@@ -264,12 +264,20 @@ def add_drone_options(parser: argparse.ArgumentParser) -> None:
             help="how late they may be, in frames of 10 ms",
         )
     parser.add_argument("--by-camera", action="store_true", help="know only what it can see")
+    parser.add_argument(
+        "--camera-deg", type=float, default=REAL.camera_deg, help="how far up its camera looks"
+    )
 
 
 def conditions_from(args: argparse.Namespace) -> Conditions:
     if args.exact:
         return EXACT
-    return replace(REAL, video_frames=tuple(args.video), stick_frames=tuple(args.sticks))
+    return replace(
+        REAL,
+        video_frames=tuple(args.video),
+        stick_frames=tuple(args.sticks),
+        camera_deg=args.camera_deg,
+    )
 
 
 def _parser() -> argparse.ArgumentParser:

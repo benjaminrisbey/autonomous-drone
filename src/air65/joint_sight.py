@@ -10,7 +10,7 @@ from typing import override
 import torch
 from torch import Tensor
 
-from .camera import Lens, View
+from .camera import View
 from .circuit import Circuits
 from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, circuit_look
 from .detector import Found
@@ -77,7 +77,7 @@ class JointSight(Sight):
     def _set_up(self) -> None:
         mine, sim = self.race.mine, self.race.sim
         self.filter = self.filter_type(
-            sim.n, sim.device, None, Lens(), READOUT_S, map_m=JOINT_OFF_M
+            sim.n, sim.device, None, self.lens, READOUT_S, map_m=JOINT_OFF_M
         )
         self.joints = mine.joints.clone()
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)

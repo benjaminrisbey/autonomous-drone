@@ -1,5 +1,6 @@
 """Working out the position from the gates seen, and flying on it."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,7 +15,7 @@ from air65.eyes import READOUT_S
 from air65.params import AIR65
 from air65.policy import Policy
 from air65.race import Race
-from air65.real import REAL
+from air65.real import EXACT, REAL, LearnedPilot
 from air65.seeing import fly
 from air65.sight import SeeingPilot
 from air65.sim import Sim
@@ -120,6 +121,35 @@ def test_the_seeing_policy_flies_by_camera():
     print(f"\n{result}")
     assert result.finished >= 0.9 * result.drones
     assert result.landed >= 0.98 * result.finished
+
+
+def test_late_pictures_and_sticks_and_a_steeper_camera():
+    """The policy flies on the truth, and the filter only watches."""
+    n = 24
+    torch.manual_seed(0)
+    late = replace(REAL, video_frames=(7, 9), stick_frames=(3, 3), camera_deg=45.0)
+    race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
+    everyone = torch.ones(n, dtype=torch.bool)
+    race.start_on_floor(everyone, torch.arange(n), torch.full((n,), 0.4))
+    policy = Policy.load(POLICIES / "real.pt")
+    sight = SeeingPilot(race, policy, late, 5, on_truth=True).sight
+    assert (sight.eyes.lens.tilt_deg - 45).abs().max() <= 0.5
+    assert sight.filter.lens.tilt_deg == 45
+
+    truth = LearnedPilot(race, policy, EXACT)  # nobody can fly on pictures as old as these
+    alive, past = everyone, []
+    for frame in range(150):
+        past.append(race.sim.position.clone())
+        sight.see()
+        oldest = [past[max(0, frame - d)][i] for i, d in enumerate(sight.link.video_delay + 1)]
+        torch.testing.assert_close(sight.truth[0][alive], torch.stack(oldest)[alive])
+        action = policy.act(truth.link.see())
+        truth.link.send(action)
+        alive = alive & ~race.step(sight.send(action)).done
+    assert alive.sum() >= 20
+    assert sight.filter.used[alive].float().mean() > 2  # corners it could place
+    off = (sight.filter.position - sight.truth[0]).norm(dim=-1)[alive]
+    assert off.median() < 0.10
 
 
 def test_it_brakes_before_the_next_gate_and_lands_softly():
