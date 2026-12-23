@@ -35,7 +35,7 @@ PAGE = Path(__file__).with_name("flight.html")
 WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, and between them
 FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_CORNERS = 40
-SENT = 12  # actions the filter is shown, as in seeing.py
+SENT = 12  # actions the filter is shown, as in sight.py
 SHOW_EVERY = 2  # frames for each one on the page
 
 
@@ -51,12 +51,6 @@ def times(rows: list[dict]) -> Tensor:
 
 def _middle(values: Tensor) -> float:
     return values.median().item() if len(values) else math.nan
-
-
-def _tilt_between(a: Tensor, b: Tensor) -> Tensor:
-    """Degrees from one attitude to another."""
-    turn = quat.multiply(a * a.new_tensor([1, -1, -1, -1]), b)
-    return 2 * torch.rad2deg(torch.atan2(turn[:, 1:].norm(dim=-1), turn[:, 0].abs()))
 
 
 def in_force(flight: Flight) -> Tensor:
@@ -119,7 +113,7 @@ def against_simulator(flight: Flight) -> dict[str, float]:
     values = (
         (place[end] - sim.position).norm(dim=-1) * 100,
         (velocity[end] - sim.velocity).norm(dim=-1),
-        _tilt_between(sim.attitude, attitude[end]),
+        quat.degrees_between(sim.attitude, attitude[end]),
         -(missing * along).sum(-1),
         (missing * top).sum(-1),
     )

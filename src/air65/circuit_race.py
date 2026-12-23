@@ -10,7 +10,7 @@ from . import quat
 from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, at_gate, nearest_on
 from .fast import FastSim
 from .race import Outcome
-from .real import Conditions, Link
+from .real import Link
 from .sim import Sim
 
 LAPS_TIMED = 3  # in a row, as in RaceGOW
@@ -227,11 +227,10 @@ class CircuitLink(Link):
     look_size = CIRCUIT_LOOK
     race: CircuitRace
 
-    def __init__(self, race: CircuitRace, history: int, conditions: Conditions, seed: int = 0):
-        n, like = race.sim.n, race.sim.position
-        self.off, self.wander = torch.zeros_like(like), torch.zeros(n, 6).to(like)
-        self.exact = conditions.gate_off_m == 0.0
-        super().__init__(race, history, conditions, seed)
+    def _start_errors(self) -> None:
+        like = self.race.sim.position
+        self.off, self.wander = torch.zeros_like(like), torch.zeros(len(like), 6).to(like)
+        self.exact = self.conditions.gate_off_m == 0.0
 
     def _draw_errors(self, mask: Tensor) -> None:
         new = PLACE_OFF_M * self._normal(3) * (not self.exact)

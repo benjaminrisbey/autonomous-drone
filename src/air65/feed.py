@@ -2,7 +2,6 @@
 solo.py. Needs an NVIDIA GPU."""
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import torch
@@ -10,9 +9,9 @@ import torch
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Tracks
 from .detector import SURE, Detector, Found, corners_in
+from .eyes import with_orange_gates
 from .race import Race
 from .render import Renderer, random_scenes
-from .seeing import ORANGE
 from .video import Settings, analog
 
 
@@ -30,10 +29,7 @@ class Feed:
         sim, mine = race.sim, race.mine
         if track != self.track:  # another track, another made-up room
             self.random.manual_seed(track + 100)
-            scene = random_scenes(1, race.room, self.random, testing=True)
-            paint = scene.gate_colours.clone()
-            paint[:, 0] = torch.tensor(ORANGE)
-            self.scene = replace(scene, gate_colours=paint, gate_stripe=0 * scene.gate_stripe)
+            self.scene = with_orange_gates(random_scenes(1, race.room, self.random, testing=True))
             self.settings = Settings.random(1, self.random)
             self.track = track
 

@@ -20,7 +20,7 @@ from air65.policy import Policy
 from air65.race import Race
 from air65.real import REAL, assorted
 from air65.recorder import Recorder
-from air65.seeing import SeeingPilot
+from air65.sight import SeeingPilot
 from air65.sim import Sim
 
 CORNER = [1.0, 2.0, 3.0, 4.0, 0.9]

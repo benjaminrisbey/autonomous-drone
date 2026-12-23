@@ -75,7 +75,8 @@ class Link:
     Each radio frame, call see() for what the policy is told, then send() its action and fly the
     sticks that come back.
 
-    What is told is look(), with an error in where each gate is. A subclass can change both.
+    What is told is look(), with an error in where each gate is. A subclass can change both, with
+    _look(), _start_errors() and _draw_errors().
     """
 
     look_size = LOOK
@@ -92,6 +93,7 @@ class Link:
         self.stick_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
         self.fresh = torch.ones(n, dtype=torch.bool, device=sim.device)
         self._update = torch.compile(self._refresh) if sim.device.type == "cuda" else self._refresh
+        self._start_errors()
         self.forget(self.fresh)
 
     @torch.no_grad()
@@ -111,12 +113,15 @@ class Link:
         self.actions = self.actions.masked_fill(mask[:, None, None], 0.0)
         self.fresh = self.fresh | mask
 
+    def _start_errors(self) -> None:
+        """Sets up the errors in what the drones are told, all zero."""
+        mine = self.race.mine
+        self.gate_off = torch.zeros_like(mine.middles)
+        self.gate_turned = torch.zeros_like(mine.headings)
+
     def _draw_errors(self, mask: Tensor) -> None:
         """Gives the drones in `mask` new errors in what they are told."""
         c, mine = self.conditions, self.race.mine
-        if not hasattr(self, "gate_off"):
-            self.gate_off = torch.zeros_like(mine.middles)
-            self.gate_turned = torch.zeros_like(mine.headings)
         wrong = torch.randn(
             *mine.headings.shape,
             4,

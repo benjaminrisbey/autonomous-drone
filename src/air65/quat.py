@@ -41,6 +41,12 @@ def multiply(a: Tensor, b: Tensor) -> Tensor:
     )
 
 
+def degrees_between(a: Tensor, b: Tensor) -> Tensor:
+    """How far one attitude is turned from another."""
+    turn = multiply(a * a.new_tensor([1, -1, -1, -1]), b)
+    return 2 * torch.rad2deg(torch.atan2(turn[..., 1:].norm(dim=-1), turn[..., 0].abs()))
+
+
 def from_heading(heading: Tensor) -> Tensor:
     """Level, with the nose this many radians from north towards east."""
     half, zero = heading / 2, torch.zeros_like(heading)

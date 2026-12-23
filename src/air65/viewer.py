@@ -7,6 +7,8 @@ import torch
 from torch import Tensor
 
 from .course import Room, Tracks, random_tracks
+from .eyes import Draw
+from .fast import FastSim
 from .landing import gentle
 from .mapping import LOOP_PATIENCE_S
 from .params import AIR65, Drone
@@ -15,6 +17,7 @@ from .pilot import ScriptedPilot
 from .policy import Policy
 from .race import PATIENCE_S, Race
 from .real import EXACT, REAL, LearnedPilot, assorted
+from .sight import SeeingPilot
 from .sim import Sim
 
 POLICIES = {
@@ -117,9 +120,6 @@ class Flight:
 
     def see(self) -> None:
         """Sets up flying by camera. The filter is too slow for real time without the GPU."""
-        from .fast import FastSim
-        from .seeing import SeeingPilot
-
         self.start = self.start.cuda()
         if (self.who, self.real) not in self.by_camera:
             finding = self.who == "finding"
@@ -132,7 +132,7 @@ class Flight:
                 Policy.load(POLICIES[self.who]),
                 REAL if self.real else EXACT,
                 laps=LAPS,
-                draw="first",
+                draw=Draw.FIRST,
                 find_gates=finding,
                 loop=finding,
             )

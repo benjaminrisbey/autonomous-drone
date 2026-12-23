@@ -10,11 +10,13 @@ from air65.camera import Lens, View
 from air65.course import Room, random_tracks
 from air65.detector import Found
 from air65.estimator import DELAY, STRENGTH, Filter
+from air65.eyes import READOUT_S
 from air65.params import AIR65
 from air65.policy import Policy
 from air65.race import Race
 from air65.real import REAL
-from air65.seeing import READOUT_S, SeeingPilot
+from air65.seeing import fly
+from air65.sight import SeeingPilot
 from air65.sim import Sim
 
 POLICIES = Path(__file__).parents[1] / "policies"
@@ -114,8 +116,6 @@ def test_it_follows_real_flights_and_learns_strength_and_delay():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_the_seeing_policy_flies_by_camera():
-    from air65.seeing import fly
-
     result = fly(POLICIES / "seeing.pt", n=500, laps=5)
     print(f"\n{result}")
     assert result.finished >= 0.9 * result.drones

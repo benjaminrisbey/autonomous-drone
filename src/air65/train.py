@@ -20,7 +20,8 @@ from .policy import Policy, look
 from .ppo import ENTROPY, FRAMES, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome, Race
 from .real import EXACT, REAL, Conditions, Link, assorted
-from .seeing import Sight, fly
+from .seeing import fly
+from .sight import Sight
 
 # Rewards. Metres flown towards the gate earn one each.
 GATE = 1.0

@@ -13,11 +13,12 @@ from typing import Any
 import torch
 from torch import Tensor
 
+from .eyes import READOUT_S
 from .flightlog import FlightLog
 from .landing import gentle
 from .policy import to_sticks
 from .race import Outcome, Race
-from .seeing import READOUT_S, SeeingPilot
+from .sight import SeeingPilot
 
 PHASES = ("look", "slow lap", "race", "landing", "motors off")
 LOOK, SLOW, RACE, LANDING, OFF = range(len(PHASES))

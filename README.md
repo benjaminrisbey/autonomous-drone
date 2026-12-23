@@ -71,7 +71,9 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/detector.py`, `train_detector.py` | The network that finds gate corners; teaching and testing it |
 | `policies/detector.pt` | The trained detector |
 | `src/air65/estimator.py` | The filter that works out position, speed and tilt |
-| `src/air65/seeing.py` | Flying by camera, and testing it |
+| `src/air65/eyes.py` | Each drone's camera, and a quick stand-in for the detector |
+| `src/air65/sight.py` | Flying by camera: from what was found in the pictures to the sticks |
+| `src/air65/seeing.py` | Testing that |
 | `src/air65/mapping.py` | The slow first lap: looking round, and which gate comes next |
 | `src/air65/landing.py` | Braking after the last gate, and landing |
 | `src/air65/flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |

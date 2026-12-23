@@ -1,0 +1,258 @@
+"""Flying by camera: pictures in, corners found, position worked out, sticks sent."""
+
+import math
+from dataclasses import dataclass
+
+import torch
+from torch import Tensor
+
+from . import quat
+from .camera import Lens
+from .course import Tracks
+from .detector import Found
+from .estimator import Filter
+from .eyes import READOUT_S, Draw, Eyes
+from .landing import Lander
+from .mapping import GATES, Explorer
+from .policy import Policy, look, policy_input
+from .race import Race
+from .real import REAL, Conditions, Link
+
+VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
+
+
+@dataclass
+class _Belief:
+    """What look() needs of a race, but as the filter sees it."""
+
+    sim: object
+    next_gate: Tensor
+
+
+def _tell(belief: _Belief, gates: Tracks, actions: Tensor) -> Tensor:
+    return policy_input(look(belief, gates), actions)
+
+
+def _through(before: Tensor, after: Tensor, gates: Tracks, next_gate: Tensor) -> Tensor:
+    """Whether a move from `before` to `after` goes through the next gate."""
+    i = next_gate[:, None, None]
+    middle = gates.middles.gather(1, i.expand(-1, 1, 3))[:, 0]
+    ahead = gates.ahead.gather(1, i.expand(-1, 1, 2))[:, 0]
+    was = ((before - middle)[:, :2] * ahead).sum(-1)
+    off = after - middle
+    now = (off[:, :2] * ahead).sum(-1)
+    return (was < 0) & (now >= 0) & (off.norm(dim=-1) < 0.6)
+
+
+class Sight:
+    """Stands where Link does, between the policy and the drones, but tells the policy only what can be
+    worked out from pictures, the sticks sent, the battery's voltage, a map of the gates and a rough
+    idea of where it starts."""
+
+    link_type: type[Link] = Link
+    eyes_type: type[Eyes] = Eyes
+    filter_type: type[Filter] = Filter
+
+    def __init__(
+        self,
+        race: Race,
+        history: int,
+        conditions: Conditions = REAL,
+        seed: int = 0,
+        draw: Draw = Draw.NONE,
+        on_truth: bool = False,  # let the policy fly on the truth and the filter only watch
+        find_gates: bool = False,  # no map: it has to make one on a slow first lap
+        loop: bool = False,  # and before that, fly round the room rather than turn on the spot
+    ):
+        self.race, sim = race, race.sim
+        self.history = history
+        self.link = self.link_type(race, history, conditions, seed)
+        self.eyes = self.eyes_type(race, seed, draw)
+        self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
+        self.on_truth = on_truth
+        self._set_up()
+        # Every picture has arrived after this many frames, even the latest ones.
+        self.wait = conditions.video_frames[1] / 2 + conditions.video_frames[0] / 2 + 1
+        self.expected = self.wait + sum(conditions.stick_frames) / 2
+        self.sent = torch.zeros(sim.n, 12, 4, device=sim.device, dtype=sim.dtype)
+        self.tick = 0
+        self.age = torch.zeros(sim.n, device=sim.device)
+        self.next_gate = race.next_gate.clone()
+        self.passed = torch.zeros_like(self.next_gate)  # gates it believes it has flown through
+        self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
+        self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
+        # For the flight log: what the filter was last started from (position, velocity, attitude and
+        # charge), and what was found in the pictures that have just arrived, and for which drones.
+        self.began: tuple[Tensor, ...] | None = None
+        self.found: tuple[Found, Tensor] | None = None
+
+    # What depends on the kind of track. A subclass can change these, and map().
+
+    def _set_up(self) -> None:
+        sim, own = self.race.sim, GATES if self.explorer else 0
+        self.filter = self.filter_type(
+            sim.n, sim.device, self.race.room, Lens(), READOUT_S, own_map=own
+        )
+        self._tell, self._through = _tell, _through
+        if sim.position.is_cuda:
+            self._tell, self._through = torch.compile(_tell), torch.compile(_through)
+
+    def _take_in(self, found: Found, gates: Tracks, taken: Tensor) -> None:
+        self.filter.correct(found, gates, taken)
+
+    def _count_of(self, gates: Tracks) -> Tensor:
+        """How many gates there are in a lap."""
+        return gates.count
+
+    def _told(self, gates: Tracks) -> Tensor:
+        """What the policy is told, by what the filter believes."""
+        belief = _Belief(self.filter, self.next_gate)
+        return self._tell(belief, gates, self.actions[:, : self.history])
+
+    @torch.no_grad()
+    def forget(self, mask: Tensor) -> None:
+        """Call for drones that have been put back."""
+        self.link.forget(mask)
+        self.fresh = self.fresh | mask
+
+    def _begin(self) -> None:
+        sim, some, random = self.race.sim, self.fresh, self.eyes.random
+
+        def wrong(size: float) -> Tensor:
+            like = sim.position
+            if self.explorer:  # wherever it stands is where its map begins
+                return torch.zeros_like(like)
+            return size * torch.randn(like.shape, generator=random, device=like.device)
+
+        flying = (~sim.on_ground)[:, None]
+        flat = torch.tensor([1.0, 1.0, 0.0], device=sim.device)
+        turn = math.radians(3) * wrong(1.0) * torch.where(flying, 1.0, 1 - flat)
+        self.began = (
+            sim.position + wrong(0.05) * torch.where(flying, 1.0, flat),
+            sim.velocity + wrong(0.05) * flying,
+            quat.integrate(sim.attitude, turn, 1.0),
+            sim.charge.clone(),
+        )
+        self.filter.reset(some, *self.began)
+        self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
+        self.age = self.age.masked_fill(some, 0.0)
+        self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
+        self.passed = self.passed.masked_fill(some, 0)
+        if self.explorer:
+            w, _, _, z = sim.attitude.unbind(-1)
+            self.explorer.begin(some, sim.position, 2 * torch.atan2(z, w))
+
+    def map(self) -> Tracks:
+        """Where it has been told the gates are, or has found them."""
+        if self.explorer:
+            return self.explorer.tracks(self.filter)
+        mine, link = self.race.mine, self.link
+        return Tracks(
+            self.race.room,
+            mine.middles + link.gate_off,
+            mine.headings + link.gate_turned,
+            mine.count,
+        )
+
+    @torch.no_grad()
+    def see(self) -> Tensor:
+        """What the policy is told now."""
+        if self.fresh.any():
+            self._begin()
+        delay = self.link.video_delay + 1
+        self.truth = self.eyes.then(delay, self.fresh)
+        self.fresh = torch.zeros_like(self.fresh)
+        gates, f = self.map(), self.filter
+
+        before = f.position.clone()
+        f.predict(self.sent, self.expected, moving=self.age > self.wait)
+        self.age = self.age + 1
+
+        taken = (3 * (self.tick - delay)) % 5 < 3  # 60 pictures for 100 radio frames
+        self.tick += 1
+        self.found = None
+        if taken.any():
+            self.found = self.eyes.picture(self.truth, taken), taken
+            self._take_in(self.found[0], gates, taken)
+        self._count(before, gates)
+
+        noise = torch.randn(self.race.sim.n, generator=self.eyes.random, device=before.device)
+        f.read_voltage(self.race.sim.voltage + VOLTAGE_ERROR_V * noise)
+        if self.on_truth:
+            return self.link.see()
+        return self._told(gates)
+
+    def _count(self, before: Tensor, gates: Tracks) -> None:
+        """Moves on to the next gate when it believes it has flown through this one."""
+        through = self._through(before, self.filter.position, gates, self.next_gate)
+        if self.explorer:
+            through = through & self.explorer.done
+        self.next_gate = (self.next_gate + through) % self._count_of(gates)
+        self.passed = self.passed + through
+
+    @torch.no_grad()
+    def send(self, action: Tensor) -> Tensor:
+        """Takes the policy's action and returns the sticks that reach the drones now."""
+        self.sent = torch.cat((action.clamp(-2.0, 2.0)[:, None], self.sent[:, :-1]), 1)
+        return self.link.send(action)
+
+    @property
+    def actions(self) -> Tensor:
+        """The last actions, newest first."""
+        return self.link.actions
+
+
+class SeeingPilot:
+    """Flies a race with a trained policy, by camera. With `laps`, it lands after that many."""
+
+    def __init__(
+        self,
+        race: Race,
+        policy: Policy,
+        conditions: Conditions = REAL,
+        seed: int = 0,
+        laps: int | None = None,
+        sight_type: type[Sight] = Sight,
+        **sight,
+    ):
+        self.laps, self.lander = laps, Lander(race.sim.n, race.sim.position)
+        self.policy = policy.to(race.sim.device, race.sim.dtype)
+        self.sight = sight_type(race, policy.history, conditions, seed, **sight)
+
+    def forget(self, mask: Tensor) -> None:
+        """Call for drones that have been put back."""
+        self.sight.forget(mask)
+        self.lander.forget(mask)
+
+    @property
+    def late_s(self) -> float:
+        """How much older what the filter believes is than the moment the sticks take effect."""
+        return self.sight.expected * self.sight.filter.model.stick_dt
+
+    @torch.no_grad()
+    def warm_up(self) -> None:
+        """Compiles the landing now, and not in the middle of the first one."""
+        self.lander.action(self.sight.filter, self.sight.map(), self.late_s)
+
+    @torch.no_grad()
+    def sticks(self) -> Tensor:
+        sight, lander = self.sight, self.lander
+        action = self.policy.act(sight.see())
+        late = self.late_s
+        if (explorer := sight.explorer) and not (was := explorer.done).all():
+            slowly = explorer.action(sight.filter, late)
+            sight.filter.keep(explorer.been())
+            action = torch.where(was[:, None], action, slowly)
+            new = explorer.done & ~was  # it is just past its first gate again
+            sight.next_gate = torch.where(new, 1, sight.next_gate)
+            sight.passed = torch.where(new, 1, sight.passed)
+            sight.filter.finish_map(new)
+        if self.laps is not None:
+            gates = sight.map()
+            new = (sight.passed > self.laps * gates.count) & ~lander.down
+            if new.any():
+                lander.begin(new, sight.filter, gates, (sight.next_gate - 1) % gates.count)
+            if lander.down.any():
+                landing = lander.action(sight.filter, gates, late)
+                action = torch.where(lander.down[:, None], landing, action)
+        return sight.send(action)
