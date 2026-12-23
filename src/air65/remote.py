@@ -60,6 +60,7 @@ class Aircraft(Protocol):
 
     kind: str  # for the flight log: real or stand-in
     late_s: float  # from the camera until its oldest picture is here
+    pictures_hz: float | None  # None if what it sees isn't pictures, but only what is in them
 
     def now(self) -> float: ...
 
@@ -90,6 +91,7 @@ class RealAir65:
     def __init__(self, receiver: Receiver, radio: Radio):
         self.receiver, self.radio = receiver, radio
         self.late_s = receiver.source.oldest_s
+        self.pictures_hz = receiver.source.pictures_hz
 
     def now(self) -> float:
         return time.monotonic()
@@ -448,16 +450,19 @@ def fly(
         began = pilot.sight.start = aircraft.now()
         guard, frame, why = Guard(limits or Limits(), began), 0, None
         if logs:
-            recorder = Recorder(pilot, logs, [0], source=aircraft.kind, **about)
+            film_hz = aircraft.pictures_hz
+            recorder = Recorder(pilot, logs, [0], source=aircraft.kind, film_hz=film_hz, **about)
         while not why:
             due = began + frame * DT
             aircraft.wait_until(due)
             heard = aircraft.heard()
-            pilot.tell(due, aircraft.pictures(), heard.volts)
+            pictures = aircraft.pictures()
+            pilot.tell(due, pictures, heard.volts)
             sticks = tuple(pilot.sticks()[0].tolist())
             aircraft.send(sticks)
             if recorder:
                 recorder.frame()
+                recorder.show(pictures, began)
             frame += 1
             why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
             if asked_to_stop():
@@ -519,7 +524,7 @@ def watch(receiver: Receiver, detector: Detector, seconds: float = 5.0) -> str:
     return f"{rate:.1f} pictures a second, and {sure / pictures:.1f} things found in each."
 
 
-def _enter_pressed() -> Callable[[], bool]:
+def enter_pressed() -> Callable[[], bool]:
     pressed = threading.Event()
 
     def listen() -> None:
@@ -550,7 +555,7 @@ def main() -> None:
     parser.add_argument("policy", type=Path)
     parser.add_argument("--circuit", choices=names(), help="race round these pipes, not gates")
     parser.add_argument("--laps", type=int, default=3)
-    parser.add_argument("--log", type=Path, metavar="FOLDER", help="write a flight log there")
+    parser.add_argument("--log", type=Path, metavar="FOLDER", help="keep a log and the video there")
     parser.add_argument("--device", help="cpu or cuda. For one drone the processor is much quicker")
     parser.add_argument("--set", type=int, default=0, help="another simulated drone and track")
     which = parser.add_mutually_exclusive_group(required=True)
@@ -597,7 +602,7 @@ def main() -> None:
             print(f"Battery: {radio.heard().volts:.1f} V. {watch(receiver, pilot.sight.detector)}")
             input("Keep clear. Enter starts the motors, and Enter again stops them. ")
             radio.send(CENTRED)
-            print(fly(aircraft, pilot, args.log, asked_to_stop=_enter_pressed(), **about))
+            print(fly(aircraft, pilot, args.log, asked_to_stop=enter_pressed(), **about))
 
 
 if __name__ == "__main__":

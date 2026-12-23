@@ -79,6 +79,7 @@ class SimulatedAir65:
             self.race.next_gate = race.next_gate.clone()
             self.eyes = Eyes(self.race, seed, drawn, like_that)
         self.draw, self.everyone = draw, everyone
+        self.pictures_hz = PICTURES_HZ if draw else None
         self.video_late, self.sticks_late = video_late, sticks_late
         self.late_s = video_late * sim.stick_dt
         self.board = betaflight.Receiver()

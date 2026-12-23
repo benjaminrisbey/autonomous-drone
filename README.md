@@ -82,6 +82,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 | `src/air65/debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
 | `src/air65/remote.py` | Flies one drone, real or stand-in, and stops it when something is wrong |
 | `src/air65/receiver.py`, `radio.py` | Video in from a real drone, and sticks out to it |
+| `src/air65/film.py` | Keeps that video next to the flight's log, and records flights by hand |
 | `src/air65/crsf.py`, `betaflight.py` | The radio's language, and how the flight controller takes sticks and switches |
 | `src/air65/settings.py` | Reads a real drone's settings, for the simulator and for the two below |
 | `src/air65/rates.py` | Prints the settings that give a drone turn rates for flights by computer |
@@ -485,6 +486,30 @@ What is still missing or unknown:
 - The mode switches are as BETAFPV sets them. Compare them with the Modes tab in Betaflight first.
 - WSL doesn't see USB devices by itself. Running it on Windows itself should work, but hasn't been tried.
 - There is no landing among pipes, only motors off, and no way yet to say where real gates stand.
+
+### The video is kept
+
+With `--log`, a flight's video lands next to its log, as an `.mkv` that any player opens. It has the
+320 by 240 pictures the detector looked at, nearly as sharp as they came, about 40 kB each, so 150 MB a
+minute. The log says when each picture was taken. An ffmpeg process does the encoding. If it falls behind,
+pictures are left out of the video and the log says how many, but the drone's sticks never wait for it.
+
+`uv run python -m air65.film --setup my-drone.toml --log logs` records a flight that you fly by hand.
+
+### Video from another program
+
+Anything that can send plain pictures over a network connection can be the receiver, such as a program that
+receives analog video with a Wi-Fi adapter. It listens on a port, and sends each picture as 320 x 240 x 3
+bytes of red, green and blue, with nothing in between. In the setup file:
+
+```toml
+[video]
+input = "tcp://127.0.0.1:5599"
+options = ["-f", "rawvideo", "-pixel_format", "rgb24", "-video_size", "320x240", "-framerate", "60"]
+frames_hz = 60.0
+fields = ""       # if it sends each field as a picture of its own
+late_s = 0.03     # measure it
+```
 
 ### Turn rates for the computer
 
