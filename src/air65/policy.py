@@ -8,7 +8,7 @@ already on their way when it decides. real.py makes what it is told old and slig
 
 from itertools import pairwise
 from pathlib import Path
-from typing import Protocol
+from typing import BinaryIO, Protocol
 
 import torch
 from torch import Tensor, nn
@@ -106,7 +106,7 @@ class Policy(nn.Module):
         self.log_std = nn.Parameter(torch.full((4,), -0.7))
 
     @classmethod
-    def load(cls, path: Path, look: int = LOOK) -> "Policy":
+    def load(cls, path: Path | BinaryIO, look: int = LOOK) -> "Policy":
         """Reads a saved policy that is told `look` numbers, working out the rest from the file."""
         saved = torch.load(path, map_location="cpu", weights_only=True)
         inputs, judged = saved["act.0.weight"].shape[1], saved["judge.0.weight"].shape[1]

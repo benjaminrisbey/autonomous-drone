@@ -1,27 +1,24 @@
 """Many drones on one track, for live.py to draw: on gates, flown by a policy at any stage of its
-training, or on circuits of pipes, flown by the finished pipe pilot."""
+training, or on circuits of pipes, flown by a finished pilot."""
 
 from dataclasses import dataclass, fields
-from pathlib import Path
 
 import numpy as np
 import torch
 from torch import Tensor
 
 from .circuit import Circuits
-from .circuit_race import CIRCUIT_LOOK, CircuitLink, CircuitRace, Starts
+from .circuit_race import CircuitRace, Starts
 from .course import FAR_BELOW_M, Room, Tracks
 from .fast import FastSim
 from .history import Copy
 from .params import AIR65
-from .paths import SAVED
+from .pipe_pilots import PipePilot
 from .policy import Policy
 from .race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
 from .real import REAL, LearnedPilot, assorted
 
 DOWN_S = 1.0  # how long a crashed drone lies there before it starts again
-PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
-ANY_PIPE_PILOT = SAVED / "any-pipes.pt"  # and this one on made-up tracks as well
 
 MOMENT = 2  # radio frames from one Moment to the next: 20 ms
 FASTEST_MPS = 32.0  # that fits in Moment.poses
@@ -169,27 +166,25 @@ class Crowd(Flock):
 
 
 class PipeCrowd(Flock):
-    """Drones on circuits of pipes. `pilots` has the saved policy for each circuit."""
+    """Drones on circuits of pipes."""
 
-    def __init__(self, drones: int, circuits: Circuits, pilots: list[Path], seed: int = 0):
-        sim = FastSim(assorted(AIR65, drones, seed), drones)
+    def __init__(self, drones: int, circuits: Circuits, pilot: PipePilot, seed: int = 0):
+        sim = FastSim(assorted(pilot.drone, drones, seed), drones)
         self.circuits, self.room = circuits.to(sim.device), circuits.room()
         starts = Starts(standing=PRACTICE_FLOOR_STARTS)
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
-        self.acts = [Policy.load(path, CIRCUIT_LOOK).act.state_dict() for path in pilots]
-        self.policy = Policy.load(pilots[0], CIRCUIT_LOOK)
         self._show(race, 0)
-        super().__init__(race, LearnedPilot(race, self.policy, REAL, seed, CircuitLink))
+        super().__init__(race, LearnedPilot(race, pilot.policy, pilot.conditions, seed, pilot.link))
 
     def _show(self, race: CircuitRace, track: int) -> None:
-        # In place, because the race's compiled steps hold on to these tensors.
+        # In place, because the race's compiled steps hold on to these tensors, and a pilot that
+        # flies by camera sees them.
         for field in fields(Circuits):
             everyone = getattr(race.mine, field.name)
             everyone.copy_(getattr(self.circuits, field.name)[track].expand_as(everyone))
 
     def _put_up(self, track: int) -> None:
         self._show(self.race, track)
-        self.policy.act.load_state_dict(self.acts[track])
 
     def pipes(self) -> np.ndarray:
         """Both ends of each pipe on this track: (pipes, 2, 3)."""
