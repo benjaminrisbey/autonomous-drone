@@ -4,8 +4,11 @@ Every picture gets its own made-up room: walls with patterns, posters and frames
 lamps, so that the detector learns gates and not one room.
 """
 
+from __future__ import annotations
+
 import math
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import torch
 from torch import Tensor
@@ -13,9 +16,13 @@ from torch import Tensor
 from .camera import HEIGHT, WIDTH, Lens, View
 from .course import Tracks
 
+if TYPE_CHECKING:
+    from .pipework import Pipework
+
 BOXES = 6  # pieces of furniture
 POSTERS = 4  # on each wall, the floor and the ceiling
 LEG_M = 0.025
+SMALL_PX = 5.0  # an opening that looks smaller than this is too hard to find
 FAR = 1e6
 
 # Wall patterns. The last three are kept for testing, and never used in training.
@@ -238,7 +245,19 @@ def _pattern(kind: Tensor, p: Tensor) -> Tensor:
     return out
 
 
-def _colours(scene: Scene, tracks: Tracks, start: Tensor, way: Tensor) -> Tensor:
+def _obstacles(
+    scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor
+) -> tuple[Tensor, Tensor, Tensor]:
+    """Distance to the nearest gate or pipe, its normal there and its colour."""
+    if not isinstance(gates, Tracks):
+        return gates.meet(start, way)
+    far, out, normal, _ = _gates(gates, start, way)
+    striped = (out < scene.gate_stripe[:, None])[..., None]
+    paint = torch.where(striped, scene.gate_colours[:, None, 1], scene.gate_colours[:, None, 0])
+    return far, normal, torch.where((out > 1)[..., None], 0.5, paint)
+
+
+def _colours(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
     """The colour each ray (b, k, 3) comes back with."""
     far, surface = _room(scene, start, way)
     spot = start + way * far[..., None]
@@ -273,13 +292,10 @@ def _colours(scene: Scene, tracks: Tracks, start: Tensor, way: Tensor) -> Tensor
         paint = torch.where(framed[..., None], paint[..., 1, :], paint[..., 0, :])
         colour = torch.where(((inside > 0) & ~on_box)[..., None], paint, colour)
 
-    gate_far, out, gate_normal, _ = _gates(tracks, start, way)
+    gate_far, gate_normal, paint = _obstacles(scene, gates, start, way)
     on_gate = gate_far < far
     far = torch.where(on_gate, gate_far, far)
     normal = torch.where(on_gate[..., None], gate_normal, normal)
-    striped = (out < scene.gate_stripe[:, None])[..., None]
-    paint = torch.where(striped, scene.gate_colours[:, None, 1], scene.gate_colours[:, None, 0])
-    paint = torch.where((out > 1)[..., None], 0.5, paint)
     colour = torch.where(on_gate[..., None], paint, colour)
 
     spot = start + way * far[..., None]
@@ -299,10 +315,10 @@ def _colours(scene: Scene, tracks: Tracks, start: Tensor, way: Tensor) -> Tensor
     return colour * light + glow[..., None]
 
 
-def nearest(scene: Scene, tracks: Tracks, start: Tensor, way: Tensor) -> Tensor:
+def nearest(scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
     """How far each ray gets before it meets anything."""
     far = torch.minimum(_room(scene, start, way)[0], _boxes(scene, start, way)[0])
-    return torch.minimum(far, _gates(tracks, start, way)[0])
+    return torch.minimum(far, _obstacles(scene, gates, start, way)[0])
 
 
 class Renderer:
@@ -320,7 +336,7 @@ class Renderer:
     def draw(
         self,
         scene: Scene,
-        tracks: Tracks,
+        gates: Tracks | Pipework,
         view: View,
         lens: Lens,
         exposure_s: Tensor,
@@ -337,7 +353,7 @@ class Renderer:
             turn = torch.arange(self.samples, device=device)[:, None]
             moment = ((turn + shift[..., 2]) / self.samples - 0.5).flatten(1) * exposure_s[:, None]
             start, way = view.looking(lens.rays(pixels), view.line_time(pixels[..., 1]) + moment)
-            light = self._colours(scene, tracks, start, way).clamp(max=4.0)
+            light = self._colours(scene, gates, start, way).clamp(max=4.0)
             return light.view(self.samples, HEIGHT, WIDTH, 3).mean(0).permute(2, 0, 1)[None]
         total = torch.zeros(b, HEIGHT * WIDTH, 3, device=device)
         for i in range(self.samples):
@@ -346,19 +362,21 @@ class Renderer:
             moment = ((i + shift[..., 2]) / self.samples - 0.5) * exposure_s[:, None]
             time = view.line_time(pixels[..., 1]) + moment
             start, way = view.looking(lens.rays(pixels), time)
-            total += self._colours(scene, tracks, start, way).clamp(max=4.0)
+            total += self._colours(scene, gates, start, way).clamp(max=4.0)
         return (total / self.samples).transpose(1, 2).reshape(b, 3, HEIGHT, WIDTH)
 
 
 @dataclass(frozen=True)
 class Corners:
-    """The corners of the gates' openings in b pictures, four for each of g gates."""
+    """What a detector should find in b pictures: the corners of g gates' openings, c = 4 for each.
+    Joints of pipes are like gates with a single corner, in the middle."""
 
-    spot: Tensor  # (b, g, 4, 2), pixels
-    seen: Tensor  # (b, g, 4), inside the picture with nothing in front
+    spot: Tensor  # (b, g, c, 2), pixels
+    seen: Tensor  # (b, g, c), inside the picture with nothing in front
     middle: Tensor  # (b, g, 2), where the middle of the opening is
     size: Tensor  # (b, g), the opening's width or height in pixels, whichever looks smaller
     distance: Tensor  # (b, g), m
+    fair: Tensor  # (b, g), whether it looks large enough to be found
 
 
 @torch.no_grad()
@@ -383,4 +401,4 @@ def find_corners(scene: Scene, tracks: Tracks, view: View, lens: Lens) -> Corner
     sides = (spot - spot.roll(-1, 2)).norm(dim=-1)  # top, right, bottom, left
     size = torch.minimum(sides[..., 0] + sides[..., 2], sides[..., 1] + sides[..., 3]) / 2
     distance = (tracks.middles - view.position[:, None]).norm(dim=-1)
-    return Corners(spot, seen.view(b, g, 4), middle, size, distance)
+    return Corners(spot, seen.view(b, g, 4), middle, size, distance, size >= SMALL_PX)

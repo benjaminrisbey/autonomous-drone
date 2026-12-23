@@ -29,7 +29,7 @@ from .params import AIR65
 from .policy import Policy
 from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
 from .race import Outcome
-from .real import EXACT, REAL, Conditions, assorted
+from .real import EXACT, REAL, Conditions, LearnedPilot, assorted
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
@@ -139,16 +139,16 @@ class Racers:
         drone = AIR65 if conditions == EXACT else assorted(AIR65, n, seed)
         sim = FastSim(drone, n)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
-        self.policy = Policy.load(path, CIRCUIT_LOOK).to(sim.device)
-        self.link = CircuitLink(self.race, self.policy.history, conditions, seed)
+        policy = Policy.load(path, CIRCUIT_LOOK)
+        self.pilot = LearnedPilot(self.race, policy, conditions, seed, CircuitLink)
         everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
         self.race.restart(everyone)
         sim.reset(position=sim.position, attitude=sim.attitude)  # battery full
-        self.link.forget(everyone)
+        self.pilot.forget(everyone)
 
     def step(self) -> Outcome:
         """Flies one radio frame."""
-        return self.race.step(self.link.send(self.policy.act(self.link.see())))
+        return self.race.step(self.pilot.sticks())
 
 
 @torch.no_grad()

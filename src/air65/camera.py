@@ -33,6 +33,10 @@ class Lens:
         scale = math.hypot(WIDTH, HEIGHT) / torch.deg2rad(diagonal)
         return [scale, bend, x, y, torch.deg2rad(tilt)]
 
+    def pixels_per_rad(self, like: Tensor) -> Tensor:
+        """In the middle of the picture, (b or 1, 1)."""
+        return self._numbers(like)[0]
+
     def rays(self, pixels: Tensor) -> Tensor:
         """Unit directions in the drone's axes for pixels (b, k, 2)."""
         scale, bend, mx, my, tilt = self._numbers(pixels)

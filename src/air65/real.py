@@ -163,9 +163,16 @@ class Link:
 class LearnedPilot:
     """Flies a race with a trained policy, without the random tries it learned with."""
 
-    def __init__(self, race: Race, policy: Policy, conditions: Conditions = EXACT, seed: int = 0):
+    def __init__(
+        self,
+        race: Race,
+        policy: Policy,
+        conditions: Conditions = EXACT,
+        seed: int = 0,
+        link: type[Link] = Link,
+    ):
         self.policy = policy.to(race.sim.device, race.sim.dtype)
-        self.link = Link(race, policy.history, conditions, seed)
+        self.link = link(race, policy.history, conditions, seed)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""
