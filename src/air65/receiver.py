@@ -63,10 +63,19 @@ class Source:
         return self.frames_hz * (2 if self.fields else 1)
 
     def command(self, ffmpeg: str = "ffmpeg") -> list[str]:
-        filters = [f"crop={self.crop}"] if self.crop else []
+        crop, scale = (
+            f"crop={self.crop}," if self.crop else "",
+            f"scale={WIDTH}:{HEIGHT}:flags=area",
+        )
+        filters = f"{crop}{scale},format=rgb24"
         if self.fields:
-            filters += [f"setfield={self.fields}", "separatefields"]
-        filters += [f"scale={WIDTH}:{HEIGHT}:flags=area", "format=rgb24"]
+            # The older field above the newer one, in one picture. The filter separatefields would
+            # give two, but ffmpeg lets the second go only when the next frame comes in.
+            older, newer = ("top", "bottom") if self.fields == "tff" else ("bottom", "top")
+            filters = (
+                f"{crop}split[a][b];[a]field={older},{scale}[older];[b]field={newer},{scale}[newer];"
+                "[older][newer]vstack,format=rgb24"
+            )
         hurry = ["-flags", "low_delay", "-threads", "1"]
         if self.live:  # nobuffer throws away what comes in while ffmpeg works out what it is
             hurry += ["-fflags", "nobuffer", "-probesize", "32", "-analyzeduration", "0"]
@@ -76,7 +85,7 @@ class Source:
             *(ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"),
             *hurry,
             *self.options,
-            *("-i", self.input, "-an", "-vf", ",".join(filters)),
+            *("-i", self.input, "-an", "-vf", filters),
             *("-fps_mode", "passthrough", "-f", "rawvideo", "-flush_packets", "1", "pipe:1"),
         ]
 
@@ -109,21 +118,25 @@ class Receiver:
 
     def _receive(self) -> None:
         pipe, last = self._ffmpeg.stdout, -math.inf
-        while (pixels := _exactly(pipe, PICTURE_BYTES)) is not None:
-            taken = self._clock() - self.source.late_s
-            if self.source.fields and self.count % 2 == 0:
-                taken -= 1 / self.source.pictures_hz  # both come at once, but this one is older
-            last = taken = max(taken, last)  # some arrive in a bunch
-            self.count += 1
-            picture = Picture(taken, np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 3))
-            while True:
-                try:
-                    self._waiting.put_nowait(picture)
-                    break
-                except queue.Full:  # the newest matter most
-                    with contextlib.suppress(queue.Empty):
-                        self._waiting.get_nowait()
-                        self.missed += 1
+        in_frame = 2 if self.source.fields else 1
+        while (pixels := _exactly(pipe, in_frame * PICTURE_BYTES)) is not None:
+            newest = self._clock() - self.source.late_s
+            seen = np.frombuffer(pixels, np.uint8).reshape(in_frame, HEIGHT, WIDTH, 3)
+            for i in range(in_frame):  # they come at once, but weren't filmed at once
+                taken = newest - (in_frame - 1 - i) / self.source.pictures_hz
+                last = max(taken, last)  # frames may arrive in a bunch
+                self.count += 1
+                self._keep(Picture(last, seen[i]))
+
+    def _keep(self, picture: Picture) -> None:
+        while True:
+            try:
+                self._waiting.put_nowait(picture)
+                return
+            except queue.Full:  # the newest matter most
+                with contextlib.suppress(queue.Empty):
+                    self._waiting.get_nowait()
+                    self.missed += 1
 
     def _listen(self) -> None:
         for line in self._ffmpeg.stderr:

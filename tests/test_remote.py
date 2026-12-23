@@ -14,7 +14,7 @@ from air65.camera import HEIGHT, WIDTH
 from air65.circuit import load
 from air65.flightlog import read
 from air65.paths import SAVED
-from air65.radio import Phase, Radio
+from air65.radio import Phase, Radio, never
 from air65.receiver import Receiver, Source
 from air65.remote import RealAir65, RemotePilot, Setup, fly, put_down, watch
 from air65.stand_in import SimulatedAir65, practice_track
@@ -74,7 +74,9 @@ def test_frames_are_taken_apart_in_the_right_order(tmp_path, fields):
     assert red - green == pytest.approx(40, abs=2)
     times = [p.taken for p in pictures]
     assert times == sorted(times)
-    assert np.median(np.diff(times)) == pytest.approx(1 / 60, abs=0.004)
+    # The older field first, and the newer one with it, not with the next frame.
+    assert np.median(np.diff(times)[::2]) == pytest.approx(1 / 60, abs=0.002)
+    assert np.median(np.diff(times)[1::2]) == pytest.approx(1 / 60, abs=0.006)
 
 
 @needs_ffmpeg
@@ -100,8 +102,8 @@ class Trouble(SimulatedAir65):
         super().__init__(race, draw=draw)
         self.what, self.began = what, math.inf
 
-    def start(self) -> None:
-        super().start()
+    def start(self, asked_to_stop=never) -> None:
+        super().start(asked_to_stop)
         self.began = self.now()
 
     def pictures(self):
@@ -121,6 +123,7 @@ class Trouble(SimulatedAir65):
         changes = {
             "silent": dict.fromkeys(("volts_at", "link_at", "mode_at", "tilt_at"), self.began),
             "empty battery": {"volts": 2.8},
+            "full throttle": {"volts": 2.8 if self.now() < self.began + 2.5 else 3.6},
             "broken radio": {"phase": Phase.BROKEN},
             "failsafe": {"failsafe": True},
             "disarmed": {"armed": False},
@@ -159,7 +162,7 @@ def test_a_flight_from_the_floor_and_back(tmp_path):
         ("no video", "no video", 0.4),
         ("snow", "lost", 0.7),
         ("silent", "silent", 0.6),
-        ("empty battery", "battery", 0.1),
+        ("empty battery", "battery", 2.0),
         ("broken radio", "radio", 0.1),
         ("failsafe", "switched its motors off", 0.1),
         ("disarmed", "switched its motors off", 0.1),
@@ -172,6 +175,19 @@ def test_what_ends_a_flight(what, why, within_s):
     assert not aircraft.board.armed
     # stop() then waits for a second.
     assert aircraft.now() - 1.0 - (aircraft.began + 1.5) < within_s
+
+
+def test_a_battery_that_sags_for_a_moment_doesnt_end_a_flight():
+    aircraft, pilot = ready("full throttle", laps=20)
+    why = fly(aircraft, pilot, asked_to_stop=lambda: aircraft.now() > aircraft.began + 2.6)
+    assert why == "stopped by hand"
+
+
+def test_stopped_by_hand_before_it_flies():
+    aircraft, pilot = ready()
+    assert fly(aircraft, pilot, asked_to_stop=lambda: True) == "stopped by hand"
+    assert aircraft.began == math.inf
+    assert not aircraft.board.armed
 
 
 def test_stopped_by_hand():

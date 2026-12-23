@@ -23,16 +23,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+import numpy as np
 import torch
 from torch import Tensor
 
 from . import quat
 from .betaflight import CENTRED, Sticks
-from .camera import Lens
-from .circuit import Circuits
+from .camera import HEIGHT, WIDTH, Lens
+from .circuit import Circuits, load, names
 from .circuit_race import CIRCUIT_LOOK, CircuitRace
 from .course import Room, Tracks
-from .detector import Detector, Found, corners_in
+from .detector import SURE, Detector, Found, corners_in
 from .joint_sight import DETECTOR as JOINT_DETECTOR
 from .joint_sight import JointSight
 from .landing import Lander
@@ -40,7 +41,7 @@ from .params import AIR65
 from .paths import DETECTOR
 from .policy import LOOK, Policy, to_sticks
 from .race import Race
-from .radio import Heard, Phase, Radio
+from .radio import Heard, Phase, Radio, StoppedByHandError, never
 from .receiver import Picture, Receiver, Source
 from .recorder import Recorder
 from .seeing import SeeingPilot, Sight
@@ -51,7 +52,6 @@ STICKS_LATE = 1.5  # frames from sending sticks until the drone obeys, as in tra
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
-SURE = 0.4  # how certain a corner has to be to count
 
 
 class Aircraft(Protocol):
@@ -72,8 +72,8 @@ class Aircraft(Protocol):
         """What the drone last said about itself."""
         ...
 
-    def start(self) -> None:
-        """Starts the motors, or raises."""
+    def start(self, asked_to_stop: Callable[[], bool] = never) -> None:
+        """Starts the motors, or raises: StoppedByHandError if someone asks to stop meanwhile."""
         ...
 
     def send(self, sticks: Sticks) -> None: ...
@@ -103,8 +103,8 @@ class RealAir65:
     def heard(self) -> Heard:
         return self.radio.heard()
 
-    def start(self) -> None:
-        self.radio.start()
+    def start(self, asked_to_stop: Callable[[], bool] = never) -> None:
+        self.radio.start(asked_to_stop)
 
     def send(self, sticks: Sticks) -> None:
         self.radio.send(sticks)
@@ -312,11 +312,7 @@ class RemotePilot(SeeingPilot):
         return super().sticks()
 
 
-def _black():
-    import numpy as np
-
-    from .camera import HEIGHT, WIDTH
-
+def _black() -> np.ndarray:
     return np.zeros((HEIGHT, WIDTH, 3), np.uint8)
 
 
@@ -336,6 +332,7 @@ class Limits:
     outside_m: float = 0.5  # beyond the walls, by its own belief
     tilt_deg: float = 50.0  # between what it believes and what the drone says
     volts: float = 3.0  # with the motors running
+    volts_s: float = 1.5  # and for this long, because full throttle pulls it down for a moment
     flight_s: float = 120.0
 
 
@@ -351,6 +348,7 @@ class Guard:
     tilts: deque = field(default_factory=lambda: deque(maxlen=60))
     tilt_at: float = -math.inf
     odd_tilts: int = 0
+    low_since: float = math.inf  # the battery
 
     def __post_init__(self):
         self.picture_at = self.known_at = self.began
@@ -393,7 +391,9 @@ class Guard:
             return "the drone has switched its motors off"
         if now - max(heard.volts_at, heard.link_at, heard.mode_at, self.began) > limits.silent_s:
             return "the drone is silent"
-        if heard.volts < limits.volts:
+        low = heard.volts < limits.volts
+        self.low_since = min(self.low_since, heard.volts_at) if low else math.inf
+        if low and heard.volts_at - self.low_since >= limits.volts_s:
             return "the battery is empty"
         if late > limits.slow_s:
             return "the computer is too slow"
@@ -428,7 +428,7 @@ def fly(
     pilot: RemotePilot,
     logs: Path | None = None,
     limits: Limits | None = None,
-    asked_to_stop: Callable[[], bool] = lambda: False,
+    asked_to_stop: Callable[[], bool] = never,
     **about: object,  # for the log
 ) -> str:
     """One flight, from the floor until it says why it is over. The motors are off after it, however
@@ -441,7 +441,7 @@ def fly(
         )
     recorder = None
     try:
-        aircraft.start()
+        aircraft.start(asked_to_stop)
         aircraft.pictures()  # those from before the start are of no use
         began = pilot.sight.start = aircraft.now()
         guard, frame, why = Guard(limits or Limits(), began), 0, None
@@ -460,6 +460,8 @@ def fly(
             why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
             if asked_to_stop():
                 why = "stopped by hand"
+    except StoppedByHandError:
+        why = "stopped by hand"
     finally:
         aircraft.stop()
         if recorder and sys.exc_info()[0]:
@@ -525,7 +527,6 @@ def _enter_pressed() -> Callable[[], bool]:
 
 
 def main() -> None:
-    from .circuit import load, names
     from .stand_in import SimulatedAir65, practice_track
 
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])

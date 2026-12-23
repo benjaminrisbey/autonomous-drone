@@ -9,7 +9,7 @@ after that, touching it sets `crashed` and the drone stays where it hit until it
 
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import torch
 from torch import Tensor
@@ -103,6 +103,7 @@ class Sim:
         self.current = zeros()  # A
         self.on_ground = torch.zeros(n, dtype=torch.bool, device=self.device)
         self.crashed = torch.zeros(n, dtype=torch.bool, device=self.device)
+        self._compiled: Callable[[], None] | None = None  # _substep, once compile() has been
         self.reset()
 
     def reset(
@@ -147,8 +148,9 @@ class Sim:
     def step(self, sticks: Tensor) -> None:
         """Flies every drone for one radio frame with `sticks` (n, 4)."""
         self.controller.take_sticks(sticks)
+        substep = self._compiled or self._substep
         for _ in range(self.substeps):
-            self._substep()
+            substep()
 
     def _substep(self) -> None:
         self.step_physics(self.controller.step(torch.rad2deg(self.rate)))
@@ -161,19 +163,19 @@ class Sim:
         homes = [(self, name) for name in STATE]
         homes += [(self.controller, name) for name in self.controller.STATE]
         before = [getattr(owner, name).clone() for owner, name in homes]
-        self._substep = torch.compile(self._substep)
+        compiled = torch.compile(self._substep)
         try:
             for _ in range(3):
-                self._substep()
-        except Exception as error:  # torch has many kinds for this
-            del self._substep
+                compiled()
+            self._compiled = compiled
+        except RuntimeError as error:  # what all of torch's own for this are
             print(
                 f"The simulator stays slow: {type(error).__name__} in compiling it.",
                 file=sys.stderr,
             )
         for (owner, name), value in zip(homes, before, strict=True):
             setattr(owner, name, value)
-        return "_substep" in vars(self)
+        return self._compiled is not None
 
     def step_physics(self, commands: Tensor) -> None:
         """Moves the drones on by dt with these motor commands, 0 to 1 each."""

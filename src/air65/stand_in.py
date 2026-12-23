@@ -6,6 +6,7 @@ in steps of 0.1 V. Its clock only moves when the pilot waits, so a slow computer
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import replace
 
 import torch
@@ -18,7 +19,7 @@ from .detector import Found
 from .joint_sight import JointEyes
 from .params import AIR65, FACTORY_TUNE
 from .race import Race
-from .radio import Heard, Phase
+from .radio import Heard, Phase, StoppedByHandError, never
 from .real import assorted
 from .receiver import Picture
 from .seeing import Eyes
@@ -102,12 +103,14 @@ class SimulatedAir65:
     def heard(self) -> Heard:
         return self.said
 
-    def start(self) -> None:
+    def start(self, asked_to_stop: Callable[[], bool] = never) -> None:
         # What radio.py does: the arm switch is seen off, then on, before the throttle moves.
         self.wait_until(self.now() + 0.5)
         self.phase = Phase.ARMING
         self.send(CENTRED)
         self.wait_until(self.now() + 0.5)
+        if asked_to_stop():
+            raise StoppedByHandError
         self.phase = Phase.FLYING
         if not self.board.armed:
             raise ConnectionError("the drone didn't start its motors")

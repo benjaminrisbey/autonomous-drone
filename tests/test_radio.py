@@ -16,7 +16,17 @@ import pytest
 
 from air65 import betaflight, crsf, radio
 from air65.betaflight import ARM, CENTRED, MODE, PITCH, ROLL, THROTTLE, YAW
-from air65.radio import ARMING_S, SAFE_S, STALE_S, Heard, Order, Phase, Radio, Transmitter
+from air65.radio import (
+    ARMING_S,
+    SAFE_S,
+    STALE_S,
+    Heard,
+    Order,
+    Phase,
+    Radio,
+    StoppedByHandError,
+    Transmitter,
+)
 
 STICKS = (0.25, -0.5, 1.0, 0.4)
 
@@ -176,7 +186,7 @@ class Module:
         self.drone = betaflight.Receiver()
         self.answers, self.arms, self.name = answers, arms, name
         self.frames: list[tuple[float, bool, betaflight.Sticks]] = []
-        self.open = True
+        self.open, self.deaf = True, False
         self.thread = threading.Thread(target=self._work, daemon=True)
         self.thread.start()
 
@@ -186,7 +196,7 @@ class Module:
         while self.open:
             data = b""
             with contextlib.suppress(BlockingIOError, OSError):
-                data = os.read(self.far, 4096)
+                data = b"" if self.deaf else os.read(self.far, 4096)
             for kind, payload in reader.feed(data):
                 assert kind == crsf.CHANNELS
                 self.drone.take(crsf.channels_in(payload))
@@ -334,6 +344,31 @@ def test_it_wont_fly_a_drone_that_isnt_ready(module, kind, complaint):
             link.start()
         time.sleep(0.05)
         assert not line.drone.armed
+
+
+def test_the_motors_can_be_stopped_while_they_start(module):
+    line = module(answers=False)  # so that it goes on waiting for the drone's word
+    with Radio(line.port, 400000) as link:
+        link.open()
+        with pytest.raises(StoppedByHandError):
+            link.start(lambda: line.drone.armed)
+        assert line.off_after(time.monotonic()) < 0.1
+
+
+def test_a_port_that_gets_stuck_still_hears_motors_off(module):
+    line = module()
+    with Radio(line.port, 400000) as link:
+        link.open()
+        link.start()
+        line.deaf = True
+        end = time.monotonic() + 5
+        while link.heard().phase is Phase.FLYING and time.monotonic() < end:
+            link.send(STICKS)
+            time.sleep(0.01)
+        assert link.heard().phase is Phase.STOPPED
+        assert line.drone.armed  # it can't know yet
+        line.deaf = False
+        assert line.off_after(time.monotonic()) < 0.2
 
 
 def test_it_notices_an_unplugged_module(module):
