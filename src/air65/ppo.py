@@ -15,7 +15,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from .history import write_whole
+from .history import KEEP_AFTER, History, write_whole
 from .policy import Policy
 
 FRAMES = 32  # flown between updates
@@ -160,7 +160,7 @@ class Learner:
     ):
         self.env, self.policy, self.out, self.settings = env, policy, out, settings
         self.entropy, self.discount = entropy, discount
-        self.updates, self.rate = 0, FIRST_STEP
+        self.updates, self.rate, self.resumed = 0, FIRST_STEP, saved is not None
         self.adam = torch.optim.Adam(policy.parameters(), lr=self.rate, fused=True)
         elapsed = 0.0
         if saved:
@@ -207,6 +207,19 @@ class Learner:
                 self.save()
                 shown, since = time.perf_counter(), 0
         self.save()
+
+    def learn_and_keep(self, budget: Budget, crashes: Crashes, path: Path) -> None:
+        """As learn(), and keeps copies of the policy along the way in this file, for live.py."""
+        history = History(self.env.race.sim.n, FRAMES)
+        if self.resumed and path.exists():
+            history = History.load(path)
+
+        def keep() -> None:
+            history.keep(self.policy, self.updates, self.elapsed_s)
+            history.save(path)
+
+        self.learn(budget, crashes, lambda: keep() if self.updates in KEEP_AFTER else None)
+        keep()
 
     def save(self) -> None:
         save_policy(self.policy, self.out)

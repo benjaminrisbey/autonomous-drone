@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.params import AIR65, GRAVITY
+from air65.params import AIR65, GRAVITY, TUNES
 from air65.sim import Sim, cell_voltage
 
 HIGH = torch.tensor([[0.0, 0.0, -50.0]])
@@ -164,3 +164,15 @@ def test_the_compiled_simulator_flies_the_same():
                 sim.step(sticks)
     for name in ("position", "velocity", "attitude", "rate", "voltage"):
         assert torch.allclose(getattr(plain, name), getattr(quick, name), atol=2e-3), name
+
+
+@pytest.mark.parametrize("tune", TUNES)
+@pytest.mark.parametrize("axis", range(3))
+def test_turns_as_fast_as_full_stick_asks(tune, axis):
+    """Within a quarter of a second, nearly, whichever settings its flight controller has."""
+    sim = flying(drone=replace(AIR65, controller=TUNES[tune]))
+    command = sticks(throttle=0.45)
+    command[:, axis] = 1.0
+    for _ in range(25):
+        sim.step(command)
+    assert math.degrees(sim.rate[0, axis].abs().item()) == pytest.approx(670, rel=0.1)
