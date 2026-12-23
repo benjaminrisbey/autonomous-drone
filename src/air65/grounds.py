@@ -29,7 +29,8 @@ class Place:
     moments: list[Moment]
     lines: np.ndarray  # what stands there, for Lines
     spots: np.ndarray  # (k, 3), all of which should be in the picture
-    labels: dict[tuple[float, float, float], str]  # the gates' numbers, by where they are written
+    labels: dict[tuple[float, float, float], list[int]]  # which gates, by where to write it
+    pilot: str  # the file it was loaded from
 
     @property
     def title(self) -> str:
@@ -71,7 +72,8 @@ class Grounds:
             crowd.fly(BATCH),
             gate_lines(gates, room.gate_opening_m, room.gate_board_m),
             np.array([middle for middle, _ in gates]),
-            {(n, e, d - above): str(i) for i, ((n, e, d), _) in enumerate(gates, 1)},
+            {(n, e, d - above): [i] for i, ((n, e, d), _) in enumerate(gates)},
+            "",
         )
 
     def _pipes(self, choice: str, number: int) -> Place:
@@ -84,10 +86,9 @@ class Grounds:
         crowd = self.pipes
         real = choice in REAL_TRACKS
         crowd.go_to(REAL_TRACKS.index(choice) if real else len(REAL_TRACKS) + number)
-        labels: dict[tuple[float, float, float], str] = {}
-        for i, middle in enumerate(crowd.gates(), 1):  # some are flown through twice
-            spot = tuple(round(v, 3) for v in middle)
-            labels[spot] = f"{labels[spot]}, {i}" if spot in labels else str(i)
+        labels: dict[tuple[float, float, float], list[int]] = {}
+        for i, middle in enumerate(crowd.gates()):  # some are flown through twice
+            labels.setdefault(tuple(round(v, 3) for v in middle), []).append(i)
         pipes, joints = crowd.pipes(), crowd.joints()
         return Place(
             choice,
@@ -97,4 +98,5 @@ class Grounds:
             pipe_lines(pipes, joints),
             joints,
             labels,
+            (PIPE_PILOT if real else ANY_PIPE_PILOT).name,
         )

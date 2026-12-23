@@ -92,7 +92,7 @@ class Poses:
         speed = picture.column("speed") / FASTEST_MPS
         poses[:, 0, 3] = self.flights + speed.clip(0.0, 0.99)
         poses[:, 2, 3] = self.down_s
-        return Moment(poses, 0.0, 0.0)
+        return Moment(poses)
 
 
 class Pilots(threading.Thread):
