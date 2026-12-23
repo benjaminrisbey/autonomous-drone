@@ -2,6 +2,8 @@
 
     python -m air65.replay runs/track1.pt --circuit track1 --out race.html
 
+With --by-camera they only know what they can see.
+
 Give it several policies and they race each other, each in its own colour. The page draws with
 three.js from a CDN, so the browser needs the internet.
 """
@@ -15,7 +17,8 @@ import torch
 from torch import Tensor
 
 from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
-from .circuit_race import LAPS_TIMED
+from .circuit_race import LAPS_TIMED, CircuitLink
+from .joint_sight import JointSight
 from .train_circuit import Racers
 from .viewer import with_model
 
@@ -25,9 +28,9 @@ FINER = (1000.0,) * 3 + (32767.0,) * 4  # millimetres, and quaternions, as 16-bi
 
 
 @torch.no_grad()
-def fly(policy: Path, circuits: Circuits, drones: int, seconds: float) -> dict:
+def fly(policy: Path, circuits: Circuits, drones: int, seconds: float, sight: type) -> dict:
     """One team's flight, from a standstill."""
-    racers = Racers(policy, circuits, drones)
+    racers = Racers(policy, circuits, drones, sight=sight)
     sim, race = racers.race.sim, racers.race
     poses, laps, ended = [], [[] for _ in range(drones)], [None] * drones
     done = torch.zeros(drones, dtype=torch.bool, device=sim.device)
@@ -50,7 +53,9 @@ def _packed(poses: Tensor) -> str:
     return base64.b64encode(whole.short().cpu().numpy().tobytes()).decode()
 
 
-def replay(policies: list[Path], circuit: str, drones: int, seconds: float) -> str:
+def replay(
+    policies: list[Path], circuit: str, drones: int, seconds: float, sight: type = CircuitLink
+) -> str:
     """The whole page."""
     circuits = load([circuit])
     race = about(circuit) | {
@@ -64,7 +69,7 @@ def replay(policies: list[Path], circuit: str, drones: int, seconds: float) -> s
         "high": circuits.high[0].tolist(),
         "dt": 0.01 * SAVE_EVERY,
         "drones": drones,
-        "teams": [fly(policy, circuits, drones, seconds) for policy in policies],
+        "teams": [fly(policy, circuits, drones, seconds, sight) for policy in policies],
     }
     return with_model(PAGE).replace("/*RACE*/ null", json.dumps(race, separators=(",", ":")))
 
@@ -75,9 +80,12 @@ def main() -> None:
     parser.add_argument("--circuit", choices=names(), default="track1")
     parser.add_argument("--drones", type=int, default=16, help="for each policy")
     parser.add_argument("--seconds", type=float, default=25.0)
+    parser.add_argument("--by-camera", action="store_true", help="know only what they can see")
     parser.add_argument("--out", type=Path, default=Path("runs/race.html"))
     args = parser.parse_args()
-    args.out.write_text(replay(args.policies, args.circuit, args.drones, args.seconds))
+    sight = JointSight if args.by_camera else CircuitLink
+    page = replay(args.policies, args.circuit, args.drones, args.seconds, sight)
+    args.out.write_text(page)
     print(f"Open {args.out} in a browser.")
 
 
