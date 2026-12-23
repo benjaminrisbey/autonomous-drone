@@ -60,7 +60,9 @@ class FlightLog:
         self._last_picture: float | None = None
         self._first_frame: float | None = None
         self._last_fit: float | None = None  # when a picture last showed a gate it knows
-        self._video_lost = self._gates_lost = False
+        # Since when no picture has come, and none with a gate it knows. None while they do.
+        self._no_video_since: float | None = None
+        self._no_gates_since: float | None = None
         self._phase: str | None = None
         self._passed = 0
         self._thread = threading.Thread(target=self._write, name="flight log", daemon=True)
@@ -120,15 +122,14 @@ class FlightLog:
         pixels, and how sure the detector is. `fitted` of them belong to gates it knows."""
         self._put("picture", t=t, number=self._pictures, corners=corners, fitted=fitted, **more)
         self._pictures += 1
-        if self._video_lost:
-            self.event(t, "video back", after_s=t - self._last_picture)
-        self._last_picture, self._video_lost = t, False
+        if (since := self._no_video_since) is not None:
+            self.event(t, "video back", after_s=t - since)
+        self._last_picture, self._no_video_since = t, None
         if fitted:
-            if self._gates_lost:
+            if (since := self._no_gates_since) is not None:
                 never = self._last_fit is None
-                since = self._first_frame if never else self._last_fit
                 self.event(t, "gates seen" if never else "gates seen again", after_s=t - since)
-            self._last_fit, self._gates_lost = t, False
+            self._last_fit, self._no_gates_since = t, None
 
     def frame(self, t: float, phase: str, passed: int, **values: Any) -> None:
         """New sticks were sent at `t`. It believes it has flown through `passed` gates."""
@@ -142,12 +143,13 @@ class FlightLog:
             self._first_frame = t
         if self._last_picture is None:
             self._last_picture = t
-        if not self._video_lost and t - self._last_picture > LOST_VIDEO_S:
-            self._video_lost = True
+        if self._no_video_since is None and t - self._last_picture > LOST_VIDEO_S:
+            self._no_video_since = self._last_picture
             self.event(t, "video lost")
         fit = self._first_frame if self._last_fit is None else self._last_fit
-        if not (self._gates_lost or self._video_lost) and t - fit > LOST_GATES_S:
-            self._gates_lost = True
+        seeing = self._no_gates_since is None and self._no_video_since is None
+        if seeing and t - fit > LOST_GATES_S:
+            self._no_gates_since = fit
             self.event(t, "no gates seen")
 
     def map(self, t: float, gates: list[list[float]], **more: Any) -> None:

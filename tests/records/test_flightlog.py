@@ -62,6 +62,7 @@ def test_it_notices_lost_video_and_lost_gates(tmp_path):
     ]  # fmt: skip
     assert [e["t"] for e in events] == pytest.approx([1.1, 1.5, 2.5, 3.0], abs=0.011)
     assert events[1]["after_s"] == pytest.approx(0.51)
+    assert events[3]["after_s"] == pytest.approx(1.01)
 
 
 def test_it_notices_that_it_never_saw_a_gate(tmp_path):
