@@ -1,0 +1,175 @@
+"""The state of every training, worked out from the files it writes."""
+
+import os
+import time
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+import torch
+
+from air65.dashboard import saved
+from air65.dashboard.runs import (
+    QUIET_S,
+    QUIET_STARTING_S,
+    QUIET_TESTING_S,
+    SETTLED_S,
+    Runs,
+    parent,
+    sisters,
+    tried,
+)
+from air65.training.train_circuit import Lesson
+
+LESSON = Lesson(("track1",), updates=3000)
+WENT_ON = replace(LESSON, carry_on=Path("runs/sure3.pt"))
+ERROR = ["Traceback (most recent call last):", "torch.OutOfMemoryError: CUDA out of memory."]
+
+
+def detector_line(update: int) -> str:
+    """A line of progress as train_detector.py prints it, a second after the one before."""
+    return f"{update:5.0f} s  update {update:6}  {2150:5.0f} pictures/s  loss {1 / update:.3f}"
+
+
+def test_a_training_that_is_printing_is_learning(left):
+    left.run("p", LESSON, upto=500)
+    run, now = left.one("p", alive=True)
+    assert run.state(now) == "learning"
+    assert (run.update, run.kind, run.trained) == (495, "pilot", False)
+    assert run.share == pytest.approx(495 / 3000)
+
+
+def test_a_reward_that_no_longer_rises_is_levelling_off(left):
+    left.run("level", LESSON, upto=700)
+    left.run("rising", LESSON, upto=700, reward=lambda update: update / 100)
+    runs, now = left.look(alive=["level", "rising"])
+    assert {run.name: run.state(now) for run in runs} == {
+        "level": "levelling off",
+        "rising": "learning",
+    }
+
+
+def test_nothing_is_said_of_the_stretch_in_which_a_crash_costs_more_each_update(left):
+    left.run("from_scratch", LESSON, upto=1500)
+    left.run("went_on", WENT_ON, upto=1500)
+    runs, now = left.look(alive=["from_scratch", "went_on"])
+    assert {run.name: run.state(now) for run in runs} == {
+        "from_scratch": "learning",
+        "went_on": "levelling off",
+    }
+
+
+def test_a_running_training_that_has_gone_silent_has_stalled(left):
+    left.run("p", LESSON, upto=500)
+    run, now = left.one("p", alive=True, quiet_s=QUIET_S - 1)
+    assert run.state(now) == "learning"
+    assert run.state(now + 2) == "stalled"
+
+
+def test_a_training_that_is_through_and_still_running_is_in_its_tests(left):
+    left.run("p", LESSON)
+    run, now = left.one("p", alive=True)
+    assert run.last.update == 2995  # its last line is printed a few updates before the end
+    assert (run.trained, run.update, run.share) == (True, 3000, 1.0)
+    assert run.state(now) == "testing"
+    assert run.state(now + QUIET_TESTING_S) == "stalled"
+
+
+def test_a_training_without_numbers_yet_is_starting(left):
+    left.log("p", ["building 16384 drones"])
+    run, now = left.one("p", alive=True)
+    assert run.state(now) == "starting"
+    assert run.state(now + QUIET_STARTING_S) == "stalled"
+    assert left.look()[0] == []  # and with no program writing it, it is no training
+
+
+def test_the_states_of_a_training_that_is_no_longer_running(left):
+    left.run("through", LESSON, then=[left.test("track1", 870)])
+    left.run("cut_short", LESSON, upto=500)
+    left.run("broke", LESSON, upto=500, then=ERROR)
+    left.log("nameless", [left.line(5), left.line(10)])
+    left.log("old_tested", [left.line(5), left.test("track1", 700)])
+    runs, now = left.look()
+    assert {run.name: run.state(now) for run in runs} == {
+        "through": "finished",
+        "cut_short": "stopped",
+        "broke": "failed",
+        "nameless": "ended",  # it saved nothing that says how long it was meant to train
+        "old_tested": "finished",
+    }
+
+
+def test_a_detectors_training_is_through_when_its_minutes_are_used_up(left):
+    left.log("d", [detector_line(update) for update in range(20, 320, 20)])
+    told = {"settings": [10.0, 256, 0, "Pictures", None], "updates": 300, "elapsed_s": 300.0}
+    torch.save(told, left.folder / "d.progress")
+    run, now = left.one("d", alive=True)
+    assert (run.kind, run.state(now)) == ("detector", "learning")
+    assert run.share == pytest.approx(0.5)
+    assert run.left_s() == pytest.approx(300.0)
+    assert run.tests() == []
+
+
+def test_the_time_left_is_at_the_pace_of_its_last_lines(left):
+    left.run("p", LESSON, upto=1000)
+    run, _ = left.one("p", alive=True)
+    assert run.left_s() == pytest.approx(2.0 * (3000 - 995))
+
+
+def test_a_log_that_is_no_trainings_keeps_its_tests_apart(left):
+    left.log("checks", ["stand-in: " + left.test("track1", 700)])
+    book = Runs([left.folder])
+    assert book.look(time.time()) == []
+    assert [test.label for test in book.elsewhere["checks"]] == ["stand-in"]
+
+
+def test_running_trainings_come_first_and_then_the_newest(left):
+    for age, name in enumerate(("new", "live", "old"), start=1):
+        left.run(name, LESSON, upto=20)
+        then = time.time() - 100 * age
+        os.utime(left.folder / f"{name}.log", (then, then))
+    runs, _ = left.look(alive=["live"])
+    assert [run.name for run in runs] == ["live", "new", "old"]
+    assert [run.alive for run in runs] == [True, False, False]
+
+
+def test_two_runs_of_one_name_are_told_apart_by_their_place(left):
+    other = left.elsewhere("elsewhere")
+    for folder in (left, other):
+        folder.run("p", LESSON, upto=20)
+    left.run("q", LESSON, upto=20)
+    book = Runs([left.folder])
+    book.add(other.folder)
+    book.add(other.folder)  # a folder that is added twice is looked in once
+    keys = sorted(run.key for run in book.look(time.time()))
+    assert keys == ["p (elsewhere)", "p (here)", "q"]
+
+
+def test_sisters_are_one_recipe_with_a_setting_or_two_varied(left):
+    left.run("a", WENT_ON, upto=20)
+    left.run("b", replace(WENT_ON, last_crash=-8.0), upto=20)
+    left.run("c", replace(WENT_ON, last_crash=-8.0, seed=1, entropy=0.5), upto=20)
+    left.run("longer", replace(WENT_ON, updates=6000), upto=20)
+    left.log("nameless", [left.line(5)])
+    runs, _ = left.look()
+    by = {run.name: run for run in runs}
+    assert {run.name for run in sisters(by["a"], runs)} == {"b"}
+    assert {run.name for run in sisters(by["b"], runs)} == {"a", "c"}
+    assert tried(by["a"], runs) == ["last_crash"]
+    assert set(tried(by["b"], runs)) == {"last_crash", "entropy", "seed"}
+    assert sisters(by["longer"], runs) == sisters(by["nameless"], runs) == []
+    assert (parent(by["a"]), parent(by["nameless"])) == ("sure3", None)
+
+
+def test_what_a_learning_training_saved_is_read_again_only_once_it_goes_quiet(left, monkeypatch):
+    left.run("p", LESSON, upto=500)
+    read, real = [], saved.progress
+    monkeypatch.setattr(saved, "progress", lambda path: read.append(path) or real(path))
+    book, log = Runs([left.folder]), left.folder / "p.log"
+    now = log.stat().st_mtime + 5.0
+    (first,) = book.look(now, {log: now - 60.0})
+    os.utime(left.saved("p", LESSON, updates=510).with_suffix(".progress"), (now, now))
+    (second,) = book.look(now + 1.0, {log: now - 60.0})
+    assert (len(read), second.progress) == (1, first.progress)
+    (third,) = book.look(now + SETTLED_S, {log: now - 60.0})
+    assert (len(read), third.progress.updates) == (2, 510)

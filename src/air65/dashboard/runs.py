@@ -1,0 +1,279 @@
+"""Every training in some folders of runs: how far each one is and what state it is in, worked
+out from the files it writes. Nothing is written here, and nothing is asked of a training.
+
+A run NAME is what `air65 train-circuit --out runs/NAME.pt ... >> runs/NAME.log` leaves in its
+folder: NAME.log, NAME.pt and NAME.progress.
+"""
+
+import statistics
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from air65.training.ppo import Crashes
+
+from . import lessons, saved
+from .logs import Log, Reader, Step, Tested
+
+# A training prints every 10 or 20 s. Silent for this long, it has stalled.
+QUIET_S = 60.0
+QUIET_STARTING_S = 600.0  # before its first line it builds its simulator
+QUIET_TESTING_S = 1800.0  # and a test prints nothing until it is over
+SETTLED_S = 15.0  # this long after its last line, what it saved says whether it is in its tests
+LEVEL_LINES = 60  # ten minutes of a pilot's lines, to tell whether it still gets better
+LEVEL = 0.01  # a best that is no more than this share above the one before is no news
+RECENT_LINES = 6  # a minute of lines: how it is doing now
+SISTERS_DIFFER_IN = 2  # settings at most
+
+# Each state: its word on the banner, and its colour as in the ground station: n grey, y yellow,
+# b blue, g green, w white with a border, r red. Yellow and blue are the ones that have the card.
+STATES = {
+    "starting": ("Starting", "n"),
+    "learning": ("Learning", "y"),
+    "levelling off": ("Levelling off", "b"),
+    "testing": ("Testing", "b"),
+    "finished": ("Finished", "g"),
+    "stopped": ("Stopped early", "w"),
+    "ended": ("Ended", "w"),
+    "stalled": ("Stalled", "r"),
+    "failed": ("Failed", "r"),
+}
+LEARNING = ("learning", "levelling off")
+
+
+@dataclass
+class Run:
+    """One training, as its files tell it."""
+
+    name: str
+    folder: Path
+    log: Log = field(default_factory=Log)
+    progress: saved.Progress | None = None  # what it last saved to go on from, if it was read
+    written: float = 0.0  # when its log last grew
+    saved_at: float | None = None  # when its pilot was last saved
+    alive: bool = False  # a program is writing it now
+    began: float | None = None  # when that program began
+    key: str = ""  # what the page asks for it by: its name, with its place if two share one
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return self.progress.settings if self.progress else {}
+
+    @property
+    def last(self) -> Step | None:
+        return self.log.steps[-1] if self.log.steps else None
+
+    @property
+    def kind(self) -> str:
+        last = self.last
+        return "detector" if last and last.counts == "pictures" else "pilot"
+
+    def spent(self, updates: float, elapsed_s: float) -> float | None:
+        """The share of its budget that is used up by then, as ppo.Budget counts it. None if it
+        saved no budget."""
+        told, shares = self.settings, []
+        if told.get("updates"):
+            shares.append(updates / told["updates"])
+        if told.get("minutes"):
+            shares.append(elapsed_s / 60 / told["minutes"])
+        return max(shares) if shares else None
+
+    @property
+    def trained(self) -> bool:
+        """Whether it did all it was asked to. Only what it saved can say: its last line is
+        printed a few updates before the end."""
+        kept = self.progress
+        if not kept or kept.updates is None:
+            return False
+        spent = self.spent(kept.updates, kept.elapsed_s or 0.0)
+        return spent is not None and spent >= 1.0
+
+    @property
+    def update(self) -> int:
+        """The update it has reached. For a training that is through, what it saved says so: its
+        last line was printed a few updates earlier."""
+        if self.trained and self.progress and self.progress.updates is not None:
+            return self.progress.updates
+        return self.last.update if self.last else 0
+
+    @property
+    def share(self) -> float | None:
+        """How far through its training it is, from 0 to 1."""
+        if self.trained:
+            return 1.0
+        last = self.last
+        spent = self.spent(last.update, last.elapsed_s) if last else None
+        return None if spent is None else min(spent, 1.0)
+
+    def state(self, now: float) -> str:
+        """One of STATES."""
+        quiet = now - self.written
+        if not self.alive:
+            if self.log.broke:
+                return "failed"
+            if self.trained or (self.share is None and self.log.tests):
+                return "finished"
+            return "ended" if self.share is None else "stopped"
+        if not self.log.steps:
+            return "starting" if quiet < QUIET_STARTING_S else "stalled"
+        if self.trained:
+            return "testing" if quiet < QUIET_TESTING_S else "stalled"
+        if quiet > QUIET_S:
+            return "stalled"
+        return "levelling off" if self.level() else "learning"
+
+    def level(self) -> bool:
+        """Whether it has stopped getting better. From scratch a crash costs more with every
+        update through the middle of a training, which pulls the reward down while the pilot
+        improves, so nothing is said of that stretch."""
+        share = self.share
+        if share is None or self.kind != "pilot":
+            return levelling(self.log.steps)
+        start, end = Crashes().grows
+        costing_more = not self.settings.get("carry_on") and start <= share <= end
+        return not costing_more and levelling(self.log.steps)
+
+    def left_s(self) -> float | None:
+        """Seconds of training still to go at the pace of its last lines."""
+        steps, last = self.log.steps[-LEVEL_LINES:], self.last
+        if len(steps) < 2 or steps[-1].elapsed_s <= steps[0].elapsed_s:
+            return None
+        pace = (steps[-1].update - steps[0].update) / (steps[-1].elapsed_s - steps[0].elapsed_s)
+        told, left = self.settings, []
+        if told.get("updates") and pace > 0:
+            left.append((told["updates"] - last.update) / pace)
+        if told.get("minutes"):
+            left.append(told["minutes"] * 60 - last.elapsed_s)
+        return max(min(left), 0.0) if left else None
+
+    def tests(self) -> list[Tested]:
+        """How its pilot did in the tests that end its training."""
+        return [test for test in self.log.tests if not test.label and self.kind == "pilot"]
+
+
+def watched(steps: list[Step]) -> tuple[str, float] | None:
+    """The number that says how a training is doing, and which way is better: 1 or -1."""
+    for name, way in (("reward", 1.0), ("loss", -1.0)):
+        if steps and name in steps[-1].values:
+            return name, way
+    return None
+
+
+def middle(steps: list[Step], name: str) -> float:
+    """The middle one of a number over some lines, which a single odd line does not move."""
+    return statistics.median(step.values.get(name, float("nan")) for step in steps)
+
+
+def best(steps: list[Step], name: str, way: float) -> float:
+    """The best that the middle of RECENT_LINES lines in a row has been."""
+    spans = range(max(1, len(steps) - RECENT_LINES + 1))
+    return way * max(way * middle(steps[i : i + RECENT_LINES], name) for i in spans)
+
+
+def levelling(steps: list[Step]) -> bool:
+    """Whether a training has stopped getting better: in its last LEVEL_LINES lines it did not
+    beat, by more than one part in a hundred, the best it had done before."""
+    told = watched(steps)
+    if not told or len(steps) < 2 * LEVEL_LINES:
+        return False
+    name, way = told
+    before, lately = best(steps[:-LEVEL_LINES], name, way), best(steps[-LEVEL_LINES:], name, way)
+    return way * (lately - before) <= LEVEL * max(abs(before), 0.1)
+
+
+class Runs:
+    """The runs in some folders, read again whenever they are looked at."""
+
+    def __init__(self, folders: list[Path]):
+        self.folders = [folder.resolve() for folder in folders]
+        self._readers: dict[Path, Reader] = {}
+        self._progress: dict[Path, tuple[int, saved.Progress | None]] = {}
+        self.elsewhere: dict[str, list[Tested]] = {}  # tests in logs that are no training's
+
+    def add(self, folder: Path) -> None:
+        """Looks in this folder too from now on."""
+        if folder.resolve() not in self.folders:
+            self.folders.append(folder.resolve())
+
+    def look(self, now: float, alive: Mapping[Path, float] | None = None) -> list[Run]:
+        """Every run as it is now: those being written first, then the newest. `alive` are the
+        logs and the pilot files that a program is writing, with when each program began."""
+        writing = {path.resolve(): began for path, began in (alive or {}).items()}
+        runs: list[Run] = []
+        elsewhere: dict[str, list[Tested]] = {}
+        for folder in self.folders:
+            for path in sorted(folder.glob("*.log")):
+                log, pilot = (
+                    self._readers.setdefault(path, Reader(path)).read(),
+                    path.with_suffix(".pt"),
+                )
+                began = writing.get(path, writing.get(pilot))
+                run = Run(path.stem, folder, log, alive=began is not None, began=began)
+                if not log.steps and not run.alive:
+                    if log.tests:
+                        elsewhere[path.stem] = log.tests
+                    continue
+                run.written = _changed(path) or 0.0
+                run.saved_at = _changed(pilot)
+                run.progress = self._saved(run, now)
+                runs.append(run)
+        names = [run.name for run in runs]
+        for run in runs:
+            shared = names.count(run.name) > 1
+            run.key = f"{run.name} ({run.folder.parent.name})" if shared else run.name
+        self.elsewhere = elsewhere  # whole, for whoever reads it while the next look is under way
+        return sorted(runs, key=lambda run: (not run.alive, -run.written))
+
+    def _saved(self, run: Run, now: float) -> saved.Progress | None:
+        """What its progress file says. While a training learns it rewrites that file every few
+        seconds with the same settings, so it is read again only once the log has gone quiet."""
+        path = run.folder / f"{run.name}.progress"
+        try:
+            changed = path.stat().st_mtime_ns
+        except FileNotFoundError:
+            return None
+        at, kept = self._progress.get(path, (None, None))
+        learning = run.alive and now - run.written < SETTLED_S
+        if at is None or (changed != at and not (learning and kept)):
+            kept = saved.progress(path)
+            self._progress[path] = (changed, kept)
+        return kept
+
+
+def _changed(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError:
+        return None
+
+
+def parent(run: Run) -> str | None:
+    """The name of the pilot it went on from."""
+    start = run.settings.get("carry_on")
+    return Path(start).stem if start else None
+
+
+def sisters(run: Run, runs: list[Run]) -> list[Run]:
+    """The trainings that are the same recipe with a setting or two varied: as long as this one,
+    and told the same but for those."""
+    mine = run.settings
+    if not mine or lessons.UNNAMED in mine:
+        return []
+    budget = ("updates", "minutes")
+    return [
+        other
+        for other in runs
+        if other is not run
+        and other.kind == run.kind
+        and other.settings
+        and all(other.settings.get(key) == mine.get(key) for key in budget)
+        and 0 < len(lessons.differing(mine, other.settings)) <= SISTERS_DIFFER_IN
+    ]
+
+
+def tried(run: Run, runs: list[Run]) -> list[str]:
+    """The settings that set it apart from its sisters."""
+    mine = run.settings
+    keys = [key for other in sisters(run, runs) for key in lessons.differing(mine, other.settings)]
+    return [key for key in dict.fromkeys(keys) if key in mine]

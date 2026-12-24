@@ -1,0 +1,241 @@
+"""What a training was told to do, read back from the settings it saved and said in plain words.
+
+A training saves repr() of its settings, such as Lesson(circuits=('track1',), updates=1500, ...),
+so that it can only be resumed with the same. Here that text is read without running any of it.
+"""
+
+import ast
+import math
+from collections.abc import Callable
+from pathlib import PurePath
+from typing import Any
+
+from air65.physics.sim import STICK_HZ
+from air65.tracks.circuit import about, names
+
+from .words import listed, percent
+
+FRAME_MS = 1000 / STICK_HZ
+UNNAMED = "unnamed"  # the key for what an older training saved without saying what it is
+UNSEEN = "unseen"  # what train_circuit.py calls its test on made-up tracks it never trained on
+_PATHS = ("PosixPath", "WindowsPath", "Path")
+# What train_detector.py saves, in its order. After these come its files of real pictures.
+_DETECTOR = ("minutes", "batch", "seed", "pictures", "carry_on")
+
+
+def read(text: str) -> Any:
+    """What repr() wrote, as plain lists, numbers and words. A dataclass becomes a dict of its
+    fields, with the name of its class under "is". Raises ValueError for any other text."""
+    try:
+        tree = ast.parse(text.strip(), mode="eval")
+    except SyntaxError as error:
+        raise ValueError(f"not what repr() writes: {text[:80]}") from error
+    return _plain(tree.body)
+
+
+def _plain(node: ast.expr) -> Any:
+    match node:
+        case ast.Constant(value=value):
+            return value
+        case ast.Tuple(elts=items) | ast.List(elts=items):
+            return [_plain(item) for item in items]
+        case ast.UnaryOp(op=ast.USub(), operand=operand):
+            return -_plain(operand)
+        case ast.Name(id="inf"):
+            return math.inf
+        case ast.Name(id="nan"):
+            return math.nan
+        case ast.Call(func=ast.Name(id=name), args=[only], keywords=[]) if name in _PATHS:
+            return _plain(only)
+        case ast.Call(func=ast.Name(id=name), args=[], keywords=fields):
+            return {"is": name} | {field.arg: _plain(field.value) for field in fields}
+    raise ValueError(f"not what repr() writes of settings: {ast.unparse(node)[:80]}")
+
+
+def flat(settings: Any) -> dict[str, Any]:
+    """Each setting by its name, with a dot before a setting inside another, as in
+    conditions.video_frames. Older trainings saved a list without names: what can be told apart
+    in one gets its name, and the rest is listed under UNNAMED."""
+    if isinstance(settings, dict):
+        return _fields(settings, "")
+    if not isinstance(settings, list):
+        return {UNNAMED: [settings]}
+    if settings and isinstance(settings[0], float):
+        # A detector's training saves a list that starts with its minutes.
+        found = dict(zip(_DETECTOR, settings, strict=False))
+        return found | {"real": settings[len(_DETECTOR) :]}
+    found: dict[str, Any] = {}
+    unnamed = []
+    for item in settings:
+        if isinstance(item, dict) and item.get("is") == "Budget":
+            found |= _fields(item, "")
+        elif isinstance(item, dict):
+            found |= _fields(item, item.get("is", "").lower() + ".")
+        elif isinstance(item, list) and item and all(name in names() for name in item):
+            found["circuits"] = item
+        else:
+            unnamed.append(item)
+    return found | ({UNNAMED: unnamed} if unnamed else {})
+
+
+def _fields(told: dict, before: str) -> dict[str, Any]:
+    found: dict[str, Any] = {}
+    for name, value in told.items():
+        if name == "is" or value == math.inf:  # no limit is nothing to tell
+            continue
+        if isinstance(value, dict):
+            found |= _fields(value, f"{before}{name}.")
+        else:
+            found[before + name] = value
+    return found
+
+
+def _frames(span: list[int]) -> str:
+    low, high = (round(frames * FRAME_MS) for frames in span)
+    if high == 0:
+        return "not at all"
+    return f"{low} ms" if low == high else f"{low} to {high} ms"
+
+
+def _points(points: float) -> str:
+    return f"{points:g} point" + ("" if points == 1 else "s")
+
+
+def track(name: str) -> str:
+    """What a track is called where there is little room: "RaceGOW 6, Track 1" is "Track 1"."""
+    if name in names():
+        return about(name)["title"].split(", ")[-1]
+    return "New made-up tracks" if name == UNSEEN else name
+
+
+def _tracks(chosen: list[str]) -> str:
+    return listed([track(name) for name in chosen])
+
+
+def _yes(value: bool) -> str:
+    return "yes" if value else "no"
+
+
+# What each setting is called on the screen, and how its value is said. In the order shown.
+SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
+    "carry_on": (
+        "Goes on from",
+        lambda v: PurePath(v).stem if v else "nothing: it starts from scratch",
+    ),
+    "circuits": ("Tracks", _tracks),
+    "made_up": ("Made-up tracks as well", lambda v: f"{v:,}" if v else "none"),
+    "hard": ("Made-up tracks as hard as real ones", _yes),
+    "updates": ("Updates to do", lambda v: f"{v:,}"),
+    "minutes": ("Minutes to train", lambda v: f"{v:g}"),
+    "drones": ("Drones flying at once", lambda v: f"{v:,}"),
+    "standing": ("Flights that start from the floor", percent),
+    "batch": ("Pictures in a batch", lambda v: f"{v:,}"),
+    "pictures": ("Pictures it is shown", str),
+    "real": (
+        "Real pictures as well",
+        lambda v: listed([PurePath(file).name for file in v]) if v else "none",
+    ),
+    "by_camera": (
+        "Where it is",
+        lambda v: "worked out from what its camera sees" if v else "it is told, nearly right",
+    ),
+    "look_ahead": ("Told where it will be when its sticks act", _yes),
+    "remember": (
+        "Its own last sticks that it is told",
+        lambda v: f"{v}" if v else "as many as before",
+    ),
+    "tune": ("Flight controller settings", lambda v: PurePath(v).name),
+    "conditions.video_frames": ("Video arrives late by", _frames),
+    "conditions.video_jitter": ("and a frame later still", lambda v: f"{percent(v)} of the time"),
+    "conditions.stick_frames": ("Sticks act late by", _frames),
+    "conditions.gate_off_m": ("Pipes are measured wrong by", lambda v: f"{100 * v:g} cm"),
+    "conditions.gate_turned_deg": ("and turned by", lambda v: f"{v:g}°"),
+    "conditions.camera_deg": ("Camera looks up by", lambda v: f"{v:g}°"),
+    "conditions.camera_off_deg": ("and that is known to", lambda v: f"{v:g}°"),
+    "conditions.measured_to": (
+        "Its own delay is known to",
+        lambda v: "not measured" if v is None else f"{v * FRAME_MS:g} ms",
+    ),
+    "last_crash": ("A crash costs", lambda v: _points(-v)),
+    "unsure": (
+        "A metre of doubt where it is costs",
+        lambda v: f"{_points(-v)} a second" if v else "nothing",
+    ),
+    "entropy": ("Reward for trying things out", lambda v: f"{v:g}"),
+    "discount": ("A reward one frame later counts", lambda v: f"{v:g} as much"),
+    "seed": ("Seed for its chances", str),
+}
+
+
+def said(key: str, value: Any) -> tuple[str, str]:
+    """What a setting is called, and its value in words. One that is not known here keeps its own
+    name and is shown as it was saved."""
+    if key == UNNAMED:
+        return "Saved without names", ", ".join(map(str, value))
+    name, words = SAID.get(key, (key.replace("_", " ").replace(".", ": ").capitalize(), str))
+    try:
+        return name, words(value)
+    except (TypeError, ValueError, AttributeError, KeyError):  # saved as something unexpected
+        return name, str(value)
+
+
+# A setting in a few words, for where several trainings are told apart by one of them.
+BRIEF: dict[str, Callable[[Any], str]] = {
+    "carry_on": lambda v: f"goes on from {PurePath(v).stem}" if v else "starts from scratch",
+    "circuits": _tracks,
+    "made_up": lambda v: f"{v:,} made-up tracks" if v else "no made-up tracks",
+    "hard": lambda v: "hard made-up tracks" if v else "easy made-up tracks",
+    "updates": lambda v: f"{v:,} updates",
+    "minutes": lambda v: f"{v:g} minutes",
+    "drones": lambda v: f"{v:,} drones",
+    "standing": lambda v: f"{percent(v)} start from the floor",
+    "by_camera": lambda v: "flies by its camera" if v else "is told where it is",
+    "look_ahead": lambda v: "looks ahead" if v else "does not look ahead",
+    "tune": lambda v: f"{PurePath(v).name} settings",
+    "conditions.video_frames": lambda v: f"video {_frames(v)} late" if max(v) else "video on time",
+    "conditions.stick_frames": lambda v: (
+        f"sticks {_frames(v)} late" if max(v) else "sticks on time"
+    ),
+    "last_crash": lambda v: f"a crash costs {_points(-v)}",
+    "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
+    "entropy": lambda v: f"{v:g} for trying things out",
+    "discount": lambda v: f"later rewards count {v:g}",
+    "seed": lambda v: f"seed {v}",
+}
+
+
+def brief(key: str, value: Any) -> str:
+    """A setting in a few words, such as "doubt costs 3 points"."""
+    try:
+        return BRIEF[key](value)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        name, words = said(key, value)
+        return f"{name.lower()}: {words}"
+
+
+def told(settings: dict[str, Any]) -> list[dict[str, str]]:
+    """Every setting as a row for the screen: its key, its name and its value in words."""
+    order = [key for key in SAID if key in settings]
+    order += sorted(key for key in settings if key not in SAID and key != UNNAMED)
+    order += [UNNAMED] if UNNAMED in settings else []
+    rows = []
+    for key in order:
+        name, value = said(key, settings[key])
+        rows.append({"key": key, "name": name, "value": value})
+    return rows
+
+
+def differing(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
+    """The settings that two trainings do not share, in the order of SAID. A setting that only
+    one of them has counts only if it is switched on there: an older training was not asked."""
+    absent = object()
+
+    def differs(key: str) -> bool:
+        a, b = one.get(key, absent), other.get(key, absent)
+        if a is absent or b is absent:
+            return bool(b if a is absent else a)
+        return a != b
+
+    keys = [key for key in SAID if key in one or key in other]
+    keys += sorted(key for key in {*one, *other} if key not in SAID)
+    return [key for key in keys if differs(key)]
