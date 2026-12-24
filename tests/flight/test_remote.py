@@ -5,12 +5,10 @@ import gc
 import math
 import shutil
 import socket
-import subprocess
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from pathlib import Path
 from typing import override
 
 import numpy as np
@@ -32,37 +30,9 @@ from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP
+from shared import EXAMPLE_SETUP, FRAMES, recording
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
-FRAMES = 30
-
-
-def recording(path: Path, fields: str) -> Path:
-    """One second as a capture stick would give it. Each field is a little brighter than the one
-    before it, and redder on its right side."""
-    frames = np.zeros((FRAMES, 480, 720, 3), np.uint8)
-    older = 0 if fields == "tff" else 1
-    for i in range(FRAMES):
-        for half, first_line in enumerate((older, 1 - older)):
-            lines = frames[i, first_line::2]
-            lines[:] = 20 + 3 * (2 * i + half)
-            lines[:, 360:, 0] += 40
-    making = ["ffmpeg", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24"]
-    making += [
-        "-s",
-        "720x480",
-        "-r",
-        str(FRAMES),
-        "-i",
-        "-",
-        "-c:v",
-        "rawvideo",
-        "-pix_fmt",
-        "yuyv422",
-    ]
-    subprocess.run([*making, str(path)], input=frames.tobytes(), check=True)
-    return path
 
 
 def everything(receiver: Receiver) -> list[Picture]:
