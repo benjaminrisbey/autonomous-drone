@@ -45,6 +45,23 @@ def test_the_lens_there_and_back():
     torch.testing.assert_close(back, pixels, atol=0.01, rtol=0)
 
 
+def test_what_is_behind_the_lens_is_somewhere_outside_the_picture():
+    """A lens that bends inwards has no place at all for what is far enough behind it. That used
+    to come out as no number, once in some 60 million directions, and one of those is enough to
+    spoil a training."""
+    turn = torch.linspace(2.5815, 2.5825, 200_000, dtype=torch.float64)  # rad from straight ahead
+    way = torch.stack((turn.cos(), turn.sin(), 0 * turn), -1).float()[None]
+    spot, inside = Lens(bend=-0.05, tilt_deg=0.0).pixels(way)
+    assert spot.isfinite().all() and not inside.any()
+    everywhere = torch.randn(1, 200_000, 3, generator=torch.Generator().manual_seed(0))
+    for bend in (-0.05, 0.0, 0.05):
+        lens = Lens(bend=bend)
+        spot, inside = lens.pixels(everywhere)
+        ways = everywhere[inside] / everywhere[inside].norm(dim=-1, keepdim=True)
+        assert spot.isfinite().all() and 0.1 < inside.float().mean() < 0.5
+        torch.testing.assert_close(lens.rays(spot[inside][None])[0], ways, atol=1e-3, rtol=0)
+
+
 def test_the_lens_is_160_degrees_corner_to_corner_and_tilted_up():
     ends = Lens().rays(torch.tensor([[[0.0, 0.0], [WIDTH, HEIGHT], [WIDTH / 2, HEIGHT / 2]]]))[0]
     assert torch.rad2deg(torch.acos(ends[0] @ ends[1])).item() == pytest.approx(160, abs=0.1)
