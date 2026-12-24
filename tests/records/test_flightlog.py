@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.joint_sight import JointSight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
@@ -20,6 +21,8 @@ from air65.records import flightlog
 from air65.records.debrief import again, column, in_force, numbers, page, times
 from air65.records.flightlog import FlightLog, read
 from air65.records.recorder import Recorder
+from air65.tracks.circuit import load
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import Race
 
@@ -126,7 +129,9 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
     race = Race(sim, random_tracks(Room(), n, 5, oval_share=0.0), patience_s=30.0)
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "seeing.pt")
-    pilot = SeeingPilot(race, policy, REAL, 5, laps=1, find_gates=find_gates)
+    history, ahead = wanted_by(policy)
+    sight = GateSight(race, history, REAL, 5, find_gates=find_gates, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, policy, laps=1)
     recorder = Recorder(pilot, folder, list(range(n)), policy="seeing.pt") if folder else None
     with torch.no_grad():
         for _ in range(frames):
@@ -141,6 +146,14 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
         recorder.close()
         return race, [read(p) for p in recorder.paths]
     return race, []
+
+
+def test_simulated_flights_among_pipes_are_not_logged_yet(tmp_path):
+    race = CircuitRace(Sim(AIR65, 1), load(["track1"]))
+    history, ahead = wanted_by(None)
+    pilot = SeeingPilot(JointSight(race, history, looks_ahead=ahead), None)
+    with pytest.raises(TypeError, match="only those through gates are logged"):
+        Recorder(pilot, tmp_path, [0])
 
 
 one_worker = pytest.mark.xdist_group("logged flight")  # so that it is flown only once

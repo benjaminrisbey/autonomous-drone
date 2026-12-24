@@ -20,7 +20,7 @@ from torch import Tensor, nn
 
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import Draw
-from air65.navigation.sight import SeeingPilot, Sight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, assorted
@@ -68,7 +68,7 @@ class TimedFilter(Filter):
             super().correct(*args, **more)
 
 
-class TimedSight(Sight):
+class TimedSight(GateSight):
     filter_type = TimedFilter
 
 
@@ -107,8 +107,10 @@ def measure(path: Path, laps: int = 3, seed: int = UNSEEN) -> dict[str, list[flo
     """Milliseconds in each frame, by part."""
     race = unseen_race(1, seed, assorted(AIR65, 1, seed))
     policy = Policy.load(path)
-    pilot = SeeingPilot(race, policy, REAL, seed, laps, sight_type=TimedSight, draw=Draw.ALL)
-    timed, eyes = pilot.sight.filter, pilot.sight.eyes
+    history, ahead = wanted_by(policy)
+    sight = TimedSight(race, history, REAL, seed, draw=Draw.ALL, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, policy, laps)
+    timed, eyes = sight.filter, sight.eyes
     if not isinstance(timed, TimedFilter):
         raise TypeError("a TimedSight was to make a filter that times itself")
     clock = timed.clock

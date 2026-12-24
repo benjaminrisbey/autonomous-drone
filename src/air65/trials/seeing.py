@@ -18,7 +18,7 @@ from torch import Tensor
 from air65.navigation.eyes import UNSEEABLE, Draw
 from air65.navigation.landing import gentle
 from air65.navigation.mapping import LOOP_PATIENCE_S, SLOW_LAP_PATIENCE_S
-from air65.navigation.sight import SeeingPilot, Sight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.physics import quat
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
@@ -78,7 +78,7 @@ class _Errors:
     def __init__(self):
         self.rows: list[Tensor] = []
 
-    def note(self, sight: Sight, which: Tensor) -> None:
+    def note(self, sight: GateSight, which: Tensor) -> None:
         f, (place, attitude, velocity, _) = sight.filter, sight.truth
         off_cm = (f.position - place).norm(dim=-1) * 100
         off_mps = (f.velocity - velocity).norm(dim=-1)
@@ -97,7 +97,7 @@ class _Errors:
 class _Judge:
     """Keeps count of who flies all the laps, and who then lands."""
 
-    def __init__(self, race: Race, sight: Sight, laps: int):
+    def __init__(self, race: Race, sight: GateSight, laps: int):
         self.race, self.sight, self.laps = race, sight, laps
         self.finished, self.failed, self.crashed, self.landed, self.over = (
             torch.zeros_like(race.sim.crashed) for _ in range(5)
@@ -154,8 +154,20 @@ def fly(
     if find_gates:
         patience_s = LOOP_PATIENCE_S if loop else SLOW_LAP_PATIENCE_S
     race = unseen_race(n, seed, assorted(AIR65, n, seed), room, patience_s)
-    flight = race, Policy.load(path), conditions, seed, laps
-    pilot = SeeingPilot(*flight, draw=draw, on_truth=on_truth, find_gates=find_gates, loop=loop)
+    policy = Policy.load(path)
+    history, ahead = wanted_by(policy)
+    sight = GateSight(
+        race,
+        history,
+        conditions,
+        seed,
+        draw=draw,
+        on_truth=on_truth,
+        find_gates=find_gates,
+        loop=loop,
+        looks_ahead=ahead,
+    )
+    pilot = SeeingPilot(sight, policy, laps)
     recorder = None
     if logs:
         which = list(range(min(logged, n)))

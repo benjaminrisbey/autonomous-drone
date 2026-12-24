@@ -15,7 +15,7 @@ import torch
 
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.landing import gentle
-from air65.navigation.sight import SeeingPilot, Sight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.physics.fast import quickest
 from air65.physics.params import Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK
@@ -76,9 +76,13 @@ def rehearse(
     pipes, sim = isinstance(course, Circuits), quickest(assorted(drone, n, seed), n, device)
     race = stand(course, sim, place, seed)
     policy = Policy.load(plan.policy, CIRCUIT_LOOK if pipes else LOOK) if plan.policy else None
-    kind = JointSight if pipes else Sight
-    how = plan.laps, plan.hover_s, kind
-    pilot = SeeingPilot(race, policy, conditions, seed, *how, look_first=True, drone=drone)
+    history, ahead = wanted_by(policy)
+    flight = history, conditions, seed
+    if isinstance(race, CircuitRace):
+        sight = JointSight(race, *flight, look_first=True, drone=drone, looks_ahead=ahead)
+    else:
+        sight = GateSight(race, *flight, look_first=True, drone=drone, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, policy, plan.laps, plan.hover_s)
 
     # A policy crosses the first gate once more, and its lap time ends there.
     count = race.mine.gates if isinstance(race, CircuitRace) else race.mine.count

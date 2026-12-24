@@ -13,7 +13,7 @@ from air65.hardware.receiver import Picture
 from air65.hardware.setup import Setup
 from air65.navigation.eyes import READOUT_S, GateEyes
 from air65.navigation.joint_sight import JointEyes, JointSight
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.sight import SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.real import REAL
@@ -41,7 +41,9 @@ def flown():
     """A slow flight, as the detector's stand-in saw it: when, what, and where the drone was."""
     sim = Sim(AIR65, 1)
     race = stand(load(["track1"]), sim, None, 3)
-    pilot = SeeingPilot(race, None, REAL, 3, 1, 0.3, JointSight, look_first=True)
+    history, ahead = wanted_by(None)  # no policy: the careful pilot flies
+    sight = JointSight(race, history, REAL, 3, look_first=True, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, None, 1, 0.3)
     eyes, everyone = JointEyes(race, 4), torch.ones(1, dtype=torch.bool)
     times, found, true = [], [], []
     for frame in range(round(SECONDS / sim.stick_dt)):

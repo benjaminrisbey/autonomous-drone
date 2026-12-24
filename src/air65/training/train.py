@@ -13,7 +13,7 @@ from typing import override
 import torch
 from torch import Tensor
 
-from air65.navigation.sight import Sight
+from air65.navigation.sight import GateSight
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy, look
@@ -41,7 +41,7 @@ class TrackEnv(Env[Race]):
     """Races through the gates of random tracks."""
 
     def __init__(
-        self, race: Race, link: GateLink | Sight, speed_limit_mps: float, first_crash: float
+        self, race: Race, link: GateLink | GateSight, speed_limit_mps: float, first_crash: float
     ):
         self.speed_limit = speed_limit_mps
         self._look, self._earn = torch.compile(look), torch.compile(self._earn)
@@ -118,7 +118,8 @@ def train(
     policy = Policy.load(lesson.carry_on) if lesson.carry_on else Policy()
     race = lesson.race(seed)
     policy = policy.to(race.sim.device)
-    link = (Sight if lesson.by_camera else GateLink)(race, policy.history, lesson.conditions, seed)
+    kind = GateSight if lesson.by_camera else GateLink
+    link = kind(race, policy.history, lesson.conditions, seed)
     crashes = Crashes()
     if lesson.carry_on:
         crashes = Crashes(first=crashes.last)

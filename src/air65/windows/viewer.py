@@ -12,7 +12,7 @@ from torch import Tensor
 from air65.navigation.eyes import Draw
 from air65.navigation.landing import gentle
 from air65.navigation.mapping import LOOP_PATIENCE_S
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65, Drone, Value
@@ -142,7 +142,7 @@ class Flight:
         self.tracks, self.drones, self.speed = tracks, drones, speed
         self.want = want  # what was asked for last
         # The race and pilot for each way of flying by camera: slow to make, so made once.
-        self.by_camera: dict[tuple[str, bool], tuple[Race, SeeingPilot]] = {}
+        self.by_camera: dict[tuple[str, bool], tuple[Race, SeeingPilot[GateSight]]] = {}
         self.set_up()
 
     @property
@@ -151,7 +151,7 @@ class Flight:
         return SHOW_EVERY * self.sim.stick_dt
 
     @property
-    def seeing(self) -> SeeingPilot | None:
+    def seeing(self) -> SeeingPilot[GateSight] | None:
         """The pilot, if it flies by camera."""
         return self.pilot if isinstance(self.pilot, SeeingPilot) else None
 
@@ -183,15 +183,18 @@ class Flight:
             tracks = Tracks(t.room, t.middles.cuda(), t.headings.cuda(), t.count.cuda())
             sim = FastSim(self.drone(), self.drones)
             race = Race(sim, tracks, patience_s=LOOP_PATIENCE_S if finding else PATIENCE_S)
-            pilot = SeeingPilot(
+            policy = Policy.load(POLICIES[self.who])
+            history, ahead = wanted_by(policy)
+            sight = GateSight(
                 race,
-                Policy.load(POLICIES[self.who]),
+                history,
                 REAL if self.real else EXACT,
-                laps=LAPS,
                 draw=Draw.FIRST,
                 find_gates=finding,
                 loop=finding,
+                looks_ahead=ahead,
             )
+            pilot = SeeingPilot(sight, policy, LAPS)
             self.by_camera[self.who, self.real] = race, pilot
             pilot.warm_up()
         self.race, self.pilot = self.by_camera[self.who, self.real]
@@ -307,7 +310,7 @@ class Flight:
             own_map=[(gate[:3], gate[3]) for gate in found if gate[4]],
         )
 
-    def beliefs(self, pilot: SeeingPilot) -> list[Tensor]:
+    def beliefs(self, pilot: SeeingPilot[GateSight]) -> list[Tensor]:
         """How far the first drone is from where it thinks it is, in metres. If it makes its own
         map, also that map: x, y, z, heading, and whether it is sure of the gate."""
         sight, mine = pilot.sight, self.race.mine

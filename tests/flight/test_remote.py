@@ -8,6 +8,7 @@ import socket
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import override
@@ -15,7 +16,7 @@ from typing import override
 import numpy as np
 import pytest
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
@@ -28,6 +29,7 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records import footage
 from air65.records.flightlog import read
+from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP
@@ -381,6 +383,22 @@ def test_it_flies_among_pipes():
     assert aircraft.race.gates_passed.item() >= 1
 
 
+def test_it_cannot_be_told_to_find_pipes():
+    race = put_down(load(["track1"]), "cpu")
+    with pytest.raises(ValueError, match="only gates can be found, not pipes"):
+        RemotePilot(race, None, 1, 0.04, find_gates=True)
+
+
+def test_only_a_simulated_flight_tells_its_recorder_how_it_ended(tmp_path):
+    aircraft, pilot = ready()
+    recorder = Recorder(pilot, tmp_path, [0], aircraft.kind)
+    sim = aircraft.race.sim
+    before = sim.position.clone(), sim.velocity.clone(), sim.attitude.clone()
+    out = aircraft.race.step(torch.zeros(1, 4))
+    with pytest.raises(TypeError, match="a real one is ended with end"):
+        recorder.outcome(out, before)
+
+
 @needs_ffmpeg
 def test_the_detector_reads_whole_pictures(tmp_path):
     aircraft, pilot = ready(draw=True)
@@ -415,18 +433,15 @@ def test_the_detector_reads_whole_pictures(tmp_path):
     assert max(off) < 0.5
 
 
-class Remembered(nn.Module):
+class Remembered:
     """Stands in for a detector, and says again what that said about one picture."""
 
-    def __init__(self, detector: nn.Module, picture: Picture):
-        super().__init__()
-        self.detector = detector  # it is asked where its numbers are kept
+    def __init__(self, detector: Callable[[Tensor], Tensor], picture: Picture):
         with torch.no_grad():
             light = torch.from_numpy(picture.seen).permute(2, 0, 1)[None].float() / 255
             self.said = detector(light)
 
-    @override
-    def forward(self, _pictures: Tensor) -> Tensor:
+    def __call__(self, _pictures: Tensor) -> Tensor:
         return self.said
 
 
@@ -465,8 +480,8 @@ def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module
         pilot = RemotePilot(race, SAVED / policy if policy else None, 1, aircraft.late_s)
         pilot.warm_up()
         radio.open()
-        detector = pilot.sight.detector
-        assert watch(receiver, detector, 1.0).endswith("and 0.0 things found in each.")
+        detector, on = pilot.sight.detector, pilot.sight.looks_on
+        assert watch(receiver, detector, on, 1.0).endswith("and 0.0 things found in each.")
         pilot.sight.detector = Remembered(detector, next_picture(receiver))
         why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
     assert why == "lost: its pictures aren't what it expects"

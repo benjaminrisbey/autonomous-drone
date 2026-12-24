@@ -20,12 +20,13 @@ import gc
 import math
 import sys
 import time
+from abc import ABC
 from collections import deque
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, overload, override
+from typing import ClassVar, Protocol, overload, override
 
 import numpy as np
 import torch
@@ -37,8 +38,8 @@ from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
-from air65.navigation.joint_sight import JointSight
-from air65.navigation.sight import SeeingPilot, Sight, lander_for
+from air65.navigation.joint_sight import OfJoints
+from air65.navigation.sight import OfGates, SeeingPilot, Sight, wanted_by
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
@@ -142,62 +143,69 @@ class RealAir65:
         self.radio.stop()
 
 
-class _Straight:
-    """Stands where Link does in the simulator. The delays are real here, so it adds none."""
-
-    def __init__(self, race: Race | CircuitRace, history: int, *_: object):
-        like = race.sim.position
-        self.actions = torch.zeros(1, history, 4).to(like)  # newest first
-        if isinstance(race, Race):
-            # The map is what we measured. There is no truer one to be off from.
-            self.gate_off = torch.zeros_like(race.mine.middles)
-            self.gate_turned = torch.zeros_like(race.mine.headings)
-
-    def forget(self, mask: Tensor) -> None:
-        self.actions = self.actions.masked_fill(mask[:, None, None], 0.0)
-
-    def send(self, action: Tensor) -> Tensor:
-        self.actions = torch.cat((action.clamp(-2.0, 2.0)[:, None], self.actions[:, :-1]), 1)
-        return to_sticks(self.actions[:, 0])
-
-
-class _FromOutside:
-    """Stands where Eyes does: pictures aren't made here, they arrive."""
-
-    def __init__(self, *_: object):
-        pass
-
-
-class Live(Sight):
-    """Mixed into a Sight, it works from pictures that arrive by themselves, and from the battery
-    voltage the drone reports. `race` only says what the track is and where the drone was put down.
+class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
+    """The half of a sight that flies a drone it knows only from outside. Its pictures arrive by
+    themselves, and so does the battery voltage the drone reports. `race` only says what the track
+    is and where the drone was put down. The delays are real here, so it adds none.
 
     The filter always believes something about the same moment, `wait` frames ago, so each picture
     is kept until that moment has come. That makes an uneven delay an even one.
     """
 
-    link_type, eyes_type = _Straight, _FromOutside
+    detector_path: ClassVar[Path]  # the detector that finds what there is on this kind of track
 
-    def connect(self, detector: Detector, lens: Lens, wait: int, sticks_late_s: float) -> None:
-        self.detector, self.filter.lens, self.lens = detector, lens, lens
-        self.wait, self.expected = wait, max(0.0, wait + sticks_late_s / DT)
-        self._keep_sent(math.ceil(self.expected) + 1)
+    def __init__(
+        self,
+        race: R,
+        history: int,
+        look_on: torch.device | str,  # where the detector looks at the pictures
+        lens: Lens,
+        wait: int,  # frames until every picture is here
+        sticks_late_s: float,  # how late the drone obeys, on top of that
+        *,
+        find_gates: bool = False,
+        drone: Drone[Value] = AIR65,
+        looks_ahead: bool = False,
+    ):
+        expected = max(0.0, wait + sticks_late_s / DT)
+        super().__init__(
+            race,
+            history,
+            lens,
+            wait,
+            expected,
+            math.ceil(expected) + 1,
+            find_gates=find_gates,
+            look_first=True,
+            drone=drone,
+            looks_ahead=looks_ahead,
+        )
+        self._actions = torch.zeros(1, history, 4).to(race.sim.position)  # newest first
+        detector = Detector.load(self.detector_path).to(look_on)
+        self.looks_on = next(detector.parameters()).device
+        # The detector as it is, or compiled, which is quicker on a graphics card.
+        self.detector: Callable[[Tensor], Tensor] = detector
+        if self.looks_on.type == "cuda":
+            self.detector = torch.compile(detector)
         self.waiting: deque[Picture | Sighting] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
         self.too_late = 0
-        self.taken_at: float | None = None  # the picture that `found` is from, s since start
 
     @property
-    def lap_gates(self) -> Tensor:
-        """How many gates there are in a lap."""
-        return self.gates_in(self.map())
+    @override
+    def actions(self) -> Tensor:
+        return self._actions
+
+    @override
+    def _pass_on(self, action: Tensor) -> Tensor:
+        self._actions = torch.cat((action.clamp(-2.0, 2.0)[:, None], self._actions[:, :-1]), 1)
+        return to_sticks(self._actions[:, 0])
 
     def tell(self, now: float, pictures: Sequence[Picture | Sighting], volts: float) -> None:
         """What has come in. Call it before each see()."""
         self.now, self.volts = now, volts
         self.waiting.extend(pictures)
 
-    @override
     def _begin(self) -> None:
         sim, f = self.race.sim, self.filter
         charge = torch.ones_like(sim.charge)
@@ -215,9 +223,8 @@ class Live(Sight):
     @override
     def forget(self, mask: Tensor) -> None:
         """Back to where it was put down."""
-        self.link.forget(mask)
-        self.fresh = self.fresh | mask
-        self.placed = self.placed & ~mask
+        self._actions = self._actions.masked_fill(mask[:, None, None], 0.0)
+        super().forget(mask)
 
     @override
     @torch.no_grad()
@@ -248,17 +255,32 @@ class Live(Sight):
     def _find(self, picture: Picture | Sighting) -> Found:
         if isinstance(picture, Sighting):
             return picture.found
-        pixels = torch.from_numpy(picture.seen).to(next(self.detector.parameters()).device)
+        pixels = torch.from_numpy(picture.seen).to(self.looks_on)
         found = corners_in(self.detector(pixels.permute(2, 0, 1)[None].float() / 255))
         return Found(*(getattr(found, f).to(self.age.device) for f in found.__dataclass_fields__))
 
 
-class LiveSight(Live, Sight):
+class LiveSight(Live[Race, Tracks], OfGates):
     """For tracks of gates."""
 
+    detector_path = DETECTOR
 
-class LiveJointSight(Live, JointSight):
+    @override
+    def _set_up(self) -> None:
+        super()._set_up()
+        mine = self.race.mine
+        # The map is what we measured. There is no truer one to be off from.
+        self._exact = torch.zeros_like(mine.middles), torch.zeros_like(mine.headings)
+
+    @override
+    def _off(self) -> tuple[Tensor, Tensor]:
+        return self._exact
+
+
+class LiveJointSight(Live[CircuitRace, Circuits], OfJoints):
     """For circuits of pipes."""
+
+    detector_path = JOINT_DETECTOR
 
 
 @overload
@@ -280,7 +302,7 @@ def put_down(
     return stand(course, Sim(drone, 1, device=device), place)
 
 
-class RemotePilot(SeeingPilot):
+class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
     """Flies one drone it knows only from its pictures: with a trained policy, or without one
     slowly, as SeeingPilot does."""
 
@@ -297,28 +319,16 @@ class RemotePilot(SeeingPilot):
         sticks_late_s: float = STICKS_LATE_S,  # more than the pictures are said to be
     ):
         pipes, sim = isinstance(race, CircuitRace), race.sim
-        if pipes and find_gates:
-            raise ValueError("only gates can be found, not pipes")
-        self.laps, self.pipes, self.hover_s = laps, pipes, hover_s
-        self.policy = None
-        if policy:
-            self.policy = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK)
-            self.policy = self.policy.to(sim.device, sim.dtype)
-        self.lander = lander_for(race, self.policy)
-        kind = LiveJointSight if pipes else LiveSight
-        history, ahead = 1, False
-        if self.policy:
-            history, ahead = self.policy.history, bool(self.policy.looks_ahead)
+        flies = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK) if policy else None
+        history, ahead = wanted_by(flies)
         its = Drone(sim.quad, sim.controller.cfg, sim.battery)
-        self.sight = kind(
-            race, history, find_gates=find_gates, look_first=True, drone=its, looks_ahead=ahead
-        )
-        detector = Detector.load(JOINT_DETECTOR if pipes else DETECTOR)
-        detector = detector.to(look_on or sim.device)
-        if next(detector.parameters()).is_cuda:
-            detector = torch.compile(detector)
         wait = max(3, math.ceil(late_s / DT - 1e-6))
-        self.sight.connect(detector, lens or Lens(), wait, sticks_late_s)
+        how = history, look_on or sim.device, lens or Lens(), wait, sticks_late_s
+        if isinstance(race, CircuitRace):
+            sight = LiveJointSight(race, *how, find_gates=find_gates, drone=its, looks_ahead=ahead)
+        else:
+            sight = LiveSight(race, *how, find_gates=find_gates, drone=its, looks_ahead=ahead)
+        super().__init__(sight, flies, laps, hover_s)
 
     @property
     def everyone(self) -> Tensor:
@@ -541,9 +551,13 @@ def fly(
     return why
 
 
-def watch(receiver: Receiver, detector: Detector, seconds: float = 5.0) -> str:
+def watch(
+    receiver: Receiver,
+    detector: Callable[[Tensor], Tensor],
+    device: torch.device | str,  # where that looks at its pictures
+    seconds: float = 5.0,
+) -> str:
     """Looks at the video without flying: how often pictures come, and what is found in them."""
-    device = next(detector.parameters()).device
     pictures, sure, end = 0, 0, time.monotonic() + seconds
     times = []
     while time.monotonic() < end and not receiver.over:
@@ -631,7 +645,7 @@ def main() -> None:
     with Receiver(setup.source) as receiver:
         if args.video_only:
             finds = JOINT_DETECTOR if args.circuit else DETECTOR
-            print(watch(receiver, Detector.load(finds).to(card)))
+            print(watch(receiver, Detector.load(finds).to(card), card))
             return
         with Radio(setup.port, setup.baud) as radio:
             aircraft = RealAir65(receiver, radio)
@@ -640,7 +654,8 @@ def main() -> None:
             pilot = RemotePilot(race, plan.policy, laps, *how, look_on=card, sticks_late_s=late)
             pilot.warm_up()
             radio.open()
-            print(f"Battery: {radio.heard().volts:.1f} V. {watch(receiver, pilot.sight.detector)}")
+            video = watch(receiver, pilot.sight.detector, pilot.sight.looks_on)
+            print(f"Battery: {radio.heard().volts:.1f} V. {video}")
             input("Keep clear. Enter starts the motors, and Enter again stops them. ")
             radio.send(CENTRED)
             stop = enter_pressed()
