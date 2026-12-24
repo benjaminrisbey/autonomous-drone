@@ -14,11 +14,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from torch import Tensor, nn
 
-from air65.flight.remote import RealAir65, RemotePilot, fly, put_down, watch
+from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
-from air65.hardware.receiver import Receiver, Source
+from air65.hardware.receiver import Picture, Receiver, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
 from air65.paths import SAVED
@@ -383,26 +384,61 @@ def test_the_detector_reads_whole_pictures(tmp_path):
     assert max(off) < 0.5
 
 
+class Remembered(nn.Module):
+    """Stands in for a detector, and says again what that said about one picture."""
+
+    def __init__(self, detector: nn.Module, picture: Picture):
+        super().__init__()
+        self.detector = detector  # it is asked where its numbers are kept
+        with torch.no_grad():
+            light = torch.from_numpy(picture.seen).permute(2, 0, 1)[None].float() / 255
+            self.said = detector(light)
+
+    def forward(self, _pictures: Tensor) -> Tensor:
+        return self.said
+
+
+def next_picture(receiver: Receiver) -> Picture:
+    end = time.monotonic() + 20
+    while not (pictures := receiver.new()):
+        assert time.monotonic() < end, f"no video. {receiver.trouble}"
+        time.sleep(0.002)
+    return pictures[-1]
+
+
 @needs_ffmpeg
-def test_the_real_thing_as_far_as_that_goes(tmp_path, module):
+@pytest.mark.parametrize(("policy", "gives_up_s"), [("pipes.pt", 0.5), (None, 1.2)])
+def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module):
     """Video from a recording and a serial line, in real time. The recording shows no gates, so the
-    pilot has to give up."""
+    pilot has to give up: a policy that races sooner than the careful pilot, who flies when there
+    is no policy.
+
+    How busy the machine is must not decide a test, so two things are not as in a real flight. The
+    detector looks at the video before the flight, and in it only says again what it said then:
+    without a graphics card it needs longer for a picture than there is until the next one comes.
+    And this flight's guard lets a frame be as late as it likes. That rule has a test of its own,
+    with a clock that the test moves: the slow computer in test_what_ends_a_flight.
+    """
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
     line = module()
     race = put_down(load(["track1"]), "cpu")
     with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
         aircraft = RealAir65(receiver, radio)
-        pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
+        pilot = RemotePilot(race, SAVED / policy if policy else None, 1, aircraft.late_s)
         pilot.warm_up()
         radio.open()
-        assert "pictures a second" in watch(receiver, pilot.sight.detector, 1.0)
-        why = fly(aircraft, pilot, tmp_path / "logs")
-        assert why.startswith("lost") or why == "the computer is too slow"
+        detector = pilot.sight.detector
+        assert watch(receiver, detector, 1.0).endswith("and 0.0 things found in each.")
+        pilot.sight.detector = Remembered(detector, next_picture(receiver))
+        why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
+    assert why == "lost: its pictures aren't what it expects"
     assert any(armed for _, armed, _ in line.frames)
     assert not line.drone.armed
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
+    assert gives_up_s < flight.events[-1]["t"] < gives_up_s + 0.03
     kept = list(footage.pictures(flight))
-    assert len(kept) == len(flight.films) >= 1  # without a graphics card it soon gives up
+    # 60 pictures a second come, and the last ones are still on their way when the flight ends.
+    assert len(kept) == len(flight.films) >= 30 * gives_up_s
