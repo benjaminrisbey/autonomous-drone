@@ -29,8 +29,7 @@ from air65.dashboard import machine
 from air65.dashboard.dashboard import FRESH_S, KINDS, MOST_COMPARED, PAGE, Server, kept, serve
 from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.words import NONE
-from air65.pilots.real import REAL
-from air65.training.ppo import Budget, Progress, save_progress
+from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
 from shared import there
 
@@ -457,8 +456,7 @@ def test_runs_are_compared_in_the_order_they_are_named_and_three_at_most(ask, le
 def test_a_run_that_saved_its_settings_without_names_is_compared_like_any_other(ask, left):
     left.run("new", LESSON, upto=20)
     old = left.run("old", LESSON, upto=20)
-    as_older_trainings_did = repr([Budget(updates=100), ("track1",), REAL, 16384])
-    save_progress(old, Progress(as_older_trainings_did, {}, {}, 1e-4, 20, 40.0))
+    save_progress(old, Progress(repr([16384]), {}, {}, 1e-4, 20, 40.0))
     unnamed, drones = ["16384", NONE], [NONE, "16,384"]  # of the old one, and of the new one
     for named, old_first in (("old,new", True), ("new,old", False)):
         answer = ask(f"/compare?runs={named}")

@@ -57,12 +57,23 @@ def test_text_that_is_not_settings_is_refused_and_never_run(text):
 
 
 def test_an_older_training_saved_a_list_without_names():
-    told = lessons.flat(lessons.read(repr([Budget(updates=1500), ("track1",), RADIO, 16384])))
-    assert told["updates"] == 1500
+    # Each program had its settings in an order of its own, and only ever added to its end.
+    pipes = [("track1",), Budget(updates=1500), 16384, 3, Path("runs/p.pt"), RADIO, -8.0]
+    told = lessons.flat(lessons.read(repr(pipes)))
+    assert (told["circuits"], told["updates"]) == (["track1"], 1500)
     assert "minutes" not in told  # no limit is nothing to tell
-    assert told["circuits"] == ["track1"]
+    assert (told["drones"], told["seed"], told["carry_on"]) == (16384, 3, "runs/p.pt")
+    assert (told["conditions.video_frames"], told["last_crash"]) == ([2, 4], -8.0)
+    assert "entropy" not in told  # which it could not be told yet
+
+    race = [8.0, 16384, 0, 5.0, None, RADIO, True]
+    told = lessons.flat(lessons.read(repr(race)))
+    assert (told["minutes"], told["drones"], told["by_camera"]) == (8.0, 16384, True)
     assert told["conditions.video_frames"] == [2, 4]
-    assert told[lessons.UNNAMED] == [16384]
+
+
+def test_what_no_known_training_saved_is_listed_without_names():
+    assert lessons.flat([16384, "x"]) == {lessons.UNNAMED: [16384, "x"]}
     assert lessons.said(lessons.UNNAMED, [16384, "x"]) == ("Saved without names", "16384, x")
 
 

@@ -2,6 +2,7 @@
 // chosen one, with the others in a list beside it.
 
 import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, real, shown, apart, kv, part, pick, spark, play, asking, strip} from "./draw.js";
+import {clock} from "./airtime.js";
 import {percent} from "./now.js";
 
 const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN_TEXT, step: GRN_TEXT, speed: BLU_TEXT, loss: INK, change: GRN_TEXT, foreseen: INK, held: GRN_TEXT, miss: MAG, pull: GRN_TEXT};
@@ -15,6 +16,10 @@ function score(r) {
   if (r.tests.length) return [percent(clean(r)), "flew clean"];
   return r.alive ? [percent(r.share), "done"] : ["", ""];
 }
+
+// What a run last said, for where the list is no table. Of one that is over, how long its drones
+// flew stands before that.
+const last = r => r.flown && !r.alive ? `Flew ${r.flown}, ${r.line[0].toLowerCase()}${r.line.slice(1)}` : r.line;
 
 // Which runs the list can be of: by how far they are,
 const SHOWS = [
@@ -43,6 +48,7 @@ const COLUMNS = [
   {key: "state", name: "State", order: (a, b) => LOOKS.indexOf(a.look) - LOOKS.indexOf(b.look), says: r => esc(r.banner)},
   {key: "share", name: "How far", order: most(r => r.share), says: r => part(r.share, percent(r.share))},
   {key: "time", name: "Time left, or last heard", order: (a, b) => least(r => r.left_s)(a, b) || most(r => r.heard_at)(a, b), says: r => esc(r.left ? r.left + " left" : r.heard)},
+  {key: "flown", name: "Flown", order: most(r => r.flown_s), says: r => esc(r.flown), figure: true},
   {key: "reward", name: "Reward", order: most(r => r.now.reward), says: number("reward", 2), figure: true},
   {key: "gates", name: "Gates a second", order: most(r => r.now.gates), says: number("gates", 2), figure: true},
   {key: "crashes", name: "Crashes a second", order: least(r => r.now.crashes), says: number("crashes", 3), figure: true},
@@ -71,12 +77,13 @@ function list(model, chosen) {
   const is = c => `c c-${c.key}${c.figure ? " fig" : ""}`;
   const heads = COLUMNS.map(c => `<button class="${is(c)}${c === column ? " on" : ""}" data-sort="${c.key}">${c.name}</button>`).join("");
   const cells = r => COLUMNS.filter(c => c.says).map(c => `<div class="${is(c)}">${c.says(r)}</div>`).join("");
-  const rows = runs.map(r => pick(r, chosen && r.key === chosen.key, "run", r.key, ...score(r), cells(r))).join("");
+  const rows = runs.map(r => pick({...r, line: last(r)}, chosen && r.key === chosen.key, "run", r.key, ...score(r), cells(r))).join("");
   const none = `<div class="note">${all.length ? "No run is like that." : "There are no runs yet."}</div>`;
   const found = runs.length === all.length ? `${count(all.length)} found` : `${count(runs.length)} of ${count(all.length)}`;
   const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}${column ? "" : ", running first, then the newest"}</span>`;
-  return `<div class="p list"><div class="h">Runs${beside}</div>
-<div class="sift${spots.length ? " both" : ""}">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div>
+  const flown = !chosen && model.state.flown ? clock(model.state.flown, model.flown) : "";
+  return `<div class="p list"><div class="atop"><div><div class="h">Runs${beside}</div>
+<div class="sift${spots.length ? " both" : ""}">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div></div>${flown}</div>
 <div class="scroll" data-keep="runs"><div class="pick heads">${heads}</div>${rows || none}</div></div>`;
 }
 
