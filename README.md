@@ -1048,10 +1048,10 @@ all differ a little. With an Air65 II Racing's settings:
 
 | 80 drones, one slow lap and land | Joints 1 cm off the plan | Late video and sticks too | Joints 3 cm off |
 |---|---|---|---|
-| `track1` | 80 | 80 | 77 |
-| `track2` | 80 | 80 | 77 |
-| `track3` | 79 | 79 | 77 |
-| `track4` | 80 | 79 | 77 |
+| `track1` | 80 | 79 | 77 |
+| `track2` | 80 | 79 | 79 |
+| `track3` | 79 | 78 | 78 |
+| `track4` | 78 | 79 | 78 |
 | `track5` | 80 | 80 | 80 |
 
 Off means typically, in each direction, and the pipes and gates are off with their joints. The camera is at
