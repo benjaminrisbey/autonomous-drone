@@ -45,6 +45,10 @@ class Left:
         """Another folder of runs, in a place of that name beside this one's."""
         return Left(self.folder.parent.parent / place / "runs")
 
+    def within(self, name: str) -> "Left":
+        """A folder of runs inside this one, as a batch of trainings is kept together."""
+        return Left(self.folder / name)
+
     @staticmethod
     def line(
         update: int, elapsed_s: float | None = None, took_s: float = 10.0, **each_second: float

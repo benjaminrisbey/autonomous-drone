@@ -1,5 +1,6 @@
 """The dashboard's own server: what it answers, whom it answers, and the command that starts it."""
 
+import contextlib
 import errno
 import functools
 import http.client
@@ -12,7 +13,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,9 @@ PLACES = "/make?kind=places&run=p&circuit=track1"
 PATIENCE_S = 60.0  # for the command to start, or to end
 COMMAND = (sys.executable, "-m", "air65", "dashboard")
 SAYS = re.compile(r"http://localhost:(\d+) shows the trainings\. Ctrl-C ends it\.\n")
+# Names under which a program on the dashboard's machine might hand its page on to other devices:
+# the machine's short name, its full one as it was typed, and one on a port of its own.
+HANDED_ON_AS = ("my-pc", "My-PC.Example.ts.net", "my-pc:8443")
 CTRL_C = pytest.param(
     signal.SIGINT,
     id="Ctrl-C",
@@ -95,16 +99,26 @@ def asked(port: int, address: str, method: str = "GET", **headers: str) -> Answe
         connection.close()
 
 
+@contextlib.contextmanager
+def serving(board, *also_as: str) -> Generator[Server]:
+    """A dashboard served on a port that was free, until the block is over. `also_as` are the
+    names it is told that a program on its machine hands its page on under."""
+    server = Server(0, board, also_as)
+    answering = threading.Thread(target=server.serve_forever, daemon=True)
+    answering.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        answering.join()
+
+
 @pytest.fixture
 def served(board) -> Iterator[Server]:
     """The dashboard of the runs that `left` leaves, served on a port that was free."""
-    server = Server(0, board)
-    serving = threading.Thread(target=server.serve_forever, daemon=True)
-    serving.start()
-    yield server
-    server.shutdown()
-    server.server_close()
-    serving.join()
+    with serving(board) as server:
+        yield server
 
 
 @pytest.fixture
@@ -114,19 +128,42 @@ def ask(served) -> Callable[..., Answer]:
 
 
 @pytest.fixture
-def running(left, tmp_path) -> Iterator[tuple[subprocess.Popen[str], int]]:
-    """`air65 dashboard` itself, showing the runs that `left` leaves on a port that was free: the
-    program, and its port."""
-    told = ["--runs", str(left.folder), "--port", "0", "--kept", str(tmp_path / "kept")]
-    with subprocess.Popen([*COMMAND, *told], stdout=subprocess.PIPE, text=True) as program:
+def lent(board) -> Iterator[Server]:
+    """That dashboard served as one whose page a program on its machine hands on to other
+    devices, under the names HANDED_ON_AS."""
+    with serving(board, *HANDED_ON_AS) as server:
+        yield server
+
+
+@contextlib.contextmanager
+def started(left, kept: Path, *more: str) -> Generator[tuple[subprocess.Popen[bytes], int]]:
+    """`air65 dashboard` itself until the block is over, showing the runs that `left` leaves on
+    a port that was free and told what is in `more` besides: the program, and its port."""
+    told = ["--runs", str(left.folder), "--port", "0", "--kept", str(kept), *more]
+    # What it prints is read as it comes, with nothing read ahead: so a line that it has printed
+    # is either read already or still in the pipe, where it can be waited for.
+    with subprocess.Popen([*COMMAND, *told], stdout=subprocess.PIPE, bufsize=0) as program:
         try:
-            prints = there(program.stdout)  # it was started with a pipe to print into
-            assert select.select([prints], [], [], PATIENCE_S)[0], "it said nothing"
-            said = SAYS.fullmatch(prints.readline())
+            said = SAYS.fullmatch(printed(program))
             assert said, "it did not say where it is"
             yield program, int(said[1])
         finally:
             program.kill()
+
+
+def printed(program: subprocess.Popen[bytes]) -> str:
+    """The next line that a started program prints."""
+    prints = there(program.stdout)  # it was started with a pipe to print into
+    assert select.select([prints], [], [], PATIENCE_S)[0], "it said nothing"
+    return prints.readline().decode()
+
+
+@pytest.fixture
+def running(left, tmp_path) -> Iterator[tuple[subprocess.Popen[bytes], int]]:
+    """`air65 dashboard` itself, showing the runs that `left` leaves on a port that was free: the
+    program, and its port."""
+    with started(left, tmp_path / "kept") as told:
+        yield told
 
 
 def run_with_a_test(left, name: str = "p", **told: Any) -> Path:
@@ -227,6 +264,73 @@ def test_this_machines_own_page_is_answered_under_either_of_its_names(ask, serve
     assert ask("/", Host=here, Origin=f"http://127.0.0.1:{served.server_port}").status == 200
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "my-pc"},
+        {"Host": "MY-PC"},  # a name is the same name in capitals
+        {"Host": "my-pc.example.ts.net"},
+        {"Host": "my-pc:8443"},
+        {"Host": "my-pc", "Origin": "http://my-pc"},
+        {"Host": "my-pc.example.ts.net", "Origin": "https://my-pc.example.ts.net"},
+    ],
+    ids=lambda headers: " ".join(headers.values()),
+)
+def test_another_device_is_shown_everything_and_can_start_nothing(
+    lent, left, jobs, replay_page, headers
+):
+    pilot = run_with_a_test(left)
+    page = replay_page(left.folder / "show" / "race.html", TRACK1, ["p"])
+    ask = functools.partial(asked, lent.server_port)
+    for address in ("/", "/run?name=p", "/pilots", "/compare", "/guide", "/page/main.js"):
+        assert ask(address, **headers).status == 200, address
+    assert ask("/state", **headers).json()["here"] is False  # so its screens offer no flight
+    (linked,) = ask("/run?name=p", **headers).json()["replays"]
+    assert ask(f"/replay?page={linked['page']}", **headers).body == page.read_bytes()
+    refused = ask(PLACES, "POST", **headers)
+    assert refused.status == 403
+    assert b"own machine" in refused.body
+    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    # On the machine itself the same dashboard does what it did before.
+    assert ask("/state").json()["here"] is True
+    assert ask(PLACES, "POST").status == 200
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Host": "my-pc:8080"},  # a port that it was not told
+        {"Host": "my-pc.evil.example"},
+        {"Host": "your-pc"},
+        {"Host": "my-pc", "Origin": "https://evil.example"},
+        {"Host": "my-pc", "Origin": "http://localhost:{port}"},  # the machine's own page
+        {"Host": "localhost:{port}", "Origin": "https://my-pc"},
+        {"Host": "my-pc", "Origin": "null"},
+    ],
+    ids=lambda headers: " ".join(headers.values()),
+)
+def test_a_name_for_other_devices_lets_no_other_site_in(lent, left, jobs, headers):
+    pilot = run_with_a_test(left)
+    sent = {name: value.format(port=lent.server_port) for name, value in headers.items()}
+    for address in ("/", "/state", "/run?name=p", "/page/main.js"):
+        answer = asked(lent.server_port, address, **sent)
+        assert answer.status == 403, address
+        assert b"track1" not in answer.body
+    assert asked(lent.server_port, PLACES, "POST", **sent).status == 403
+    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+
+
+@pytest.mark.parametrize("mark", ["X-Forwarded-For", "X-Forwarded-Host", "Forwarded"])
+def test_what_is_handed_on_under_the_machines_own_name_starts_nothing_either(ask, left, jobs, mark):
+    pilot = run_with_a_test(left)
+    handed_on = {mark: "100.64.0.7"}  # as a program says that passes another device's request on
+    assert ask("/state").json()["here"] is True
+    assert ask("/state", **handed_on).json()["here"] is False
+    assert ask("/run?name=p", **handed_on).status == 200
+    assert ask(PLACES, "POST", **handed_on).status == 403
+    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+
+
 def test_it_prints_nothing_however_often_the_page_asks(ask, capfd):
     for address in ("/state", "/nowhere", "/page/main.js"):
         ask(address)
@@ -243,6 +347,7 @@ def test_the_state_tells_every_screen_what_there_is(ask, left):
     assert {run["key"]: run["state"] for run in state["runs"]} == {"p": "finished", "q": "stopped"}
     assert state["lead"] == state["runs"][0]["key"]  # nothing is running: the one heard from last
     assert state["folders"] == [str(left.folder)]
+    assert state["here"] is True  # it was asked from this machine
     assert (state["card_in_use"], state["race"]) == (False, None)
     assert {chip["name"] for chip in state["chips"]} >= {"Card", "Disk"}
     assert len(state["events"]) == 2
@@ -500,6 +605,16 @@ def test_the_command_shows_the_runs_until_it_is_asked_to_go(running, left, to_go
     assert asked(port, "/").status == 200
     program.send_signal(to_go)
     assert program.wait(timeout=PATIENCE_S) == 0
+
+
+def test_the_command_says_under_which_names_other_devices_may_look(left, tmp_path):
+    names = ("--also-as", "My-PC.Example.ts.net", "my-pc")
+    with started(left, tmp_path / "kept", *names) as (program, port):
+        said = "Other devices may look at it under these names, and can start nothing: "
+        assert printed(program) == said + "my-pc, my-pc.example.ts.net\n"
+        assert asked(port, "/state", Host="my-pc.example.ts.net").json()["here"] is False
+        assert asked(port, "/state", Host="your-pc").status == 403
+        assert asked(port, "/state").json()["here"] is True
 
 
 def test_the_command_says_so_if_its_port_is_taken(served, left, tmp_path):
