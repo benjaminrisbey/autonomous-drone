@@ -39,6 +39,7 @@ COMMANDS = {
     "seeing": "air65.trials.seeing",
     "solo": "air65.windows.solo",
     "speed": "air65.physics.speed",
+    "station": "air65.station.station",
     "train": "air65.training.train",
     "train-circuit": "air65.training.train_circuit",
     "train-detector": "air65.training.train_detector",

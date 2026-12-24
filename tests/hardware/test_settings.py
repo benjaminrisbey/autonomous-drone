@@ -8,7 +8,6 @@ import pytest
 from air65.flight import preflight, remote
 from air65.flight.preflight import complaints, like_it
 from air65.flight.rehearsal import Plan, Rehearsal
-from air65.hardware.rates import to_paste
 from air65.hardware.receiver import Source
 from air65.hardware.settings import Settings, built
 from air65.hardware.setup import Setup
@@ -21,47 +20,7 @@ from air65.tracks.course import Room
 from air65.training.train_circuit import _lesson, _parser
 from air65.trials.racers import Raced
 from air65.vision.camera import Lens
-from shared import DIFF
-
-# The rest of what an Air65 II Racing's listing says that has to do with flying.
-LISTED = DIFF.replace(
-    "set dshot_idle_value = 0", "set dshot_idle_value = 0\nset yaw_motors_reversed = ON"
-).replace(
-    "set p_pitch = 49",
-    """set i_roll = 63
-set d_roll = 33
-set f_roll = 47
-set p_pitch = 49
-set i_pitch = 70
-set d_pitch = 36
-set f_pitch = 52
-set i_yaw = 63
-set f_yaw = 47
-set d_min_roll = 31
-set d_min_pitch = 33
-set dyn_idle_min_rpm = 30
-set tpa_rate = 60
-set tpa_breakpoint = 1210""",
-)
-
-
-def pasted(diff: str, lines: list[str]) -> str:
-    """What `diff all` prints after these lines went into the command line. Betaflight prints the
-    general lines first, then every profile, then which one is in use."""
-    general = [x for x in lines if x.startswith(("adjrange", "feature"))]
-    diff = diff.replace("# master", "\n".join([*general, "", "# master"]))
-    current = None
-    for line in lines:
-        if line.startswith("rateprofile"):
-            current = line
-        elif line.startswith("set "):
-            assert current, "a `set` line belongs to the rate profile that is named before it"
-            at = diff.index(f"\n{current}\n") + len(current) + 2
-            diff = diff[:at] + line + "\n" + diff[at:]
-    return diff
-
-
-READY = pasted(LISTED, [*to_paste(Settings.read(LISTED)), "feature TELEMETRY"])
+from shared import LISTED, READY
 
 
 def test_reads_the_racing_ii_as_the_simulator_has_it():
