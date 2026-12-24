@@ -40,9 +40,9 @@ DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25} | SLOWLY
 MOST_LATE = 4.0  # radio frames that the delay may be from the expected one, either way
 OF_THE_DRONE = {STRENGTH: 0.12, DELAY: 0.9, DRAG: 0.2}
 START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1} | OF_THE_DRONE
-# But a drone on the floor is no higher than that, and it stands about level.
+# But a drone on the floor is as high as that, and stands about level.
 HEIGHT, LEAN = slice(2, 3), slice(6, 8)
-STANDING = {HEIGHT: 0.01, LEAN: 0.02}
+STANDING = {HEIGHT: 0.0, LEAN: 0.02}
 
 # The first moments off the floor are the hardest to foresee.
 TAKE_OFF_FRAMES, TAKE_OFF_SPEED, TAKE_OFF_TILT, TAKE_OFF_RATE = 60, 0.05, 0.02, 0.8
@@ -581,8 +581,9 @@ class Filter:
 
         m = self.model
         place, held = m.position + move[:, PLACE], m.on_ground[:, None]
+        height = torch.where(held, m.position[:, 2:], place[:, 2:].clamp(max=-1e-6))
         beliefs = _Beliefs(
-            position=torch.cat((place[:, :2], place[:, 2:].clamp(max=-1e-6)), -1),
+            position=torch.cat((place[:, :2], height), -1),
             velocity=torch.where(held, m.velocity, m.velocity + move[:, SPEED]),
             attitude=_turn(m.attitude, move[:, TILT]),
             rate=torch.where(held, m.rate, m.rate + move[:, RATE]),
