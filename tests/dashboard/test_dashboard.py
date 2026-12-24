@@ -396,7 +396,7 @@ def test_two_runs_of_one_name_are_told_apart_by_where_they_are(ask, board, left)
     there = left.elsewhere("there")
     board.book.add(there.folder)
     left.run("p", LESSON, upto=20)
-    there.run("p", LESSON, upto=40)
+    there.run("p", LESSON, upto=40, reward=6.0)
     assert {run["key"] for run in ask("/state").json()["runs"]} == {"p (here)", "p (there)"}
     assert ask(f"/run?name={quote('p (there)')}").json()["update"] == 35
     assert ask(f"/run?name={quote('p (here)')}").json()["update"] == 15
