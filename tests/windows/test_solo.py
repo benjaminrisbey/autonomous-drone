@@ -9,8 +9,8 @@ from typing import override
 import numpy as np
 import pytest
 
-from air65.windows.crowd import FASTEST_MPS
-from air65.windows.viewer import CRASHED, RACE, STATE, Picture, Setup, Want
+from air65.windows.crowd import FASTEST_MPS, Moment
+from air65.windows.viewer import CRASHED, RACE, STATE, Flight, Picture, Setup, Want
 
 solo = pytest.importorskip(
     "air65.windows.solo", reason="needs the live group", exc_type=ImportError
@@ -19,17 +19,21 @@ solo = pytest.importorskip(
 PICTURE_S = 0.02
 
 
+def picture(time_s: float = 0.0, phase: int = RACE) -> Picture:
+    """Of one drone."""
+    state = dict.fromkeys(STATE, 0.0) | {"time": time_s, "phase": phase, "speed": 3.2}
+    rows = np.array([[1.0, 2.0, -1.0, 1.0, 0.0, 0.0, 0.0]]), np.array([list(state.values())])
+    return Picture(*rows, laps=[[]], best=[None], off_cm=None, own_map=[])
+
+
 def shot(flight: int, number: int):
+    """One that can be told from the others: its drone's pose is this number all over."""
     setup = Setup(Want(0, "script", True), [], 0.4, 0.6, PICTURE_S, None)
-    return solo.Shot(flight, number, None, setup, None)  # a number instead of the moment
+    moment = Moment(np.full((1, 3, 4), number, dtype=np.float32))
+    return solo.Shot(flight, moment, picture(), setup, None)
 
 
 def test_a_new_start_is_a_new_flight():
-    def picture(time_s: float, phase: int) -> Picture:
-        state = dict.fromkeys(STATE, 0.0) | {"time": time_s, "phase": phase, "speed": 3.2}
-        rows = np.array([[1.0, 2.0, -1.0, 1.0, 0.0, 0.0, 0.0]]), np.array([list(state.values())])
-        return Picture(*rows, laps=[[]], best=[None], off_cm=None, own_map=[])
-
     poses = solo.Poses(1)
     flying = poses.moment(picture(1.0, RACE), 0.02).poses[0]
     down = [poses.moment(picture(1.02, CRASHED), 0.02).poses[0] for _ in range(2)]
@@ -44,12 +48,18 @@ def test_a_window_closed_early_waits_for_its_pilot():
     meantime crashed, so the end of the pilots waits for it. Nothing is flown after that."""
     ready = threading.Event()
 
-    def make() -> SimpleNamespace:
+    class Grounded(Flight):
+        """It can't fly, and isn't asked to."""
+
+        def __init__(self):
+            pass
+
+    def make() -> Flight:
         while not pilots.stopped:  # the window is closed while the pilot is being got ready
             time.sleep(0.001)
         time.sleep(0.05)  # which takes a while longer
         ready.set()
-        return SimpleNamespace()  # it can't fly, and isn't asked to
+        return Grounded()
 
     pilots = solo.Pilots(make)
     with pilots:
@@ -69,15 +79,15 @@ class Window(solo.Solo):
         self.begun, self.shown = [], []
 
     @override
-    def _begin(self, new) -> None:
-        self.begun.append(new.flight)
+    def _begin(self, shot) -> None:
+        self.begun.append(shot.flight)
         self.share = 0.0
-        self._pass(new)
+        self._pass(shot)
 
     @override
-    def _pass(self, new) -> None:
-        self.shot = new
-        self.shown.append((new.flight, new.moment))
+    def _pass(self, shot) -> None:
+        self.shot = shot
+        self.shown.append((shot.flight, int(shot.moment.poses[0, 0, 0])))
 
 
 @pytest.fixture

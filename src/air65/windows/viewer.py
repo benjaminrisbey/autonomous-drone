@@ -150,6 +150,11 @@ class Flight:
         """The time from one picture to the next."""
         return SHOW_EVERY * self.sim.stick_dt
 
+    @property
+    def seeing(self) -> SeeingPilot | None:
+        """The pilot, if it flies by camera."""
+        return self.pilot if isinstance(self.pilot, SeeingPilot) else None
+
     def set_up(self) -> None:
         self.now = self.want
         self.track, self.who, self.real = self.now
@@ -206,7 +211,7 @@ class Flight:
         for i in mask.nonzero()[:, 0].tolist():
             self.lap_times[i] = []
         self.race.start_on_floor(mask, torch.full_like(self.race.next_gate, self.track), self.start)
-        if self.who == "script":
+        if isinstance(self.pilot, ScriptedPilot):
             self.pilot.restart(mask)
         else:
             self.pilot.forget(mask)
@@ -214,14 +219,14 @@ class Flight:
     def advance(self) -> None:
         if self.want != self.now:
             self.set_up()
-        if self.who == "script":
+        if isinstance(self.pilot, ScriptedPilot):
             self.pilot.speed = self.speed
         for _ in range(SHOW_EVERY):
             sticks, s = self.pilot.sticks(), self.sim
             before = s.position.clone(), s.velocity.clone(), s.attitude.clone(), s.crashed.clone()
             done = self.race.step(sticks).done
-            if self.who in BY_CAMERA:
-                new = s.crashed & ~before[3] & self.pilot.lander.down
+            if seeing := self.seeing:
+                new = s.crashed & ~before[3] & seeing.lander.down
                 self.landed = (self.landed & s.crashed) | (new & gentle(*before[:3]))
         # Start again a while after a crash or a landing, or with a fresh battery when it runs low.
         self.down_since = torch.where(done, self.down_since + self.picture_s, 0.0)
@@ -249,19 +254,21 @@ class Flight:
         s, race = self.sim, self.race
         passed, count = race.gates_passed, race.mine.count
         phase = torch.full_like(passed, RACE)
-        if self.who == "finding":  # its fast laps are counted from the end of the slow one
-            sight = self.pilot.sight
-            explorer = sight.explorer
+        seeing = self.seeing
+        # Only a pilot that has to find the gates has an explorer.
+        explorer = seeing.sight.explorer if seeing else None
+        if seeing and explorer:  # its fast laps are counted from the end of the slow one
+            sight = seeing.sight
             racing = explorer.done & ~sight.fresh
             looking = sight.fresh | ((explorer.count == 0) & (explorer.target < 0))
             phase = torch.where(racing, RACE, torch.where(looking, LOOK, SLOW))
             passed, count = sight.passed * racing, explorer.count.clamp(min=1)
         since = (passed - 1).clamp(min=0)
         laps, part = since // count, since % count
-        if self.who == "finding":
+        if explorer:
             part = torch.where(phase == SLOW, explorer.count, part)
-        if self.who in BY_CAMERA:
-            phase = torch.where(self.pilot.lander.down, LANDING, phase)
+        if seeing:
+            phase = torch.where(seeing.lander.down, LANDING, phase)
         phase = torch.where(s.crashed, torch.where(self.landed, LANDED, CRASHED), phase)
         return phase, laps, part
 
@@ -282,8 +289,8 @@ class Flight:
         )
         state = torch.cat((torch.stack([c.float() for c in columns], -1), s.commands.float()), -1)
         parts = [torch.cat((s.position, s.attitude), -1), state]
-        if self.who in BY_CAMERA:
-            parts += self.beliefs()
+        if seeing := self.seeing:
+            parts += self.beliefs(seeing)
         poses, state, *beliefs = fetched(parts)
         for times, now in zip(self.lap_times, state, strict=True):
             if now[STATE.index("laps")] > len(times):
@@ -300,10 +307,10 @@ class Flight:
             own_map=[(gate[:3], gate[3]) for gate in found if gate[4]],
         )
 
-    def beliefs(self) -> list[Tensor]:
+    def beliefs(self, pilot: SeeingPilot) -> list[Tensor]:
         """How far the first drone is from where it thinks it is, in metres. If it makes its own
         map, also that map: x, y, z, heading, and whether it is sure of the gate."""
-        sight, mine = self.pilot.sight, self.race.mine
+        sight, mine = pilot.sight, self.race.mine
         f, believed = sight.filter, sight.filter.position[0]
         parts = []
         if self.who == "finding":
