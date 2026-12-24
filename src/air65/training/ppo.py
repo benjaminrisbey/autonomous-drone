@@ -18,6 +18,7 @@ from torch import Tensor
 from air65.pilots.policy import Policy
 
 from .history import KEEP_AFTER, History
+from .journal import NUMBERS, Journal, where_from
 from .saving import write_whole
 
 FRAMES = 32  # flown between updates
@@ -181,6 +182,8 @@ class Learner:
         )
         self.ended = torch.zeros(FRAMES, n, dtype=torch.bool, device=device)
         self.tally = torch.zeros(4, device=device)  # reward, gates, crashes, give-ups
+        self.inner = torch.zeros(len(NUMBERS), device=device)  # the journal's, summed over updates
+        self.journal = Journal(out)
         self.start = time.perf_counter() - elapsed
 
     @property
@@ -195,6 +198,7 @@ class Learner:
     ) -> None:
         """Trains until the budget is used up, saving every ten seconds. `watch` is called before
         each update."""
+        self.journal.begin(self.updates, **where_from(), torch=torch.__version__)
         shown, since = time.perf_counter(), 0
         while (spent := budget.spent(self.elapsed_s, self.updates)) < 1.0:
             if watch:
@@ -206,6 +210,7 @@ class Learner:
             self.updates, since = self.updates + 1, since + 1
             if time.perf_counter() - shown > SHOW_EVERY_S:
                 self.show(since, time.perf_counter() - shown)
+                self.note(since)
                 self.save()
                 shown, since = time.perf_counter(), 0
         self.save()
@@ -242,6 +247,12 @@ class Learner:
         )
         self.tally.zero_()
 
+    def note(self, updates: int) -> None:
+        """Adds to the journal how the learning itself went in the updates since the last line."""
+        numbers = (self.inner / updates).tolist()
+        self.journal.add("step", update=self.updates, **dict(zip(NUMBERS, numbers, strict=True)))
+        self.inner.zero_()
+
     @torch.no_grad()
     def fly(self) -> None:
         """Flies FRAMES frames and remembers them."""
@@ -274,7 +285,7 @@ class Learner:
         return ((better - better.mean()) / (better.std() + 1e-8)).flatten(), targets
 
     def improve(self, fade: float) -> None:
-        """Learns from the frames that fly() remembered."""
+        """Learns from the frames that fly() remembered, and keeps for the journal how that went."""
         policy = self.policy
         better, targets = self.judged()
         old_std = policy.log_std.detach().clone()
@@ -297,12 +308,16 @@ class Learner:
                 loss = -gain.mean() + 0.5 * miss.mean() - curious
                 self.adam.zero_grad(set_to_none=True)
                 loss.backward()
-                torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
+                pull = torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
                 self.adam.step()
                 with torch.no_grad():
                     policy.log_std.clamp_(*SPREADS)
                     change = _divergence(means[pick], old_std, mean, policy.log_std)
             self._set_rate(change.mean().item(), fade)
+        with torch.no_grad():  # for the journal: its NUMBERS in order, as the last batch left them
+            foreseen = 1 - (targets - old_value).var() / targets.var()
+            held = ((ratio - 1).abs() > CLIP).float().mean()
+            self.inner += torch.stack((change.mean(), foreseen, held, miss.mean(), pull))
 
     def _set_rate(self, change: float, fade: float) -> None:
         """Bigger steps while the policy barely changes, smaller when it lurches."""
