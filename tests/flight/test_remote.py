@@ -18,10 +18,12 @@ from torch import Tensor
 
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
+from air65.hardware.pipes import Measured
 from air65.hardware.radio import Phase, Radio, never
 from air65.hardware.receiver import Picture, Receiver, Sighting, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
+from air65.navigation.joint_sight import OfJoints
 from air65.paths import SAVED
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
@@ -122,6 +124,28 @@ def test_the_example_setup_can_be_read():
     assert setup.lens.diagonal_deg == 160.0
     assert setup.settings and setup.settings.name == "my-drone.txt"
     assert setup.joint_off_m == 0.01
+
+
+def test_pilots_go_by_the_measured_joints(tmp_path):
+    plan = load(["track1"])
+    joints = plan.joints[0] + torch.tensor([0.02, 0.0, -0.01])
+    Measured("track1", joints, 0.004).save(tmp_path / "track1.joints.toml")
+    path, example = tmp_path / "my-drone.toml", EXAMPLE_SETUP.read_text(encoding="utf-8")
+    assert "\n# measured = " in example
+    path.write_text(example.replace("\n# measured = ", "\nmeasured = "), encoding="utf-8")
+    setup = Setup.read(path)
+    course, off_m = setup.pipes("track1")
+    assert off_m == 0.004
+    assert torch.allclose(course.joints[0], joints, atol=1e-4)
+    race = put_down(course, "cpu")
+    pilot = RemotePilot(race, None, 0, 0.04, joint_off_m=off_m)
+    assert isinstance(pilot.sight, OfJoints)
+    assert torch.allclose(pilot.sight.joints[0], joints, atol=1e-4)
+    assert pilot.sight.filter.map_m == 0.004
+    # Another track was not measured.
+    course, off_m = setup.pipes("track2")
+    assert off_m == setup.joint_off_m
+    assert torch.equal(course.joints, load(["track2"]).joints)
 
 
 def test_a_setup_file_says_how_exactly_the_pipes_were_built(tmp_path):

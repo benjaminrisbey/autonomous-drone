@@ -13,7 +13,7 @@ preview's own line goes through.
 
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -30,6 +30,7 @@ LAYOUTS = Path(__file__).with_name("circuits.json")
 PIPE_M = 0.6096  # from joint to joint
 PIPE_RADIUS_M = 0.0107  # half-inch PVC pipe
 JOINT_RADIUS_M = 0.017
+AT_JOINT_M = 0.05  # what is this near a joint is held by it
 MARGIN_M = 1.5  # free air round the pipes, up to the walls
 CEILING_M = 2.6
 GUIDE_POINTS = 512  # in a lap
@@ -107,6 +108,33 @@ class Circuits:
 
         start, end = at(first), at((first + 1) % GUIDE_POINTS)
         return start + (end - start) * (place - whole)[..., None]
+
+    def standing(self, joints: Tensor) -> "Circuits":
+        """This one circuit as it really stands, with its joints (j, 3) where they were measured.
+        The ends of its pipes and the middles of its gates move with the joints there."""
+        if len(self) != 1 or joints.shape != self.joints[0].shape:
+            raise ValueError(f"{len(joints)} joints don't belong to this circuit")
+        moved = joints - self.joints[0]
+        apart, nearest = torch.cdist(self.pipes[0], self.joints[0][None]).min(-1)  # (p, 2)
+        held = (apart < AT_JOINT_M)[..., None]
+        ends = torch.where(held, moved[nearest], 0.0)
+        ends = torch.where(held, ends, ends.flip(1))  # a loose end moves with the other one
+        # The joints round a gate: in its plane, and on one of its sides.
+        off = self.joints - self.middle[0][:, None]  # (g, j, 3)
+        ahead = torch.einsum("gjx,gx->gj", off, self.front[0]).abs()
+        beside = []
+        for half in (self.across[0], self.upright[0]):
+            size = half.norm(dim=-1, keepdim=True)
+            beside.append(torch.einsum("gjx,gx->gj", off, half / size).abs() - size)
+        outside = torch.stack(beside).amax(0).abs()
+        around = ((ahead < AT_JOINT_M) & (outside < AT_JOINT_M)).to(moved)
+        by = around @ moved / around.sum(-1, keepdim=True).clamp(min=1.0)
+        return replace(
+            self,
+            joints=joints[None],
+            pipes=self.pipes + ends[None],
+            middle=self.middle + by[None],
+        )
 
     # For these, circuit i is the one that drone i flies.
 
