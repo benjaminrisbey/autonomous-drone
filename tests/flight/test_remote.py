@@ -11,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from typing import override
 
 import numpy as np
@@ -22,12 +23,13 @@ from air65.flight import remote
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.pipes import Measured
-from air65.hardware.radio import Phase, Radio, never
+from air65.hardware.radio import STALE_S, Phase, Radio, never
 from air65.hardware.receiver import Picture, Receiver, Sighting, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
 from air65.navigation.joint_sight import OfJoints
 from air65.paths import SAVED
+from air65.physics.params import AIR65
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records import footage
@@ -253,9 +255,12 @@ def ready(what: str = "", laps: int = 1, draw: bool = False) -> tuple[Trouble, R
     return aircraft, RemotePilot(race, SAVED / "seeing.pt", laps, aircraft.late_s)
 
 
-def test_a_flight_from_the_floor_and_back(tmp_path):
+def test_a_flight_from_the_floor_and_back(tmp_path, monkeypatch):
     aircraft, pilot = ready()
     pilot.warm_up()
+    # It would raise an error if the warm-up had left anything to compile.
+    stance = torch.compiler.set_stance
+    monkeypatch.setattr(torch.compiler, "set_stance", lambda _: stance("fail_on_recompile"))
     assert fly(aircraft, pilot, tmp_path, policy="seeing.pt") == "landed"
     assert not aircraft.board.armed
     assert aircraft.race.gates_passed.item() >= pilot.sight.lap_gates.item()
@@ -291,6 +296,47 @@ def test_what_ends_a_flight(what, why, within_s):
     assert not aircraft.board.armed
     # stop() then waits for a second.
     assert aircraft.now() - 1.0 - (aircraft.began + 1.5) < within_s
+
+
+class Compiler:
+    """Takes the place of torch's own. It is quick, and it counts."""
+
+    def __init__(self) -> None:
+        self.compiled = 0
+
+    def __call__(self, graph: torch.fx.GraphModule, _: object) -> Callable[..., object]:
+        self.compiled += 1
+        return graph.forward
+
+
+def test_however_often_the_settings_change_the_pilot_is_compiled(monkeypatch):
+    compiler = Compiler()
+    monkeypatch.setattr(torch, "compile", partial(torch.compile, backend=compiler))
+    drone = AIR65
+    for name in ("motor_idle", "tpa_rate", "d_cutoff_hz", "gyro_cutoff_hz", "i_throttle_min"):
+        changed = {name: 1.1 * getattr(drone.controller, name)}
+        drone = replace(drone, controller=replace(drone.controller, **changed))
+        before = compiler.compiled
+        race = put_down(practice_track(0, "cpu"), "cpu", drone=drone)
+        RemotePilot(race, None, 0, late_s=0.03).warm_up()
+        assert compiler.compiled > before, name
+
+
+def test_nothing_is_compiled_while_the_sticks_wait(monkeypatch):
+    compiler = Compiler()
+    unknown = torch.compile(lambda x: x + 1, backend=compiler)
+    aircraft, pilot = ready("broken radio")
+    sticks = pilot.sticks
+
+    def surprised() -> Tensor:
+        assert unknown(torch.zeros(1)) == 1
+        return sticks()
+
+    monkeypatch.setattr(pilot, "sticks", surprised)
+    assert "radio" in fly(aircraft, pilot)
+    assert not compiler.compiled
+    unknown(torch.zeros(1))
+    assert compiler.compiled
 
 
 def test_a_drone_that_hangs_in_a_gate_stops_its_motors():
@@ -556,20 +602,17 @@ def next_picture(receiver: Receiver) -> Picture:
 
 @needs_ffmpeg
 @pytest.mark.parametrize("policy", ["pipes.pt", None])
-def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module):
+def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module, pilots_work):
     """Video from a recording and a serial line, in real time. The recording shows no gates, so the
     pilot has to give up, and that before it takes off.
 
-    How busy the machine is must not decide a test, so two things are not as in a real flight. The
+    How busy the machine is must not decide a test, so three things are not as in a real flight. The
     detector looks at the video before the flight, and in it only says again what it said then:
     without a graphics card it needs longer for a picture than there is until the next one comes.
     And this flight's guard lets a frame be as late as it likes. That rule has a test of its own,
     with a clock that the test moves: the slow computer in test_what_ends_a_flight.
-
-    One rule of real time is left, the radio's own: it switches the motors off when it has had no
-    sticks for STALE_S, since then the pilot is gone. A frame's work takes a few milliseconds, so
-    this only ends the flight, as "the radio has stopped", on a machine that keeps the test waiting
-    for a tenth of a second at a time.
+    And the radio, which switches the motors off when it has had no sticks for STALE_S, is patient.
+    The test counts the pilot's own work between two sendings instead.
     """
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
@@ -585,6 +628,7 @@ def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module):
         pilot.sight.detector = Remembered(detector, next_picture(receiver))
         why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
     assert why == "it can't see where it stands"
+    assert np.diff(pilots_work).max() < STALE_S
     assert {sticks[3] for _, armed, sticks in line.frames if armed} == {0.0}
     assert any(armed for _, armed, _ in line.frames)
     assert not line.drone.armed
