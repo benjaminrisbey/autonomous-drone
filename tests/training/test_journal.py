@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -141,6 +142,26 @@ def test_where_a_training_came_from_is_its_command_and_the_commit_of_its_code(
     assert journal.where_from()["changed"] is False
     (code / "ppo.py").write_text("FRAMES = 64\n", encoding="utf-8")
     assert journal.where_from()["changed"] is True
+
+
+def test_where_a_training_came_from_is_asked_without_writing_to_its_repository(
+    tmp_path, monkeypatch
+):
+    code = tmp_path / "src" / "air65"
+    code.mkdir(parents=True)
+    (code / "ppo.py").write_text("FRAMES = 32\n", encoding="utf-8")
+    git(tmp_path, "init", "--quiet")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "--quiet", "--message", "first")
+    monkeypatch.setattr(journal, "_PACKAGE", code)
+    # A file with a new time and what it held before: git would write that time into its index
+    # for whoever asks next, and while it writes, nobody who commits there can.
+    earlier = time.time() - 60
+    os.utime(code / "ppo.py", (earlier, earlier))
+    index = tmp_path / ".git" / "index"
+    before = index.read_bytes()
+    assert journal.where_from()["changed"] is False
+    assert index.read_bytes() == before
 
 
 def test_where_there_is_no_repository_or_no_git_the_code_is_not_known(tmp_path, monkeypatch):

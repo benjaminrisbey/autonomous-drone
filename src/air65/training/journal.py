@@ -50,7 +50,9 @@ def where_from() -> dict[str, Any]:
     """What this program was started with, and the version of its code: the commit, and whether
     the code differs from it. None for what cannot be told."""
     code = _git("rev-parse", "--short", "HEAD")
-    differs = _git("status", "--porcelain", "--", ".") if code else None
+    # Asked without the locks it can do without: for as long as git held one to write down what
+    # it found, nobody who commits there at that moment could.
+    differs = _git("--no-optional-locks", "status", "--porcelain", "--", ".") if code else None
     return {
         "command": list(sys.argv),
         "code": code,
