@@ -62,6 +62,13 @@ def add_drone_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--camera-deg", type=float, default=REAL.camera_deg, help="how far up its camera looks"
     )
+    parser.add_argument(
+        "--camera-off",
+        type=float,
+        default=REAL.camera_off_deg,
+        metavar="DEG",
+        help="how far from that it may really look, without the pilot knowing",
+    )
 
 
 def conditions_from(args: argparse.Namespace) -> Conditions:
@@ -72,5 +79,6 @@ def conditions_from(args: argparse.Namespace) -> Conditions:
         video_frames=tuple(args.video),
         stick_frames=tuple(args.sticks),
         camera_deg=args.camera_deg,
+        camera_off_deg=args.camera_off,
         measured_to=args.measured_to,
     )
