@@ -1,5 +1,7 @@
 """How the solo window follows the thread that flies ahead of it."""
 
+import threading
+import time
 from collections import deque
 from types import SimpleNamespace
 
@@ -34,6 +36,26 @@ def test_a_new_start_is_a_new_flight():
     np.testing.assert_allclose(flying[0], [1.0, 2.0, -1.0, 3.2 / FASTEST_MPS])
     assert [p[2, 3] for p in (flying, *down, again)] == pytest.approx([0.0, 0.02, 0.04, 0.0])
     assert [int(p[0, 3]) for p in (flying, *down, again)] == [0, 0, 0, 1]
+
+
+def test_a_window_closed_early_waits_for_its_pilot():
+    """Getting a pilot ready takes seconds and can't be broken off. A program that ended in the
+    meantime crashed, so the end of the pilots waits for it. Nothing is flown after that."""
+    ready = threading.Event()
+
+    def make() -> SimpleNamespace:
+        while not pilots.stopped:  # the window is closed while the pilot is being got ready
+            time.sleep(0.001)
+        time.sleep(0.05)  # which takes a while longer
+        ready.set()
+        return SimpleNamespace()  # it can't fly, and isn't asked to
+
+    pilots = solo.Pilots(make)
+    with pilots:
+        pass
+    assert ready.is_set()
+    assert not pilots.is_alive()
+    assert not pilots.failed
 
 
 class Window(solo.Solo):
