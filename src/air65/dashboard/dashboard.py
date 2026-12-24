@@ -21,7 +21,7 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
 from . import guide, lessons, pilots, saved, shown
@@ -112,8 +112,10 @@ class Dashboard:
     def run(self, key: str, now: float) -> dict[str, Any] | None:
         """Everything about one run."""
         run, runs = self.find(key, now)
+        if run is None:
+            return None
         card = self.machine.seen.card
-        return run and shown.detail(run, runs, now, self.flights(now), card.full if card else None)
+        return shown.detail(run, runs, now, self.flights(now), card.full if card else None)
 
     def pilots(self, now: float) -> dict[str, Any]:
         """The table of tested pilots."""
@@ -166,6 +168,7 @@ class Server(ThreadingHTTPServer):
         self.dashboard = dashboard  # first: a port that cannot be had closes the server at once
         super().__init__(("127.0.0.1", port), Handler)
 
+    @override
     def server_close(self) -> None:
         super().server_close()
         self.dashboard.close()
@@ -175,14 +178,19 @@ class Handler(BaseHTTPRequestHandler):
     """Answers the page's questions with GET. The one thing it does when asked, with POST, is to
     have a flight made."""
 
-    server: Server
+    @property
+    def serving(self) -> Server:
+        """The server that made this handler, which is a dashboard's: no other is given them."""
+        if not isinstance(self.server, Server):
+            raise TypeError("only a dashboard's server can answer with these handlers")
+        return self.server
 
     def do_GET(self) -> None:
         if not self._ours():
             return
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
-        board, now = self.server.dashboard, time.time()
+        board, now = self.serving.dashboard, time.time()
         match url.path:
             case "/":
                 self._file(PAGE / "index.html")
@@ -213,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         wanted = (asked.get(name, "") for name in ("kind", "run", "circuit"))
-        if url.path == "/make" and self.server.dashboard.make(*wanted, time.time()):
+        if url.path == "/make" and self.serving.dashboard.make(*wanted, time.time()):
             self._json({"asked": True})
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
@@ -222,7 +230,7 @@ class Handler(BaseHTTPRequestHandler):
         """Whether the request came to this machine under its own name and, if a page sent it,
         from this dashboard's page. Otherwise a page of another site, open in the same browser,
         could read the runs or have flights made. Answers 403 if not."""
-        here = {f"{name}:{self.server.server_port}" for name in ("localhost", "127.0.0.1")}
+        here = {f"{name}:{self.serving.server_port}" for name in ("localhost", "127.0.0.1")}
         origin = self.headers.get("Origin")
         if self.headers.get("Host") in here and (origin is None or origin[7:] in here):
             return True
@@ -251,6 +259,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    @override
     def log_message(self, format: str, *args: Any) -> None:
         """Says nothing: the page asks every two seconds."""
 

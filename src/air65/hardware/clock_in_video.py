@@ -13,6 +13,7 @@ import sys
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import override
 
 import numpy as np
 
@@ -47,6 +48,7 @@ class Link:
     unread: int  # pictures without a clock in them
     seconds: float
 
+    @override
     def __str__(self) -> str:
         late = 1000 * self.late_s
         middle, most, worst = np.quantile(late, (0.5, 0.99, 1.0))

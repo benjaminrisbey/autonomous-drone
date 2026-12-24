@@ -5,14 +5,16 @@ As in eyes.py, a stand-in makes the same mistakes as the detector, for when draw
 would take too long.
 """
 
+from abc import ABC
 from typing import override
 
 import torch
 from torch import Tensor
 
 from air65.paths import SAVED
-from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
+from air65.pilots.circuit_link import CircuitLink, circuit_look
 from air65.pilots.policy import policy_input
+from air65.pilots.real import Conditions
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
 from air65.vision.camera import View
@@ -21,8 +23,8 @@ from air65.vision.pipework import Pipework, find_joints, of_circuits
 
 from .ahead import Ahead
 from .estimator import Filter
-from .eyes import READOUT_S, Eyes, between
-from .sight import Sight
+from .eyes import READOUT_S, Draw, Eyes, between
+from .sight import Sight, Simulated
 
 DETECTOR = SAVED / "joints.pt"
 
@@ -38,24 +40,25 @@ INVENTED = 0.33  # answers in each picture that belong to nothing
 JOINT_OFF_M = 0.01  # how far each joint is from where the plan has it
 
 
-class JointEyes(Eyes):
+class JointEyes(Eyes[CircuitRace]):
     """Finds joints in 60 pictures a second."""
 
     detector_path = DETECTOR
-    race: CircuitRace
 
+    @override
     def _prepare(self) -> None:
         self.work = of_circuits(self.race.mine, self.random)
         self._stand_in = torch.compile(self._stand_in)
 
+    @override
     def _gates(self) -> Pipework:
         return self.work
 
+    @override
     def _guess(self, view: View) -> Found:
-        n, j = self.work.joints.shape[:2]
-        like = {"generator": self.random, "device": self.random.device}
-        chance = torch.rand(n, j + 3, 2, **like)
-        normal = torch.randn(n, j, 2, **like)
+        (n, j), random = self.work.joints.shape[:2], self.random
+        chance = torch.rand(n, j + 3, 2, generator=random, device=random.device)
+        normal = torch.randn(n, j, 2, generator=random, device=random.device)
         return self._stand_in(view, chance, normal)
 
     def _stand_in(self, view: View, chance: Tensor, normal: Tensor) -> Found:
@@ -69,28 +72,22 @@ class JointEyes(Eyes):
         return Found(spot, spot, torch.cat((found, made_up), 1).float())
 
 
-class JointSight(Sight):
-    """Tells the policy only what can be worked out from the joints it sees, the plan of the track
-    and the sticks it sent."""
+class OfJoints(Sight[CircuitRace, Circuits], ABC):
+    """The half of a sight that knows pipes: it looks for their coloured joints, and its map is the
+    plan of the circuit."""
 
-    link_type, eyes_type = CircuitLink, JointEyes
-    look_size = CIRCUIT_LOOK
-    race: CircuitRace
-
+    @override
     def _set_up(self) -> None:
+        if self.explorer:
+            raise ValueError("only gates can be found, not pipes")
         mine, sim = self.race.mine, self.race.sim
         self.filter = self.filter_type(
             sim.n, sim.device, None, self.lens, READOUT_S, self.typical(), map_m=JOINT_OFF_M
         )
-        self.joints = mine.joints.clone()
+        self.joints = mine.joints.clone()  # where it takes them to be
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
 
-    def forget(self, mask: Tensor) -> None:
-        super().forget(mask)
-        joints = self.race.mine.joints
-        off = torch.randn(joints.shape, generator=self.eyes.random, device=joints.device)
-        self.joints = torch.where(mask[:, None, None], joints + JOINT_OFF_M * off, self.joints)
-
+    @override
     def map(self) -> Circuits:
         return self.race.mine
 
@@ -100,12 +97,40 @@ class JointSight(Sight):
             self._place(found, self.joints, taken)
         self.filter.correct_by_points(found, self.joints, taken)
 
+    @override
     def _through(self, before: Tensor, after: Tensor, gates: Circuits, gate: Tensor) -> Tensor:
         return self._cross(gates, gate, before, after)[0]
 
+    @override
     def gates_in(self, gates: Circuits) -> Tensor:
         return gates.gates
 
+    @override
     def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Circuits) -> Tensor:
         seen = self._look(gates, belief, next_gate, belief.position, belief.velocity)
         return policy_input(seen, self.actions[:, : self.history])
+
+
+class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoints):
+    """Races round pipes by camera, in the simulator: it tells the policy only what can be worked
+    out from the joints it sees, the plan of the track and the sticks it sent."""
+
+    @override
+    def _new_link(
+        self, race: CircuitRace, history: int, conditions: Conditions, seed: int
+    ) -> CircuitLink:
+        return CircuitLink(race, history, conditions, seed)
+
+    @override
+    def _new_eyes(
+        self, race: CircuitRace, seed: int, draw: Draw, conditions: Conditions
+    ) -> JointEyes:
+        return JointEyes(race, seed, draw, conditions)
+
+    @override
+    def forget(self, mask: Tensor) -> None:
+        """They also get new errors in where the plan has each joint."""
+        super().forget(mask)
+        joints = self.race.mine.joints
+        off = torch.randn(joints.shape, generator=self.eyes.random, device=joints.device)
+        self.joints = torch.where(mask[:, None, None], joints + JOINT_OFF_M * off, self.joints)

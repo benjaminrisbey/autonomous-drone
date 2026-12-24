@@ -6,6 +6,7 @@ says how the flight ended, with end().
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -13,11 +14,11 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from air65.hardware.receiver import Picture
+from air65.hardware.receiver import Picture, Sighting
 from air65.navigation.careful import Careful
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.landing import gentle
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.sight import AnySight, GateSight, SeeingPilot, Simulated
 from air65.pilots.policy import to_sticks
 from air65.tracks.circuit import Circuits
 from air65.tracks.race import Outcome, Race
@@ -73,13 +74,13 @@ class _Copied:
     taken_at: float | None  # when the picture was taken, if the pilot knows
 
 
-class Recorder:
+class Recorder[S: AnySight]:
     """Make it before the flight, then in every radio frame call frame() after pilot.sticks() and
     outcome() after the race's step. Each drone in `which` gets a log of its own in `folder`."""
 
     def __init__(
         self,
-        pilot: SeeingPilot,
+        pilot: SeeingPilot[S],
         folder: Path,
         which: list[int],
         source: str = "simulated",
@@ -87,11 +88,16 @@ class Recorder:
         **about: Any,
     ):
         self.pilot, self.which, self.source = pilot, which, source
-        self.simulated = source == "simulated"
-        self.row = torch.tensor(which, device=pilot.sight.race.sim.device)
+        sight = pilot.sight
+        if isinstance(sight, Simulated) and not isinstance(sight, GateSight):
+            raise TypeError("of simulated flights, only those through gates are logged so far")
+        # The sight of a simulated flight, which knows the truth beside what it believes.
+        self.simulated: GateSight | None = sight if isinstance(sight, GateSight) else None
+        self.row = torch.tensor(which, device=sight.race.sim.device)
         self.logs: dict[int, FlightLog] = {}  # those still being written
         self.paths: list[Path] = []
-        self.maps: dict[int, list] = {}
+        # Each drone's map as it was last written: the places, and what it knows of them.
+        self.maps: dict[int, tuple[list[list[float]], list[bool]]] = {}
         self.video_delay: dict[int, float] = {}  # s, for each drone
         self.folder, self.about = folder, about
         self.film_hz, self.film = film_hz, None
@@ -109,7 +115,7 @@ class Recorder:
         began = torch.cat([x[row].view(len(row), -1) for x in sight.began], 1).tolist()
         truths: list[dict[str, Any]] = [{} for _ in self.which]
         if self.simulated:
-            truths = [{"truth": truth} for truth in self._truths()]
+            truths = [{"truth": truth} for truth in self._truths(self.simulated)]
         for i, drone in enumerate(self.which):
             self.logs[drone] = log = FlightLog.new(
                 self.folder,
@@ -135,17 +141,16 @@ class Recorder:
             if self.film_hz:
                 self.film = Footage(log.path.with_suffix(FILM_ENDING), log.filmed, self.film_hz)
 
-    def show(self, pictures: list[Picture], began: float) -> None:
+    def show(self, pictures: Sequence[Picture | Sighting], began: float) -> None:
         """Those that have come in, for the video. `began` is when the flight did, on their clock.
         Call it after frame()."""
         for picture in pictures:
-            if self.film and picture.taken >= began:
+            if self.film and isinstance(picture, Picture) and picture.taken >= began:
                 self.film.add(picture, picture.taken - began)
 
-    def _truths(self) -> list[dict[str, Any]]:
+    def _truths(self, sight: GateSight) -> list[dict[str, Any]]:
         """What only the simulator knows about each drone in `which`."""
-        sight, row = self.pilot.sight, self.row
-        mine, link = sight.race.mine, sight.link
+        row, mine, link = self.row, sight.race.mine, sight.link
         gates = torch.cat((mine.middles, mine.headings[..., None]), -1)[row].tolist()
         numbers = (x[row].tolist() for x in (mine.count, link.video_delay, link.stick_delay))
         truths = []
@@ -199,12 +204,7 @@ class Recorder:
             ready = torch.cuda.Event()
             ready.record()
         self.copied = _Copied(
-            self.time,
-            numbers,
-            ready,
-            gates.shape[1],
-            sure.shape[1],
-            None if self.simulated else sight.taken_at,
+            self.time, numbers, ready, gates.shape[1], sure.shape[1], sight.taken_at
         )
 
     def _catch_up(self) -> None:
@@ -259,7 +259,9 @@ class Recorder:
         used = slots < told.count[:, None]
         return torch.cat((told.middles, told.headings[..., None]), -1), used
 
-    def _note_map(self, drone: int, log: FlightLog, t: float, places: list, marks: list) -> None:
+    def _note_map(
+        self, drone: int, log: FlightLog, t: float, places: list[list[float]], marks: list[bool]
+    ) -> None:
         g = len(places)
         old = self.maps.get(drone)
         if (
@@ -272,7 +274,7 @@ class Recorder:
             )
         ):
             return
-        self.maps[drone] = [places, marks]
+        self.maps[drone] = places, marks
         # By their slots, with nothing in the empty ones.
         gates = [p if there else None for p, there in zip(places, marks, strict=False)]
         if self.pilot.sight.explorer:
@@ -284,12 +286,16 @@ class Recorder:
     def outcome(self, out: Outcome, before: tuple[Tensor, Tensor, Tensor]) -> None:
         """Ends the logs of drones that crashed, landed or gave up. `before` is their true position,
         velocity and attitude just before the step."""
+        if not self.simulated:
+            raise TypeError(
+                "only a simulated flight has an outcome: a real one is ended with end()"
+            )
         over = out.done[self.row]
         if not self.logs or not over.any():
             return
         self._catch_up()
         soft = gentle(*before) & self.pilot.lander.down
-        race, t = self.pilot.sight.race, self.time
+        race, t = self.simulated.race, self.time
         for drone, ended in zip(self.which, over.tolist(), strict=True):
             if not ended or drone not in self.logs:
                 continue

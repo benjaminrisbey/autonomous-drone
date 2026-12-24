@@ -14,6 +14,7 @@ from torch import Tensor
 from air65.physics import quat
 
 WIDTH, HEIGHT = 320, 240  # one field of analog video has 240 lines
+TILT_DEG = 32.0  # how far up the camera looks
 
 
 @dataclass(frozen=True)
@@ -24,7 +25,7 @@ class Lens:
     bend: float | Tensor = 0.0  # how far from a plain fisheye, where a picture angle is an angle
     middle_x: float | Tensor = WIDTH / 2
     middle_y: float | Tensor = HEIGHT / 2
-    tilt_deg: float | Tensor = 32.0
+    tilt_deg: float | Tensor = TILT_DEG
 
     def _numbers(self, like: Tensor) -> list[Tensor]:
         """Pixels per radian, bend, middle and tilt, shaped (b or 1, 1)."""

@@ -7,7 +7,7 @@ from air65.navigation.estimator import PLACE
 from air65.navigation.joint_sight import JointSight
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.physics.sim import Sim
-from air65.pilots.circuit_link import CIRCUIT_LOOK
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.options import tuned
 from air65.pilots.policy import HISTORY, Policy
 from air65.pilots.real import EXACT, REAL
@@ -76,9 +76,9 @@ def test_being_unsure_of_its_position_costs(monkeypatch):
     race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
     env = CircuitEnv(race, JointSight(race, HISTORY), first_crash=-5.0, unsure=-3.0)
     doubts = torch.tensor([0.0, 0.1, 20.0])
-    env.link.filter.cov[:] = 0.0
-    env.link.filter.cov.diagonal(dim1=1, dim2=2)[:, PLACE] = (doubts**2 / 3)[:, None]
-    torch.testing.assert_close(env.link.filter.doubt, doubts)
+    env.sight.filter.cov[:] = 0.0
+    env.sight.filter.cov.diagonal(dim1=1, dim2=2)[:, PLACE] = (doubts**2 / 3)[:, None]
+    torch.testing.assert_close(env.sight.filter.doubt, doubts)
 
     before, still = env.before(), torch.zeros(3, 4)
     out = race.step(still)
@@ -86,6 +86,12 @@ def test_being_unsure_of_its_position_costs(monkeypatch):
     env.unsure = 0.0
     paid = earned - env.reward(before, still, still, out)
     torch.testing.assert_close(paid, torch.tensor([0.0, -0.003, -0.015]), atol=1e-6, rtol=0)
+
+
+def test_a_policy_that_is_told_where_it_is_cannot_be_made_to_pay_for_doubt():
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    with pytest.raises(ValueError, match="only a policy that flies by camera is unsure"):
+        CircuitEnv(race, CircuitLink(race, HISTORY, REAL), first_crash=-5.0, unsure=-3.0)
 
 
 @pytest.mark.xdist_group("gpu")
@@ -97,12 +103,15 @@ def test_a_training_goes_on_where_it_was_interrupted(tmp_path):
     assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
 
     progress = load_progress(out, repr(lesson))
+    assert progress is not None
     progress.updates = 2
     save_progress(out, progress)
     train(lesson, out, resume=True, keep_history=kept)
-    assert load_progress(out, repr(lesson)).updates == 3
+    again = load_progress(out, repr(lesson))
+    assert again is not None and again.updates == 3
     assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
     assert Policy.load(out, CIRCUIT_LOOK).history == 12 != HISTORY
 
-    raced = racers.test(out, "track1", n=16, conditions=lesson.conditions, drone=tuned(lesson.tune))
+    given = racers.Given(lesson.conditions, drone=tuned(lesson.tune))
+    raced = racers.test(out, "track1", n=16, given=given)
     assert (raced.drones, raced.finished) == (16, 0)  # it has hardly learned anything

@@ -26,8 +26,7 @@ def hover(tmp_path_factory):
     """The log of a drone that hovered and obeys later than its pilot thought."""
     folder = tmp_path_factory.mktemp("logs")
     race = put_down(load(["track1"]), "cpu")
-    late = {"video_late": VIDEO_LATE, "sticks_late": STICKS_LATE}
-    aircraft = SimulatedAir65(race, seed=2, **late)
+    aircraft = SimulatedAir65(race, seed=2, video_late=VIDEO_LATE, sticks_late=STICKS_LATE)
     pilot = RemotePilot(race, None, 0, aircraft.late_s, hover_s=3.0)
     assert fly(aircraft, pilot, folder, policy="none", circuit="track1") == "landed"
     [log] = folder.glob("*.jsonl")
@@ -84,6 +83,7 @@ baud = 0
     assert setup.lens.tilt_deg == pytest.approx(33.5)
     drone, true = setup.drone, guess.drone
     assert drone.quad.max_thrust_n == pytest.approx(float(true.quad.max_thrust_n), rel=1e-3)
+    assert drone.battery and true.battery
     assert drone.battery.resistance_ohm == pytest.approx(
         float(true.battery.resistance_ohm), rel=1e-3
     )

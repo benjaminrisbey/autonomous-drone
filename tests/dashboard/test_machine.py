@@ -9,6 +9,7 @@ import pytest
 
 from air65.dashboard import machine
 from air65.dashboard.machine import Card, Machine, Seen, Training
+from shared import there
 
 CARD = Card(
     "NVIDIA GeForce RTX 4090", busy=0.97, used_mb=12000, total_mb=24564, heat_c=61, watts=310
@@ -55,7 +56,7 @@ def test_what_the_card_says_of_itself_is_read():
     card = machine.read_card("97, 12000, 24564, 61, 310.52, NVIDIA GeForce RTX 4090")
     assert card == Card("NVIDIA GeForce RTX 4090", 0.97, 12000.0, 24564.0, 61.0, 310.52)
     assert card.full == pytest.approx(12000 / 24564)
-    assert machine.read_card("3, 300, 8192, 40, [N/A], GeForce GTX 1070").watts is None
+    assert there(machine.read_card("3, 300, 8192, 40, [N/A], GeForce GTX 1070")).watts is None
     assert machine.read_card("No devices were found") is None
     assert machine.read_card("") is None
 
@@ -166,8 +167,8 @@ def test_a_look_at_this_machine(tmp_path):
     here = Machine(disk=tmp_path)
     first, second = here.look(), here.look()
     assert (first.processor, first.own) == (None, None)  # shares are of the time between two looks
-    assert 0.0 <= second.processor <= 1.0
-    assert second.own >= 0.0
+    assert 0.0 <= there(second.processor) <= 1.0
+    assert there(second.own) >= 0.0
     assert second.threads >= 1
     assert 0.0 < second.memory_gb[0] < second.memory_gb[1]
     assert 0.0 < second.disk_gb[0] <= second.disk_gb[1]

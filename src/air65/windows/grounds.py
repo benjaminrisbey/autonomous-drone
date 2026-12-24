@@ -3,6 +3,7 @@
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -13,7 +14,7 @@ from air65.training.history import Copy
 from air65.trials.evaluate import UNSEEN  # training never uses these seeds
 from air65.trials.pipe_pilots import ANY_PIPE_PILOT, NEWEST, PIPE_PILOT, PipePilot
 
-from .crowd import Crowd, Flock, Moment, PipeCrowd
+from .crowd import Crowd, PipeCrowd, RaceMoment
 from .glow import gate_lines, pipe_lines
 
 # What can be flown on, by the keys 1 to 4. Of the last two there are many.
@@ -29,8 +30,8 @@ class Place:
 
     choice: str  # of CHOICES
     number: int  # which of those
-    flock: Flock
-    moments: list[Moment]
+    flock: Crowd | PipeCrowd
+    moments: list[RaceMoment]
     lines: np.ndarray  # what stands there, for Lines
     spots: np.ndarray  # (k, 3), all of which should be in the picture
     labels: dict[tuple[float, float, float], list[int]]  # which gates, by where to write it
@@ -43,7 +44,7 @@ class Place:
         return f"{'Gates' if self.choice == 'gates' else 'Random track'} {self.number + 1}"
 
     @property
-    def about(self) -> dict:
+    def about(self) -> dict[str, Any]:
         real = self.choice in REAL_TRACKS
         return about(self.choice) if real else {"title": "Made-up pipes", "records": {}}
 
@@ -92,7 +93,8 @@ class Grounds:
             crowd.go_to(number)
         labels: dict[tuple[float, float, float], list[int]] = {}
         for i, middle in enumerate(crowd.gates()):  # some are flown through twice
-            labels.setdefault(tuple(round(v, 3) for v in middle), []).append(i)
+            north, east, down = (round(v, 3) for v in middle)
+            labels.setdefault((north, east, down), []).append(i)
         pipes, joints = crowd.pipes(), crowd.joints()
         return Place(
             choice,

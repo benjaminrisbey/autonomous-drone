@@ -33,6 +33,8 @@ LOST_GATES_S = 0.5  # pictures arrive, but nothing in them fits any gate it know
 DIGITS = 5
 FILM_ENDING = ".mkv"  # of the video next to a log. One that is cut off can still be played.
 
+type Record = dict[str, Any]  # one line of a log
+
 
 def _tidy(value: Any) -> Any:
     """Rounded, and without the infinities and nans that JSON can't hold."""
@@ -53,14 +55,16 @@ class FlightLog:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._file = path.open("x", encoding="utf-8")  # never over an older flight
-        self._waiting: SimpleQueue[dict | None] = SimpleQueue()
+        self._waiting: SimpleQueue[Record | None] = SimpleQueue()
         self._failed: OSError | None = None
         self._closed = False
         self._pictures = 0
         self._last_picture: float | None = None
         self._first_frame: float | None = None
         self._last_fit: float | None = None  # when a picture last showed a gate it knows
-        self._video_lost = self._gates_lost = False
+        # Since when no picture has come, and none with a gate it knows. None while they do.
+        self._no_video_since: float | None = None
+        self._no_gates_since: float | None = None
         self._phase: str | None = None
         self._passed = 0
         self._thread = threading.Thread(target=self._write, name="flight log", daemon=True)
@@ -103,7 +107,7 @@ class FlightLog:
                 return
             self._try(self._write_line, record)
 
-    def _write_line(self, record: dict) -> None:
+    def _write_line(self, record: Record) -> None:
         self._file.write(json.dumps(_tidy(record), separators=(",", ":")) + "\n")
 
     def _try(self, do, *args: Any) -> None:
@@ -120,15 +124,14 @@ class FlightLog:
         pixels, and how sure the detector is. `fitted` of them belong to gates it knows."""
         self._put("picture", t=t, number=self._pictures, corners=corners, fitted=fitted, **more)
         self._pictures += 1
-        if self._video_lost:
-            self.event(t, "video back", after_s=t - self._last_picture)
-        self._last_picture, self._video_lost = t, False
+        if (since := self._no_video_since) is not None:
+            self.event(t, "video back", after_s=t - since)
+        self._last_picture, self._no_video_since = t, None
         if fitted:
-            if self._gates_lost:
+            if (since := self._no_gates_since) is not None:
                 never = self._last_fit is None
-                since = self._first_frame if never else self._last_fit
                 self.event(t, "gates seen" if never else "gates seen again", after_s=t - since)
-            self._last_fit, self._gates_lost = t, False
+            self._last_fit, self._no_gates_since = t, None
 
     def frame(self, t: float, phase: str, passed: int, **values: Any) -> None:
         """New sticks were sent at `t`. It believes it has flown through `passed` gates."""
@@ -142,16 +145,18 @@ class FlightLog:
             self._first_frame = t
         if self._last_picture is None:
             self._last_picture = t
-        if not self._video_lost and t - self._last_picture > LOST_VIDEO_S:
-            self._video_lost = True
+        if self._no_video_since is None and t - self._last_picture > LOST_VIDEO_S:
+            self._no_video_since = self._last_picture
             self.event(t, "video lost")
         fit = self._first_frame if self._last_fit is None else self._last_fit
-        if not (self._gates_lost or self._video_lost) and t - fit > LOST_GATES_S:
-            self._gates_lost = True
+        seeing = self._no_gates_since is None and self._no_video_since is None
+        if seeing and t - fit > LOST_GATES_S:
+            self._no_gates_since = fit
             self.event(t, "no gates seen")
 
-    def map(self, t: float, gates: list[list[float]], **more: Any) -> None:
-        """Where it thinks the gates are: x, y, z and heading of each."""
+    def map(self, t: float, gates: list[list[float] | None], **more: Any) -> None:
+        """Where it thinks the gates are: x, y, z and heading of each. A map that it makes itself
+        has None where it has found no gate yet."""
         self._put("map", t=t, gates=gates, **more)
 
     def event(self, t: float, what: str, **more: Any) -> None:
@@ -178,30 +183,30 @@ class Flight:
     """A log that has been read back."""
 
     path: Path
-    start: dict
-    records: list[dict] = field(repr=False)  # all but the start, in order
+    start: Record
+    records: list[Record] = field(repr=False)  # all but the start, in order
 
-    def _of(self, kind: str) -> list[dict]:
+    def _of(self, kind: str) -> list[Record]:
         return [r for r in self.records if r["kind"] == kind]
 
     @property
-    def frames(self) -> list[dict]:
+    def frames(self) -> list[Record]:
         return self._of("frame")
 
     @property
-    def pictures(self) -> list[dict]:
+    def pictures(self) -> list[Record]:
         return self._of("picture")
 
     @property
-    def films(self) -> list[dict]:
+    def films(self) -> list[Record]:
         return self._of("film")
 
     @property
-    def maps(self) -> list[dict]:
+    def maps(self) -> list[Record]:
         return self._of("map")
 
     @property
-    def events(self) -> list[dict]:
+    def events(self) -> list[Record]:
         return self._of("event")
 
 

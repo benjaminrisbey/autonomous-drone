@@ -10,16 +10,17 @@ second.
 
 import argparse
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor, nn
 
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import Draw
-from air65.navigation.sight import SeeingPilot, Sight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, assorted
@@ -38,7 +39,7 @@ class Clock:
         self.spent: dict[str, float] = {}
 
     @contextmanager
-    def timing(self, part: str) -> Iterator[None]:
+    def timing(self, part: str) -> Generator[None]:
         torch.cuda.synchronize()
         start = time.perf_counter()
         yield
@@ -56,26 +57,29 @@ class TimedFilter(Filter):
         super().__init__(*args, **more)
         self.clock = Clock()
 
+    @override
     def predict(self, *args, **more) -> None:
         with self.clock.timing("filter, sticks"):
             super().predict(*args, **more)
 
+    @override
     def correct(self, *args, **more) -> None:
         with self.clock.timing("filter, picture"):
             super().correct(*args, **more)
 
 
-class TimedSight(Sight):
+class TimedSight(GateSight):
     filter_type = TimedFilter
 
 
 class TimedDetector(nn.Module):
     """Gets its pictures as they come from a video receiver, so not on the GPU yet."""
 
-    def __init__(self, detector: nn.Module, clock: Clock):
+    def __init__(self, detector: Callable[[Tensor], Tensor], clock: Clock):
         super().__init__()
-        self.detector, self.clock = detector, clock
+        self.detector, self.clock = detector, clock  # the detector as it is, or compiled
 
+    @override
     def forward(self, light: Tensor):
         received = (light * 255).byte().permute(0, 2, 3, 1).cpu()
         with self.clock.timing("corners"):
@@ -84,27 +88,32 @@ class TimedDetector(nn.Module):
         return answer
 
 
-class TimedPolicy(nn.Module):
-    """Its actions have to reach the CPU, from where the sticks are sent."""
+class TimedPolicy(nn.Sequential):
+    """A policy's layers. Their actions have to reach the CPU, from where the sticks are sent."""
 
-    def __init__(self, act: nn.Module, clock: Clock):
-        super().__init__()
-        self.act, self.clock = act, clock
+    def __init__(self, layers: nn.Sequential, clock: Clock):
+        super().__init__(*layers)
+        self.clock = clock
 
-    def forward(self, told: Tensor) -> Tensor:
+    @override
+    def forward(self, input: Tensor) -> Tensor:
         with self.clock.timing("policy"):
-            action = self.act(told).cpu()
-        return action.to(told.device)
+            action = super().forward(input).cpu()
+        return action.to(input.device)
 
 
 @torch.no_grad()
 def measure(path: Path, laps: int = 3, seed: int = UNSEEN) -> dict[str, list[float]]:
     """Milliseconds in each frame, by part."""
     race = unseen_race(1, seed, assorted(AIR65, 1, seed))
-    pilot = SeeingPilot(
-        race, Policy.load(path), REAL, seed, laps, sight_type=TimedSight, draw=Draw.ALL
-    )
-    clock, eyes, policy = pilot.sight.filter.clock, pilot.sight.eyes, pilot.policy
+    policy = Policy.load(path)
+    history, ahead = wanted_by(policy)
+    sight = TimedSight(race, history, REAL, seed, draw=Draw.ALL, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, policy, laps)
+    timed, eyes = sight.filter, sight.eyes
+    if not isinstance(timed, TimedFilter):
+        raise TypeError("a TimedSight was to make a filter that times itself")
+    clock = timed.clock
     eyes.detector = TimedDetector(eyes.detector, clock)
     policy.act = TimedPolicy(policy.act, clock)
 

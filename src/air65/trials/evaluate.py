@@ -8,13 +8,14 @@ its own delays and errors, unless --exact is given.
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 
 from air65.physics.fast import FastSim
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.pilots.policy import Policy
-from air65.pilots.real import EXACT, REAL, Conditions, LearnedPilot, fleet
+from air65.pilots.real import EXACT, REAL, Conditions, GateLink, LearnedPilot, fleet
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PATIENCE_S, Race
 
@@ -24,7 +25,11 @@ LONGEST_S = 200.0  # when a test ends, whatever is still flying
 
 
 def unseen_race(
-    n: int, seed: int, drone: Drone, room: Room | None = None, patience_s: float = PATIENCE_S
+    n: int,
+    seed: int,
+    drone: Drone[Value],
+    room: Room | None = None,
+    patience_s: float = PATIENCE_S,
 ) -> Race:
     """n drones standing on the floor, each on a random track of its own."""
     # One more track, because the first is always the oval.
@@ -45,6 +50,7 @@ class Result:
     lap_s: float  # the middle one of the finishers' last lap times
     fastest_mps: float  # the highest speed any drone reached
 
+    @override
     def __str__(self) -> str:
         late = self.drones - self.finished - self.crashed
         return (
@@ -59,7 +65,7 @@ def evaluate(
     path: Path,
     laps: int = 10,
     tracks: int = 1000,
-    drone: Drone | None = None,
+    drone: Drone[Value] | None = None,
     room: Room | None = None,
     conditions: Conditions = REAL,
     seed: int = UNSEEN,
@@ -67,7 +73,7 @@ def evaluate(
     if drone is None:
         drone = fleet(AIR65, tracks, conditions, seed)
     race = unseen_race(tracks, seed, drone, room)
-    pilot = LearnedPilot(race, Policy.load(path), conditions, seed)
+    pilot = LearnedPilot(race, Policy.load(path), conditions, seed, link=GateLink)
     finished, failed, crashed = (torch.zeros_like(race.sim.crashed) for _ in range(3))
     lap_time, fastest = race.lap_time.clone(), torch.zeros((), device="cuda")
     for frame in range(round(LONGEST_S / race.sim.stick_dt)):

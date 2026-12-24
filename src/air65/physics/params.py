@@ -1,10 +1,13 @@
 """The numbers that describe a drone and its flight controller.
 
 Every field of QuadParams and BatteryParams may be a float, or a tensor with one value per
-simulated drone, so that training can give every drone slightly different numbers.
+simulated drone, so that training can give every drone slightly different numbers. Which it is
+goes in brackets: Drone[float] is one drone, in Drone[Tensor] every number has a value for each
+drone, and Drone[Value] may have either, number by number.
 """
 
 from dataclasses import dataclass, field, fields, replace
+from typing import overload
 
 import torch
 from torch import Tensor
@@ -16,34 +19,34 @@ Value = float | Tensor
 
 
 @dataclass(frozen=True)
-class QuadParams:
-    mass_kg: Value
-    inertia_x: Value  # kg m^2
-    inertia_y: Value
-    inertia_z: Value
-    arm_length_m: Value  # centre to each motor
-    max_thrust_n: Value  # one motor at rotor speed 1, in still air
-    yaw_torque_per_thrust_m: Value
-    drag_area_x: Value  # drag coefficient times area, m^2
-    drag_area_y: Value
-    drag_area_z: Value
-    rotor_drag_ns_per_m: Value  # props' drag against sideways motion, at hover thrust
-    motor_tau_s: Value
-    rotor_inertia_kgm2: Value
-    prop_zero_thrust_speed_mps: Value
-    full_rotor_speed_rpm: Value
+class QuadParams[V: Value]:
+    mass_kg: V
+    inertia_x: V  # kg m^2
+    inertia_y: V
+    inertia_z: V
+    arm_length_m: V  # centre to each motor
+    max_thrust_n: V  # one motor at rotor speed 1, in still air
+    yaw_torque_per_thrust_m: V
+    drag_area_x: V  # drag coefficient times area, m^2
+    drag_area_y: V
+    drag_area_z: V
+    rotor_drag_ns_per_m: V  # props' drag against sideways motion, at hover thrust
+    motor_tau_s: V
+    rotor_inertia_kgm2: V
+    prop_zero_thrust_speed_mps: V
+    full_rotor_speed_rpm: V
     # Rotor speed settles at command ** command_exponent. 1 is the C++ simulator's model.
-    command_exponent: Value = 1.0
+    command_exponent: V
 
 
 @dataclass(frozen=True)
-class BatteryParams:
-    capacity_mah: Value
-    resistance_ohm: Value  # pack, plug and wires
+class BatteryParams[V: Value]:
+    capacity_mah: V
+    resistance_ohm: V  # pack, plug and wires
     # Terminal voltage at which a full command gives rotor speed 1.
-    reference_v: Value
-    motor_full_current_a: Value  # one motor at rotor speed 1
-    idle_current_a: Value  # electronics, camera and video transmitter
+    reference_v: V
+    motor_full_current_a: V  # one motor at rotor speed 1
+    idle_current_a: V  # electronics, camera and video transmitter
 
 
 @dataclass(frozen=True)
@@ -78,15 +81,26 @@ class ControllerParams:
 
 
 @dataclass(frozen=True)
-class Drone:
-    quad: QuadParams
+class Drone[V: Value]:
+    quad: QuadParams[V]
     controller: ControllerParams = field(default_factory=ControllerParams)
-    battery: BatteryParams | None = None  # None: the supply never sags
+    battery: BatteryParams[V] | None = None  # None: the supply never sags
 
 
-def to_tensors[P: (QuadParams, BatteryParams)](
-    params: P, n: int, device: torch.device, dtype: torch.dtype
-) -> P:
+@overload
+def to_tensors(
+    params: QuadParams[Value], n: int, device: torch.device, dtype: torch.dtype
+) -> QuadParams[Tensor]: ...
+@overload
+def to_tensors(
+    params: BatteryParams[Value], n: int, device: torch.device, dtype: torch.dtype
+) -> BatteryParams[Tensor]: ...
+def to_tensors(
+    params: QuadParams[Value] | BatteryParams[Value],
+    n: int,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> QuadParams[Tensor] | BatteryParams[Tensor]:
     """Every field as a tensor of shape (n,), each with memory of its own."""
     values = {
         f.name: torch.as_tensor(getattr(params, f.name), device=device, dtype=dtype)
@@ -94,7 +108,9 @@ def to_tensors[P: (QuadParams, BatteryParams)](
         .clone()
         for f in fields(params)
     }
-    return type(params)(**values)
+    if isinstance(params, QuadParams):
+        return QuadParams(**values)
+    return BatteryParams(**values)
 
 
 # drone-project's 5-inch quad: sim/core/include/sim/quad.hpp at commit 5f99a35.
@@ -115,6 +131,7 @@ FIVE_INCH = Drone(
         rotor_inertia_kgm2=6.0e-6,
         prop_zero_thrust_speed_mps=60.0,
         full_rotor_speed_rpm=27500.0,
+        command_exponent=1.0,
     )
 )
 

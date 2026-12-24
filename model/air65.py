@@ -70,8 +70,11 @@ PAINTS = {
 
 
 def linear(code: str) -> tuple[float, float, float]:
-    parts = [int(code[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    def part(at: int) -> float:
+        c = int(code[at : at + 2], 16) / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return part(1), part(3), part(5)
 
 
 def material(name: str):

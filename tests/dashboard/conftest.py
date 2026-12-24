@@ -2,30 +2,24 @@
 as they are written, a stand-in for the program that flies a pilot again, and a dashboard of all
 of them."""
 
-import contextlib
 import hashlib
-import io
 import json
-import math
 import os
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import torch
 
 from air65.dashboard.dashboard import Dashboard
 from air65.dashboard.jobs import Jobs
 from air65.dashboard.machine import Machine
 from air65.dashboard.runs import Run, Runs
-from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records.pages import filled
-from air65.training.ppo import FRAMES, Learner, Progress, save_policy, save_progress
+from air65.training.ppo import FRAMES, Progress, line_of_progress, save_policy, save_progress
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Raced
 from air65.trials.replay import PAGE as REPLAY_PAGE
@@ -50,22 +44,12 @@ class Left:
     def line(
         update: int, elapsed_s: float | None = None, took_s: float = 10.0, **each_second: float
     ) -> str:
-        """A line of progress as ppo.py itself prints it, after two seconds for each update
+        """A line of progress as ppo.py itself writes it, after two seconds for each update
         unless it is told how long. `took_s` is how long its last few updates took."""
         told = {"reward": 5.0, "gates": 3.0, "crashes": 0.05, "gave_up": 0.001} | each_second
-        flown = PRINTS_EVERY * FRAMES * DRONES / STICK_HZ  # drone-seconds since the last line
-        sim = SimpleNamespace(n=DRONES, stick_dt=1 / STICK_HZ)
-        learner = SimpleNamespace(
-            env=SimpleNamespace(race=SimpleNamespace(sim=sim)),
-            tally=torch.tensor(list(told.values()), dtype=torch.float64) * flown,
-            policy=SimpleNamespace(log_std=torch.full((4,), math.log(0.3))),
-            elapsed_s=2.0 * update if elapsed_s is None else elapsed_s,
-            updates=update,
-            rate=1e-4,
-        )
-        with contextlib.redirect_stdout(io.StringIO()) as said:
-            Learner.show(learner, PRINTS_EVERY, took_s)
-        return said.getvalue().rstrip("\n")
+        elapsed = 2.0 * update if elapsed_s is None else elapsed_s
+        frames = PRINTS_EVERY * FRAMES * DRONES  # flown since the last line
+        return line_of_progress(elapsed, update, frames / took_s, list(told.values()), 0.3, 1e-4)
 
     @staticmethod
     def test(circuit: str, finished: int, run_s: float = 9.5, drones: int = 1000) -> str:
@@ -102,7 +86,9 @@ class Left:
         upto = lesson.updates if upto is None else upto
         lines = []
         for update in range(PRINTS_EVERY, upto, PRINTS_EVERY):
-            now = {k: v(update) if callable(v) else v for k, v in each_second.items()}
+            now = {
+                k: v if isinstance(v, (int, float)) else v(update) for k, v in each_second.items()
+            }
             lines.append(self.line(update, **now))
         self.log(name, [*lines, *then])
         return self.saved(name, lesson, upto)

@@ -6,6 +6,7 @@ It goes on after an interruption with --resume, and only tests with --test, as t
 """
 
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -28,22 +29,27 @@ PILOT = SAVED / "pipes.pt"
 RACING = Starts(standing=0.05, fastest_mps=8.0)
 
 
-class JointPictures(Pictures):
-    """The first half are seen from drones racing round known circuits, and the rest from anywhere
-    round random pipes."""
+class JointPictures(Pictures[CircuitRace, Pipework]):
+    """Of pipes, for the detector that finds their joints. The first half are seen from drones
+    racing round known circuits, and the rest from anywhere round random pipes."""
+
+    known_as = "JointPictures"
+    standing: Pipework  # the known circuits with paint on: _race() makes it
 
     @property
     def racing(self) -> int:
         return self.b // 2
 
-    def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot]:
+    @override
+    def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot[CircuitRace]]:
         circuits = load(names())
-        self.room = circuits.room()
         sim = FastSim(assorted(AIR65, flying, seed), flying)
         race = CircuitRace(sim, circuits.to("cuda"), starts=RACING, seed=seed)
         self.standing = of_circuits(race.mine, self.random)
-        return race, LearnedPilot(race, Policy.load(PILOT, CIRCUIT_LOOK), REAL, seed, CircuitLink)
+        policy = Policy.load(PILOT, CIRCUIT_LOOK)
+        return race, LearnedPilot(race, policy, REAL, seed, link=CircuitLink)
 
+    @override
     def _gates(self, pick: Tensor) -> Pipework:
         known, other = self.standing.pick(pick), random_pipework(self.b, self.random)
         racing = torch.arange(self.b, device="cuda") < self.racing
@@ -60,10 +66,12 @@ class JointPictures(Pictures):
 
         return Pipework(*(either(name) for name in Pipework.__dataclass_fields__))
 
+    @override
     def _goal(self, gates: Pipework) -> Tensor:
         row = torch.arange(self.b, device="cuda")
         return gates.joints[row, torch.floor(self._rand() * gates.joints.shape[1]).long()]
 
+    @override
     def _find(self, scene: Scene, gates: Pipework, view: View, lens: Lens) -> Corners:
         return find_joints(scene, gates, view, lens)
 
