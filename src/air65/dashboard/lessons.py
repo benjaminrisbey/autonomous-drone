@@ -22,6 +22,16 @@ UNSEEN = "unseen"  # what train_circuit.py calls its test on made-up tracks it n
 _PATHS = ("PosixPath", "WindowsPath", "Path")
 # What train_detector.py saves, in its order. After these come its files of real pictures.
 _DETECTOR = ("minutes", "batch", "seed", "pictures", "carry_on")
+# And what train.py and train_circuit.py saved before they named it. Each grew only at its end, so
+# an older one has the first of these.
+_RACE = (
+    *("minutes", "drones", "seed", "speed_limit_mps", "carry_on", "conditions"),
+    *("by_camera", "entropy", "room"),
+)
+_PIPES = (
+    *("circuits", "budget", "drones", "seed", "carry_on", "conditions"),
+    *("last_crash", "entropy", "by_camera", "discount", "made_up"),
+)
 # What every training of a pilot did until it could be told otherwise, and so what one did that
 # does not say. These are what was, and do not follow what a training does today if not told.
 BEFORE: dict[str, Any] = {
@@ -64,28 +74,30 @@ def _plain(node: ast.expr) -> Any:
 
 def flat(settings: Any) -> dict[str, Any]:
     """Each setting by its name, with a dot before a setting inside another, as in
-    conditions.video_frames. Older trainings saved a list without names: what can be told apart
-    in one gets its name, and the rest is listed under UNNAMED."""
+    conditions.video_frames. In a list that was saved without names each has its name by its
+    place, and what is known by none is listed under UNNAMED."""
     if isinstance(settings, dict):
         return _fields(settings, "")
     if not isinstance(settings, list):
         return {UNNAMED: [settings]}
-    if settings and isinstance(settings[0], float):
-        # A detector's training saves a list that starts with its minutes.
-        found = dict(zip(_DETECTOR, settings, strict=False))
-        return found | {"real": settings[len(_DETECTOR) :]}
-    found: dict[str, Any] = {}
-    unnamed = []
-    for item in settings:
-        if isinstance(item, dict) and item.get("is") == "Budget":
-            found |= _fields(item, "")
-        elif isinstance(item, dict):
-            found |= _fields(item, item.get("is", "").lower() + ".")
-        elif isinstance(item, list) and item and all(name in names() for name in item):
-            found["circuits"] = item
-        else:
-            unnamed.append(item)
-    return found | ({UNNAMED: unnamed} if unnamed else {})
+    order = _order(settings)
+    found, rest = dict(zip(order, settings, strict=False)), settings[len(order) :]
+    if order == _DETECTOR:
+        return found | {"real": rest}
+    budget = found.pop("budget", {})
+    return _fields(found | budget, "") | ({UNNAMED: rest} if rest else {})
+
+
+def _order(saved: list[Any]) -> tuple[str, ...]:
+    """The names of what a list holds that was saved without them, told by what it starts with.
+    None at all if no training that is known here saved it."""
+    match saved:
+        case [float(), *rest]:  # the minutes: of a race if its drones flew in some conditions
+            raced = any(isinstance(item, dict) and item.get("is") == "Conditions" for item in rest)
+            return _RACE if raced else _DETECTOR
+        case [list(), {"is": "Budget"}, *_]:
+            return _PIPES
+    return ()
 
 
 def _fields(told: dict[str, Any], before: str) -> dict[str, Any]:
