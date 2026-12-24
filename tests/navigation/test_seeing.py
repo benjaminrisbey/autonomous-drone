@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.navigation.estimator import DELAY, PLACE, SPEED, STRENGTH, TILT, Filter
+from air65.navigation.estimator import DELAY, PLACE, SIZE, SPEED, STRENGTH, TILT, Filter
 from air65.navigation.eyes import PICTURES_HZ, READOUT_S, filmed
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import FROZEN_S, GateSight, SeeingPilot, wanted_by
@@ -252,6 +252,37 @@ def test_the_filter_works_out_how_much_the_air_slows_each_drone():
     assert (learned - true).abs().median() < 0.1
 
 
+def test_the_filter_works_out_where_each_joint_really_stands():
+    """The policy flies on the truth, and the filter only watches, with joints 3 cm off the plan."""
+    n, off = 48, 0.03
+    everyone = torch.ones(n, dtype=torch.bool)
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]))
+    race.restart(everyone)
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    sight = JointSight(race, policy.wants, replace(REAL, joint_off_m=off), 5)
+    truth = CircuitLink(race, policy.wants, EXACT)
+    alive = everyone.clone()
+    for _ in range(250):
+        sight.see()
+        action = policy.act(truth.see())
+        truth.send(action)
+        alive &= ~race.step(sight.send(action)).done
+    f = sight.filter
+    placed = alive & ((f.position - sight.truth[0]).norm(dim=-1) < 0.5)  # the rest are lost
+    assert placed.sum() > 20
+    believed = f.cov.diagonal(dim1=1, dim2=2)[:, SIZE:].unflatten(-1, (-1, 3)).sqrt()
+    left = sight.joints + f.astray - race.mine.joints
+    known = (believed < 0.5 * off).all(-1) & placed[:, None]
+    assert known[placed].float().mean() > 0.8
+    # Medians, as a few have mixed joints up at the start.
+    typical = left[known].abs().median() / 0.674
+    assert typical < 0.5 * off
+    assert typical < 1.3 * believed[known].median()  # and it knows how well
+
+    f.reset(everyone, f.position, f.velocity, f.attitude, torch.ones(n))
+    assert not f.astray.any()  # a new flight may be among other pipes
+
+
 def test_it_tells_joints_apart_even_when_its_place_is_out(monkeypatch):
     """As after a hard turn with none in view. The nearest joint is often the wrong one then: taking
     that one went wrong for a sixth of these drones."""
@@ -269,11 +300,11 @@ def test_it_tells_joints_apart_even_when_its_place_is_out(monkeypatch):
     f.cov[:, PLACE, PLACE], f.cov[:, TILT, TILT] = 0.1**2 * torch.eye(3), 0.03**2 * torch.eye(3)
     pairs = []
 
-    def pair(found: Found, *more: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        pairs.append(Filter.pair(found, *more))
+    def whose(found: Found, *more: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        pairs.append(Filter.whose(f, found, *more))
         return pairs[-1]
 
-    monkeypatch.setattr(f, "pair", pair)
+    monkeypatch.setattr(f, "whose", whose)
     f.correct_by_points(Found(spot, spot, inside.float()), joints, everyone)
     [(which, paired)] = pairs
     many = inside.sum(-1) >= 5

@@ -81,9 +81,9 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
         if self.explorer:
             raise ValueError("only gates can be found, not pipes")
         mine, sim = self.race.mine, self.race.sim
-        self.filter = self.filter_type(
-            sim.n, sim.device, None, self.lens, READOUT_S, self.typical(), map_m=self._joints_off()
-        )
+        how = sim.n, sim.device, None, self.lens, READOUT_S, self.typical()
+        joints = mine.joints.shape[1]
+        self.filter = self.filter_type(*how, map_m=self._joints_off(), points=joints)
         self.joints = mine.joints.clone()  # where it takes them to be
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
 
