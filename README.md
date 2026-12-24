@@ -216,6 +216,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `aboard.py` | What the followed drone's camera sees |
 | `film.py` | Its last half minute, for winding back and replays |
 | `crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
+| `shaders.py`, `smooth.py` | Lines without gaps on the graphics card, and letters, bars and curves with clean edges |
 | `solo.py` | The Raylib window with a few that fly by camera |
 | `viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `flown.py` | The Raylib window with a logged flight beside another |

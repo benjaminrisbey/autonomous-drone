@@ -21,7 +21,8 @@ from .crowd import AIR, FASTEST_MPS, OFF, RaceMoment
 from .film import Film
 from .insight import MARGIN, NAMES, percent
 from .margins import Margins
-from .panels import BAD, FAINT, GOOD, INK, LINE, QUIET, RAISED, Colour, Panels
+from .panels import BAD, CHOSEN, FAINT, GOOD, INK, LINE, QUIET, RAISED, Panels
+from .smooth import Colour
 from .tally import DUE, PASSED, Tally
 
 BELIEF = (108, 236, 186, 255)  # what a drone sees and believes, as swarm.ASTRAY on the track
@@ -43,7 +44,7 @@ def paragraph(
     line = ""
     for word in text.split():
         longer = f"{line} {word}".strip()
-        if line and rl.measure_text_ex(ui.thin, longer, size, 0).x > wide:
+        if line and ui.words_width(longer, size) > wide:
             ui.words(line, x, y, size, colour)
             line, y = word, y + 1.3 * size
         else:
@@ -57,7 +58,7 @@ def key(ui: Panels, name: str, right: float, y: float) -> bool:
     clicked."""
     wide = ui.text_width(name, 14) + 12
     box = (right - wide, y - 16, wide, 20)
-    rl.draw_rectangle_rounded(box, 0.25, 6, LINE if ui.over(*box) else RAISED)
+    ui.box(*box, 4, LINE if ui.over(*box) else RAISED)
     ui.text(name, right - wide / 2, y - 13, 14, FAINT, 0.5)
     return ui.clicked(*box)
 
@@ -87,13 +88,13 @@ def video(
         inside = ((spots > 0) & (spots < (WIDTH, HEIGHT))).all(-1)
         for across, down in (spots[inside] * WIDE / WIDTH).tolist():
             at = MARGIN + across, y + down
-            rl.draw_ring(at, 7.5, 11, 0, 360, 32, (0, 0, 0, 120))
-            rl.draw_ring(at, 8.2, 10.2, 0, 360, 32, BELIEF)
+            ui.ring(at, 7.5, 11, (0, 0, 0, 120))
+            ui.ring(at, 8.2, 10.2, BELIEF)
         found, there = len(shot.recognised), int(shot.picture.in_view.sum())
         joints = max(there, found)
         words = f"recognises {found} of {joints} joint{'s' * (joints > 1)} in view"
         words = words if joints else "no joint in view"
-    ui.words(words, MARGIN, below, 17, QUIET)
+    ui.words(words, MARGIN, below, 18, QUIET)
     return below + 24, clicked
 
 
@@ -109,8 +110,7 @@ def reasons(ui: Panels, y: float, counts: np.ndarray, gate: int | None) -> tuple
     for i in np.argsort(-counts, kind="stable"):
         ui.words(CAUSES[i], MARGIN, y, 18, QUIET)
         ui.words(percent(counts[i] / total), MARGIN + WIDE, y, 18, INK, 1.0)
-        ui.fill(MARGIN, y + 8, WIDE, 4, LINE)
-        ui.fill(MARGIN, y + 8, WIDE * counts[i] / total, 4, BAD)
+        ui.track(MARGIN, y + 8, WIDE, counts[i] / total, 5, BAD)
         y += 40
     return y - 20, clicked
 
@@ -158,13 +158,15 @@ def curves(
     ui.words(f"Its last {LATELY_S:.0f} seconds", MARGIN, y + 16, 20, INK)
     clicked, y = key(ui, "I", MARGIN + WIDE, y + 16), y + 46
     bottom = y + NEXT_CURVE * (len(lines) - 1) + 8 + CURVE
+    free = 0.0  # from here on there is room for another number
     for share, gate in gates:
-        ui.words(str(gate + 1), MARGIN + share * WIDE, bottom + 17, 14, FAINT, 0.5)
+        if (x := MARGIN + share * WIDE) >= free:
+            free = x + 8 + ui.words(str(gate + 1), x, bottom + 17, 16, FAINT, 0.5)
     for line in lines:
         for share, _ in gates:
             ui.fill(MARGIN + share * WIDE, y + 8, 1, CURVE, LINE)
-        ui.words(line.name, MARGIN, y, 17, QUIET)
-        ui.words(line.now, MARGIN + WIDE, y, 17, INK, 1.0)
+        ui.words(line.name, MARGIN, y, 18, QUIET)
+        ui.words(line.now, MARGIN + WIDE, y, 18, INK, 1.0)
         plot(ui, line.values / line.most, (MARGIN, y + 8, WIDE, CURVE), line.colour)
         y += NEXT_CURVE
     return bottom + 26, clicked
@@ -186,8 +188,7 @@ def plot(
     strip = np.stack((line, below), 1).reshape(-1, 2)
     points = rl.ffi.cast("Vector2 *", strip.ctypes.data)
     rl.draw_triangle_strip(points, len(strip), (*colour[:3], 58))
-    points = rl.ffi.cast("Vector2 *", line.ctypes.data)
-    rl.draw_spline_linear(points, len(line), 1.8, colour)
+    ui.curve(line, 2.0, colour)
 
 
 def story(ui: Panels, y: float, crash: Crash) -> tuple[float, bool]:
@@ -200,7 +201,7 @@ def story(ui: Panels, y: float, crash: Crash) -> tuple[float, bool]:
         (f"{crash.hit_mps:.1f} m/s", "when it hit"),
     ):
         wide = ui.words(value, MARGIN, y + 8, 24, INK)
-        ui.words(about, MARGIN + wide + 9, y + 8, 17, FAINT)
+        ui.words(about, MARGIN + wide + 9, y + 8, 18, FAINT)
         y += 32
     return y, clicked
 
@@ -227,7 +228,7 @@ def gates(ui: Panels, tally: Tally, margins: Margins, chosen: int | None) -> int
         left = first + gate * step
         box = (left + 2, top - 28, step - 4, 3 * ROW + 56)
         if gate == chosen or ui.over(*box):
-            rl.draw_rectangle_rounded(box, 0.08, 6, (30, 30, 33, 255))
+            ui.box(*box, 6, CHOSEN)
         if ui.clicked(*box):
             clicked = gate
         for i, (_, values, least, colour, words) in enumerate(rows):
@@ -235,13 +236,13 @@ def gates(ui: Panels, tally: Tally, margins: Margins, chosen: int | None) -> int
             if math.isnan(values[gate]):  # nobody knows yet
                 continue
             tall = 23 * values[gate] / max(float(np.nanmax(values)), least)
-            ui.fill(left + 0.16 * step, base - tall, bar, tall, colour)
-            ui.words(words[gate], left + 0.16 * step + bar + 6, base - 1, 15, QUIET)
+            ui.bar(left + 0.16 * step, base, bar, tall, colour)
+            ui.words(words[gate], left + 0.16 * step + bar + 6, base - 1, 16, QUIET)
         name = f"Gate {gate + 1}" if step > 60 else str(gate + 1)
         ink = INK if gate == chosen else QUIET
-        ui.words(name, left + step / 2, top + 3 * ROW + 20, 16, ink, 0.5)
+        ui.words(name, left + step / 2, top + 3 * ROW + 20, 18, ink, 0.5)
     for i, (name, _, _, colour, _) in enumerate(rows):
-        ui.words(name, MARGIN, top + i * ROW - 1, 16, colour)
+        ui.words(name, MARGIN, top + i * ROW - 1, 18, colour)
         ui.fill(first, top + i * ROW, wide, 1, LINE)
     return clicked
 
@@ -265,11 +266,11 @@ def timeline(ui: Panels, crash: Crash, at: float, end: float) -> None:
             blind_s = (crash.blind[1] - crash.blind[0]) * crash.moment_s
             ui.fill(begin, top, until - begin, high, BLIND)
             words = f"no joint for {blind_s:.1f} s"
-            ui.words(words, (begin + until) / 2, top + high / 2 + 6, 17, BELIEF, 0.5)
+            ui.words(words, (begin + until) / 2, top + high / 2 + 6, 18, BELIEF, 0.5)
         most = max(float(crash.used.max()), 4.0)
         for i, used in enumerate(crash.used[:-1]):
             tall = high * used / most
-            ui.fill(across(crash.begins + i) + 1, base - tall, each - 2, tall, BELIEF)
+            ui.bar(across(crash.begins + i) + 1, base, each - 2, tall, BELIEF)
     ui.fill(first, base, wide, 1, LINE)
     ui.words("Joints it steers by", MARGIN, base - 2, 18, BELIEF)
 
@@ -283,7 +284,7 @@ def timeline(ui: Panels, crash: Crash, at: float, end: float) -> None:
     ui.fill(first, low, wide, 1, LINE)
     for tenths in range(-20, 0, 5):
         if (x := across(crash.number + tenths / 10 / crash.moment_s)) >= first:
-            ui.words(f"{-tenths / 10:g} s before", x, low + 19, 15, FAINT, 0.0)
+            ui.words(f"{-tenths / 10:g} s before", x, low + 19, 16, FAINT, 0.0)
     ui.fill(across(min(at, end)) - 0.75, top - 6, 1.5, low - top + 6, INK)
 
 
@@ -294,22 +295,24 @@ def marks(ui: Panels, x: float, y: float, close_m: float, astray_m: float) -> bo
     """What the marks along the routes mean. Returns whether their key was clicked."""
     clicked = key(ui, "K", x + 22, y)
     x += 32
-    x += ui.words(f"closer than {100 * close_m:.0f} cm to a pipe", x, y, 17, INK) + 22
-    ui.words(f"more than {100 * astray_m:.0f} cm wrong about its place", x, y, 17, BELIEF)
+    x += ui.words(f"closer than {100 * close_m:.0f} cm to a pipe", x, y, 18, INK) + 22
+    ui.words(f"more than {100 * astray_m:.0f} cm wrong about its place", x, y, 18, BELIEF)
     return clicked
 
 
 def ringed(ui: Panels, spot: tuple[float, float], words: str, colour: Colour, aside: float) -> None:
     """Words beside a place, with a line to it. `aside` is how far down they stand."""
     end = spot[0] - 70, spot[1] + aside
-    rl.draw_line_ex(spot, end, 1.2, colour)
+    ui.line(spot, end, 1.4, colour)
     ui.note(words, end[0] - 4, end[1] + 6, 18, colour, 1.0)
 
 
-def dashes(begin: tuple[float, float], end: tuple[float, float], colour: Colour) -> None:
+def dashes(
+    ui: Panels, begin: tuple[float, float], end: tuple[float, float], colour: Colour
+) -> None:
     """A dashed line on the picture."""
     begins, way = np.array(begin), np.subtract(end, begin)
     step = DASH / max(float(np.linalg.norm(way)), DASH)
-    for share in np.arange(0.0, 1.0, step).tolist():
-        a, b = begins + share * way, begins + min(share + 0.6 * step, 1.0) * way
-        rl.draw_line_ex(tuple(a.tolist()), tuple(b.tolist()), 1.6, colour)
+    starts = np.arange(0.0, 1.0, step)[:, None]
+    stops = np.minimum(starts + 0.6 * step, 1.0)
+    ui.lines(np.column_stack((begins + starts * way, begins + stops * way)), 1.6, colour)

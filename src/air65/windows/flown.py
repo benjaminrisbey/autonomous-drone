@@ -228,7 +228,7 @@ class Flown(Scene):
         self.gates.draw(PIPE_WHITE)
         for lines in (self.routes, self.trails):
             for one, light in zip(lines, LIGHTS, strict=False):
-                one.draw(light, joined=True)
+                one.draw(light)
         rl.end_mode_3d()
         self.glow.end()
 
@@ -289,7 +289,7 @@ class Flown(Scene):
         for i, side in enumerate(self.sides):
             place, _ = side.at(self.at)
             if at := self._on_screen(place[0], -place[2], place[1]):
-                rl.draw_ring(at, 15, 16.4, 0, 360, 40, COLOURS[i])
+                ui.ring(at, 15, 16.5, COLOURS[i])
                 side_of = 1 - 2 * i  # one name to the right of its drone, the other to the left
                 x = at[0] + 25 * side_of
                 ui.note(self.pair.names[i], x, at[1] + 6, 18, COLOURS[i], float(i))
@@ -300,7 +300,7 @@ class Flown(Scene):
         left, y = right - COLUMN, 128
         columns = (right - 92, right) if len(self.sides) > 1 else (right,)
         for i, x in enumerate(columns):
-            ui.words(self.pair.names[i], x, y, 21, COLOURS[i], 1.0)
+            ui.words(self.pair.names[i], x, y, 18, COLOURS[i], 1.0)
             if ui.clicked(x - 86, y - 22, 90, 30):
                 self.follow(i)
         for name, key in ROWS:
@@ -330,7 +330,7 @@ class Flown(Scene):
         for x, y, *_ in picture["corners"] if picture and late_s <= 0.1 else []:
             at = left + (x + 0.5) * wide / WIDTH, top + (y + 0.5) * wide / WIDTH
             if left < at[0] < left + wide and top < at[1] < top + high:
-                rl.draw_ring(at, 2.6, 4.2, 0, 360, 16, COLOURS[self.followed])
+                ui.ring(at, 2.6, 4.2, COLOURS[self.followed])
 
         i = side.frame(self.at)
         frame, x = side.frames[i], left + wide + 18
@@ -341,8 +341,8 @@ class Flown(Scene):
             ("Battery", f"{frame['volts']:.2f} V"),
             ("Unsure by", f"{100 * frame['doubt']:.0f} cm"),
         ):
-            ui.words(words, x, y, 17, FAINT)
-            ui.words(value, right, y, 17, INK, 1.0)
+            ui.words(words, x, y, 18, FAINT)
+            ui.words(value, right, y, 18, INK, 1.0)
             y += 22
         self._sticks(x, top + high - 66, right - x, 66, side.sticks[i])
 
@@ -357,7 +357,7 @@ class Flown(Scene):
             ui.fill(left + size / 2, y, 1, size, LINE)
             ui.fill(left, y + size / 2, size, 1, LINE)
             at = left + size / 2 * (1 + 0.86 * across), y + size / 2 * (1 - 0.86 * up)
-            rl.draw_circle_v(at, 5, COLOURS[self.followed])
+            ui.dot(at, 5, COLOURS[self.followed])
 
     def _charts(self) -> None:
         """Speed, and the time lost at each gate, over the film."""
@@ -365,16 +365,13 @@ class Flown(Scene):
         left, _, wide, _ = insight.film_area(ui)
         base, tall = height - 126, 58
         ui.words("Speed", MARGIN, base - 26, 18, QUIET)
-        ui.words(f"up to {self.top_mps:.0f} m/s", MARGIN, base - 6, 16, FAINT)
+        ui.words(f"up to {self.top_mps:.0f} m/s", MARGIN, base - 6, 18, FAINT)
         ui.fill(left, base, wide, 1, LINE)
         for side, colour in zip(self.sides, COLOURS, strict=False):
             every = max(len(side.speed) // 700, 1)
             heights = base - tall * side.speed[::every] / max(self.top_mps, 0.1)
-            spots = [
-                rl.Vector2(self._across(t), y)
-                for t, y in zip(side.times[::every], heights, strict=True)
-            ]
-            rl.draw_line_strip(spots, len(spots), colour)
+            across = [self._across(t) for t in side.times[::every]]
+            ui.curve(np.column_stack((across, heights)), 1.6, colour)
         if self.lost:
             self._lost_time(left, wide, height - 86)
         now = self._across(self.at)
@@ -382,17 +379,17 @@ class Flown(Scene):
 
     def _lost_time(self, left: float, wide: float, middle: float) -> None:
         ui, most = self.panels, max(0.05, *(abs(late) for _, _, late in self.lost))
-        ui.words("Seconds lost at each gate", MARGIN, middle - 5, 16, GOOD)
-        ui.words("or gained", MARGIN, middle + 14, 16, FASTEST)
+        ui.words("Seconds lost at each gate", MARGIN, middle - 5, 18, GOOD)
+        ui.words("or gained", MARGIN, middle + 14, 18, FASTEST)
         ui.fill(left, middle, wide, 1, LINE)
         bar = min(max(0.5 * wide / len(self.lost), 3), 22)
         for t, gate, late in self.lost:
             x, tall = self._across(t), 24 * abs(late) / most
-            top = middle - tall if late > 0 else middle
-            ui.fill(x - bar / 2, top, bar, tall, GOOD if late > 0 else FASTEST)
+            tall, colour = (tall, GOOD) if late > 0 else (-tall, FASTEST)
+            ui.bar(x - bar / 2, middle, bar, tall, colour)
             if ui.over(x - bar / 2 - 2, middle - 26, bar + 4, 52):
                 words = f"gate {gate + 1}: {late:+.2f} s"
-                ui.note(words, x, middle - 30, 16, INK, 0.5)
+                ui.note(words, x, middle - 30, 18, INK, 0.5)
 
     def _film(self) -> None:
         ui, side = self.panels, self.side
@@ -406,9 +403,9 @@ class Flown(Scene):
         y = ui.height - insight.FILM
         for since, until in side.without_video():
             start = self._across(since)
-            ui.fill(start, y - 1.5, max(self._across(until) - start, 2), 3, SLOW)
+            ui.fill(start, y - 2, max(self._across(until) - start, 2), 4, SLOW)
         if side.ends_badly:
-            rl.draw_circle_v((self._across(side.end), y), 4.5, BAD)
+            ui.dot((self._across(side.end), y), 4.5, BAD)
         if clicked:
             self.pause()
 

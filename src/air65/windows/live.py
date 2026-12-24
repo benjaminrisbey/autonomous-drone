@@ -19,7 +19,6 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
-from itertools import pairwise
 from pathlib import Path
 from typing import override
 
@@ -43,7 +42,8 @@ from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds,
 from .insight import FASTEST, MARGIN
 from .margins import ASTRAY_M, CLOSE_M, Margins, nearest_on_pipes, troubles
 from .panels import BAD, FAINT, GOOD, HALL, INK, QUIET, SLOW
-from .swarm import ASTRAY, BLUE, MAGENTA, PIPE_WHITE, Swarm, pointer
+from .shaders import pointer
+from .swarm import ASTRAY, BLUE, MAGENTA, PIPE_WHITE, SMOOTH, Swarm
 from .tally import DRONE, DUE, GATE, NUMBER, PLACE, Tally
 from .window import BEHIND_S, HINT_S, NUMBERS_EVERY_S, SKIP_S, Eye, Scene, open_window
 
@@ -62,6 +62,7 @@ AMONG_PIPES = 0.3  # how bright the routes are there, where they lie close toget
 BEFORE_S, AFTER_S, REPLAY_SPEED = 1.6, 0.5, 0.25
 NEAR, NEAR_FLYING = 14.0, 40.0  # how close to something a click has to be
 BESIDE = 26.0  # what is as near to the followed drone as this is written below its number
+LABEL_WIDE, LABEL_HIGH = 46, 27  # of a gate's numbers
 CLICK = 6.0  # if the mouse moves further before the button is let go, it was no click
 ENOUGH_CRASHES = 50  # before the worst gates are pointed out
 WAYS = ("around", "behind", "aboard", "above")  # to look at the track, by the key C
@@ -144,8 +145,8 @@ class Show(Scene):
         self.swarm = Swarm(len(first.flock), points)
         super().__init__()
         self.eye.ways = WAYS
-        self.glow, self.lines, self.fastest_lap = Glow(), Lines(), Lines()
-        self.flown, self.believed = Lines(), Lines()  # up to a crash
+        self.glow, self.lines, self.fastest_lap = Glow(), Lines(), Lines(SMOOTH * MAX_LINES)
+        self.flown, self.believed = (Lines(SMOOTH * MAX_LINES) for _ in range(2))  # up to a crash
         self.floor = Lines()  # so that whoever looks through a drone's eyes knows where down is
         self.informed, self.filmed = True, True  # whether that is shown, by the keys I and V
         self.marked = False  # whether close calls and lost drones are, by the key K
@@ -266,7 +267,7 @@ class Show(Scene):
         begin = tally.quickest_at - round(tally.quickest_lap_s / self.moment_s)
         route = self.film.route(tally.quickest_drone, begin, tally.quickest_at)
         route = route[:: len(route) // MAX_LINES + 1]
-        self.fastest_lap.place(route_lines(route, np.full(len(route), 1.6)))
+        self.fastest_lap.place(route_lines(route, np.full(len(route), 1.6), SMOOTH))
 
     def advance(self, dt: float) -> None:
         """Shows the flight dt seconds further on. This never waits for the GPU."""
@@ -609,13 +610,14 @@ class Show(Scene):
             every,
             bodies=close or self.replay is not None,
             back=back,
+            ahead=film.at % 1.0,
             marked=self._marks_shown,
         )
         if maps and not close:
             self.swarm.draw_crash_map()
         self.lines.draw(MAGENTA if self.learns else PIPE_WHITE)
         if maps:
-            self.fastest_lap.draw(BLUE, joined=True)
+            self.fastest_lap.draw(BLUE)
         if self.eye.way == "aboard":
             self.floor.draw(PIPE_WHITE)
         if self.tells:
@@ -664,10 +666,12 @@ class Show(Scene):
             until = max(min(math.floor(film.at), crash.number), begins)
             route = film.route(drone, begins, until)
             off = [film[i].state[drone, OFF] for i in range(begins, until + 1)]
-            self.flown.place(route_lines(route, np.full(len(route), 2.0)))
-            self.believed.place(route_lines(route + off, np.full(len(route), 2.6))[::2])
-            self.flown.draw(MAGENTA, joined=True)
-            self.believed.draw(ASTRAY, joined=True)
+            self.flown.place(route_lines(route, np.full(len(route), 2.0), SMOOTH))
+            believed = route_lines(route + off, np.full(len(route), 2.6), SMOOTH)
+            dashes = np.arange(len(believed)) // SMOOTH % 2 == 0
+            self.believed.place(believed[dashes])
+            self.flown.draw(MAGENTA)
+            self.believed.draw(ASTRAY)
         if crash or self.eye.way == "behind":
             off = np.nan_to_num(self._off(drone))
             self.swarm.draw_spirit(drone, tuple(off.tolist()), ASTRAY)
@@ -681,7 +685,7 @@ class Show(Scene):
             joints = self.place.spots[[] if seen is None else seen]
             for spot in self._all_on_screen(joints).tolist():
                 if not math.isnan(spot[0]):
-                    rl.draw_ring(spot, 13, 15, 0, 360, 36, facts.BELIEF)
+                    ui.ring(spot, 13, 15, facts.BELIEF)
             return
         if self.eye.way != "behind" and not self.crash:
             return
@@ -690,9 +694,12 @@ class Show(Scene):
         near = nearest_on_pipes(here, self.pipes)
         pipe = self._on_screen(near[0], -near[2], near[1])
         if at and pipe and not moment.down[drone]:
-            facts.dashes(at, pipe, INK)
+            facts.dashes(ui, at, pipe, INK)
             air_cm = 100 * max(moment.state[drone, AIR], 0.0)
-            ui.note(f"{air_cm:.0f} cm to the pipe", pipe[0] + 12, pipe[1] - 10, 18, INK)
+            words, (left, _, wide, _) = f"{air_cm:.0f} cm to the pipe", self._stage_area()
+            fits = pipe[0] + 24 + ui.words_width(words, 18) < left + wide
+            x = pipe[0] + (12 if fits else -12)
+            ui.note(words, x, pipe[1] - 10, 18, INK, 0.0 if fits else 1.0)
         there = here + off
         if not np.isnan(off).any() and (spot := self._on_screen(there[0], -there[2], there[1])):
             words = f"{100 * np.linalg.norm(off):.0f} cm off"
@@ -797,11 +804,17 @@ class Show(Scene):
     def _labels(self, now: np.ndarray) -> None:
         """The gates' numbers, the worst gates, and what the mouse or a click picked out."""
         ui = self.panels
+        written: list[tuple[float, float]] = []
         for (north, east, down), gates in self.place.labels.items():
             if at := self._on_screen(north, -down, east):
+                x, y = at
+                for left, above in sorted(written, key=lambda spot: spot[1]):
+                    if abs(x - left) < LABEL_WIDE and abs(y - above) < LABEL_HIGH:
+                        y = above + LABEL_HIGH  # or they would hide each other
+                written.append((x, y))
                 colour = INK if self.gate in gates else QUIET
                 number = ", ".join(str(gate + 1) for gate in gates)
-                ui.note(number, at[0], at[1] + 7, 20, colour, 0.5)
+                ui.note(number, x, y + 7, 20, colour, 0.5)
         if self.numbers_s <= 0:
             self.places = self.tally.crash_places()
         crashed = self.tally.crashed
@@ -813,13 +826,13 @@ class Show(Scene):
                 title, below = f"Before gate {gate + 1}", f"{share} of the crashes"
                 insight.pointer(ui, at, self._stage_area(), title, below)
         if self.drone is not None and (at := self._on_screen(now[0], -now[2], now[1])):
-            rl.draw_ring(at, 13, 14.5, 0, 360, 36, INK)
+            ui.ring(at, 13, 14.5, INK)
             ui.note(f"Drone {self.drone + 1}", at[0] + 23, at[1] + 6, 18, INK)
         held = rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_LEFT)
         if not held and (found := self._found()) and found.words:
             if found.ringed:
-                rl.draw_ring(found.spot, 9, 10.2, 0, 360, 30, QUIET)
-            ui.note(found.words, found.spot[0] + 18, found.spot[1] - 12, 17, INK)
+                ui.ring(found.spot, 9, 10.4, QUIET)
+            ui.note(found.words, found.spot[0] + 18, found.spot[1] - 12, 18, INK)
 
     def _numbers(self, poses: np.ndarray) -> None:
         """Everything that has been counted, and the film."""
@@ -912,28 +925,21 @@ class Show(Scene):
         """How the score grew in training, up to the stage that flies. Clicking goes to a stage."""
         ui, copies = self.panels, self.history.copies
         ui.words("Score", x, y - 18, 20, QUIET)
-        ui.words("gates a minute, over the training", x + 56, y - 18, 17, FAINT)
-        rl.draw_line_ex((x, y + high), (x + wide, y + high), 1.5, insight.AXIS)
+        ui.words("gates a minute, over the training", x + 56, y - 18, 18, FAINT)
+        ui.fill(x, y + high, wide, 1.5, insight.AXIS)
         last_s = copies[-1].elapsed_s or 1.0
         most = max(c.gates_per_s or 0.0 for c in copies) or 1.0
-        points = [
-            rl.Vector2(
-                x + wide * c.elapsed_s / last_s,
-                y + high - 0.86 * high * (c.gates_per_s or 0) / most,
-            )
-            for c in copies
-        ]
-        for i, (a, b) in enumerate(pairwise(points)):
-            colour = GOOD if i < self.stage else (*GOOD[:3], 70)
-            rl.draw_line_ex(a, b, 2.4, colour)
-            if i < self.stage:
-                rl.draw_circle_v(b, 1.2, colour)
-        at = points[self.stage]
-        rl.draw_circle_v(at, 5.5, INK)
+        right = [x + wide * c.elapsed_s / last_s for c in copies]
+        below = [y + high * (1 - 0.86 * (c.gates_per_s or 0.0) / most) for c in copies]
+        points = np.column_stack((right, below))
+        ui.curve(points[self.stage :], 2.4, (*GOOD[:3], 70))
+        ui.curve(points[: self.stage + 1], 2.4, GOOD)
+        across, down = points[self.stage].tolist()
+        ui.dot((across, down), 5.5, INK)
         score = f"{60 * (self.copy.gates_per_s or 0):.0f}"
-        ui.words(score, at.x, at.y - 13, 20, INK, 0.5)
+        ui.words(score, across, down - 13, 20, INK, 0.5)
         if ui.clicked(x - 8, y, wide + 16, high + 12):
-            near = min(range(len(points)), key=lambda i: abs(points[i].x - ui.mouse.x))
+            near = min(range(len(points)), key=lambda i: abs(points[i, 0] - ui.mouse.x))
             self.wanted.append(partial(self.pick_stage, near))
 
     def run(self) -> None:

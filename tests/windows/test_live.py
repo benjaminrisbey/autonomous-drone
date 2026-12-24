@@ -158,6 +158,21 @@ def test_gates_are_drawn_as_two_squares_across_the_way_through():
     np.testing.assert_allclose(lines[..., :3].mean((0, 1)), [1.0, 2.0, -1.5], atol=1e-6)
 
 
+def test_a_route_bends_evenly_through_all_its_places():
+    glow = pytest.importorskip(
+        "air65.windows.glow", reason="needs the live group", exc_type=ImportError
+    )
+    turn = np.linspace(0.0, 2.0, 9)
+    places = np.column_stack((np.cos(turn), np.sin(turn), np.zeros(9)))
+    lines = glow.route_lines(places, np.linspace(1.0, 2.0, 9), smooth=4)
+    assert lines.shape == (4 * 8, 2, 4)
+    np.testing.assert_array_equal(lines[1:, 0], lines[:-1, 1])  # so that they are drawn joined
+    np.testing.assert_allclose(lines[::4, 0, :3], places[:-1], atol=1e-6)
+    np.testing.assert_allclose(lines[-1, 1], [*places[-1], 2.0], atol=1e-6)
+    off_circle = np.abs(np.linalg.norm(lines[4:-4, 0, :3], axis=-1) - 1.0)
+    assert off_circle.max() < 2e-4  # straight from place to place it would be 8e-3
+
+
 def test_pipes_are_drawn_from_joint_to_joint():
     glow = pytest.importorskip(
         "air65.windows.glow", reason="needs the live group", exc_type=ImportError

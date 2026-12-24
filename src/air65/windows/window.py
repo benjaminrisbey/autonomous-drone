@@ -10,7 +10,7 @@ import pyray as rl
 
 from air65.vision.camera import TILT_DEG
 
-from .panels import HALL, INK, Panels
+from .panels import HALL, QUIET, Panels
 
 PICTURES_A_SECOND = 60  # more would only take the graphics card from the drones
 BEHIND_S = 0.26  # how far the camera flies behind a drone
@@ -43,10 +43,14 @@ def open_window(title: str, width: int = 1600, height: int = 900) -> None:
     )
     rl.init_window(width, height, title)
     rl.set_target_fps(PICTURES_A_SECOND)
+    ui = Panels()
     for _ in range(2):  # the first picture may be lost while the window opens
         rl.begin_drawing()
         rl.clear_background(HALL)
-        rl.draw_text("Getting the drones ready. This can take half a minute.", 40, 40, 30, INK)
+        ui.begin()
+        words = "Getting the drones ready. This can take half a minute."
+        ui.words(words, 80, ui.height - 64, 36, QUIET)
+        ui.end()
         rl.end_drawing()
 
 

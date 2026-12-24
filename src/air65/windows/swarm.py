@@ -6,9 +6,6 @@ whose pixels are numbers, and the shaders look up there where each drone is and 
 The simulator's axes are north, east, down. Raylib's are x, y up, z: north, up, east.
 """
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import numpy as np
 import pyray as rl
 from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
@@ -16,59 +13,11 @@ from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of 
 from air65.paths import SMALL_MODEL
 
 from .crowd import FASTEST_MPS, Moment
+from .shaders import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners, pointer, put_away
 
-FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
-BYTES = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
 MARKS = 4096  # places of crashes that are remembered
 MAP_LIGHT = 40.0  # of all of them together, on the crash map
 LATER_S = 1e6  # than any crash
-
-COMMON = """#version 330
-vec3 up_is_y(vec3 ned) { return vec3(ned.x, -ned.z, ned.y); }
-const vec4 NOWHERE = vec4(2.0, 2.0, 2.0, 1.0);  // outside the picture, so nothing is drawn
-"""
-
-# A thin strip between two places, soft at the edges, that always faces the viewer.
-STRIP = """
-uniform mat4 mvp;
-uniform vec2 screen;
-out float across;  // -1 at one edge, 1 at the other
-const vec2 CORNERS[6] = vec2[6](
-    vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
-
-// `metres` is how wide the bright middle is, but never under `least` pixels (in a window 900 high),
-// and never so wide close by that it hides the rest.
-// `longer` is how far the ends stick out, as a share of the width.
-void strip(vec3 a, vec3 b, float metres, float least, float longer) {
-    const float NEAR = 0.06;
-    gl_Position = NOWHERE;
-    across = 0.0;
-    vec4 pa = mvp * vec4(up_is_y(a), 1.0), pb = mvp * vec4(up_is_y(b), 1.0);
-    if (max(pa.w, pb.w) < NEAR) return;
-    if (pa.w < NEAR) pa = mix(pa, pb, (NEAR - pa.w) / (pb.w - pa.w));
-    if (pb.w < NEAR) pb = mix(pb, pa, (NEAR - pb.w) / (pa.w - pb.w));
-    vec2 way = (pb.xy / pb.w - pa.xy / pa.w) * screen;
-    if (dot(way, way) < 1e-6) return;
-    way = normalize(way);
-    vec2 corner = CORNERS[gl_VertexID];
-    vec4 p = corner.x < 0.5 ? pa : pb;
-    float wide = 2.0 * clamp(metres * screen.y / p.w, least * screen.y / 900.0, screen.y / 150.0);
-    across = corner.y;
-    vec2 off = vec2(-way.y, way.x) * corner.y + way * (2.0 * corner.x - 1.0) * longer;
-    p.xy += off * wide * 2.0 / screen * p.w;
-    gl_Position = p;
-}
-"""
-
-STRIP_FS = """#version 330
-in float across;
-in vec4 tint;
-out vec4 colour;
-void main() {
-    float off = across * across;
-    colour = vec4(tint.rgb, tint.a * exp(-4.5 * off) * (1.0 - off));
-}
-"""
 
 # Colours of light: how much red, green and blue. More of it on one place turns pale.
 MAGENTA = (1.0, 0.17, 0.72)
@@ -76,6 +25,8 @@ BLUE = (0.1, 0.62, 1.0)  # of what is set apart: the quickest drone's lap, the s
 PIPE_WHITE = (0.75, 0.88, 1.0)
 CRASHED = (1.0, 0.42, 0.12)
 CLOSE, ASTRAY = (1.0, 0.95, 0.9), (0.12, 1.0, 0.55)  # to a pipe, and from its own place
+SMOOTH = 4  # straight pieces from one moment to the next, so that routes look round
+MOST_PIECES = 500_000  # of all routes together. With more than that, each is straight
 FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully
 
 # One instance is one piece of a route.
@@ -88,6 +39,8 @@ uniform sampler2D routes;  // a row for each drone, a column for each moment
 uniform sampler2D poses;
 uniform sampler2D troubles;  // the same, but with how close and how lost it was, from 0 to 1
 uniform int newest, columns, shown, followed, every;
+uniform int parts;  // straight ones that each piece of the way between two moments is drawn in
+uniform float ahead;  // how long ago the newest moment was, if one moment to the next is 1
 uniform float strength;
 uniform vec3 usual, bad, close, lost;
 uniform bool marked;  // whether the troubles are shown
@@ -100,19 +53,60 @@ vec4 point(int drone, int age) {  // the first is where the drone is drawn
     return texelFetch(routes, ivec2(column(age), drone), 0);
 }
 
+bool together(vec4 a, vec4 b) { return a.w >= 0.0 && floor(a.w) == floor(b.w); }  // one flight
+
+bool begins(int drone, int age) {
+    return age == (ahead > 0.02 ? 0 : 1) || !together(point(drone, age - 1), point(drone, age));
+}
+
+bool stops(int drone, int age) {
+    return age >= shown || !together(point(drone, age), point(drone, age + 1));
+}
+
+// Where a drone was `part` of the way from one moment to the one before it, on a smooth curve
+// through all the places that are known.
+vec3 way(int drone, int age, int part) {
+    if (part < 0) { age -= 1; part += parts; }
+    if (part > parts) { age += 1; part -= parts; }
+    vec3 a = point(drone, age).xyz, b = point(drone, age + 1).xyz;
+    float share = float(part) / float(parts), took = age == 0 ? ahead : 1.0;
+    vec3 leaves = (b - a) / took, comes = leaves;  // how it moves at a and at b
+    if (!begins(drone, age)) {
+        float before = age == 1 ? ahead : 1.0;
+        vec3 earlier = (a - point(drone, age - 1).xyz) / before;
+        leaves = (leaves * before + earlier * took) / (before + took);
+    }
+    if (!stops(drone, age + 1)) {
+        comes = (comes + (point(drone, age + 2).xyz - b) * took) / (1.0 + took);
+    }
+    vec3 way = b - a;
+    leaves = leaves * took - way;
+    comes = way - comes * took;
+    return a + share * way + share * (1.0 - share) * ((1.0 - share) * leaves + share * comes);
+}
+
 void main() {
-    int drone = gl_InstanceID / shown, age = gl_InstanceID % shown;
+    int drone = gl_InstanceID / (shown * parts), piece = gl_InstanceID % (shown * parts);
+    int age = piece / parts, part = piece % parts;
     vec4 a = point(drone, age), b = point(drone, age + 1);
     gl_Position = NOWHERE;
     across = 0.0;
+    beyond = vec2(-1.0);
+    thin = 1.0;
     tint = vec4(0.0);
     bool lead = drone == followed;
     if ((every == 0 || drone % every != 0) && !lead) return;
-    if (a.w < 0.0 || floor(a.w) != floor(b.w)) return;
-    strip(a.xyz, b.xyz, 0.007, 0.9, 0.0);
+    if (!together(a, b) || (age == 0 && !begins(drone, 0))) return;
+    bvec2 ends = bvec2(part == 0 && begins(drone, age),
+                       part == parts - 1 && stops(drone, age + 1));
+    vec3 from = way(drone, age, part), to = way(drone, age, part + 1);
+    vec3 before = ends.x ? from : way(drone, age, part - 1);
+    vec3 after = ends.y ? to : way(drone, age, part + 2);
+    strip(before, from, to, after, ends, 0.007, 0.9);
 
-    float fade = 1.0 - (float(age) + CORNERS[gl_VertexID].x) / float(shown);
-    float fast = 0.35 + 0.65 * min(fract(a.w) * FASTEST / FULL, 1.0);
+    float share = (float(part) + CORNERS[gl_VertexID].x) / float(parts);
+    float fade = 1.0 - (float(age) + share) / float(shown);
+    float fast = 0.35 + 0.65 * min(mix(fract(a.w), fract(b.w), share) * FASTEST / FULL, 1.0);
     // Not all alike, so that single drones can be told apart in a dense stream.
     float own = 0.25 + 3.5 * pow(fract(sin(float(drone) * 12.9898) * 43758.5453), 6.0);
     vec4 now = texelFetch(poses, ivec2(0, drone), 0);
@@ -120,7 +114,8 @@ void main() {
     vec3 light = mix(usual, vec3(1.0, 0.8, 0.95), clamp(0.3 * own - 0.2, 0.0, 0.8));
     tint = vec4(crashed ? bad : light, fade * strength * (lead ? 2.5 : own * fast));
     if (marked && !crashed) {
-        vec2 trouble = texelFetch(troubles, ivec2(column(max(age, 1)), drone), 0).xy;
+        vec2 trouble = mix(texelFetch(troubles, ivec2(column(max(age, 1)), drone), 0).xy,
+                           texelFetch(troubles, ivec2(column(age + 1), drone), 0).xy, share);
         float most = max(trouble.x, trouble.y);
         light = mix(usual, trouble.x > trouble.y ? close : lost, min(3.0 * most, 1.0));
         tint = vec4(light, fade * strength * (0.25 + 9.0 * most));
@@ -217,110 +212,6 @@ void main() {
 """
 
 
-def pointer(numbers: np.ndarray) -> object:
-    """Where the numbers are, as Raylib takes it. cffi has no types to say more."""
-    return rl.ffi.cast("void *", numbers.ctypes.data)
-
-
-class Program:
-    """A shader, and its settings by name."""
-
-    def __init__(self, vertex: str, fragment: str) -> None:
-        self.shader = rl.load_shader_from_memory(vertex, fragment)
-        if not rl.is_shader_valid(self.shader) or self.shader.id == rl.rl_get_shader_id_default():
-            raise RuntimeError("the graphics card refused a shader; Raylib's log above says why")
-        self._places: dict[str, int] = {}
-
-    def place(self, name: str) -> int:
-        """Where the shader keeps this setting. Asked only once, because that takes a while."""
-        if name not in self._places:
-            self._places[name] = rl.get_shader_location(self.shader, name)
-        return self._places[name]
-
-    def set(self, **values: float | tuple[float, ...]) -> None:
-        """Whole numbers, floats, or two or three floats, as the shader declares them."""
-        kinds = rl.ShaderUniformDataType
-        for name, value in values.items():
-            place = self.place(name)
-            if isinstance(value, int):
-                rl.set_shader_value(
-                    self.shader, place, rl.ffi.new("int *", value), kinds.SHADER_UNIFORM_INT
-                )
-            elif isinstance(value, float):
-                rl.set_shader_value(
-                    self.shader, place, rl.ffi.new("float *", value), kinds.SHADER_UNIFORM_FLOAT
-                )
-            else:
-                kind = {2: kinds.SHADER_UNIFORM_VEC2, 3: kinds.SHADER_UNIFORM_VEC3}[len(value)]
-                rl.set_shader_value(self.shader, place, rl.ffi.new("float[]", value), kind)
-
-    def look_up(self, **textures: int) -> None:
-        """Makes textures readable for the shader, which must be the one in use."""
-        for slot, (name, texture) in enumerate(textures.items()):
-            rl.rl_active_texture_slot(slot)
-            rl.rl_enable_texture(texture)
-            self.set(**{name: slot})
-
-    def use(self, mesh: int) -> None:
-        """Draws with this shader from now on, as seen by Raylib's camera."""
-        rl.rl_draw_render_batch_active()  # what Raylib has saved up goes first
-        view = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
-        rl.rl_enable_shader(self.shader.id)
-        rl.rl_set_uniform_matrix(self.place("mvp"), view)
-        rl.rl_enable_vertex_array(mesh)
-        rl.rl_disable_backface_culling()
-
-    @contextmanager
-    def adding_light(self, mesh: int) -> Generator[None]:
-        """What is drawn meanwhile hides nothing, and adds its light to what is there."""
-        rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)  # first, because it ends any shader
-        self.use(mesh)
-        self.set(screen=(float(rl.get_render_width()), float(rl.get_render_height())))
-        rl.rl_disable_depth_mask()
-        yield
-        rl.rl_enable_depth_mask()
-        rl.end_blend_mode()
-        put_away()
-
-
-def put_away() -> None:
-    """Leaves things as Raylib expects them."""
-    for slot in (2, 1, 0):
-        rl.rl_active_texture_slot(slot)
-        rl.rl_disable_texture()
-    rl.rl_disable_vertex_array()
-    rl.rl_disable_shader()
-    rl.rl_enable_backface_culling()
-
-
-def no_corners() -> int:
-    """For shaders that need no mesh, because OpenGL wants one."""
-    return rl.rl_load_vertex_array()
-
-
-class Numbers:
-    """A picture on the graphics card whose pixels are four floats each, or, if it is a `rough` one,
-    four numbers from 0 to 1 that take a quarter of the room."""
-
-    def __init__(self, width: int, height: int, rough: bool = False) -> None:
-        self.width, self.height, self.rough = width, height, rough
-        self.kind = BYTES if rough else FLOATS
-        self.id = rl.rl_load_texture(rl.ffi.NULL, width, height, self.kind, 1)
-        self.fill(-1.0)
-
-    def fill(self, value: float) -> None:
-        self.write(0, np.full((self.height, self.width, 4), value, dtype=np.float32))
-
-    def write(self, column: int, numbers: np.ndarray) -> None:
-        """Replaces columns, from this one on, with numbers of shape (height, columns, 4)."""
-        if self.rough:
-            numbers = np.ascontiguousarray(numbers.clip(0.0, 1.0) * 255, dtype=np.uint8)
-        else:
-            numbers = np.ascontiguousarray(numbers, dtype=np.float32)
-        height, width, _ = numbers.shape
-        rl.rl_update_texture(self.id, column, 0, width, height, self.kind, pointer(numbers))
-
-
 class Swarm:
     """Keeps what the graphics card knows about the drones up to date, and draws them."""
 
@@ -386,17 +277,20 @@ class Swarm:
         every: int = 1,
         bodies: bool = False,
         back: int = 0,
+        ahead: float = 0.0,
         marked: bool = False,
     ) -> None:
         """Call between begin_mode_3d and end_mode_3d, on a glow.Canvas. `shown` is how many points
         of each route to draw, `strength` how bright they are, `followed` a drone to pick out. With
         `every` 20, only one drone in 20 is drawn, and with 0 only the one that is picked out.
         Without `bodies`, only their routes are. `marked` shows the troubles that were passed. The
-        drones are where they were `back` moments before the last that was passed."""
+        drones are where they were `back` moments before the last that was passed, or by the share
+        `ahead` of a moment later."""
         if bodies:
             self.draw_bodies(followed, every)
 
         shown = max(1, min(shown, self.points - 1, self.known - back - 1))
+        parts = min(max(MOST_PIECES // (self.drones * shown), 1), SMOOTH)
         with self.route_program.adding_light(self.no_mesh):
             self.route_program.look_up(
                 routes=self.routes.id, poses=self.poses.id, troubles=self.troubles.id
@@ -405,6 +299,8 @@ class Swarm:
                 newest=(self.newest - back) % self.points,
                 columns=self.points,
                 shown=shown,
+                parts=parts,
+                ahead=ahead,
                 followed=followed,
                 every=every,
                 strength=strength,
@@ -414,7 +310,7 @@ class Swarm:
                 lost=ASTRAY,
                 marked=int(marked),
             )
-            rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown)
+            rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown * parts)
 
         if every:
             self._draw_marks(now_s, marks_last_s, 1.2, 0.05)

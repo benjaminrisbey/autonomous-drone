@@ -19,11 +19,13 @@ from raylib import (
     RL_ATTACHMENT_TEXTURE2D,
 )
 
-from .swarm import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
+from .shaders import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
 
 MAX_LINES = 512
 HALF_FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
 DEPTHS = 19  # the format that Raylib's own LoadRenderTexture() gives a picture's depths
+FINER = 3  # each pixel of the window is worked out in so many, each way, and then averaged
+MOST_PIXELS = 36_000_000  # that are worked out for one picture. Enough for a 4K screen
 SMALLER = 4  # the glow is worked out in a picture this many times smaller
 FLOOR_LIGHT = 0.12  # of the lines on the floor
 
@@ -34,14 +36,19 @@ LINE_VS = (
     + """
 uniform sampler2D lines;  // for each line: one end and its brightness, the other end
 uniform vec3 colour;
-uniform float longer;
+uniform int count;
 out vec4 tint;
 
+vec4 end(int line, int which) { return texelFetch(lines, ivec2(which, line), 0); }
+
 void main() {
-    vec4 a = texelFetch(lines, ivec2(0, gl_InstanceID), 0);
-    vec4 b = texelFetch(lines, ivec2(1, gl_InstanceID), 0);
-    tint = vec4(colour, a.w);
-    strip(a.xyz, b.xyz, 0.008, 1.5, longer);
+    int line = gl_InstanceID;
+    vec4 a = end(line, 0), b = end(line, 1);
+    int last = max(line - 1, 0), next = min(line + 1, count - 1);
+    // One that begins just where the one before it ended belongs to the same long line.
+    bvec2 ends = bvec2(end(last, 1).xyz != a.xyz, b.xyz != end(next, 0).xyz);
+    tint = vec4(colour, CORNERS[gl_VertexID].x < 0.5 ? a.w : b.w);
+    strip(end(last, 0).xyz, a.xyz, b.xyz, end(next, 1).xyz, ends, 0.008, 1.5);
 }
 """
 )
@@ -54,6 +61,24 @@ out vec2 at;
 void main() { at = vertexTexCoord; gl_Position = mvp * vec4(vertexPosition, 1.0); }
 """
 
+# Shrinks a picture. Every pixel is the average of all that it covers, or thin lines would flicker.
+SHRINK_FS = """#version 330
+in vec2 at;
+uniform sampler2D texture0;
+uniform int times;  // as small, each way
+out vec4 colour;
+void main() {
+    int each = times / 2;  // because the graphics card already averages two by two
+    vec2 step = 2.0 / vec2(textureSize(texture0, 0));
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < each * each; i++) {
+        vec2 aside = vec2(i % each, i / each) - 0.5 * float(each - 1);
+        sum += min(texture(texture0, at + aside * step).rgb, BRIGHTEST);
+    }
+    colour = vec4(sum / float(each * each), 1.0);
+}
+""".replace("BRIGHTEST", "6.0")
+
 # Blurs one way. Doing it once each way blurs all round.
 BLUR_FS = """#version 330
 in vec2 at;
@@ -65,8 +90,7 @@ void main() {
     float all = 0.0;
     for (int i = -12; i <= 12; i++) {
         float share = exp(-float(i * i) / 30.0);
-        vec3 light = texture(texture0, at + float(i) * step).rgb;
-        sum += share * min(light, 6.0);
+        sum += share * texture(texture0, at + float(i) * step).rgb;
         all += share;
     }
     colour = vec4(sum / all, 1.0);
@@ -76,14 +100,25 @@ void main() {
 FINISH_FS = """#version 330
 in vec2 at;
 uniform sampler2D texture0, glow;
+uniform int finer;
 out vec4 colour;
-void main() {
-    vec3 light = texture(texture0, at).rgb + 0.07 * texture(glow, at).rgb;
+
+vec3 on_screen(vec3 light) {
     float most = max(max(light.r, light.g), max(light.b, 1e-5));
     light *= log(1.0 + most) / most;  // keeps the hue
+    return 1.0 - exp(-1.25 * light);
+}
+
+void main() {
+    vec3 halo = 0.07 * texture(glow, at).rgb, sum = vec3(0.0);
+    ivec2 corner = finer * ivec2(at * vec2(textureSize(texture0, 0) / finer));
+    // Squeezed first and averaged after, or edges against something bright would be jagged.
+    for (int i = 0; i < finer * finer; i++) {
+        sum += on_screen(texelFetch(texture0, corner + ivec2(i % finer, i / finer), 0).rgb + halo);
+    }
     // A little noise, or the faint glow shows as bands.
     float noise = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-    colour = vec4(1.0 - exp(-1.25 * light) + noise / 255.0, 1.0);
+    colour = vec4(sum / float(finer * finer) + noise / 255.0, 1.0);
 }
 """
 
@@ -130,39 +165,43 @@ class Glow:
 
     def __init__(self) -> None:
         self.canvases: list[Canvas] = []
+        self.size, self.finer = (0, 0), FINER
+        self.shrink = Program(SCREEN_VS, SHRINK_FS)
         self.blur, self.finish = Program(SCREEN_VS, BLUR_FS), Program(SCREEN_VS, FINISH_FS)
 
     def begin(self) -> None:
         width, height = max(rl.get_render_width(), 64), max(rl.get_render_height(), 64)
-        if not self.canvases or (self.canvases[0].width, self.canvases[0].height) != (
-            width,
-            height,
-        ):
+        if (width, height) != self.size:
             for canvas in self.canvases:
                 canvas.close()
+            self.size = width, height
+            self.finer = min(max(math.isqrt(MOST_PIXELS // (width * height)), 1), FINER)
             small = width // SMALLER, height // SMALLER
-            self.canvases = [Canvas(width, height), Canvas(*small), Canvas(*small)]
+            full = Canvas(self.finer * width, self.finer * height)
+            self.canvases = [full, Canvas(*small), Canvas(*small)]
         self.canvases[0].begin()
 
     def end(self) -> None:
         full, one, other = self.canvases
         full.end()
-        for source, goal, step in (
-            (full, one, (1.0 / one.width, 0.0)),
-            (one, other, (0.0, 1.0 / one.height)),
+        for source, goal, program, how in (
+            (full, one, self.shrink, {"times": self.finer * SMALLER}),
+            (one, other, self.blur, {"step": (1.0 / one.width, 0.0)}),
+            (other, one, self.blur, {"step": (0.0, 1.0 / one.height)}),
         ):
             goal.begin()
-            rl.begin_shader_mode(self.blur.shader)
-            self.blur.set(step=step)
+            rl.begin_shader_mode(program.shader)
+            program.set(**how)
             source.draw(goal.width, goal.height)
             rl.end_shader_mode()
             goal.end()
 
     def show(self) -> None:
         """Puts the finished picture in the window."""
-        full, _, glow = self.canvases
+        full, glow, _ = self.canvases
         shader = self.finish.shader
         rl.begin_shader_mode(shader)
+        self.finish.set(finer=self.finer)
         place = rl.get_shader_location(shader, "glow")
         rl.set_shader_value_texture(shader, place, glow.texture)
         full.draw(rl.get_screen_width(), rl.get_screen_height())
@@ -177,25 +216,34 @@ class Lines:
         self.numbers, self.count, self.most = Numbers(2, most), 0, most
 
     def place(self, lines: np.ndarray) -> None:
-        """Lines are (n, 2, 4): both ends in the simulator's axes, each with the brightness."""
+        """Lines are (n, 2, 4): both ends in the simulator's axes, each with the brightness. Those
+        that begin where the one before them ends are joined to it."""
         if len(lines) > self.most:
             raise ValueError(f"{len(lines)} lines, and there is only room for {self.most}")
         self.count = len(lines)
         if self.count:
             self.numbers.write(0, lines)
 
-    def draw(self, colour: tuple[float, float, float], joined: bool = False) -> None:
-        """Call between begin_mode_3d and end_mode_3d. `joined` is for many short lines that make
-        one long one: their ends don't stick out then."""
+    def draw(self, colour: tuple[float, float, float]) -> None:
+        """Call between begin_mode_3d and end_mode_3d."""
         with self.program.adding_light(self.mesh):
             self.program.look_up(lines=self.numbers.id)
-            self.program.set(colour=colour, longer=0.0 if joined else 0.4)
+            self.program.set(colour=colour, count=self.count)
             rl.rl_draw_vertex_array_instanced(0, 6, self.count)
 
 
-def route_lines(places: np.ndarray, light: np.ndarray) -> np.ndarray:
-    """The way through these places (k, 3), as bright at each as `light` (k,) says, for Lines."""
-    ends = np.column_stack((places, light)).astype(np.float32)
+def route_lines(places: np.ndarray, light: np.ndarray, smooth: int = 1) -> np.ndarray:
+    """The way through these places (k, 3), as bright at each as `light` (k,) says, for Lines. It
+    bends evenly if there are `smooth` lines from each place to the next."""
+    ends = np.column_stack((places, light))
+    if smooth > 1 and len(ends) > 2:
+        moves = np.gradient(ends, axis=0)
+        share = np.arange(smooth)[:, None, None] / smooth
+        way, rest = np.diff(ends, axis=0), 1 - share
+        bend = rest * (moves[:-1] - way) + share * (way - moves[1:])
+        between = ends[:-1] + share * way + share * rest * bend
+        ends = np.concatenate((between.swapaxes(0, 1).reshape(-1, 4), ends[-1:]))
+    ends = ends.astype(np.float32)
     return np.stack((ends[:-1], ends[1:]), 1)
 
 
