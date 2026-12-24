@@ -22,7 +22,7 @@ from air65.vision.detector import SURE, Found
 from .ahead import Ahead
 from .careful import Careful
 from .estimator import PLACE, SPEED, Filter
-from .eyes import READOUT_S, Draw, Eyes, GateEyes, State, filmed
+from .eyes import INVENTED, READOUT_S, Draw, Eyes, GateEyes, State, filmed
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .standing import NEEDS, find_place
@@ -31,8 +31,9 @@ VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
 LOOK_S = 1.0  # a drone waits this long on the floor for a picture with enough in it to be placed by
 # It then takes off once this many of the things it saw from there were where they should be, and
-# this share of them all. Fewer are if it stands somewhere else, or looks another way.
-ENOUGH, SHARE = 20, 0.6
+# this share of them all, less those that its detector usually makes up. Fewer are if it stands
+# somewhere else, or looks another way.
+ENOUGH, SHARE = 20, 0.75
 GIVES_UP_S = 2.0  # and a flight ends if they haven't been by then
 
 
@@ -70,6 +71,7 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
     """
 
     filter_type: type[Filter] = Filter
+    invented: float  # how many things its detector typically makes up in each picture
     filter: Filter  # what it believes about the drones: _set_up() makes it
 
     def __init__(
@@ -241,6 +243,8 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
 class OfGates(Sight[Race, Tracks], ABC):
     """The half of a sight that knows gates: it looks for their corners, and its map is a track,
     as it was told or as it finds it."""
+
+    invented = INVENTED
 
     @abstractmethod
     def _off(self) -> tuple[Tensor, Tensor]:
@@ -480,7 +484,7 @@ class SeeingPilot[S: AnySight]:
         # Which drones stand on the floor until their pictures say where that is, how many things
         # those have shown, and how many of them were where they should be.
         self.looking = torch.full((sim.n,), self._looks_first, device=sim.device)
-        self.shown, self.agreed = torch.zeros(2, sim.n, dtype=torch.long, device=sim.device)
+        self.shown, self.agreed = torch.zeros(2, sim.n, device=sim.device)
 
     @property
     def _looks_first(self) -> bool:
@@ -500,7 +504,7 @@ class SeeingPilot[S: AnySight]:
         if not sight.found:
             return
         found, taken = sight.found
-        self.shown = self.shown + taken * (found.sure > SURE).sum(-1)
+        self.shown = self.shown + taken * ((found.sure > SURE).sum(-1) - sight.invented)
         self.agreed = self.agreed + taken * sight.filter.used
         agrees = (self.agreed >= ENOUGH) & (self.agreed >= SHARE * self.shown)
         long = sight.age * sight.filter.model.stick_dt > LOOK_S

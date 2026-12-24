@@ -425,6 +425,7 @@ def test_it_never_thinks_that_a_standing_drone_leans_or_has_left_the_floor():
     down = quat.rotate(f.attitude, torch.tensor([0.0, 0.0, 1.0]).expand(n, 3))[:, 2]
     leans = torch.rad2deg(torch.arccos(down.clamp(max=1.0)))
     assert f.model.on_ground.all()
+    assert (f.position[:, 2] == 0).all()
     assert leans.quantile(0.9) < 3.5
 
 

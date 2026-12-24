@@ -77,6 +77,8 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
     """The half of a sight that knows pipes: it looks for their coloured joints, and its map is the
     plan of the circuit."""
 
+    invented = INVENTED
+
     @override
     def _set_up(self) -> None:
         if self.explorer:
