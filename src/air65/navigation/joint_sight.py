@@ -55,10 +55,9 @@ class JointEyes(Eyes):
 
     @override
     def _guess(self, view: View) -> Found:
-        n, j = self.work.joints.shape[:2]
-        like = {"generator": self.random, "device": self.random.device}
-        chance = torch.rand(n, j + 3, 2, **like)
-        normal = torch.randn(n, j, 2, **like)
+        (n, j), random = self.work.joints.shape[:2], self.random
+        chance = torch.rand(n, j + 3, 2, generator=random, device=random.device)
+        normal = torch.randn(n, j, 2, generator=random, device=random.device)
         return self._stand_in(view, chance, normal)
 
     @override

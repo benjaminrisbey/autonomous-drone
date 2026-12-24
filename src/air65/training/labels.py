@@ -1,5 +1,6 @@
 """Real pictures with their corners or joints, for teaching and testing a detector."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 
@@ -62,7 +63,9 @@ def together(all_corners: list[Corners]) -> Corners:
 class RealPictures:
     """Gives them out at random. `testing` gives only those that are never learned from."""
 
-    def __init__(self, paths: list[Path], b: int, seed: int, device: str, testing: bool = False):
+    def __init__(
+        self, paths: Sequence[Path], b: int, seed: int, device: str, testing: bool = False
+    ):
         self.b, self.testing, self.device = b, testing, device
         self.random = torch.Generator(device=device).manual_seed(seed)
         parts = []
@@ -81,14 +84,14 @@ class RealPictures:
     def next(self, _badness: float | None = None) -> tuple[Tensor, Corners]:
         """They have a real radio link's faults already. To learn from, they are also shown the
         other way round, lighter or darker, and with more noise."""
-        draw = {"generator": self.random, "device": self.device}
-        some = torch.randint(len(self.pictures), (self.b,), **draw).cpu()
-        x = self.pictures[some].to(self.device).float() / 255
+        random, device = self.random, self.device
+        some = torch.randint(len(self.pictures), (self.b,), generator=random, device=device).cpu()
+        x = self.pictures[some].to(device).float() / 255
         corners = picked(self.corners, some)
-        corners = Corners(*(getattr(corners, f.name).to(self.device) for f in fields(Corners)))
+        corners = Corners(*(getattr(corners, f.name).to(device) for f in fields(Corners)))
         if self.testing:
             return x, corners
-        flip = torch.rand(self.b, **draw) < 0.5
+        flip = torch.rand(self.b, generator=random, device=device) < 0.5
         x = torch.where(flip[:, None, None, None], x.flip(-1), x)
 
         def turned(spots: Tensor) -> Tensor:
@@ -96,6 +99,7 @@ class RealPictures:
             return torch.where(flip.view(-1, *[1] * (spots.dim() - 1)), there, spots)
 
         corners = replace(corners, spot=turned(corners.spot), middle=turned(corners.middle))
-        gain, more, noise = torch.rand(3, self.b, 1, 1, 1, **draw)
+        gain, more, noise = torch.rand(3, self.b, 1, 1, 1, generator=random, device=device)
         x = x * (0.75 + 0.5 * gain) + 0.1 * (more - 0.5)
-        return (x + 0.04 * noise * torch.randn(x.shape, **draw)).clamp(0, 1), corners
+        grain = torch.randn(x.shape, generator=random, device=device)
+        return (x + 0.04 * noise * grain).clamp(0, 1), corners

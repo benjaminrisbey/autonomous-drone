@@ -118,10 +118,9 @@ class Eyes:
 
     def _guess(self, view: View) -> Found:
         """What the detector might find in these pictures, without drawing them."""
-        n, g = self.hard.shape
-        like = {"generator": self.random, "device": self.hard.device}
-        chance = torch.rand(n, g + 3, 8, **like)
-        normal = torch.randn(n, g + 1, 4, 4, **like)
+        (n, g), random, device = self.hard.shape, self.random, self.hard.device
+        chance = torch.rand(n, g + 3, 8, generator=random, device=device)
+        normal = torch.randn(n, g + 1, 4, 4, generator=random, device=device)
         mine = self.race.mine
         return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
 
