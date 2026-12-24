@@ -42,7 +42,7 @@ class Detector(nn.Module):
         self.narrow = nn.ModuleList(nn.Conv2d(b, a, 1) for a, b in itertools.pairwise(widths))
         self.join = nn.ModuleList(_block(a, a) for a in widths[:-1])
         self.last = nn.Sequential(_block(widths[0], 48), nn.Conv2d(48, 5, 1))
-        nn.init.constant_(self.last[-1].bias[:1], -5.0)  # corners are rare
+        nn.init.constant_(self.last.get_parameter("1.bias")[:1], -5.0)  # corners are rare
 
     @override
     def forward(self, pictures: Tensor) -> Tensor:

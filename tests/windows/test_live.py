@@ -33,7 +33,7 @@ def test_history_is_saved_and_loaded_whole(tmp_path):
     history.keep(policy, 0, 0.0)
     before = {name: value.clone() for name, value in policy.act.state_dict().items()}
     with torch.no_grad():
-        policy.act[0].weight += 1.0
+        policy.act.get_parameter("0.weight").add_(1.0)
     history.keep(policy, 10, 12.5)
     history.copies[1].gates_per_s = 0.5
     history.save(tmp_path / "h.pt")
