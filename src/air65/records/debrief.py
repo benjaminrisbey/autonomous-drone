@@ -30,7 +30,7 @@ from air65.tracks.course import FAR_BELOW_M, MAX_GATES, Room, Tracks
 from air65.vision.camera import Lens
 from air65.vision.detector import Found
 
-from .flightlog import Flight, read
+from .flightlog import Flight, Record, read
 from .pages import filled
 
 PAGE = Path(__file__).with_name("flight.html")
@@ -52,11 +52,11 @@ GOING_ON = (
 )
 
 
-def column(rows: list[dict], name: str) -> Tensor:
+def column(rows: list[Record], name: str) -> Tensor:
     return torch.tensor([r[name] for r in rows], dtype=torch.float32)
 
 
-def times(rows: list[dict]) -> Tensor:
+def times(rows: list[Record]) -> Tensor:
     """In float64, because a real flight's clock may have run for days, and float32 would then lose
     the 10 ms from one frame to the next."""
     return torch.tensor([r["t"] for r in rows], dtype=torch.float64)
@@ -211,14 +211,14 @@ def numbers(flight: Flight) -> dict[str, float | str]:
     return out
 
 
-def tracks_of(room: Room, gates: list) -> Tracks:
+def tracks_of(room: Room, gates: list[list[float] | None]) -> Tracks:
     far = [0.0, 0.0, FAR_BELOW_M, 0.0]
     rows = torch.tensor([g or far for g in gates] + [far] * (MAX_GATES - len(gates)))
     return Tracks(room, rows[None, :, :3], rows[None, :, 3], torch.tensor([len(gates)]))
 
 
 @torch.no_grad()
-def again(flight: Flight) -> list[dict]:
+def again(flight: Flight) -> list[Record]:
     """Shows the logged pictures and sticks to today's filter. Returns what it believes in each
     frame, so that a change to the filter can be tried on flights that have already been flown."""
     start, room = flight.start["filter"], Room(**flight.start["room"])
@@ -229,7 +229,7 @@ def again(flight: Flight) -> list[dict]:
     f.reset(one, began["position"], began["velocity"], began["attitude"], began["charge"])
     sent = torch.zeros(1, start.get("sent", SENT), 4)
     gates = None if own else tracks_of(room, flight.maps[0]["gates"])
-    out: list[dict] = []
+    out: list[Record] = []
     picture = None
     for record in flight.records:
         kind = record["kind"]
@@ -282,7 +282,7 @@ def _table(flights: list[Flight]) -> str:
     )
 
 
-def describe(event: dict) -> str:
+def describe(event: Record) -> str:
     more = {k: v for k, v in event.items() if k not in ("kind", "t", "what", "position")}
     what = event["what"]
     if what == "phase":
@@ -302,7 +302,7 @@ def page(flight: Flight) -> str:
     """One file that replays the flight, with no server."""
     frames = flight.frames
 
-    def track(name: str, rows: list[dict], digits: int = 3) -> list:
+    def track(name: str, rows: list[Record], digits: int = 3) -> list[list[float]]:
         return [[round(v, digits) for v in r[name]] for r in rows]
 
     some = frames[::SHOW_EVERY]

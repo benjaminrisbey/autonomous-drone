@@ -43,4 +43,5 @@ def test_the_table_has_the_figures_for_each_size():
     assert figures["FOUND"] == pytest.approx([0.25, 0.75], abs=1e-3)
     assert figures["OFF"] == pytest.approx([1.0, 0.4], rel=0.03)
     assert figures["OFF_MIDDLE"] == pytest.approx([2.0, 0.8], rel=0.03)
-    assert figures["WILD"] < 0.005
+    wild = figures["WILD"]
+    assert isinstance(wild, float) and wild < 0.005

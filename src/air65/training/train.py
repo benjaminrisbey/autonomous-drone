@@ -8,22 +8,22 @@ If it is interrupted, run the same command again with --resume.
 import argparse
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
 
-from air65.navigation.sight import Sight
+from air65.navigation.sight import GateSight
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy, look
-from air65.pilots.real import EXACT, REAL, Conditions, Link, assorted
+from air65.pilots.real import EXACT, REAL, Conditions, GateLink, assorted
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Outcome, Race
 from air65.trials.evaluate import evaluate
 from air65.trials.seeing import fly
 
-from .history import KEEP_AFTER, History
-from .ppo import ENTROPY, FRAMES, Budget, Crashes, Env, Learner, load_progress
+from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
 
 TRACKS = 20_000  # to learn on
 
@@ -37,22 +37,27 @@ JERKY = -0.002  # per unit^2 the action changes, each frame
 LOOK_AWAY = -0.01  # each frame, times 0 facing the gate to 2 facing away: the camera must see it
 
 
-class TrackEnv(Env):
+class TrackEnv(Env[Race]):
     """Races through the gates of random tracks."""
 
-    def __init__(self, race: Race, link: Link | Sight, speed_limit_mps: float, first_crash: float):
+    def __init__(
+        self, race: Race, link: GateLink | GateSight, speed_limit_mps: float, first_crash: float
+    ):
         self.speed_limit = speed_limit_mps
         self._look, self._earn = torch.compile(look), torch.compile(self._earn)
         super().__init__(race, link, first_crash, FLIGHT_S)
 
+    @override
     def truth(self) -> Tensor:
         return self._look(self.race, self.race.mine)
 
+    @override
     def before(self) -> tuple[Tensor, ...]:
         race = self.race
         row = race.next_gate[:, None, None].expand(-1, 1, 3)
         return race.sim.position.clone(), race.mine.middles.gather(1, row)[:, 0]
 
+    @override
     def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome):
         return self._earn(*before, action, last, out.passed, out.crashed, self.crash)
 
@@ -113,28 +118,18 @@ def train(
     policy = Policy.load(lesson.carry_on) if lesson.carry_on else Policy()
     race = lesson.race(seed)
     policy = policy.to(race.sim.device)
-    link = (Sight if lesson.by_camera else Link)(race, policy.history, lesson.conditions, seed)
+    kind = GateSight if lesson.by_camera else GateLink
+    link = kind(race, policy.history, lesson.conditions, seed)
     crashes = Crashes()
     if lesson.carry_on:
         crashes = Crashes(first=crashes.last)
     env = TrackEnv(race, link, lesson.speed_limit_mps, crashes.first)
     learner = Learner(env, policy, out, settings, saved, lesson.entropy)
-
-    history = History(lesson.drones, FRAMES)
-    if saved and keep_history and keep_history.exists():
-        history = History.load(keep_history)
-
-    def keep() -> None:
-        history.keep(policy, learner.updates, learner.elapsed_s)
-        history.save(keep_history)
-
-    def watch() -> None:
-        if learner.updates in KEEP_AFTER:
-            keep()
-
-    learner.learn(Budget(minutes=lesson.minutes), crashes, watch if keep_history else None)
+    budget = Budget(minutes=lesson.minutes)
     if keep_history:
-        keep()
+        learner.learn_and_keep(budget, crashes, keep_history)
+    else:
+        learner.learn(budget, crashes)
     return policy
 
 

@@ -12,13 +12,15 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 from air65.navigation.joint_sight import JointSight
 from air65.paths import SAVED
-from air65.physics.params import AIR65, ControllerParams, Drone
+from air65.physics.params import AIR65, ControllerParams, Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, Conditions
+from air65.pilots.real import REAL, Conditions, MakesLink
+from air65.tracks.circuit_race import CircuitRace
 
 NEWEST = Path("runs/latest")
 PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
@@ -29,12 +31,12 @@ ANY_PIPE_PILOT = SAVED / "any-pipes.pt"  # and this one on made-up tracks as wel
 class PipePilot:
     policy: Policy
     name: str  # to finish "flown by" with
-    drone: Drone = AIR65
+    drone: Drone[Value] = AIR65
     conditions: Conditions = REAL
     by_camera: bool = False  # it knows only what can be worked out from the joints it sees
 
     @property
-    def link(self) -> type[CircuitLink | JointSight]:
+    def link(self) -> MakesLink[CircuitRace]:
         """What stands between it and the drones."""
         return JointSight if self.by_camera else CircuitLink
 
@@ -70,6 +72,6 @@ class PipePilot:
             raise ValueError(f"pipes.pt is another kind of policy: {error}") from error
 
 
-def _pairs(settings: dict) -> dict:
+def _pairs(settings: dict[str, Any]) -> dict[str, Any]:
     """JSON has no tuples, and the settings have no lists."""
     return {k: tuple(v) if isinstance(v, list) else v for k, v in settings.items()}

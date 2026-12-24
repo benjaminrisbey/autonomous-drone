@@ -14,10 +14,10 @@ import torch
 
 from air65.hardware import betaflight, crsf
 from air65.hardware.betaflight import CENTRED, Sticks
-from air65.hardware.radio import Heard, Phase, StoppedByHandError, never
+from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
-from air65.hardware.receiver import Picture
-from air65.navigation.eyes import Draw, Eyes
+from air65.hardware.receiver import Picture, Sighting
+from air65.navigation.eyes import Draw, GateEyes
 from air65.navigation.joint_sight import JointEyes
 from air65.physics import quat
 from air65.physics.params import AIR65, FACTORY_TUNE, Drone
@@ -54,7 +54,7 @@ class SimulatedAir65:
         off_m: float = 0.03,  # typical error in where it was put down, each way
         off_deg: float = 2.0,
         has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
-        drone: Drone = USUAL,  # and it is a little unlike this one
+        drone: Drone[float] = USUAL,  # and it is a little unlike this one
         camera_deg: float = REAL.camera_deg,
     ):
         told = race.sim
@@ -78,7 +78,7 @@ class SimulatedAir65:
             first = torch.zeros(1, dtype=torch.long, device=sim.device)
             self.race.begin(everyone, first, torch.zeros(1).to(off))
             self.race.next_gate = race.next_gate.clone()
-            self.eyes = Eyes(self.race, seed, drawn, like_that)
+            self.eyes = GateEyes(self.race, seed, drawn, like_that)
         self.draw, self.everyone = draw, everyone
         self.pictures_hz = PICTURES_HZ if draw else None
         self.video_late, self.sticks_late = video_late, sticks_late
@@ -87,7 +87,7 @@ class SimulatedAir65:
         self.has_computers_rates = has_computers_rates
         self.on_the_way = [betaflight.channels(CENTRED, armed=False)] * (sticks_late + 1)
         self.frames = 0
-        self.arriving: list[tuple[int, Picture]] = []
+        self.arriving: list[tuple[int, Picture | Sighting]] = []
         self.phase, self.said = Phase.SAFE, Heard(Phase.SAFE)
         self.crashed_into_something = False
 
@@ -105,7 +105,7 @@ class SimulatedAir65:
         while self.now() < moment - 1e-6:
             self._step()
 
-    def pictures(self) -> list[Picture]:
+    def pictures(self) -> list[Picture | Sighting]:
         here = [p for at, p in self.arriving if at <= self.frames]
         self.arriving = [(at, p) for at, p in self.arriving if at > self.frames]
         return here
@@ -153,15 +153,15 @@ class SimulatedAir65:
         if self.frames % SAYS_EVERY == 0:
             self._say()
 
-    def _picture(self) -> Picture:
+    def _picture(self) -> Picture | Sighting:
         sim = self.race.sim
-        state = tuple(x.clone() for x in (sim.position, sim.attitude, sim.velocity, sim.rate))
+        state = sim.position.clone(), sim.attitude.clone(), sim.velocity.clone(), sim.rate.clone()
         found: Found = self.eyes.picture(state, self.everyone)
         if self.draw and self.eyes.latest:
             pixels = self.eyes.latest[0]  # (3, HEIGHT, WIDTH), 0 to 1
             whole = (pixels * 255).round().byte().permute(1, 2, 0)
             return Picture(self.now(), whole.cpu().numpy())
-        return Picture(self.now(), found)
+        return Sighting(self.now(), found)
 
     def _say(self) -> None:
         """Its telemetry, by way of the same bytes a real one would send."""
@@ -172,10 +172,8 @@ class SimulatedAir65:
         )
         up = sim.position.new_tensor([[0.0, 0.0, -1.0]])
         level = -quat.rotate(sim.attitude, up)[0, 2].item()
-        self.said = Heard(
+        said = Heard(
             phase=self.phase,
-            volts=crsf.telemetry(kind, payload).volts,
-            volts_at=now,
             link=100.0,
             link_at=now,
             tilt=math.acos(max(-1.0, min(1.0, level))),
@@ -184,6 +182,7 @@ class SimulatedAir65:
             acro=self.board.acro,
             mode_at=now,
         )
+        self.said = hear(said, crsf.telemetry(kind, payload), now)
 
     def truth(self) -> str:
         """How the flight really went."""

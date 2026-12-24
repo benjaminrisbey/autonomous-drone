@@ -8,15 +8,18 @@ guesses, made wide on purpose, until there is a drone to measure.
 """
 
 import math
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
+from typing import ClassVar, Protocol, override
 
 import torch
 from torch import Tensor
 
-from air65.physics.params import BatteryParams, Drone, QuadParams
+from air65.physics.params import BatteryParams, Drone, QuadParams, Value
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
 from air65.tracks.race import Race
-from air65.vision.camera import Lens
+from air65.vision.camera import TILT_DEG
 
 from .policy import LOOK, Policy, look, policy_input, to_sticks
 
@@ -30,7 +33,7 @@ class Conditions:
     stick_frames: tuple[int, int] = (1, 2)  # from the decision until the drone obeys
     gate_off_m: float = 0.03  # typical error in each measured gate position, each way
     gate_turned_deg: float = 3.0
-    camera_deg: float = Lens.tilt_deg  # how far up the camera looks
+    camera_deg: float = TILT_DEG  # how far up the camera looks
     camera_off_deg: float = 0.5  # and how far from that it may really look, either way
     # How far out a drone's own delay may have been measured, from the sticks to the video, in
     # frames either way. None: nobody measured it, and the filter takes it to be the middling one.
@@ -59,11 +62,13 @@ SPREAD = {
 BATTERY_SPREAD = {"capacity_mah": 0.15, "resistance_ohm": 0.4, "motor_full_current_a": 0.15}
 
 
-def assorted(drone: Drone, n: int, seed: int) -> Drone:
+def assorted(drone: Drone[Value], n: int, seed: int) -> Drone[Value]:
     """n drones that each differ from `drone` in every number of SPREAD, evenly over its range."""
     random = torch.Generator().manual_seed(seed)
 
-    def vary[P: (QuadParams, BatteryParams)](params: P, spread: dict[str, float]) -> P:
+    def vary[P: (QuadParams[Value], BatteryParams[Value])](
+        params: P, spread: dict[str, float]
+    ) -> P:
         return replace(
             params,
             **{
@@ -76,30 +81,60 @@ def assorted(drone: Drone, n: int, seed: int) -> Drone:
     return replace(drone, quad=vary(drone.quad, SPREAD), battery=battery)
 
 
-def fleet(drone: Drone, n: int, conditions: Conditions, seed: int) -> Drone:
+def fleet(drone: Drone[Value], n: int, conditions: Conditions, seed: int) -> Drone[Value]:
     """The n drones that fly in these conditions: all like `drone` if those are exact, and
     assorted if not."""
     return drone if conditions == EXACT else assorted(drone, n, seed)
 
 
-class Link:
+class GoBetween(Protocol):
+    """What stands between a policy and the drones: a Link, or a Sight that flies by camera.
+
+    Each radio frame, see() says what the policy is told, and send() takes its action and returns
+    the sticks that reach the drones now.
+    """
+
+    @property
+    def actions(self) -> Tensor:
+        """The last actions, newest first."""
+        ...
+
+    def see(self) -> Tensor: ...
+
+    def send(self, action: Tensor) -> Tensor: ...
+
+    def forget(self, mask: Tensor) -> None:
+        """Call for drones that have been put back."""
+        ...
+
+
+class MakesLink[R](Protocol):
+    """Makes what stands between a policy and the drones of a race of kind R: a kind of Link or of
+    Sight, as it is or with some of its settings filled in by functools.partial."""
+
+    def __call__(
+        self, race: R, history: int, conditions: Conditions, seed: int, *, looks_ahead: bool
+    ) -> GoBetween: ...
+
+
+class Link[R: (Race, CircuitRace)](ABC):
     """Everything between the policy and the drones: old pictures one way, late sticks the other.
 
     Each radio frame, call see() for what the policy is told, then send() its action and fly the
     sticks that come back.
 
-    What is told is look(), with an error in where each gate is. A subclass can change both, with
-    _look(), _start_errors() and _draw_errors().
+    What is told, and how wrong that is, depends on the kind of race. A subclass says both, with
+    look_size, _look(), _start_errors() and _draw_errors().
 
     A policy that looks ahead makes up for the delays before it is told anything. Nothing here
     works that out, so for such a policy there are none.
     """
 
-    look_size = LOOK
+    look_size: ClassVar[int]
 
     def __init__(
         self,
-        race: Race,
+        race: R,
         history: int,
         conditions: Conditions,
         seed: int = 0,
@@ -110,10 +145,9 @@ class Link:
         self.race, self.history, self.conditions = race, history, conditions
         n, sim = race.sim.n, race.sim
         self.random = torch.Generator(device=sim.device).manual_seed(seed)
-        like = {"device": sim.device, "dtype": sim.dtype}
         kept = max(history, conditions.stick_frames[1] + 1)
-        self.actions = torch.zeros(n, kept, 4, **like)  # newest first
-        self.looks = torch.zeros(n, conditions.video_frames[1] + 2, self.look_size, **like)
+        self.actions = sim.position.new_zeros(n, kept, 4)  # newest first
+        self.looks = sim.position.new_zeros(n, conditions.video_frames[1] + 2, self.look_size)
         self.video_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
         self.stick_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
         self.fresh = torch.ones(n, dtype=torch.bool, device=sim.device)
@@ -138,36 +172,17 @@ class Link:
         self.actions = self.actions.masked_fill(mask[:, None, None], 0.0)
         self.fresh = self.fresh | mask
 
+    @abstractmethod
     def _start_errors(self) -> None:
         """Sets up the errors in what the drones are told, all zero."""
-        mine = self.race.mine
-        self.gate_off = torch.zeros_like(mine.middles)
-        self.gate_turned = torch.zeros_like(mine.headings)
 
+    @abstractmethod
     def _draw_errors(self, mask: Tensor) -> None:
         """Gives the drones in `mask` new errors in what they are told."""
-        c, mine = self.conditions, self.race.mine
-        wrong = torch.randn(
-            *mine.headings.shape,
-            4,
-            generator=self.random,
-            device=mine.headings.device,
-            dtype=mine.headings.dtype,
-        )
-        off, turned = c.gate_off_m * wrong[..., :3], math.radians(c.gate_turned_deg) * wrong[..., 3]
-        self.gate_off = torch.where(mask[:, None, None], off, self.gate_off)
-        self.gate_turned = torch.where(mask[:, None], turned, self.gate_turned)
 
+    @abstractmethod
     def _look(self) -> Tensor:
         """What a picture taken now would tell the policy, errors and all."""
-        mine = self.race.mine
-        told = Tracks(
-            self.race.room,
-            mine.middles + self.gate_off,
-            mine.headings + self.gate_turned,
-            mine.count,
-        )
-        return look(self.race, told)
 
     @torch.no_grad()
     def see(self) -> Tensor:
@@ -192,21 +207,60 @@ class Link:
         return to_sticks(self.actions.gather(1, late)[:, 0])
 
 
-class LearnedPilot:
-    """Flies a race with a trained policy, without the random tries it learned with."""
+class GateLink(Link[Race]):
+    """Late pictures and sticks, and gates that are not quite where they were measured: what is
+    told is look(), with an error in where each gate is."""
+
+    look_size = LOOK
+
+    @override
+    def _start_errors(self) -> None:
+        mine = self.race.mine
+        self.gate_off = torch.zeros_like(mine.middles)
+        self.gate_turned = torch.zeros_like(mine.headings)
+
+    @override
+    def _draw_errors(self, mask: Tensor) -> None:
+        c, mine = self.conditions, self.race.mine
+        wrong = torch.randn(
+            *mine.headings.shape,
+            4,
+            generator=self.random,
+            device=mine.headings.device,
+            dtype=mine.headings.dtype,
+        )
+        off, turned = c.gate_off_m * wrong[..., :3], math.radians(c.gate_turned_deg) * wrong[..., 3]
+        self.gate_off = torch.where(mask[:, None, None], off, self.gate_off)
+        self.gate_turned = torch.where(mask[:, None], turned, self.gate_turned)
+
+    @override
+    def _look(self) -> Tensor:
+        mine = self.race.mine
+        told = Tracks(
+            self.race.room,
+            mine.middles + self.gate_off,
+            mine.headings + self.gate_turned,
+            mine.count,
+        )
+        return look(self.race, told)
+
+
+class LearnedPilot[R: (Race, CircuitRace)]:
+    """Flies a race with a trained policy, without the random tries it learned with. `link` is
+    what stands between the two, and is made for this policy."""
 
     def __init__(
         self,
-        race: Race,
+        race: R,
         policy: Policy,
         conditions: Conditions = EXACT,
         seed: int = 0,
-        link: type[Link] = Link,
-        **more,  # for the link
+        *,
+        link: MakesLink[R],
     ):
         self.policy = policy.to(race.sim.device, race.sim.dtype)
         ahead = bool(policy.looks_ahead)
-        self.link = link(race, policy.history, conditions, seed, looks_ahead=ahead, **more)
+        self.link = link(race, policy.history, conditions, seed, looks_ahead=ahead)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""

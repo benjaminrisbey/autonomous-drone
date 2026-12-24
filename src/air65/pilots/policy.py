@@ -26,18 +26,25 @@ HOVER_THROTTLE = 0.33
 class Body(Protocol):
     """A drone's own state, as the simulator knows it or as the filter believes it."""
 
-    position: Tensor
-    velocity: Tensor
-    attitude: Tensor
-    rate: Tensor
-    voltage: Tensor
+    @property
+    def position(self) -> Tensor: ...
+    @property
+    def velocity(self) -> Tensor: ...
+    @property
+    def attitude(self) -> Tensor: ...
+    @property
+    def rate(self) -> Tensor: ...
+    @property
+    def voltage(self) -> Tensor: ...
 
 
 class Racing(Protocol):
     """What look() needs of a race, or of what a drone believes about one."""
 
-    sim: Body
-    next_gate: Tensor
+    @property
+    def sim(self) -> Body: ...
+    @property
+    def next_gate(self) -> Tensor: ...
 
 
 def look(race: Racing, gates: Tracks) -> Tensor:
@@ -82,15 +89,18 @@ def to_action(sticks: Tensor) -> Tensor:
 
 def _layers(into: int, out: int, last_gain: float) -> nn.Sequential:
     sizes = (into, 256, 256, 128)
-    layers: list[nn.Module] = []
+    linear: list[nn.Linear] = []
     for a, b in pairwise(sizes):
-        layers += [nn.Linear(a, b), nn.ELU()]
-        nn.init.orthogonal_(layers[-2].weight, 2**0.5)
-    layers.append(nn.Linear(sizes[-1], out))
-    nn.init.orthogonal_(layers[-1].weight, last_gain)
-    for layer in layers[::2]:
+        linear.append(nn.Linear(a, b))
+        nn.init.orthogonal_(linear[-1].weight, 2**0.5)
+    linear.append(nn.Linear(sizes[-1], out))
+    nn.init.orthogonal_(linear[-1].weight, last_gain)
+    for layer in linear:
         nn.init.zeros_(layer.bias)
-    return nn.Sequential(*layers)
+    layers: list[nn.Module] = []
+    for layer in linear[:-1]:
+        layers += [layer, nn.ELU()]
+    return nn.Sequential(*layers, linear[-1])
 
 
 class Policy(nn.Module):
@@ -99,6 +109,8 @@ class Policy(nn.Module):
 
     `looks_ahead` is saved with it: whether it wants to be told where the drone will be when its
     action takes effect, and not where it was when the last picture was taken."""
+
+    looks_ahead: Tensor  # one boolean, kept with the weights
 
     def __init__(self, history: int = HISTORY, judge_sees_truth: bool = True, look: int = LOOK):
         super().__init__()
@@ -124,9 +136,9 @@ class Policy(nn.Module):
         first, because the new inputs count for nothing until it learns to use them."""
         if history < self.history:
             raise ValueError(f"it already remembers {self.history} actions, more than {history}")
-        judge_sees_truth = self.judge[0].in_features > self.inputs
-        longer = Policy(history, judge_sees_truth, self.inputs - 4 * self.history)
         weights, oldest = self.state_dict(), MOTION + 4 * self.history
+        judge_sees_truth = weights["judge.0.weight"].shape[1] > self.inputs
+        longer = Policy(history, judge_sees_truth, self.inputs - 4 * self.history)
         for name in ("act.0.weight", "judge.0.weight"):
             old = weights[name]
             blank = old.new_zeros(len(old), 4 * (history - self.history))

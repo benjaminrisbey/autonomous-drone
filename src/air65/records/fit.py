@@ -17,14 +17,15 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
 
 from air65.hardware.setup import Setup
-from air65.navigation.estimator import DELAY, STRENGTH, Filter
+from air65.navigation.estimator import DELAY, MAP_M, STRENGTH, Filter
 from air65.navigation.joint_sight import JOINT_OFF_M
-from air65.physics.params import Drone
+from air65.physics.params import Drone, Value
 from air65.physics.sim import cell_voltage
 from air65.tracks.circuit import load
 from air65.tracks.course import Room
@@ -88,7 +89,7 @@ class Guess:
     """A drone, its lens, and how long it takes from sending it sticks to seeing in the video what
     they did. Every number may be a tensor with one value for each copy."""
 
-    drone: Drone
+    drone: Drone[Value]
     lens: Lens
     loop_s: float | Tensor
 
@@ -117,12 +118,15 @@ class Judge(Filter):
     """A filter that keeps the numbers it is given, and adds up how well they foresaw each picture:
     the logarithm of how likely it was."""
 
-    def __init__(self, n: int, room: Room | None, guess: Guess, readout_s: float, **more: float):
-        super().__init__(n, "cpu", room, guess.lens, readout_s, guess.drone, **more)
+    def __init__(
+        self, n: int, room: Room | None, guess: Guess, readout_s: float, map_m: float = MAP_M
+    ):
+        super().__init__(n, "cpu", room, guess.lens, readout_s, guess.drone, map_m=map_m)
         for known in (STRENGTH, DELAY):
             self.start[known] = self.drift[known] = 0.0
         self.likely = torch.zeros(n)
 
+    @override
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
         move, new = super()._update(h, off, weight, cov)
         hw = h * weight[..., None, None]
@@ -167,8 +171,7 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     pipes = load([flight.start["circuit"]]) if flight.start.get("circuit") else None
     marks = pipes.joints.expand(n, -1, -1) if pipes else None
     gates = None if pipes else tracks_of(room, flight.maps[0]["gates"]).pick(torch.zeros(n).long())
-    more = {"map_m": JOINT_OFF_M} if pipes else {}
-    judge = Judge(n, room, guess, start["readout_s"], **more)
+    judge = Judge(n, room, guess, start["readout_s"], JOINT_OFF_M if pipes else MAP_M)
 
     first = flight.frames[0]
     place, attitude = (torch.tensor(first[k]).expand(n, -1) for k in ("position", "attitude"))
@@ -192,7 +195,7 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
                 rows[: len(corners)] = torch.tensor(corners)
             rows = rows.expand(n, -1, -1)
             found = Found(rows[..., :2], rows[..., 2:4], rows[..., 4])
-            if pipes:
+            if marks is not None:
                 judge.correct_by_points(found, marks, everyone)
             else:
                 judge.correct(found, gates, everyone)

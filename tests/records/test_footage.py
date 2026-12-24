@@ -66,7 +66,7 @@ def test_a_slow_ffmpeg_costs_pictures_and_no_time(tmp_path, monkeypatch):
             video.add(picture, picture.taken)
         assert time.monotonic() - began < 0.5
         held.set()
-        assert "pictures aren't in the video" in video.close()
+        assert "pictures aren't in the video" in (video.close() or "")
     kept = list(pictures(read(log.path)))
     assert len(kept) == 30 - video.left_out < 10
 
@@ -80,7 +80,7 @@ def test_an_ffmpeg_that_dies_is_reported_and_nothing_breaks(tmp_path):
             time.sleep(0.005)
             if i == 20:
                 video._ffmpeg.kill()  # noqa: SLF001
-        assert "isn't whole" in video.close()
+        assert "isn't whole" in (video.close() or "")
     assert video.left_out > 0
 
 

@@ -13,7 +13,7 @@ import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Self
+from typing import Self, override
 
 import numpy as np
 import pyray as rl
@@ -122,6 +122,7 @@ class Pilots(threading.Thread):
         self.stopped = True
         self.join()
 
+    @override
     def run(self) -> None:
         try:
             self._fly()
@@ -163,9 +164,9 @@ class Pilots(threading.Thread):
 
     @staticmethod
     def _look(flight: Flight, feed: Feed) -> Video:
-        eyes = flight.pilot.sight.eyes if flight.who in BY_CAMERA else None
-        if eyes and eyes.latest:  # the very picture it is flying on
-            return Video.of(*eyes.latest)
+        seeing = flight.seeing
+        if seeing and (latest := seeing.sight.eyes.latest):  # the very picture it is flying on
+            return Video.of(*latest)
         return feed.picture(flight.race, flight.track)
 
 
@@ -181,7 +182,7 @@ class Solo(Scene):
         self.numbers: dict[str, float] = {}
         self.slow_s = 0.0  # how long the simulator has been too slow
         self.glow, self.gates, self.map = Glow(), Lines(), Lines()
-        self.swarm: Swarm | None = None
+        self._swarm: Swarm | None = None
         self.trail: deque[np.ndarray] = deque()
         self.hint_s = 3 * HINT_S
         blank = rl.gen_image_color(WIDTH, HEIGHT, rl.BLACK)
@@ -189,6 +190,14 @@ class Solo(Scene):
         rl.unload_image(blank)
         rl.set_texture_filter(self.video, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         self.corners: list[list[float]] | None = None
+
+    @property
+    def swarm(self) -> Swarm:
+        """The drones, as the graphics card draws them. The first shot makes it: only that says how
+        many pictures a route is long."""
+        if self._swarm is None:
+            raise ValueError("no flight is shown yet: _begin() comes first")
+        return self._swarm
 
     # What the keys do.
 
@@ -267,7 +276,7 @@ class Solo(Scene):
     def _begin(self, shot: Shot) -> None:
         """Another track or pilot."""
         picture_s = shot.setup.picture_s
-        self.swarm = self.swarm or Swarm(self.drones, round(ROUTE_S / picture_s) + 2)
+        self._swarm = self._swarm or Swarm(self.drones, round(ROUTE_S / picture_s) + 2)
         self.swarm.forget()
         self.eye.look_at(np.array([middle for middle, _ in shot.setup.gates]))
         self.trail = deque(maxlen=round(BEHIND_S / picture_s))
@@ -295,26 +304,28 @@ class Solo(Scene):
 
     # Drawing.
 
+    @override
     def _stage_area(self) -> tuple[float, float, float, float]:
         if self.panelled and self.eye.way != "behind":  # between the numbers and the laps
             return 300, 50, self.panels.width - 760, self.panels.height - 250
         return super()._stage_area()
 
     def draw(self, dt: float) -> None:
-        if self.shot is None:
+        shot = self.shot
+        if shot is None:
             self._wait()
             return
         shots = self.pilots.shots
-        poses = self.shot.moment.poses
-        if shots and shots[0].flight == self.shot.flight:
-            poses = self.shot.moment.towards(shots[0].moment, self.share)
+        poses = shot.moment.poses
+        if shots and shots[0].flight == shot.flight:
+            poses = shot.moment.towards(shots[0].moment, self.share)
         self.swarm.place(poses)
         now, was = poses[self.followed, 0, :3], self.trail[0][self.followed]
         self.camera = self.eye.camera(now, was, dt, self.camera)
         self.glow.begin()
         rl.begin_mode_3d(self.camera)
         self._aim()
-        shown = round(ROUTE_S / self.shot.setup.picture_s)
+        shown = round(ROUTE_S / shot.setup.picture_s)
         self.swarm.draw(self.now_s, shown, 0.8, 1.5, self.followed, bodies=True)
         self.gates.draw(MAGENTA)
         self.map.draw(FOUND)
@@ -324,12 +335,12 @@ class Solo(Scene):
         rl.clear_background(HALL)
         self.glow.show()
         self.panels.begin()
-        self._read_numbers(dt)
-        self._labels(now)
-        self._captions(dt)
+        self._read_numbers(shot.picture, dt)
+        self._labels(shot.setup, now)
+        self._captions(shot, dt)
         if self.panelled:
-            self._details()
-            self._laps()
+            self._details(shot.picture)
+            self._laps(shot.picture)
         self._eyes()
         self.panels.end()
         rl.end_drawing()
@@ -345,32 +356,31 @@ class Solo(Scene):
         self.panels.end()
         rl.end_drawing()
 
-    def _read_numbers(self, dt: float) -> None:
+    def _read_numbers(self, picture: Picture, dt: float) -> None:
         self.numbers_s -= dt
         if self.numbers_s <= 0 or not self.numbers:
             self.numbers_s = NUMBERS_EVERY_S
-            self.numbers = self.shot.picture.of(self.followed)
+            self.numbers = picture.of(self.followed)
 
-    def _labels(self, now: np.ndarray) -> None:
+    def _labels(self, setup: Setup, now: np.ndarray) -> None:
         if self.eye.way == "behind":
             return
-        setup = self.shot.setup
         for number, ((north, east, down), _) in enumerate(setup.gates, 1):
             if at := self._on_screen(north, -down + setup.board_m / 2 + 0.12, east):
                 self.panels.words(str(number), at[0], at[1], 24, QUIET, 0.5)
         if at := self._on_screen(now[0], -now[2], now[1]):
             rl.draw_ring(at, 17, 18.2, 0, 360, 48, INK)
 
-    def _captions(self, dt: float) -> None:
+    def _captions(self, shot: Shot, dt: float) -> None:
         ui, now = self.panels, self.numbers
         left, base = 80, ui.height - 64
         ui.words("SIMULATION", left, 100, 21, QUIET, gap=2.6)
-        _, who, real = self.shot.setup.now
+        _, who, real = shot.setup.now
         ui.words(PILOTS[who], left, 132, 22, FAINT)
         if not real:
             words = "No delays, and all drones alike" if who in BY_CAMERA else EXACTLY
             ui.words(words, left, 160, 22, FAINT)
-        laps, best = self._laps_of(self.followed)
+        laps, best = shot.picture.laps[self.followed], shot.picture.best[self.followed]
         if laps:
             x = left + ui.words(f"{laps[-1]:.2f} s", left - 3, base - 38, 80, INK) + 16
             ui.words("last lap", x, base - 38, 36, QUIET)
@@ -378,7 +388,7 @@ class Solo(Scene):
             ui.words(DOING[PHASES[int(now["phase"])]], left - 3, base - 38, 80, INK)
         words = f"Drone {self.followed + 1}"
         if laps:
-            goal = f" of {self.shot.setup.laps}" if self.shot.setup.laps else ""
+            goal = f" of {shot.setup.laps}" if shot.setup.laps else ""
             words += f", {int(now['laps'])}{goal} laps, best {best:.2f} s"
         ui.words(words, left, base, 26, QUIET)
 
@@ -408,11 +418,7 @@ class Solo(Scene):
         if moved.x or moved.y:
             self.hint_s = HINT_S
 
-    def _laps_of(self, drone: int) -> tuple[list[float], float | None]:
-        """Its latest laps, and its best."""
-        return self.shot.picture.laps[drone], self.shot.picture.best[drone]
-
-    def _details(self) -> None:
+    def _details(self, picture: Picture) -> None:
         """The followed drone's numbers, down the left side."""
         ui, now, left = self.panels, self.numbers, 80
         rows = [
@@ -422,7 +428,7 @@ class Solo(Scene):
             ("Flight time", f"{now['time']:.0f} s"),
             ("Battery", f"{100 * now['charge']:.0f} %, {now['volts']:.2f} V"),
         ]
-        off_cm = self.shot.picture.off_cm
+        off_cm = picture.off_cm
         if self.followed == 0 and off_cm is not None:
             rows.append(("Position error", f"{off_cm:.0f} cm"))
         y = 216
@@ -443,18 +449,18 @@ class Solo(Scene):
             ui.fill(x, top, 54, 5, (50, 50, 54, 255))
             ui.fill(x, top, 54 * min(max(now[name], 0.0), 1.0), 5, GOOD)
 
-    def _laps(self) -> None:
+    def _laps(self, picture: Picture) -> None:
         """Every drone's last and best lap, down the right side. Clicking one follows it."""
         ui, right, y = self.panels, self.panels.width - 80, 100
         ui.words("Laps", right - 292, y, 21, QUIET)
         for x, name in ((right - 152, "done"), (right - 76, "last"), (right, "best")):
             ui.words(name, x, y, 19, FAINT, 1.0)
         high = min(26.0, (ui.height - 500) / self.drones)
-        bests = [best for best in self.shot.picture.best if best]
+        bests = [best for best in picture.best if best]
         for drone in range(self.drones):
             y += high
-            state = self.shot.picture.of(drone)
-            laps, best = self._laps_of(drone)
+            state = picture.of(drone)
+            laps, best = picture.laps[drone], picture.best[drone]
             colour = INK if drone == self.followed else FAINT
             ui.words(f"Drone {drone + 1}", right - 292, y, 20, colour)
             phase = int(state["phase"])

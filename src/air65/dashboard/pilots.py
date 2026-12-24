@@ -228,28 +228,30 @@ def judged(mine: dict[str, Tested], theirs: dict[str, Tested]) -> dict[str, Any]
     """Whether one pilot's tests are better than another's, on the circuits both flew. More
     finishers count only where chance alone would rarely give as many, and a time counts as
     slower or faster from SLOWER on. None if they share no circuit."""
-    tracks = []
+    tracks: list[dict[str, Any]] = []
+    signs: list[int] = []  # of every track: whether more finish, and whether they are faster
     for circuit in (circuit for circuit in mine if circuit in theirs):
         a, b = mine[circuit], theirs[circuit]
         share_a, share_b = a.finished / a.drones, b.finished / b.drones
         spread = share_a * (1 - share_a) / a.drones + share_b * (1 - share_b) / b.drones
         more, chance = share_a - share_b, CHANCE * math.sqrt(spread)
         faster, least = b.run_s - a.run_s, SLOWER * b.run_s
+        finish, speed = _sign(more, chance), _sign(faster, least)
+        signs += [finish, speed]
         tracks.append(
             {
                 "circuit": circuit,
                 "title": lessons.track(circuit),
                 "more": more,
                 "chance": chance,
-                "finish": _sign(more, chance),
+                "finish": finish,
                 "faster_s": faster,
-                "speed": _sign(faster, least),
+                "speed": speed,
                 "says": f"{_finishers(more, chance)} and {_pace(faster, least)}",
             }
         )
     if not tracks:
         return None
-    signs = [mark for row in tracks for mark in (row["finish"], row["speed"])]
     better, worse = max(signs) > 0, min(signs) < 0
     key = "mixed" if better and worse else "better" if better else "worse" if worse else "same"
     word, look, than = VERDICTS[key]

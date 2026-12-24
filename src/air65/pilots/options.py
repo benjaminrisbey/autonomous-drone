@@ -11,7 +11,7 @@ from air65.physics.params import AIR65, TUNES, Drone
 from .real import EXACT, REAL, Conditions
 
 
-def tuned(tune: str) -> Drone:
+def tuned(tune: str) -> Drone[float]:
     """An Air65 with these flight controller settings: of TUNES, or a file with a drone's own. A
     setup file for remote.py also has what else is known of it."""
     if tune in TUNES:

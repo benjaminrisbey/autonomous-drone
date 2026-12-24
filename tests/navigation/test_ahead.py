@@ -114,10 +114,12 @@ def test_by_camera_it_foresees_where_the_drone_will_be():
     sight = JointSight(race, policy.history, late, 5, looks_ahead=True)
     truth = CircuitLink(race, policy.history, REAL, looks_ahead=True)
     alive, past, told = torch.ones(n, dtype=torch.bool), [], []
+    ahead = sight.ahead
+    assert ahead is not None
     for _ in range(80):
         past.append(race.sim.position.clone())
         sight.see()
-        told.append((sight.filter.position.clone(), sight.ahead.position.clone()))
+        told.append((sight.filter.position.clone(), ahead.position.clone()))
         action = policy.act(truth.see())
         truth.send(action)
         alive = alive & ~race.step(sight.send(action)).done

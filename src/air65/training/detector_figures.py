@@ -9,6 +9,7 @@ Run it after teaching a detector something new, and put what it prints at the to
 import argparse
 import math
 from pathlib import Path
+from typing import override
 
 import torch
 from torch import Tensor
@@ -19,7 +20,7 @@ from air65.trials.evaluate import UNSEEN
 from air65.vision.detector import SURE, Detector, corners_in
 from air65.vision.render import Scene
 
-from .train_detector import Pictures, paired
+from .train_detector import AnyPictures, GatePictures, paired
 from .train_joints import JointPictures
 
 BATCHES, BATCH = 60, 64
@@ -29,7 +30,8 @@ WILD_TIMES = 5  # the stand-ins make some errors this many times as large
 FAR_OUT = 3.0  # spreads: where the wild errors show
 
 
-class OrangePictures(Pictures):
+class OrangePictures(GatePictures):
+    @override
     def _scenes(self) -> Scene:
         return with_orange_gates(super()._scenes())
 
@@ -52,7 +54,9 @@ def wild_share(errors: Tensor) -> float:
 
 
 @torch.no_grad()
-def corners_and_answers(detector: Detector, pictures: Pictures, used: int) -> tuple[Tensor, float]:
+def corners_and_answers(
+    detector: Detector, pictures: AnyPictures, used: int
+) -> tuple[Tensor, float]:
     """A row for each corner that should be found: the size of its gate in pixels, whether it was
     found, its error across and down, and that of the way to the middle. And how many answers in a
     picture belong to nothing. Only the first `used` pictures of each batch count."""
@@ -108,7 +112,7 @@ def main() -> None:
     kind, now = (JointPictures, joint_sight) if args.joints else (OrangePictures, eyes)
     pictures = kind(BATCH, UNSEEN, testing=True)
     # The stand-in for the joints only ever flies on known circuits, like the first of its pictures.
-    used = pictures.racing if args.joints else BATCH
+    used = pictures.racing if isinstance(pictures, JointPictures) else BATCH
     rows, invented = corners_and_answers(Detector.load(args.detector).cuda(), pictures, used)
     print(f"{len(rows)} corners in {BATCHES * used} pictures")
     print("SIZES", now.SIZES)

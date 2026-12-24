@@ -11,9 +11,9 @@ import torch
 
 from air65.hardware.receiver import Picture
 from air65.hardware.setup import Setup
-from air65.navigation.eyes import READOUT_S, Eyes
+from air65.navigation.eyes import READOUT_S, GateEyes
 from air65.navigation.joint_sight import JointEyes, JointSight
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.sight import SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.real import REAL
@@ -29,7 +29,7 @@ from air65.training.marking import FOUND, MISSED, known_nearby, mark, page
 from air65.training.tracing import Poses, Scenery, Tracer, calibrated, clear, joined, slopes
 from air65.training.train_detector import with_real
 from air65.vision.camera import HEIGHT, WIDTH, Lens
-from air65.vision.detector import Found, loss
+from air65.vision.detector import Detector, Found, loss
 from air65.vision.render import Corners
 from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
 
@@ -41,13 +41,20 @@ def flown():
     """A slow flight, as the detector's stand-in saw it: when, what, and where the drone was."""
     sim = Sim(AIR65, 1)
     race = stand(load(["track1"]), sim, None, 3)
-    pilot = SeeingPilot(race, None, REAL, 3, 1, 0.3, JointSight, look_first=True)
+    history, ahead = wanted_by(None)  # no policy: the careful pilot flies
+    sight = JointSight(race, history, REAL, 3, look_first=True, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, None, 1, 0.3)
     eyes, everyone = JointEyes(race, 4), torch.ones(1, dtype=torch.bool)
     times, found, true = [], [], []
     for frame in range(round(SECONDS / sim.stick_dt)):
         race.step(pilot.sticks())
         if 3 * frame % 5 < 3:
-            state = tuple(x.clone() for x in (sim.position, sim.attitude, sim.velocity, sim.rate))
+            state = (
+                sim.position.clone(),
+                sim.attitude.clone(),
+                sim.velocity.clone(),
+                sim.rate.clone(),
+            )
             times.append(frame * sim.stick_dt)
             found.append(eyes.picture(state, everyone))
             true.append(Poses(*(x.double() for x in state)))
@@ -112,7 +119,7 @@ def test_it_works_among_gates_too():
     """Someone carries the camera round, looking at two gates."""
     course = placed(SMALL_ROOM, TWO_GATES)
     race = stand(course, Sim(AIR65, 1))
-    eyes, everyone = Eyes(race, 4), torch.ones(1, dtype=torch.bool)
+    eyes, everyone = GateEyes(race, 4), torch.ones(1, dtype=torch.bool)
     eyes.hard = torch.ones_like(eyes.hard)
     times = torch.arange(90).double() / 60
     place, still = torch.zeros(90, 3), torch.zeros(90, 3)
@@ -121,8 +128,8 @@ def test_it_works_among_gates_too():
     level = torch.tensor([[1.0, 0.0, 0.0, 0.0]]).expand(90, -1)
     found = []
     for i in range(90):
-        state = tuple(x[i : i + 1] for x in (place, level, speed, still))
-        found.append(eyes.picture(state, everyone))
+        one = slice(i, i + 1)
+        found.append(eyes.picture((place[one], level[one], speed[one], still[one]), everyone))
     seen = Found(*(torch.cat([getattr(f, n) for f in found]) for n in ("spot", "middle", "sure")))
     traces = Tracer(Scenery.of(course), Lens(), READOUT_S).trace(
         times, seen, torch.tensor([-2.0, 0.0, 0.0])
@@ -163,10 +170,10 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     assert video.close() is None
     log.close()
     flight = read(log.path)
-    monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))
+    monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))  # so no detector is asked
     setup = Setup.read(EXAMPLE_SETUP)
     setup = replace(setup, place=None)
-    _, _, traces, marks = mark(flight, setup, Scenery.of(load(["track1"])), None, "cpu")
+    _, _, traces, marks = mark(flight, setup, Scenery.of(load(["track1"])), Detector(), "cpu")
 
     labels, states = marks.labels, [s for row in marks.state for s in row]
     assert len(labels) > 0.7 * SECONDS / marking.EVERY_S * 0.9
@@ -185,7 +192,9 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     marking.drop([str(file), str(labels.numbers[2].item())])
     assert labels.numbers[2] not in Labels.load(file).numbers
     html = page(flight, times, marks, file)
-    told = json.loads(re.search(r"const told = (.*);\n", html)[1])
+    in_page = re.search(r"const told = (.*);\n", html)
+    assert in_page
+    told = json.loads(in_page[1])
     assert len(told["pictures"]) == len(labels)
     assert told["pictures"][0][2].startswith("data:image/jpeg;base64,/9j/")
 

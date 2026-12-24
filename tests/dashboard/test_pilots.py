@@ -5,6 +5,7 @@ import os
 import shutil
 import time
 from dataclasses import fields, replace
+from typing import Any
 
 import pytest
 import torch
@@ -17,6 +18,7 @@ from air65.pilots.real import Conditions
 from air65.tracks.circuit import about
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
+from shared import there
 
 RADIO = Conditions(video_frames=(4, 8), stick_frames=(1, 3))
 BY_CAMERA = Lesson(("track1", "track2"), updates=100, conditions=RADIO, by_camera=True)
@@ -47,13 +49,13 @@ def flew(
 def test_one_pilots_test_against_one_of_800_finishers_in_ten_seconds(
     finished, run_s, verdict, says
 ):
-    judged = pilots.judged(flew(finished, run_s), flew(800, 10.0))
+    judged = there(pilots.judged(flew(finished, run_s), flew(800, 10.0)))
     assert (judged["verdict"], judged["tracks"][0]["says"]) == (verdict, says)
     assert (judged["word"], judged["look"], judged["than"]) == pilots.VERDICTS[verdict]
 
 
 def test_more_finishers_out_of_a_few_drones_may_be_chance():
-    judged = pilots.judged(flew(15, 9.5, drones=16), flew(12, 9.5, drones=16))
+    judged = there(pilots.judged(flew(15, 9.5, drones=16), flew(12, 9.5, drones=16)))
     assert judged["verdict"] == "same"
     assert judged["tracks"][0]["says"] == "19 in 100 more finish (may be chance) and as fast"
 
@@ -61,7 +63,7 @@ def test_more_finishers_out_of_a_few_drones_may_be_chance():
 def test_a_pilot_is_better_only_if_it_is_worse_on_no_track():
     both = flew(870, 9.5) | flew(700, 12.0, "track2")
     theirs = flew(800, 10.0) | flew(800, 12.0, "track2")
-    judged = pilots.judged(both, theirs)
+    judged = there(pilots.judged(both, theirs))
     assert judged["verdict"] == "mixed"
     assert [track["title"] for track in judged["tracks"]] == ["Track 1", "Track 2"]
     assert pilots.judged(flew(870, 9.5), flew(800, 10.0, "track2")) is None  # no track in common
@@ -110,7 +112,7 @@ def test_every_condition_a_training_can_be_told_is_one_its_tests_are_held_to():
     assert set(pilots.TESTED_WITH) <= set(lessons.BRIEF)  # each has its words for a heading
 
 
-def saved_by(lesson: Lesson, without: str = "") -> dict:
+def saved_by(lesson: Lesson, without: str = "") -> dict[str, Any]:
     """What a training saved, read back; `without` a setting, as before one could be told it."""
     told = lessons.flat(lessons.read(repr(lesson)))
     return {key: value for key, value in told.items() if key != without}
@@ -191,8 +193,8 @@ def test_two_trainings_whose_pilots_were_tested_differently_get_no_verdict(left)
     left.run("lone", harder, then=[left.test("track2", 800)])
     runs = {run.name: run for run in left.look()[0]}
 
-    assert pilots.held_against(runs["sure3"], runs["sure10"])["verdict"] == "worse"
-    told = pilots.held_against(runs["wide1"], runs["sure10"])
+    assert there(pilots.held_against(runs["sure3"], runs["sure10"]))["verdict"] == "worse"
+    told = there(pilots.held_against(runs["wide1"], runs["sure10"]))
     assert (told["verdict"], told["word"], told["look"], told["than"]) == (
         "unlike",
         *pilots.VERDICTS["unlike"],
@@ -219,20 +221,20 @@ def test_it_cannot_be_told_of_pilots_whose_trainings_saved_no_condition_in_commo
     assert set(pilots.conditions(runs["tuned"].settings)) == {"tune"}
 
     # Far fewer of the old one's drones finished. Whether in harder conditions, nobody knows.
-    told = pilots.held_against(runs["old"], runs["sure10"])
+    told = there(pilots.held_against(runs["old"], runs["sure10"]))
     assert (told["verdict"], told["word"], told["look"], told["than"]) == (
         "unknown",
         *pilots.VERDICTS["unknown"],
     )
     assert told["tracks"] == []
     assert told["why"] == [{"title": "old", "says": pilots.UNSAVED}]
-    assert pilots.held_against(runs["sure10"], runs["old"])["why"] == told["why"]
-    assert pilots.held_against(runs["tuned"], runs["late"])["why"] == [
+    assert there(pilots.held_against(runs["sure10"], runs["old"]))["why"] == told["why"]
+    assert there(pilots.held_against(runs["tuned"], runs["late"]))["why"] == [
         {"title": "tuned", "says": pilots.NONE_SHARED},
         {"title": "late", "says": pilots.NONE_SHARED},
     ]
     # One that saved its delays, and they are the same, is judged by them: as far as both say.
-    assert pilots.held_against(runs["late"], runs["sure10"])["verdict"] == "worse"
+    assert there(pilots.held_against(runs["late"], runs["sure10"]))["verdict"] == "worse"
 
 
 def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there(left):
@@ -240,8 +242,8 @@ def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there
     left.run("sure3", BY_CAMERA, then=[left.test("track1", 800)])
     left.race_window(pilot)
     runs, _ = left.look()
-    race = pilots.race_window([left.folder], runs)
-    assert (race.name, race.run.name) == ("cam9", "sure10")
+    race = there(pilots.race_window([left.folder], runs))
+    assert (race.name, there(race.run).name) == ("cam9", "sure10")
     assert (race.tests["track1"].finished, race.tests["track1"].run_s) == (872, 9.26)
     assert race.written == pytest.approx(1798067609.0)
     assert pilots.told_of(race) == {"name": "cam9", "how": SEEN_LATE, "made_by": "sure10"}
@@ -252,7 +254,7 @@ def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there
 def test_a_pilot_for_the_race_window_that_no_training_here_made_stands_alone(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872)])
     left.race_window(pilot, policy_sha256="0" * 64)
-    race = pilots.race_window([left.folder], left.look()[0])
+    race = there(pilots.race_window([left.folder], left.look()[0]))
     assert (race.name, race.run) == ("cam9", None)
     assert pilots.told_of(race)["made_by"] is None
 

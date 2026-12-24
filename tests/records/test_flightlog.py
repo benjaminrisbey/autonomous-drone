@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 import torch
 
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.joint_sight import JointSight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
@@ -20,6 +21,8 @@ from air65.records import flightlog
 from air65.records.debrief import again, column, in_force, numbers, page, times
 from air65.records.flightlog import FlightLog, read
 from air65.records.recorder import Recorder
+from air65.tracks.circuit import load
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import Race
 
@@ -62,6 +65,7 @@ def test_it_notices_lost_video_and_lost_gates(tmp_path):
     ]  # fmt: skip
     assert [e["t"] for e in events] == pytest.approx([1.1, 1.5, 2.5, 3.0], abs=0.011)
     assert events[1]["after_s"] == pytest.approx(0.51)
+    assert events[3]["after_s"] == pytest.approx(1.01)
 
 
 def test_it_notices_that_it_never_saw_a_gate(tmp_path):
@@ -125,14 +129,16 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
     race = Race(sim, random_tracks(Room(), n, 5, oval_share=0.0), patience_s=30.0)
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "seeing.pt")
-    pilot = SeeingPilot(race, policy, REAL, 5, laps=1, find_gates=find_gates)
+    history, ahead = wanted_by(policy)
+    sight = GateSight(race, history, REAL, 5, find_gates=find_gates, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, policy, laps=1)
     recorder = Recorder(pilot, folder, list(range(n)), policy="seeing.pt") if folder else None
     with torch.no_grad():
         for _ in range(frames):
             sticks = pilot.sticks()
             if recorder:
                 recorder.frame()
-            before = tuple(x.clone() for x in (sim.position, sim.velocity, sim.attitude))
+            before = sim.position.clone(), sim.velocity.clone(), sim.attitude.clone()
             out = race.step(sticks)
             if recorder:
                 recorder.outcome(out, before)
@@ -140,6 +146,14 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
         recorder.close()
         return race, [read(p) for p in recorder.paths]
     return race, []
+
+
+def test_simulated_flights_among_pipes_are_not_logged_yet(tmp_path):
+    race = CircuitRace(Sim(AIR65, 1), load(["track1"]))
+    history, ahead = wanted_by(None)
+    pilot = SeeingPilot(JointSight(race, history, looks_ahead=ahead), None)
+    with pytest.raises(TypeError, match="only those through gates are logged"):
+        Recorder(pilot, tmp_path, [0])
 
 
 one_worker = pytest.mark.xdist_group("logged flight")  # so that it is flown only once
@@ -167,7 +181,7 @@ def test_a_flight_is_logged_from_take_off_to_landing(flown):
         assert t.diff().sub(0.01).abs().max() < 1e-4
         assert len(flight.pictures) == pytest.approx(0.6 * len(frames), abs=3)
         said = numbers(flight)
-        assert said["Error of its position, cm"] < 20
+        assert float(said["Error of its position, cm"]) < 20
         assert said["Times the video was lost"] == 0
         # It believes it has passed about as many gates as it has.
         assert abs(whats(flight).count("gate") - int(race.gates_passed[i])) <= 1
@@ -213,7 +227,7 @@ def test_the_debrief_shows_how_a_drone_differs(tmp_path):
         said[kind] = numbers(fly(tmp_path / kind, 400, n=1, drone=drone)[1][0])
     slower = "Slows down more than it, m/s²"
     assert said["strong"]["Stronger than a typical Air65, %"] == pytest.approx(12, abs=4)
-    assert abs(said["strong"][slower]) < 0.5 < said["draggy"][slower]
+    assert abs(float(said["strong"][slower])) < 0.5 < float(said["draggy"][slower])
 
 
 @one_worker

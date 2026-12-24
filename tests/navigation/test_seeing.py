@@ -8,13 +8,13 @@ import torch
 from air65.navigation.estimator import DELAY, STRENGTH, Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import JointSight
-from air65.navigation.sight import SeeingPilot, Sight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
 from air65.physics.sim import Sim
 from air65.pilots.policy import Policy
-from air65.pilots.real import EXACT, REAL, LearnedPilot
+from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, random_tracks
@@ -98,7 +98,9 @@ def test_it_follows_real_flights_and_learns_strength_and_delay():
     torch.manual_seed(0)
     race = Race(Sim(assorted(AIR65, n, 5), n), random_tracks(Room(), n, 5, oval_share=0.0))
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
-    pilot = SeeingPilot(race, Policy.load(SAVED / "real.pt"), REAL, 5, on_truth=True)
+    policy = Policy.load(SAVED / "real.pt")
+    history, ahead = wanted_by(policy)
+    pilot = SeeingPilot(GateSight(race, history, REAL, 5, on_truth=True, looks_ahead=ahead), policy)
     alive = torch.ones(n, dtype=torch.bool)
     for _ in range(250):
         alive &= ~race.step(pilot.sticks()).done
@@ -133,11 +135,14 @@ def test_late_pictures_and_sticks_and_a_steeper_camera():
     everyone = torch.ones(n, dtype=torch.bool)
     race.start_on_floor(everyone, torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "real.pt")
-    sight = SeeingPilot(race, policy, late, 5, on_truth=True).sight
-    assert (sight.eyes.lens.tilt_deg - 45).abs().max() <= 0.5
+    history, ahead = wanted_by(policy)
+    sight = GateSight(race, history, late, 5, on_truth=True, looks_ahead=ahead)
+    tilts = sight.eyes.lens.tilt_deg  # each drone's camera sits a little differently
+    assert isinstance(tilts, torch.Tensor) and (tilts - 45).abs().max() <= 0.5
     assert sight.filter.lens.tilt_deg == 45
 
-    truth = LearnedPilot(race, policy, EXACT)  # nobody can fly on pictures as old as these
+    # Nobody can fly on pictures as old as these.
+    truth = LearnedPilot(race, policy, EXACT, link=GateLink)
     alive, past = everyone, []
     for frame in range(150):
         past.append(race.sim.position.clone())
@@ -201,7 +206,7 @@ def test_starts_with_the_delay_that_was_measured(measured_to):
     race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
     late = replace(REAL, video_frames=(3, 6), stick_frames=(1, 3), measured_to=measured_to)
-    sight = Sight(race, 8, late)
+    sight = GateSight(race, 8, late)
     sight.see()
     true = sight.link.video_delay + 1 + sight.link.stick_delay
     off = (sight.expected + sight.filter.delay - true).abs()
@@ -221,7 +226,26 @@ def test_the_filter_knows_the_drones_settings_but_not_its_weight():
 @pytest.mark.parametrize("off", [REAL.camera_off_deg, 2.0])
 def test_a_camera_may_look_elsewhere_than_the_pilot_thinks(off):
     race = Race(Sim(AIR65, 200), random_tracks(Room(), 200, 0, "cpu"))
-    sight = Sight(race, 1, replace(REAL, camera_off_deg=off))
-    wrong = (sight.eyes.lens.tilt_deg - REAL.camera_deg).abs()
+    sight = GateSight(race, 1, replace(REAL, camera_off_deg=off))
+    tilts = sight.eyes.lens.tilt_deg  # one for each drone
+    assert isinstance(tilts, torch.Tensor)
+    wrong = (tilts - REAL.camera_deg).abs()
     assert 0.9 * off < wrong.max() <= off + 1e-4
     assert sight.lens.tilt_deg == REAL.camera_deg
+
+
+def test_only_gates_can_be_found():
+    race = CircuitRace(Sim(AIR65, 2), load(["track1"]))
+    with pytest.raises(ValueError, match="only gates can be found, not pipes"):
+        JointSight(race, 8, find_gates=True)
+
+
+def test_a_pilot_refuses_a_sight_that_was_made_for_another_policy():
+    race = Race(Sim(AIR65, 2), random_tracks(Room(), 2, 0, "cpu"))
+    policy = Policy.load(SAVED / "real.pt")
+    history, ahead = wanted_by(policy)
+    assert SeeingPilot(GateSight(race, history, looks_ahead=ahead), policy).policy is policy
+    with pytest.raises(ValueError, match="see wanted_by"):
+        SeeingPilot(GateSight(race, history + 1, looks_ahead=ahead), policy)
+    with pytest.raises(ValueError, match="see wanted_by"):
+        SeeingPilot(GateSight(race, history, looks_ahead=not ahead), policy)

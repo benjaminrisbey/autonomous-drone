@@ -164,7 +164,7 @@ def number(value: float | None, digits: int | None) -> str:
     return f"{value:.0e}" if digits is None else f"{value:.{digits}f}"
 
 
-def thinned(items: list, most: int) -> list:
+def thinned[T](items: list[T], most: int) -> list[T]:
     """At most about `most` of them, evenly picked, and always the last."""
     if len(items) <= most:
         return list(items)
@@ -185,9 +185,11 @@ def series(
     }
     for name in picked[-1].values if picked else ():
         curves[name] = [step.values.get(name, float("nan")) for step in picked]
-    for name in kept.now if kept and picked else ():
+    if kept is None or not picked:
+        return curves
+    noted = [kept.steps.get(step.update, {}) for step in picked]  # of its journal, line by line
+    for name in kept.now:
         if name not in curves:
-            noted = (kept.steps.get(step.update, {}) for step in picked)
             curves[name] = [numbers.get(name, float("nan")) for numbers in noted]
     return curves
 
@@ -205,7 +207,8 @@ def measures(run: Run) -> list[dict[str, Any]]:
     last = run.last
     if not last:
         return []
-    found, noted = [], inner(run)
+    found: list[dict[str, Any]] = []
+    noted = inner(run)
     for key in (*last.values, "speed", *noted):
         told = measure(key, last.counts)
         found.append({"key": key, "name": told.name, "unit": told.unit, "better": told.better})
@@ -234,7 +237,7 @@ def cells(run: Run) -> list[dict[str, Any]]:
     last = run.last
     if not last:
         return []
-    found = []
+    found: list[dict[str, Any]] = []
     for key in (*last.values, "speed"):
         told, way = measure(key, last.counts), trend(run.log.steps, key)
         value = last.speed if key == "speed" else last.values[key]

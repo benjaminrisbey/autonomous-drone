@@ -18,7 +18,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from typing import Any
 
@@ -90,8 +90,8 @@ class Transmitter:
         self.phase, self.since = phase, now
 
     def channels(self, now: float, order: Order) -> list[int]:
+        gone = now - order.time > STALE_S
         if self.phase is not Phase.STOPPED:
-            gone = now - order.time > STALE_S
             on = self.phase in (Phase.ARMING, Phase.FLYING)
             senseless = gone or not order.fly or not betaflight.fit_to_send(order.sticks)
             if order.stop or (on and senseless):
@@ -128,17 +128,19 @@ _ORDER = 7  # numbers in an Order
 ACRO_MODES = ("AIR", "ACRO")
 
 
-def _hear(heard: dict[str, Any], said: crsf.Telemetry | None, now: float) -> None:
+def hear(heard: Heard, said: crsf.Telemetry | None, now: float) -> Heard:
+    """What is known of the drone once it has said this."""
     match said:
         case crsf.Battery(volts):
-            heard |= {"volts": volts, "volts_at": now}
+            return replace(heard, volts=volts, volts_at=now)
         case crsf.Link(quality):
-            heard |= {"link": quality, "link_at": now}
+            return replace(heard, link=quality, link_at=now)
         case crsf.Attitude(tilt):
-            heard |= {"tilt": tilt, "tilt_at": now}
+            return replace(heard, tilt=tilt, tilt_at=now)
         case crsf.FlightMode(name, armed):
-            heard |= {"armed": armed, "acro": name in ACRO_MODES, "mode_at": now}
-            heard["failsafe"] = name == "!FS!"
+            acro, failsafe = name in ACRO_MODES, name == "!FS!"
+            return replace(heard, armed=armed, acro=acro, failsafe=failsafe, mode_at=now)
+    return heard
 
 
 def _write(shared: Any, values: list[float]) -> None:
@@ -188,9 +190,10 @@ def _run(port_name: str, baud: int, rate_hz: float, orders: Any, answers: Any) -
     for name in ("SIGTERM", "SIGHUP"):
         if number := getattr(signal, name, None):
             signal.signal(number, lambda got, _: leave.append(got))
-    heard = dict(zip(_HEARD, _numbers(Heard()), strict=True))
-    reader, order = crsf.Reader(), Order()
+    heard, reader, order = Heard(), crsf.Reader(), Order()
     pilot = multiprocessing.parent_process()
+    if pilot is None:
+        raise RuntimeError("the sending process has no pilot to watch: start it with Radio")
     try:
         with _open(port_name, baud) as port:
             sender = Transmitter(time.monotonic())
@@ -212,17 +215,16 @@ def _run(port_name: str, baud: int, rate_hz: float, orders: Any, answers: Any) -
                     with contextlib.suppress(Exception):  # termios has an error of its own
                         port.reset_output_buffer()
                 for kind, payload in reader.feed(port.read(port.in_waiting)):
-                    _hear(heard, crsf.telemetry(kind, payload), now)
-                heard["phase"] = sender.phase
-                _write(answers, _numbers(Heard(**heard)))
+                    heard = hear(heard, crsf.telemetry(kind, payload), now)
+                heard = replace(heard, phase=sender.phase)
+                _write(answers, _numbers(heard))
                 stopped_s = now - sender.since if sender.phase is Phase.STOPPED else 0.0
                 if stopped_s > GIVE_UP_S or min(stopped_s, now - stuck_at) > GOODBYE_S:
                     return
                 due = max(due + 1 / rate_hz, now)  # after a hold-up, don't rush to catch up
                 time.sleep(max(0.0, due - time.monotonic()))
     except (serial.SerialException, OSError):
-        heard["phase"] = Phase.BROKEN
-        _write(answers, _numbers(Heard(**heard)))
+        _write(answers, _numbers(replace(heard, phase=Phase.BROKEN)))
         raise
 
 
@@ -230,9 +232,16 @@ def _numbers(heard: Heard) -> list[float]:
     return [float(getattr(heard, name)) for name in _HEARD]
 
 
+def _heard(numbers: list[float]) -> Heard:
+    """_numbers() backwards."""
+    phase, volts, volts_at, link, link_at, tilt, tilt_at, armed, acro, failsafe, mode_at = numbers
+    flags = bool(armed), bool(acro), bool(failsafe)
+    return Heard(Phase(int(phase)), volts, volts_at, link, link_at, tilt, tilt_at, *flags, mode_at)
+
+
 def _order(numbers: list[float]) -> Order:
-    at, fly, stop, *sticks = numbers
-    return Order(at, bool(fly), bool(stop), tuple(sticks))
+    at, fly, stop, roll, pitch, yaw, throttle = numbers
+    return Order(at, bool(fly), bool(stop), (roll, pitch, yaw, throttle))
 
 
 class Radio:
@@ -264,13 +273,9 @@ class Radio:
     def heard(self) -> Heard:
         numbers = _read(self._answers)
         if numbers is not None:
-            values = dict(zip(_HEARD, numbers, strict=True))
-            values["phase"] = Phase(int(values["phase"]))
-            for name in ("armed", "acro", "failsafe"):
-                values[name] = bool(values[name])
-            self._last = Heard(**values)
+            self._last = _heard(numbers)
         if not self._process.is_alive() and self._last.phase is not Phase.STOPPED:
-            return Heard(**vars(self._last) | {"phase": Phase.BROKEN})
+            return replace(self._last, phase=Phase.BROKEN)
         return self._last
 
     def send(self, sticks: Sticks = CENTRED) -> None:

@@ -55,6 +55,7 @@ def pasted(diff: str, lines: list[str]) -> str:
         if line.startswith("rateprofile"):
             current = line
         elif line.startswith("set "):
+            assert current, "a `set` line belongs to the rate profile that is named before it"
             at = diff.index(f"\n{current}\n") + len(current) + 2
             diff = diff[:at] + line + "\n" + diff[at:]
     return diff
@@ -181,7 +182,7 @@ def test_a_rehearsal_counts_who_gets_round(monkeypatch):
     how = Plan(None, 1, hover_s=0.5), load(["track1"]), like_it(0.04, None, 32.0)
     limp = Settings.read(re.sub(r"set (p|i|d|f|d_min)_(\w+) = \d+", r"set \1_\2 = 0", READY))
     said = preflight.rehearsed(built({}, limp), *how)
-    assert "only 0 of 16" in said
+    assert said and "only 0 of 16" in said
     assert "air65 fit" in said  # as nobody has measured the delay
     assert preflight.rehearsed(built({}, Settings.read(READY)), *how) is None
 
@@ -225,6 +226,7 @@ def test_a_setup_file_describes_the_very_drone(tmp_path):
     path.write_text('settings = "mine.txt"\n[drone]\nmax_thrust_n = 0.15\nresistance_ohm = 0.1\n')
     drone = tuned(str(path))
     assert drone.quad == replace(AIR65.quad, max_thrust_n=0.15)
+    assert AIR65.battery
     assert drone.battery == replace(AIR65.battery, resistance_ohm=0.1)
     assert drone.controller == Settings.read(READY).controller()
     path.write_text("[drone]\nwings = 2\n")

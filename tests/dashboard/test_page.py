@@ -10,7 +10,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -21,6 +21,7 @@ from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
+from shared import there
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -104,10 +105,12 @@ class Tags(HTMLParser):
         self.wrong: list[str] = []
         self.marks: set[str] = set()  # of its elements, as in MARKS
 
+    @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.open.append(tag)
         self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
 
+    @override
     def handle_endtag(self, tag: str) -> None:
         if not self.open or self.open.pop() != tag:
             self.wrong.append(tag)
@@ -141,7 +144,7 @@ def answer(folder: Path, script: str, *given: str) -> Any:
     """What a script says when Node runs it with the page's folder and what else it is given."""
     path = folder / "asks.mjs"
     path.write_text(script, encoding="utf-8")
-    asked = [str(NODE), str(path), str(PAGE), *given]
+    asked = [there(NODE), str(path), str(PAGE), *given]  # without Node, none of these run
     said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
     assert said.returncode == 0, said.stderr
     return json.loads(said.stdout)
@@ -479,7 +482,7 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
     drawn = draw(models)
     # Through the run, its speed is the blue curve, 40 high: from 4 at the top to 36 at nothing.
     blue = re.escape('fill="none" stroke="var(--blue-text)"')  # a line, so the blue of text
-    curve = re.search(rf'<path d="([^"]*)" {blue}', drawn["runs"])[1]
+    curve = there(re.search(rf'<path d="([^"]*)" {blue}', drawn["runs"]))[1]
     assert curve.startswith("M0.0 4.0L")
     assert curve.endswith(" 9.3")
     # And its chart reaches down to nothing, which the chart of another number does not.
@@ -490,7 +493,7 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
 
 def line_of(says: str, screen: str) -> int:
     """How far down its chart the words at a mark stand."""
-    return int(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen)[1])
+    return int(there(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen))[1])
 
 
 def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):

@@ -16,6 +16,7 @@ from air65.training import journal, ppo, train_circuit
 from air65.training.journal import Journal, Told
 from air65.training.ppo import load_progress, save_progress
 from air65.training.train_circuit import Lesson, train
+from shared import there
 
 
 def read(out: Path) -> Told:
@@ -44,7 +45,7 @@ def test_a_start_says_where_a_training_came_from(tmp_path):
     assert start.command == tuple(command)
     assert start.said == "air65 train-circuit --out runs/p.pt"
     assert start.more == {"torch": "2.9"}
-    assert time.time() - 60 < start.at <= time.time()
+    assert time.time() - 60 < there(start.at) <= time.time()
 
 
 def test_a_step_keeps_its_numbers_by_its_update(tmp_path):
@@ -202,7 +203,7 @@ def test_a_training_keeps_a_journal_and_goes_on_with_it(tmp_path, capsys):
     printed = [line for line in capsys.readouterr().out.splitlines() if " update " in line]
     assert len(printed) == 3
 
-    progress = load_progress(out, repr(lesson))
+    progress = there(load_progress(out, repr(lesson)))
     progress.updates = 2
     save_progress(out, progress)
     train(lesson, out, resume=True)

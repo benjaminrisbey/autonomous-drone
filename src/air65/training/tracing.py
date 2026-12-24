@@ -335,7 +335,7 @@ class Tracer:
 
     def _follow(
         self, times: Tensor, found: Found, pictures: range, poses: Poses, cov: Tensor
-    ) -> list:
+    ) -> list[tuple[Poses, Tensor, Tensor, Tensor]]:
         """From one picture to the next, or back, until it is lost."""
         rows, counts, t = [], [], pictures[0]
         fitted = told = t
