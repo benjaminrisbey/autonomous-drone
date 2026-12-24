@@ -40,6 +40,9 @@ DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25} | SLOWLY
 MOST_LATE = 4.0  # radio frames that the delay may be from the expected one, either way
 OF_THE_DRONE = {STRENGTH: 0.12, DELAY: 0.9, DRAG: 0.2}
 START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1} | OF_THE_DRONE
+# But a drone on the floor is no higher than that, and it stands about level.
+HEIGHT, LEAN = slice(2, 3), slice(6, 8)
+STANDING = {HEIGHT: 0.01, LEAN: 0.02}
 
 # The first moments off the floor are the hardest to foresee.
 TAKE_OFF_FRAMES, TAKE_OFF_SPEED, TAKE_OFF_TILT, TAKE_OFF_RATE = 60, 0.05, 0.02, 0.8
@@ -178,6 +181,9 @@ class Filter:
             self.drift[part] = v**2
         for part, v in (FIRST if own_map else START).items():
             self.start[part] = v**2
+        self.standing = self.start.clone()
+        for part, v in STANDING.items():
+            self.standing[part] = self.start[part].clamp(max=v**2)
 
         if self.model.position.is_cuda:
             # A GPU that has other work to do as well makes every single sum wait its turn.
@@ -227,7 +233,8 @@ class Filter:
         self.drag = self.drag.masked_fill(mask, 0.0)
         self.unfit = self.unfit.masked_fill(mask, 0.0)
         self.flown = self.flown.masked_fill(mask, 0.0)
-        self.cov = torch.where(mask[:, None, None], torch.diag(self.start), self.cov)
+        start = torch.where(self.model.on_ground[:, None], self.standing, self.start)
+        self.cov = torch.where(mask[:, None, None], torch.diag_embed(start), self.cov)
         far = self.middles.new_tensor([0.0, 0.0, FAR_BELOW_M])
         self.middles = torch.where(mask[:, None, None], far, self.middles)
         self.headings = self.headings.masked_fill(mask[:, None], 0.0)
@@ -440,6 +447,8 @@ class Filter:
         lost = (telling & (unfit > LOST))[:, None]
         doubts = torch.zeros_like(self.cov[:, 0])
         doubts[:, PLACE], doubts[:, SPEED], doubts[:, TILT] = LOST_M**2, LOST_MPS**2, LOST_RAD**2
+        for part in STANDING:
+            doubts[:, part] *= ~self.model.on_ground[:, None]
         return unfit, self.cov + torch.diag_embed(doubts * lost)
 
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
