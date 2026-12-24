@@ -20,7 +20,7 @@ from .shaders import Numbers, Program, pointer, put_away
 from .shine import DEVELOPED, SHADOW, Shine
 from .solid import Pipes
 
-HIGH, WIDE = 240, 480  # pieces of the skin, up and round
+HIGH, WIDE = 480, 960  # pieces of the skin, up and round
 FARTHEST_M = 60.0
 DIM = 0.5  # seen from outside the drone, or its light would be lost in front of a bright wall
 
