@@ -18,6 +18,7 @@ from air65.navigation import eyes, joint_sight
 from air65.navigation.eyes import DRAWN_BADNESS, with_orange_gates
 from air65.trials.evaluate import UNSEEN
 from air65.vision.detector import SURE, Detector, corners_in
+from air65.vision.real_rooms import RealRooms
 from air65.vision.render import Scene
 
 from .train_detector import AnyPictures, GatePictures, paired
@@ -32,8 +33,8 @@ FAR_OUT = 3.0  # spreads: where the wild errors show
 
 class OrangePictures(GatePictures):
     @override
-    def _scenes(self) -> Scene:
-        return with_orange_gates(super()._scenes())
+    def _scenes(self, b: int) -> Scene:
+        return with_orange_gates(super()._scenes(b))
 
 
 def spread(errors: Tensor) -> float:
@@ -108,9 +109,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("detector", type=Path)
     parser.add_argument("--joints", action="store_true", help="it finds the joints of pipes")
+    parser.add_argument("--rooms", type=Path, help="in the real rooms of this file, for joints")
     args = parser.parse_args()
     kind, now = (JointPictures, joint_sight) if args.joints else (OrangePictures, eyes)
-    pictures = kind(BATCH, UNSEEN, testing=True)
+    rooms = RealRooms.load(args.rooms, "cuda") if args.rooms else None
+    pictures = kind(BATCH, UNSEEN, testing=True, rooms=rooms)
     # The stand-in for the joints only ever flies on known circuits, like the first of its pictures.
     used = pictures.racing if isinstance(pictures, JointPictures) else BATCH
     rows, invented = corners_and_answers(Detector.load(args.detector).cuda(), pictures, used)

@@ -175,6 +175,11 @@ def _takes_off(flight: Flight) -> float:
     return phases[0]["t"] if phases else 0.0
 
 
+def _newest_first(action: Sequence[float], before: Tensor) -> Tensor:
+    """What each of n copies was sent lately, (n, k, 4), once this was sent too."""
+    return torch.cat((torch.tensor(action).expand(len(before), 1, 4), before[:, :-1]), 1)
+
+
 @torch.no_grad()
 def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     """How likely each of n copies found this flight, as a logarithm (n,)."""
@@ -202,6 +207,8 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     sent, picture, k = torch.zeros(n, start["sent"], 4), None, 0
     for record in flight.records:
         if record.get("t", 0.0) < began:
+            if record["kind"] == "frame":  # the last of these are in force after it was let go
+                sent = _newest_first(record["action"], sent)
             continue
         if record.get("t", 0.0) > end:
             break
@@ -225,7 +232,7 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
         if k % VOLTS_EVERY == 0 and judge.model.battery is not None:
             off = (judge.model.voltage - record["volts"]) / VOLTS_OFF
             judge.likely = judge.likely - 0.5 * off.square()
-        sent = torch.cat((torch.tensor(record["action"]).expand(n, 1, 4), sent[:, :-1]), 1)
+        sent = _newest_first(record["action"], sent)
         k += 1
     return judge.likely
 

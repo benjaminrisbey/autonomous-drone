@@ -177,9 +177,9 @@ class Filter:
             self.drift[part] = v**2
         for part, v in (FIRST if own_map else START).items():
             self.start[part] = v**2
-        self.standing = self.start.clone()
+        self.standing = torch.full_like(self.start, math.inf)  # the most, on the floor
         for part, v in STANDING.items():
-            self.standing[part] = self.start[part].clamp(max=v**2)
+            self.standing[part] = v**2
 
         if self.model.position.is_cuda:
             # A GPU that has other work to do as well makes every single sum wait its turn.
@@ -229,7 +229,8 @@ class Filter:
         self.drag = self.drag.masked_fill(mask, 0.0)
         self.unfit = self.unfit.masked_fill(mask, 0.0)
         self.flown = self.flown.masked_fill(mask, 0.0)
-        start = torch.where(self.model.on_ground[:, None], self.standing, self.start)
+        floor = self.start.minimum(self.standing)
+        start = torch.where(self.model.on_ground[:, None], floor, self.start)
         if self.points:
             start[:, SIZE:] = self.map_m**2
         self.cov = torch.where(mask[:, None, None], torch.diag_embed(start), self.cov)
