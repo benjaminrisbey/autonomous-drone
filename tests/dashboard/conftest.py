@@ -5,6 +5,7 @@ of them."""
 import hashlib
 import json
 import os
+import shutil
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -55,6 +56,12 @@ class Left:
     def within(self, name: str) -> "Left":
         """A folder of runs inside this one, as a batch of trainings is kept together."""
         return Left(self.folder / name)
+
+    def copied(self, place: str) -> "Left":
+        """A copy of this folder as it is now, in a place of that name beside its own."""
+        copy = self.elsewhere(place)
+        shutil.copytree(self.folder, copy.folder, dirs_exist_ok=True)
+        return copy
 
     @staticmethod
     def line(

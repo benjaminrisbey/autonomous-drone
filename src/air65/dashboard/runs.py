@@ -73,6 +73,7 @@ class Run:
     far: Fetched | None = None  # the machine that it is on, if that is another than this one
     job: Job | None = None  # and what the queue there knew of it
     key: str = ""  # what the page asks for it by: its name, with its place if two share one
+    copies: list[Path] = field(default_factory=list)  # the other folders that hold it too
     sisters: list["Run"] = field(default_factory=list, repr=False, compare=False)  # see families()
 
     @property
@@ -262,6 +263,38 @@ def apart(folders: Sequence[Path]) -> list[str]:
     return places
 
 
+def copied(one: Run, other: Run) -> bool:
+    """Whether two runs of one name are one training that lies in two folders: the last line that
+    both have is the same. It says how long the training took to get there and how it did, which no
+    two trainings share. A copy is not written to, so two that are being written are not one."""
+    lines = min(len(one.log.steps), len(other.log.steps))
+    if not lines or (one.alive and other.alive):
+        return False
+    # As text, for a line in which a number ran away: a nan is not even equal to itself.
+    return repr(one.log.steps[lines - 1]) == repr(other.log.steps[lines - 1])
+
+
+def _tells(run: Run) -> tuple[float, ...]:
+    """How much a run tells, to choose among its copies: the one that is being written comes first,
+    then the one that goes on the longest, then one with what the training saved beside it, then
+    one of another machine, whose queue tells of it too, and then the one that is the oldest."""
+    beside = (run.progress is not None, run.saved_at is not None, run.far is not None)
+    return (run.alive, len(run.log.steps), len(run.log.tests), *beside, -run.written)
+
+
+def each_once(runs: Sequence[Run]) -> list[Run]:
+    """Every training among some runs of one name, once, whichever of the folders hold it."""
+    trainings: list[Run] = []
+    for run in sorted(runs, key=_tells, reverse=True):
+        for training in trainings:
+            if copied(run, training):
+                training.copies.append(run.folder)
+                break
+        else:
+            trainings.append(run)
+    return trainings
+
+
 class Runs:
     """The runs in some folders, read again whenever they are looked at."""
 
@@ -282,8 +315,8 @@ class Runs:
     def look(self, now: float, alive: Mapping[Path, float] | None = None) -> list[Run]:
         """Every run as it is now, each with its sisters: those being written first, then those on
         a machine that is out of touch and those that wait their turn, each by their names, and
-        then the newest. `alive` are the logs and the pilot files that a program is writing, with
-        when each program began."""
+        then the newest. One that was copied into another folder is there once. `alive` are the
+        logs and the pilot files that a program is writing, with when each program began."""
         writing = {path.resolve(): began for path, began in (alive or {}).items()}
         runs: list[Run] = []
         elsewhere: dict[str, list[Tested]] = {}
@@ -303,10 +336,13 @@ class Runs:
         named: dict[str, list[Run]] = {}
         for run in runs:
             named.setdefault(run.name, []).append(run)
-        for name, same in named.items():
+        runs = []
+        for name, found in named.items():
+            same = each_once(found)
             places = apart([run.folder for run in same])
             for run, place in zip(same, places, strict=True):
                 run.key = f"{name} ({place})" if len(same) > 1 else name
+            runs += same
         # Both whole, for whoever reads them while the next look is under way.
         self.elsewhere, self.machines = elsewhere, machines
         runs.sort(key=lambda run: _place(run, now))

@@ -55,13 +55,15 @@ def replays(folders: Sequence[Path], kept: Path) -> list[Replay]:
     return sorted((page for page in pages if page), key=lambda page: -page.written)
 
 
-def of(name: str, folder: Path, own: Collection[Path], pages: Sequence[Replay]) -> list[Replay]:
+def of(
+    name: str, folders: Collection[Path], own: Collection[Path], pages: Sequence[Replay]
+) -> list[Replay]:
     """The replays of the pilot of that name out of some that are sorted as by replays(): the
-    newest for each track. They are the ones beside its runs in `folder`, and `own`: the ones the
+    newest for each track. They are the ones beside its run in `folders`, and `own`: the ones the
     dashboard made of its file."""
     newest: dict[str, Replay] = {}
     for page in pages:
-        if name in page.pilots and (page.path.parent.parent == folder or page.path in own):
+        if name in page.pilots and (page.path.parent.parent in folders or page.path in own):
             newest.setdefault(page.track, page)
     return list(newest.values())
 
