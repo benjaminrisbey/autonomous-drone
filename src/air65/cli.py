@@ -16,6 +16,7 @@ from importlib.resources import files
 
 # The file behind each name.
 COMMANDS = {
+    "best-run": "air65.trials.best_run",
     "clock-in-video": "air65.hardware.clock_in_video",
     "cluster": "air65.clusters.cluster",
     "cluster-job": "air65.clusters.cluster_job",
