@@ -7,6 +7,7 @@ import pytest
 from air65.dashboard import logs
 from air65.dashboard.logs import Log, Reader, step
 from air65.trials.racers import Raced
+from shared import there
 
 
 def taken(lines: list[str]) -> Log:
@@ -21,7 +22,7 @@ def updates(log: Log) -> list[int]:
 
 
 def test_a_line_of_progress_is_read_as_a_pilots_training_prints_it(left):
-    now = step(left.line(40, reward=6.25, gates=3.5, crashes=0.125, gave_up=0.004))
+    now = there(step(left.line(40, reward=6.25, gates=3.5, crashes=0.125, gave_up=0.004)))
     assert (now.update, now.elapsed_s, now.counts) == (40, 80.0, "M frames")
     assert now.speed == pytest.approx(0.5)
     assert list(now.values) == ["reward", "gates", "crashes", "gave_up", "spread", "step"]
@@ -32,7 +33,7 @@ def test_a_line_of_progress_is_read_as_a_pilots_training_prints_it(left):
 
 
 def test_a_number_that_has_run_away_is_still_read(left):
-    now = step(left.line(40, reward=math.nan, crashes=math.inf))
+    now = there(step(left.line(40, reward=math.nan, crashes=math.inf)))
     assert math.isnan(now.values["reward"])
     assert now.values["crashes"] == math.inf
     assert now.values["gates"] == 3.0
@@ -41,7 +42,8 @@ def test_a_number_that_has_run_away_is_still_read(left):
 def test_a_line_of_progress_is_read_as_a_detectors_training_prints_it():
     # The line that train_detector.py prints every twenty seconds.
     elapsed, done, rate, loss = 120.4, 340, 2150.0, 0.4123
-    now = step(f"{elapsed:5.0f} s  update {done:6}  {rate:5.0f} pictures/s  loss {loss:.3f}")
+    printed = f"{elapsed:5.0f} s  update {done:6}  {rate:5.0f} pictures/s  loss {loss:.3f}"
+    now = there(step(printed))
     assert (now.update, now.elapsed_s, now.speed, now.counts) == (340, 120.0, 2150.0, "pictures")
     assert now.values == {"loss": 0.412}
 
@@ -53,7 +55,7 @@ def test_other_lines_are_no_progress(left):
 
 
 def test_a_test_is_read_as_the_race_says_it(left):
-    flown = logs.tested(left.test("track1", 872, run_s=9.26))
+    flown = there(logs.tested(left.test("track1", 872, run_s=9.26)))
     assert (flown.circuit, flown.finished, flown.drones) == ("track1", 872, 1000)
     assert (flown.laps, flown.laps_timed, flown.label) == (10, 3, "")
     assert (flown.run_s, flown.best_run_s, flown.best_lap_s) == (9.26, 8.26, 2.72)
@@ -61,15 +63,15 @@ def test_a_test_is_read_as_the_race_says_it(left):
 
 
 def test_a_test_that_nobody_finished_has_no_times():
-    flown = logs.tested(str(Raced("track2", 16, 10, 0, math.nan, math.inf, math.inf, 4.2)))
+    flown = there(logs.tested(str(Raced("track2", 16, 10, 0, math.nan, math.inf, math.inf, 4.2))))
     assert (flown.circuit, flown.finished, flown.drones) == ("track2", 0, 16)
     assert math.isnan(flown.run_s)
     assert flown.best_lap_s == math.inf
 
 
 def test_what_a_line_says_before_its_test_is_the_tests_label(left):
-    assert logs.tested("stand-in: " + left.test("track1", 700)).label == "stand-in"
-    assert logs.tested("   by camera  " + left.test("track1", 700)).label == "by camera"
+    assert there(logs.tested("stand-in: " + left.test("track1", 700))).label == "stand-in"
+    assert there(logs.tested("   by camera  " + left.test("track1", 700))).label == "by camera"
 
 
 def test_a_training_that_begins_anew_in_the_same_file_replaces_the_one_before(left):

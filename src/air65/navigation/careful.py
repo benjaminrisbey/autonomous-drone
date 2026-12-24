@@ -199,7 +199,7 @@ def _alike(one: object, other: object) -> bool:
         return one.device == other.device and one.dtype == other.dtype and torch.equal(one, other)
     if type(one) is not type(other):
         return False
-    if isinstance(one, tuple):
+    if isinstance(one, tuple) and isinstance(other, tuple):
         return len(one) == len(other) and all(map(_alike, one, other))
     if isinstance(one, Tracks | Circuits | Lens):
         return all(map(_alike, vars(one).values(), vars(other).values()))
@@ -224,7 +224,7 @@ class Careful:
         self.facing = zeros()
         self.down = zeros(dtype=torch.bool)  # whether this flies the drone, and no policy
         self.off = zeros(dtype=torch.bool)  # has landed and stopped its motors
-        self.line: Line | None = None
+        self._line: Line | None = None
         self._planned_for: tuple[Tracks | Circuits, Lens] | None = None
 
     def plan(self, course: Tracks | Circuits, lens: Lens) -> Line:
@@ -234,10 +234,17 @@ class Careful:
         that long. So it is kept, and worked out again only for a course or a lens with other
         numbers. Ask for it before a flight, and no take-off or landing in it has to wait.
         """
-        if self.line is None or not _alike(self._planned_for, (course, lens)):
-            self.line = Line.through(course, lens)
+        if self._line is None or not _alike(self._planned_for, (course, lens)):
+            self._line = Line.through(course, lens)
             self._planned_for = copy.deepcopy((course, lens))  # they may change where they are
-        return self.line
+        return self._line
+
+    @property
+    def line(self) -> Line:
+        """The line it flies along. A take-off or a landing plans one, if none is planned yet."""
+        if self._line is None:
+            raise ValueError("no line is planned yet: plan(), take_off() or begin() does that")
+        return self._line
 
     def forget(self, mask: Tensor) -> None:
         self.down, self.off = self.down & ~mask, self.off & ~mask

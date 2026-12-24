@@ -127,6 +127,7 @@ def test_the_setup_file_says_where_they_stand(tmp_path):
     path = tmp_path / "my-drone.toml"
     path.write_text(example + "".join(gate.format(*g) for g in TWO_GATES), encoding="utf-8")
     gates = Setup.read(path).gates
+    assert gates is not None
     assert torch.equal(gates.middles, placed(Room(), TWO_GATES).middles)
 
 

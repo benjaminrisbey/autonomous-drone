@@ -18,6 +18,7 @@ def test_progress_is_saved_and_loaded_whole(tmp_path):
     save_progress(out, Progress("a", *state, 3e-4, 12, 34.5))
 
     saved = load_progress(out, "a")
+    assert saved is not None
     assert (saved.rate, saved.updates, saved.elapsed_s) == (3e-4, 12, 34.5)
     again = Policy()
     again.load_state_dict(saved.policy)

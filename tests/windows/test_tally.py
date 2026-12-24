@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from air65.tracks.circuit_race import LAPS_TIMED
-from air65.windows.crowd import Moment
+from air65.windows.crowd import RaceMoment
 from air65.windows.film import Film
 from air65.windows.tally import ENOUGH, GATE, NUMBER, PLACE, Tally
 
@@ -22,7 +22,7 @@ class Flyers:
         self.first, self.flight = np.full(n, due), np.zeros(n)
         self.time, self.down_s, self.passed = np.zeros(n), np.zeros(n), np.zeros(n, dtype=int)
 
-    def moment(self, dt: float = MOMENT_S) -> Moment:
+    def moment(self, dt: float = MOMENT_S) -> RaceMoment:
         flying = self.down_s == 0
         self.time += dt * flying
         self.down_s += dt * ~flying
@@ -32,7 +32,7 @@ class Flyers:
         poses[:, 2, 3] = self.down_s
         due = (self.first + self.passed) % GATES
         race = np.column_stack((due, self.passed, self.passed * self.pace)).astype(np.float32)
-        return Moment(poses, race)
+        return RaceMoment(poses, race)
 
     def crash(self, drones) -> None:
         self.down_s[drones] = 1e-6
@@ -144,7 +144,7 @@ def test_a_drone_that_takes_too_long_has_not_finished():
     assert tally.crashed.sum() == 0
 
 
-def film(count: int, longest: int = 100) -> tuple[Film, Flyers]:
+def film(count: int, longest: int = 100) -> tuple[Film[RaceMoment], Flyers]:
     flyers = Flyers([0.5])
     return Film([flyers.moment() for _ in range(count)], longest), flyers
 

@@ -16,6 +16,7 @@ dev = [
     "pytest>=9",
     "pytest-xdist>=3.9.0",
     "ruff>=0.9",
+    "ty>=1.5",
 ]
 live = [
     "raylib>=6.2.0.0",
@@ -50,6 +51,24 @@ select = [
     "TID",  # another folder is named in full, never as `..`
     "EXE",  # only what can be run is executable
 ]
+
+# What `ty check` checks: its own rules, and these four that are off until asked for.
+[tool.ty.rules]
+blanket-ignore-comment = "error"  # a comment that silences ty names the rule it silences
+missing-override-decorator = "error"  # a method that replaces its parent's says so
+missing-type-argument = "error"  # a list says what it is a list of
+possibly-unresolved-reference = "error"
+
+[tool.ty.analysis]
+# Only `ty: ignore[rule]` silences ty. A `type: ignore` is for other checkers.
+respect-type-ignore-comments = false
+
+# The Blender scripts run inside Blender, and its own modules are not installed here.
+[[tool.ty.overrides]]
+include = ["model"]
+
+[tool.ty.overrides.analysis]
+allowed-unresolved-imports = ["bmesh", "bpy", "mathutils", "mathutils.**"]
 
 # What `lint-imports` checks. The folders of src/air65 are in an order, the highest first, and
 # each may import only from those after it. A new folder has to be given its place here.

@@ -25,9 +25,12 @@ SPEED_UP_MPS2 = 2.0
 class Pose(Protocol):
     """Where a drone is and how it moves: a simulator, a filter, or a guess at either."""
 
-    position: Tensor
-    velocity: Tensor
-    attitude: Tensor
+    @property
+    def position(self) -> Tensor: ...
+    @property
+    def velocity(self) -> Tensor: ...
+    @property
+    def attitude(self) -> Tensor: ...
 
 
 class ScriptedPilot:

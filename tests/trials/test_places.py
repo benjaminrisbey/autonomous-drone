@@ -11,19 +11,20 @@ from air65.training.ppo import save_policy
 from air65.trials import racers
 from air65.trials.pipe_pilots import PIPE_PILOT
 from air65.trials.places import FRAMES, Ending, Flown, fly
-from air65.trials.racers import Racers
+from air65.trials.racers import Given, Racers
 
 # On the processor the simulator is made quick once for each number of drones, which takes some
 # seconds. So these fly the same number, in one process.
 pytestmark = pytest.mark.xdist_group("cpu")
 DRONES, LAPS = 16, 2
+ON_THE_PROCESSOR = Given(device="cpu")
 
 
 @pytest.fixture(scope="module")
 def flown() -> tuple[Flown, list[float]]:
     """The test of a trained pilot with a few drones, and what was heard of it on the way."""
     heard: list[float] = []
-    flying = Racers(PIPE_PILOT, load(["track1"]), DRONES, device="cpu")
+    flying = Racers(PIPE_PILOT, load(["track1"]), DRONES, ON_THE_PROCESSOR)
     return fly(flying, LAPS, heard.append), heard
 
 
@@ -41,7 +42,7 @@ def test_every_drone_finishes_or_ends_somewhere_on_its_way(flown):
 
 
 def test_as_many_finish_as_in_the_test_that_only_counts_them(flown):
-    raced = racers.test(PIPE_PILOT, "track1", n=DRONES, laps=LAPS, device="cpu")
+    raced = racers.test(PIPE_PILOT, "track1", n=DRONES, laps=LAPS, given=ON_THE_PROCESSOR)
     assert (raced.drones, raced.finished) == (DRONES, flown[0].finished)
 
 
@@ -54,7 +55,7 @@ def test_it_says_how_far_it_is_and_never_less_than_before(flown):
 def test_no_drone_of_a_pilot_that_has_learnt_nothing_finishes(tmp_path):
     torch.manual_seed(0)
     save_policy(Policy(look=CIRCUIT_LOOK), tmp_path / "new.pt")
-    told = fly(Racers(tmp_path / "new.pt", load(["track1"]), DRONES, device="cpu"), LAPS)
+    told = fly(Racers(tmp_path / "new.pt", load(["track1"]), DRONES, ON_THE_PROCESSOR), LAPS)
     assert (told.finished, len(told.endings)) == (0, DRONES)
     assert {ending.lap for ending in told.endings} == {0}
 

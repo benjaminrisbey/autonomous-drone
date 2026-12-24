@@ -1,4 +1,5 @@
-"""What several tests use: files of the checkout, a drone's own listing, and a small room."""
+"""What several tests use: files of the checkout, a drone's own listing, a small room, and a way to
+say that something is there."""
 
 from pathlib import Path
 
@@ -65,3 +66,10 @@ save
 # Two gates, and a room they only just fit in.
 TWO_GATES = (0.0, -1.0, 0.8, 0.0), (0.0, 1.0, 0.8, 180.0)
 SMALL_ROOM = Room(5.0, 4.0, 2.5, clearance_m=1.0)
+
+
+def there[T](value: T | None) -> T:
+    """What a test takes to be there. The test fails here if it is not, and not a line later with
+    an error of Python's."""
+    assert value is not None, "there is nothing where the test takes something to be"
+    return value

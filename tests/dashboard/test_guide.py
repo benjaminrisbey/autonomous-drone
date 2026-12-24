@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from air65.dashboard import guide, saved, words
 from air65.dashboard.runs import STATES
@@ -11,12 +12,13 @@ from air65.pilots.policy import HISTORY, Policy
 from air65.training import ppo, train_circuit
 from air65.training.ppo import save_policy
 from air65.training.train_circuit import Lesson
+from shared import there
 
 LESSON = Lesson(("track1",), updates=100, drones=4096, last_crash=-8.0)
 WENT_ON = replace(LESSON, carry_on=Path("runs/base.pt"))
 
 
-def network_of(policy: Policy, folder: Path) -> dict | None:
+def network_of(policy: Policy, folder: Path) -> dict[str, Any] | None:
     """What the guide says of a pilot's network, once the pilot is saved."""
     save_policy(policy, folder / "p.pt")
     return guide.network(saved.shapes(folder / "p.pt"))
@@ -24,7 +26,7 @@ def network_of(policy: Policy, folder: Path) -> dict | None:
 
 def test_the_network_is_described_as_its_file_holds_it(tmp_path):
     policy = Policy(look=CIRCUIT_LOOK)
-    network, inputs = network_of(policy, tmp_path), CIRCUIT_LOOK + 4 * HISTORY
+    network, inputs = there(network_of(policy, tmp_path)), CIRCUIT_LOOK + 4 * HISTORY
     assert (network["layers"][0], network["layers"][-1]) == (inputs, 4)
     assert sum(told["count"] for told in network["inputs"]) == inputs
     assert network["outputs"] == ["Roll", "Pitch", "Yaw", "Throttle"]
@@ -38,16 +40,16 @@ def test_the_network_is_described_as_its_file_holds_it(tmp_path):
 
 
 def test_the_judge_is_shown_what_the_pilot_cannot_know(tmp_path):
-    judge = network_of(Policy(look=CIRCUIT_LOOK), tmp_path)["judge"]
+    judge = there(network_of(Policy(look=CIRCUIT_LOOK), tmp_path))["judge"]
     assert (judge["layers"][0], judge["layers"][-1]) == (2 * CIRCUIT_LOOK + 4 * HISTORY, 1)
     assert f"It is shown {CIRCUIT_LOOK} numbers more than the pilot" in judge["says"]
-    blind = network_of(Policy(judge_sees_truth=False, look=CIRCUIT_LOOK), tmp_path)["judge"]
+    blind = there(network_of(Policy(judge_sees_truth=False, look=CIRCUIT_LOOK), tmp_path))["judge"]
     assert blind["says"] == "A second network, the judge, is used only in training."
     assert blind["numbers"] < judge["numbers"]
 
 
 def test_a_pilot_that_remembers_more_of_its_sticks_is_told_more(tmp_path):
-    network = network_of(Policy(history=12, look=CIRCUIT_LOOK), tmp_path)
+    network = there(network_of(Policy(history=12, look=CIRCUIT_LOOK), tmp_path))
     sticks = network["inputs"][1]
     assert (sticks["name"], sticks["count"]) == ("Its own last sticks", 48)
     assert sticks["says"].startswith("The last 12 it sent.")

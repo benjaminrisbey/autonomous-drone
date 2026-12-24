@@ -9,19 +9,21 @@ They know only what their camera sees. Each is a little unlike the others, as in
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.landing import gentle
-from air65.navigation.sight import SeeingPilot, Sight
+from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.physics.fast import quickest
-from air65.physics.params import Drone
+from air65.physics.params import Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import LOOK, Policy
 from air65.pilots.real import REAL, Conditions, assorted
 from air65.tracks.circuit import Circuits, load, names
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
 from air65.tracks.ground import Place, stand
 from air65.trials.evaluate import UNSEEN
@@ -39,6 +41,7 @@ class Plan:
     laps: int
     hover_s: float = HOVER_S
 
+    @override
     def __str__(self) -> str:
         if self.policy:
             return f"flew {self.laps} laps with {self.policy.name}"
@@ -52,6 +55,7 @@ class Rehearsal:
     flown: int  # so many went through every gate of their laps
     landed: int  # and so many of those then landed gently
 
+    @override
     def __str__(self) -> str:
         landed = f"{self.landed} of {self.drones} simulated drones {self.plan} and landed"
         crashed = self.flown - self.landed
@@ -62,7 +66,7 @@ class Rehearsal:
 def rehearse(
     plan: Plan,
     course: Circuits | Tracks,
-    drone: Drone,
+    drone: Drone[Value],
     n: int = 60,
     conditions: Conditions = REAL,
     place: Place | None = None,
@@ -72,12 +76,16 @@ def rehearse(
     pipes, sim = isinstance(course, Circuits), quickest(assorted(drone, n, seed), n, device)
     race = stand(course, sim, place, seed)
     policy = Policy.load(plan.policy, CIRCUIT_LOOK if pipes else LOOK) if plan.policy else None
-    kind = JointSight if pipes else Sight
-    how = plan.laps, plan.hover_s, kind
-    pilot = SeeingPilot(race, policy, conditions, seed, *how, look_first=True, drone=drone)
+    history, ahead = wanted_by(policy)
+    flight = history, conditions, seed
+    if isinstance(race, CircuitRace):
+        sight = JointSight(race, *flight, look_first=True, drone=drone, looks_ahead=ahead)
+    else:
+        sight = GateSight(race, *flight, look_first=True, drone=drone, looks_ahead=ahead)
+    pilot = SeeingPilot(sight, policy, plan.laps, plan.hover_s)
 
     # A policy crosses the first gate once more, and its lap time ends there.
-    count = race.mine.gates if pipes else race.mine.count
+    count = race.mine.gates if isinstance(race, CircuitRace) else race.mine.count
     needs = plan.laps * count + (1 if policy else 0)
     over = torch.zeros(n, dtype=torch.bool, device=sim.device)
     landed = over.clone()

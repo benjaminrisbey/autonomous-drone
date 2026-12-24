@@ -5,8 +5,18 @@ is squeezed into what a screen can show, with a soft glow around the bright part
 routes on top of each other turn pale instead of flat, and a single one can still be seen.
 """
 
+from collections.abc import Sequence
+
 import numpy as np
 import pyray as rl
+
+# pyray has these four too, but its list of names puts them in classes that aren't there.
+from raylib import (
+    RL_ATTACHMENT_COLOR_CHANNEL0,
+    RL_ATTACHMENT_DEPTH,
+    RL_ATTACHMENT_RENDERBUFFER,
+    RL_ATTACHMENT_TEXTURE2D,
+)
 
 from .swarm import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
 
@@ -85,8 +95,8 @@ class Canvas:
         colour = rl.rl_load_texture(rl.ffi.NULL, width, height, HALF_FLOATS, 1)
         depth = rl.rl_load_texture_depth(width, height, True)
         for picture, part, kind in (
-            (colour, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D),
-            (depth, rl.RL_ATTACHMENT_DEPTH, rl.RL_ATTACHMENT_RENDERBUFFER),
+            (colour, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D),
+            (depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER),
         ):
             rl.rl_framebuffer_attach(self.id, picture, part, kind, 0)
         if not rl.rl_framebuffer_complete(self.id):
@@ -196,7 +206,9 @@ def pipe_lines(pipes: np.ndarray, joints: np.ndarray) -> np.ndarray:
     return np.concatenate((ends, light), -1).astype(np.float32)
 
 
-def gate_lines(gates: list, opening_m: float, board_m: float) -> np.ndarray:
+def gate_lines(
+    gates: Sequence[tuple[Sequence[float], float]], opening_m: float, board_m: float
+) -> np.ndarray:
     """The outlines of gates (middle, heading), for Lines: the hole bright, the board's edge dim."""
     lines = []
     for (north, east, down), heading in gates:

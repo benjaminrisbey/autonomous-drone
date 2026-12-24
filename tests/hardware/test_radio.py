@@ -87,6 +87,7 @@ def test_what_telemetry_says():
     assert crsf.telemetry(crsf.LINK, link) == crsf.Link(98, -55)
     pitch, roll = 0.3, 0.4
     level = crsf.telemetry(crsf.ATTITUDE, struct.pack(">hhh", 3000, 4000, -20000))
+    assert isinstance(level, crsf.Attitude)
     assert level.tilt == pytest.approx(math.acos(math.cos(pitch) * math.cos(roll)))
     assert crsf.telemetry(crsf.FLIGHT_MODE, b"!FS!\0") == crsf.FlightMode("!FS!", True)
     assert crsf.telemetry(crsf.FLIGHT_MODE, b"STAB*\0") == crsf.FlightMode("STAB", False)
@@ -256,6 +257,7 @@ def test_a_pilot_that_ends_loses_the_motors(module, end):
     # This pilot is killed, and Python would remark on the two locks it then has to clear away.
     quietly = [sys.executable, "-W", "ignore:resource_tracker:UserWarning", "-c", program]
     with subprocess.Popen(quietly, stdout=subprocess.PIPE) as pilot:
+        assert pilot.stdout is not None
         sender = int(pilot.stdout.readline())
         time.sleep(0.1)
         assert line.drone.armed
@@ -332,6 +334,26 @@ def test_it_notices_an_unplugged_module(module):
 def test_a_port_that_isnt_there(module):  # noqa: ARG001
     with Radio("/dev/no-such-port", 400000) as link, pytest.raises(ConnectionError):
         link.open()
+
+
+def test_what_the_drone_said_survives_the_trip_between_the_processes():
+    for flags in ((True, False, False), (False, True, False)):
+        said = Heard(Phase.FLYING, 3.9, 1.0, 98.0, 2.0, 0.3, 3.0, *flags, mode_at=4.0)
+        assert radio._heard(radio._numbers(said)) == said  # noqa: SLF001
+
+
+def test_each_thing_the_drone_says_is_heard_with_its_time():
+    heard = Heard()
+    for said in (
+        crsf.Battery(3.9),
+        crsf.Link(98, -55),
+        crsf.Attitude(0.3),
+        crsf.FlightMode("AIR", True),
+        None,
+    ):
+        heard = radio.hear(heard, said, 5.0)
+    assert heard == Heard(Phase.STARTING, 3.9, 5.0, 98, 5.0, 0.3, 5.0, True, True, False, 5.0)
+    assert radio.hear(heard, crsf.FlightMode("!FS!", False), 6.0).failsafe
 
 
 def test_nothing_is_known_before_the_drone_speaks():

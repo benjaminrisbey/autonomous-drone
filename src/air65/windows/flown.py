@@ -10,6 +10,7 @@ logs. Both start their clocks at the first gate. The look is that of live.py.
 import argparse
 import math
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pyray as rl
@@ -100,7 +101,7 @@ class Flown(Scene):
         first, room = self.sides[0], self.sides[0].flight.start["room"]
         pipes = built_from_pipes(first.gates)
         self.piped = pipes is not None
-        if self.piped:
+        if pipes is not None:
             self.gates.place(pipes)
             return
         gates = [(g[:3], g[3]) for g in first.gates]
@@ -189,6 +190,7 @@ class Flown(Scene):
 
     # Drawing.
 
+    @override
     def _stage_area(self) -> tuple[float, float, float, float]:
         if not self.panelled:
             return super()._stage_area()
