@@ -39,7 +39,7 @@ from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.navigation.joint_sight import OfJoints
-from air65.navigation.sight import FITS, OfGates, SeeingPilot, Sight, wanted_by
+from air65.navigation.sight import GIVES_UP_S, OfGates, SeeingPilot, Sight, wanted_by
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
@@ -382,8 +382,8 @@ class Limits:
     # The same while no policy flies. Slowly, it takes longer to get past a place where there is
     # little to see: in 236 good simulated laps up to 0.82 s.
     unsure_slowly_s: float = 1.2
-    fit: float = FITS
-    look_s: float = 1.5  # on the floor, without a picture that says where it stands
+    fit: float = 0.35
+    look_s: float = GIVES_UP_S  # on the floor, without finding out where it stands
     # Without getting through a gate, while a policy flies. A drone that hangs still in a pipe
     # sees just what it expects there. Good flights took up to 0.6 s from gate to gate among
     # pipes, and 1.1 s round larger gates.
