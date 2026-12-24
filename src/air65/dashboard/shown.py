@@ -329,8 +329,8 @@ def facts(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
     rows = []
     for key in dict.fromkeys((*GLANCE, *apart)):
         if key in run.settings:
-            name, value = lessons.said(key, run.settings[key])
-            rows.append({"name": name, "value": value, "tried": key in apart})
+            value = lessons.said(key, run.settings[key])[1]
+            rows.append({"name": lessons.named(key), "value": value, "tried": key in apart})
     return rows
 
 
@@ -473,14 +473,13 @@ def result(run: Run, runs: list[Run]) -> dict[str, Any] | None:
     for sister in sisters(run, runs):
         if sister.tests() and sister is not before:
             theirs = sister.settings
-            differs = [key for key in lessons.differing(run.settings, theirs) if key in theirs]
-            apart = [lessons.brief(key, theirs[key]) for key in differs]
-            others.append((sister, listed(apart) or "its sister"))
+            differs = lessons.differing(run.settings, theirs)
+            others.append((sister, listed(lessons.briefly(theirs, differs)) or "its sister"))
     against = []
     for other, what in others:
         theirs = pilots.by_circuit(other.tests())
         row = {"name": other.name, "key": other.key, "what": what, "tracks": pilots.cells(theirs)}
-        against.append(row | {"judged": pilots.judged(mine, theirs)})
+        against.append(row | {"judged": pilots.held_against(run, other)})
     tracks = [pilots.track(circuit) | pilots.cell(test) for circuit, test in mine.items()]
     return {"tracks": tracks, "against": against}
 
@@ -648,9 +647,8 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
     apart = dict.fromkeys(key for other in told[1:] for key in lessons.differing(told[0], other))
     differs = []
     for key in apart:
-        values = [lessons.said(key, mine[key])[1] if key in mine else NONE for mine in told]
-        differs.append({"name": lessons.said(key, None)[0], "values": values})
-    tests = [pilots.by_circuit(run.tests()) for run in chosen]
+        values = [lessons.words(mine, key) or NONE for mine in told]
+        differs.append({"name": lessons.named(key), "values": values})
     return {
         "runs": [
             summary(run, runs, now)
@@ -658,7 +656,7 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
             for run in chosen
         ],
         "differs": differs,
-        "judged": [pilots.judged(mine, tests[0]) for mine in tests[1:]],
+        "judged": [pilots.held_against(run, chosen[0]) for run in chosen[1:]],
         "rule": pilots.RULE,
     }
 

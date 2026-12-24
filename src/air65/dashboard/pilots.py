@@ -2,7 +2,8 @@
 
 A test flies drones that the pilot never trained with for ten laps. What counts is how many of
 them get round cleanly, and how long three laps in a row take, which is what a track's records are
-measured in. Two pilots compare only if they were tested in the same conditions.
+measured in. Two pilots compare only if they were tested in the same conditions, and a training
+tests its pilot in the conditions it trained it in.
 """
 
 import json
@@ -24,16 +25,37 @@ from .words import percent, when
 CHANCE = 2.0  # standard errors: a difference in finishers smaller than this may be chance
 SLOWER = 0.02  # three laps may take this share longer and still count as as fast
 RACE_WINDOW = "latest/pipes.json"  # in a folder of runs: what the race window flies
-# The settings that a test's result depends on, apart from the pilot.
-TESTED_WITH = ("by_camera", "conditions.video_frames", "conditions.stick_frames", "tune")
+# The settings that a test is given besides the pilot: two pilots were tested alike if these
+# were the same. These are said of every pilot,
+SAID_OF_ALL = ("by_camera", "conditions.video_frames", "conditions.stick_frames", "tune")
+# and these only of one that differs in them from a pilot that the ones above do not tell it
+# from.
+SAID_IF_APART = (
+    "conditions.video_jitter",
+    "conditions.gate_off_m",
+    "conditions.gate_turned_deg",
+    "conditions.camera_deg",
+    "conditions.camera_off_deg",
+    "conditions.measured_to",
+)
+TESTED_WITH = (*SAID_OF_ALL, *SAID_IF_APART)
+# Of these, the ones that count only for a pilot that flies by its camera. One that is told
+# where it is has no use for its camera, nor for the filter that needs to know its delay.
+ONLY_BY_CAMERA = ("conditions.camera_deg", "conditions.camera_off_deg", "conditions.measured_to")
 # Each verdict: its word, its colour as in runs.STATES, and the word that leads on to the name
-# of the pilot it was held against.
+# of the pilot it was held against. The last two stand where there can be no verdict.
 VERDICTS = {
     "better": ("Better", "g", "than"),
     "worse": ("Worse", "r", "than"),
     "mixed": ("Mixed", "y", "against"),
     "same": ("No real difference", "n", "from"),
+    "unlike": ("Tested differently", "n", "from"),
+    "unknown": ("Cannot be told", "n", "against"),
 }
+# What is said of a pilot under "unknown": this of one whose training saved none of TESTED_WITH,
+UNSAVED = "its training did not save how it was tested"
+# and if both saved some, this of each.
+NONE_SHARED = "its training saved none of the conditions that the other's did"
 RULE = (
     f"Better means that more finish, or that three laps take over {percent(SLOWER)} less time, "
     "on some track, and that nothing is worse. More finishers only count where chance alone "
@@ -47,31 +69,61 @@ class Pilot:
 
     name: str
     tests: dict[str, Tested]  # by the name of the circuit
-    conditions: dict[str, Any] = field(default_factory=dict)  # those of TESTED_WITH it saved
+    conditions: dict[str, Any] = field(default_factory=dict)  # those of TESTED_WITH it is known by
     run: Run | None = None  # the training that made it, if its log is known
     written: float | None = None  # when it was tested
 
     @property
     def how(self) -> str:
-        """The conditions of its tests in words."""
-        told = ", ".join(lessons.brief(key, value) for key, value in self.conditions.items())
+        """The conditions of its tests that are said of every pilot, in words."""
+        mine = self.conditions
+        told = ", ".join(lessons.brief(key, mine[key]) for key in SAID_OF_ALL if key in mine)
         return told[:1].upper() + told[1:] if told else "Conditions not saved"
 
     def comparable(self, other: "Pilot") -> bool:
         """Whether the two were tested alike, as far as both say."""
         mine, theirs = self.conditions, other.conditions
-        shared = [key for key in mine if key in theirs]
-        return bool(shared) and all(_same(mine[key], theirs[key]) for key in shared)
+        return any(key in theirs for key in mine) and not unlike(mine, theirs)
 
 
 def _same(one: Any, other: Any) -> bool:
     """Whether two settings are the same, one of which may have been read from JSON and the
-    other from repr()."""
-    return json.dumps(one) == json.dumps(other)
+    other from repr(): a tuple is the same as its list, and 35 the same as 35.0."""
+    return json.loads(json.dumps(one)) == json.loads(json.dumps(other))
+
+
+def unlike(mine: dict[str, Any], theirs: dict[str, Any]) -> list[str]:
+    """The conditions that both say, and say differently."""
+    return [key for key in mine if key in theirs and not _same(mine[key], theirs[key])]
 
 
 def conditions(settings: dict[str, Any]) -> dict[str, Any]:
-    return {key: settings[key] for key in TESTED_WITH if key in settings}
+    """The conditions of a pilot's tests, from what its training saved: its settings of
+    TESTED_WITH, and for one of them that it does not say, what every training did before it
+    could be told otherwise. Those of ONLY_BY_CAMERA are none of the conditions of a pilot that
+    is told where it is. Nothing if it saved none of them."""
+    if not any(key in settings for key in TESTED_WITH):
+        return {}
+    unknown = object()
+    unused = () if settings.get("by_camera") else ONLY_BY_CAMERA
+    told = {key: lessons.had(settings, key, unknown) for key in TESTED_WITH if key not in unused}
+    return {key: value for key, value in told.items() if value is not unknown}
+
+
+def hows(pilots: list[Pilot]) -> list[str]:
+    """How each pilot was tested, in words that tell apart those that were not tested alike:
+    what is said of every pilot, and after it each other condition in which it differs from a
+    pilot that what is said of every pilot does not tell it from."""
+    said = []
+    for pilot in pilots:
+        mine, apart = pilot.conditions, set()
+        for other in pilots:
+            differs = unlike(mine, other.conditions)
+            if not any(key in SAID_OF_ALL for key in differs):
+                apart.update(differs)
+        more = [lessons.brief(key, mine[key]) for key in SAID_IF_APART if key in apart]
+        said.append(", ".join([pilot.how, *more]))
+    return said
 
 
 def by_circuit(tests: list[Tested]) -> dict[str, Tested]:
@@ -227,6 +279,31 @@ def _pace(faster_s: float, least: float) -> str:
     return f"{abs(faster_s):.2f} s {'faster' if faster_s > 0 else 'slower'} over three laps"
 
 
+def held_against(run: Run, other: Run) -> dict[str, Any] | None:
+    """How one training's pilot did in its tests against another's. There is no verdict if the
+    two were not tested alike: the one tested in harder conditions is not the worse for it. Nor
+    is there one if their trainings saved no condition in common, so that it cannot be told
+    whether they were. In place of what each track says, it then says why, in a line for each
+    pilot it has something to say of. None if they share no circuit."""
+    verdict = judged(by_circuit(run.tests()), by_circuit(other.tests()))
+    if verdict is None:
+        return None
+    both = [(one.name, conditions(one.settings)) for one in (run, other)]
+    (_, mine), (_, theirs) = both
+    if apart := unlike(mine, theirs):
+        kind = "unlike"
+        why = [(name, ", ".join(lessons.briefly(told, apart))) for name, told in both]
+    elif not any(condition in theirs for condition in mine):
+        kind = "unknown"
+        silent = [(name, UNSAVED) for name, told in both if not told]
+        why = silent or [(name, NONE_SHARED) for name, _ in both]
+    else:
+        return verdict
+    word, look, than = VERDICTS[kind]
+    lines = [{"title": name, "says": says} for name, says in why]
+    return {"verdict": kind, "word": word, "look": look, "than": than, "tracks": [], "why": lines}
+
+
 def row(
     pilot: Pilot, runs: list[Run], now: float, race: Pilot | None, flights: Flights
 ) -> dict[str, Any]:
@@ -247,10 +324,12 @@ def row(
     }
 
 
-def told_of(race: Pilot) -> dict[str, Any]:
-    """What is said of the race window's pilot wherever it is named: how it was tested, and
-    which training made it, if one did."""
-    return {"name": race.name, "how": race.how, "made_by": race.run.name if race.run else None}
+def told_of(race: Pilot, how: str | None = None) -> dict[str, Any]:
+    """What is said of the race window's pilot wherever it is named: how it was tested, in the
+    words of hows() where there are tested pilots to tell it from, and which training made it,
+    if one did."""
+    made_by = race.run.name if race.run else None
+    return {"name": race.name, "how": how or race.how, "made_by": made_by}
 
 
 def table(
@@ -262,9 +341,11 @@ def table(
 ) -> dict[str, Any]:
     """Everything the Pilots screen shows: the pilots grouped by how they were tested, the group
     of the race window's pilot first, then the groups by their newest test."""
+    tested = tested_pilots(runs)
+    said = hows([*tested, race] if race else tested)
     groups: dict[str, list[Pilot]] = {}
-    for pilot in tested_pilots(runs):
-        groups.setdefault(pilot.how, []).append(pilot)
+    for pilot, how in zip(tested, said, strict=False):  # the last of `said` may be the race's
+        groups.setdefault(how, []).append(pilot)
 
     def place(told: str) -> tuple[bool, float]:
         first = groups[told][0]
@@ -274,7 +355,7 @@ def table(
     circuits = dict.fromkeys(circuit for pilot in flown for circuit in pilot.tests)
     return {
         "tracks": [track(circuit) for circuit in circuits],
-        "race": race and row(race, runs, now, None, flights) | told_of(race),
+        "race": race and row(race, runs, now, None, flights) | told_of(race, said[-1]),
         "groups": [
             {"how": told, "rows": [row(pilot, runs, now, race, flights) for pilot in groups[told]]}
             for told in sorted(groups, key=place)

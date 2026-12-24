@@ -371,6 +371,33 @@ def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(lef
     assert told["rule"] == pilots.RULE
 
 
+def test_a_pilot_that_was_tested_in_other_conditions_is_not_called_better_or_worse(left):
+    late = replace(WENT_ON, conditions=replace(WENT_ON.conditions, video_frames=(4, 8)))
+    left.run("base", SHORT, then=[left.test("track1", 800, run_s=10.0)])
+    left.run("a", WENT_ON, then=[left.test("track1", 870, run_s=9.5)])
+    left.run("late", late, then=[left.test("track1", 600, run_s=11.0)])
+    runs, now = left.look()
+    by = {run.name: run for run in runs}
+    result = shown.result(by["late"], runs)
+    assert [(row["name"], row["what"]) for row in result["against"]] == [
+        ("base", "what it went on from"),
+        ("a", "video 20 to 40 ms late"),
+    ]
+    # Fewer of its drones finished, and later. But their video was twice as late.
+    assert [row["judged"]["verdict"] for row in result["against"]] == ["unlike", "unlike"]
+    assert result["against"][1]["judged"]["why"] == [
+        {"title": "late", "says": "video 40 to 80 ms late"},
+        {"title": "a", "says": "video 20 to 40 ms late"},
+    ]
+    assert shown.result(by["a"], runs)["against"][0]["judged"]["verdict"] == "better"
+
+    told = shown.compared([by["a"], by["late"]], runs, now)
+    assert told["differs"] == [
+        {"name": "Video arrives late by", "values": ["20 to 40 ms", "40 to 80 ms"]}
+    ]
+    assert [(judged["verdict"], judged["tracks"]) for judged in told["judged"]] == [("unlike", [])]
+
+
 def test_a_training_without_tests_has_no_result(left):
     left.run("p", SHORT, upto=50)
     run, _ = left.one("p")

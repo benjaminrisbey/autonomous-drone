@@ -112,7 +112,8 @@ function healthy(run, high) {
 export function against(run, height) {
   const rows = run.result.against.map(a => {
     const j = a.judged;
-    const lines = j ? j.tracks.map(t => `<div style="overflow:hidden;text-overflow:ellipsis"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">They flew no track in common.</div>`;
+    // Under a verdict stands what each track says; where the two cannot be judged, why not, which may take more than a line.
+    const lines = j ? (j.why || j.tracks).map(t => `<div style="overflow:hidden;text-overflow:ellipsis${j.why ? ";white-space:normal" : ""}"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">They flew no track in common.</div>`;
     return `<div style="border-top:1px solid #E1E4E8;padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(j ? j.than : "with")} <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
   }).join("");
   const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
