@@ -30,7 +30,10 @@ from .standing import NEEDS, find_place
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
 LOOK_S = 1.0  # a drone waits this long on the floor for a picture with enough in it to be placed by
-FITS = 0.35  # of the things in a picture have to be where they should be, for the two to agree
+# It then takes off once this many of the things it saw from there were where they should be, and
+# this share of them all. Fewer are if it stands somewhere else, or looks another way.
+ENOUGH, SHARE = 20, 0.6
+GIVES_UP_S = 2.0  # and a flight ends if they haven't been by then
 
 
 @dataclass
@@ -474,8 +477,10 @@ class SeeingPilot[S: AnySight]:
         self.sight, self.laps, self.hover_s = sight, laps, hover_s
         self.lander = lander_for(sight.race, policy)
         self.policy = policy.to(sim.device, sim.dtype) if policy else None
-        # Which drones stand on the floor until a picture says where that is.
+        # Which drones stand on the floor until their pictures say where that is, how many things
+        # those have shown, and how many of them were where they should be.
         self.looking = torch.full((sim.n,), self._looks_first, device=sim.device)
+        self.shown, self.agreed = torch.zeros(2, sim.n, dtype=torch.long, device=sim.device)
 
     @property
     def _looks_first(self) -> bool:
@@ -486,16 +491,18 @@ class SeeingPilot[S: AnySight]:
         self.sight.forget(mask)
         self.lander.forget(mask)
         self.looking = self.looking | (mask & self._looks_first)
+        self.shown, self.agreed = self.shown * ~mask, self.agreed * ~mask
 
     def _look(self) -> None:
-        """Lets drones go that have found out where they stand: their new picture agrees with it,
-        and either they were placed by one, or LOOK_S have shown that there is no more to see."""
+        """Lets drones go that have found out where they stand: they were placed by a picture, or
+        LOOK_S have shown that there is no more to see, and their pictures agree with it."""
         sight = self.sight
         if not sight.found:
             return
         found, taken = sight.found
-        used, seen = sight.filter.used, (found.sure > SURE).sum(-1)
-        agrees = taken & (used >= 2) & (used >= FITS * seen)
+        self.shown = self.shown + taken * (found.sure > SURE).sum(-1)
+        self.agreed = self.agreed + taken * sight.filter.used
+        agrees = (self.agreed >= ENOUGH) & (self.agreed >= SHARE * self.shown)
         long = sight.age * sight.filter.model.stick_dt > LOOK_S
         self.looking = self.looking & ~(agrees & (sight.placed | long))
 
