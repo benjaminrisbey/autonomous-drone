@@ -17,8 +17,12 @@ if (chosen === "dark" || (chosen !== "light" && matchMedia("(prefers-color-schem
 html,body{height:100%;overflow:hidden;background:var(--page)}
 body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:20px;font-weight:500}
 .scr{width:1920px;height:1080px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:0;transform-origin:0 0}
-.top{height:64px;background:var(--panel);border-bottom:2px solid var(--ink);display:flex;align-items:stretch;padding-left:16px}
-.top>*{flex-shrink:0} .top>.grow{flex-shrink:1} .brand{font-weight:900;font-size:20px;line-height:24px;width:176px;display:flex;align-items:center}
+.top{height:64px;background:var(--panel);border-bottom:2px solid var(--ink);display:flex;align-items:stretch;position:relative}
+.top>*{flex-shrink:0} .top>.grow{flex-shrink:1} .brand{font-weight:900;font-size:20px;line-height:24px;width:204px;padding-left:16px;display:flex;align-items:center;gap:9px}
+button.brand{border:0;background:none;font-family:inherit;color:inherit;cursor:pointer;text-align:left}
+.brand svg{color:var(--grey);flex-shrink:0}
+button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(--page)}
+button.brand:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
 .tab{width:96px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--quiet);cursor:pointer;border:0;background:none;font-family:inherit}
 .tab.on{background:var(--ink);color:var(--panel)}
 .meta{padding:0 14px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid var(--line);white-space:nowrap}
@@ -61,17 +65,15 @@ label b{font-weight:700}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
 .sel{font:inherit;font-weight:700;font-size:16px;line-height:20px;border:0;background:none;color:inherit;margin-left:-4px;cursor:pointer;max-width:230px}
 .sel option{background:var(--panel);color:var(--ink)}
-.gear{width:64px;display:flex;align-items:center;justify-content:center;border:0;border-left:1px solid var(--line);background:none;color:inherit;cursor:pointer}
-.gear:focus-visible,.sel:focus-visible{outline:3px solid #1677D2;outline-offset:-3px}
-.shade{position:absolute;left:0;top:64px;width:1920px;height:1016px;background:#000;opacity:.35;display:none}
-.menu{position:absolute;right:0;top:64px;width:640px;height:1016px;background:var(--panel);border-left:2px solid var(--ink);padding:18px 22px;overflow:auto;display:none}
-.menu.on,.shade.on{display:block}
+.sel:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
+.menu{position:absolute;left:8px;top:calc(100% + 8px);z-index:20;width:640px;max-height:992px;overflow:auto;padding:14px 16px 16px;background:var(--panel);border:2px solid var(--ink);display:none}
+.menu.on{display:block}
 .menu h3{font-weight:800;font-size:16px;line-height:20px;margin:22px 0 6px} .menu h3:first-child{margin-top:0}
 .find{display:flex;gap:10px;padding:5px 0;border-top:1px solid var(--line-faint);line-height:20px}
 </style>
 <div class="scr" id="scr">
   <div class="top">
-    <div class="brand">Ground station</div>
+    <button class="brand" id="brand" data-menu="settings" aria-haspopup="dialog" aria-expanded="false" title="Settings">Ground station<svg width="14" height="14" viewBox="-11 -11 22 22" fill="none" stroke="currentColor"><circle r="8.2" stroke-width="3.4" stroke-dasharray="3.22 3.22" transform="rotate(-11.25)"/><circle r="5.4" stroke-width="2.6"/></svg></button><div class="menu" id="menu" role="dialog" aria-label="Settings"></div>
     <button class="tab on" data-tab="fly">Fly</button><button class="tab" data-tab="flights">Flights</button>
     <label class="meta"><span>Track</span><select id="m-track" class="sel"></select></label>
     <label class="meta"><span>Next flight</span><select id="m-plan" class="sel"><option value="hover">Hover</option><option value="slow">Slow lap</option><option value="race">Race</option></select></label>
@@ -81,7 +83,6 @@ label b{font-weight:700}
     <div class="grow"></div>
     <div class="chips" id="chips"></div>
     <div id="motors" style="width:112px;height:62px"></div>
-    <button class="gear" id="gear" title="Settings" aria-label="Settings"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7H23M3 13H23M3 19H23"/><circle cx="9" cy="7" r="2.6" fill="var(--panel)"/><circle cx="17" cy="13" r="2.6" fill="var(--panel)"/><circle cx="11" cy="19" r="2.6" fill="var(--panel)"/></svg></button>
   </div>
 
   <div class="main view on" id="fly">
@@ -113,8 +114,6 @@ label b{font-weight:700}
     <div class="col grow" style="gap:12px" id="f-detail"></div>
   </div>
 
-  <div class="shade" id="shade"></div>
-  <div class="menu" id="menu"></div>
 </div>
 <script>
 "use strict";
@@ -453,7 +452,7 @@ function menu() {
     ["Camera looks up by", about.camera_deg == null ? null : about.camera_deg + "°"],
     ["It starts at", about.place ? about.place[0] + " m north, " + about.place[1] + " m east, facing " + about.place[2] + "°" : about.file ? "the track's own start place" : null],
     ["Room", about.room ? about.room.join(" × ") + " m" : null]].filter(f => f[1] != null);
-  $("menu").innerHTML = `<div class="h" style="font-size:20px;margin-bottom:14px">Settings<button class="sbtn" data-do="close" style="height:34px">Close</button></div>
+  $("menu").innerHTML = `<div class="h" style="font-size:20px;margin-bottom:14px">Settings</div>
 <h3>Display</h3><div class="row" style="gap:8px">${Object.entries(DISPLAYS).map(([k, v]) => `<button class="sbtn" data-choose="${k}" aria-pressed="${k === want}" style="height:38px;${k === want ? "background:var(--ink);color:var(--panel)" : ""}">${v}</button>`).join("")}</div>
 <h3>The next flight</h3>
 ${field("Pilot for a race", `<select class="in" id="c-policy"><option value="">The usual one for this track</option>${(scene.policies || []).map(n => `<option ${n === c.policy ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`, "Hovers and slow laps are flown by the careful pilot, which has no file.")}
@@ -469,16 +468,16 @@ ${(state.settings || []).length ? `<h3>What doesn't fit in the drone's settings<
 }
 function openMenu(open) {
   menuOpen = open;
-  $("gear").setAttribute("aria-expanded", open);
-  $("menu").classList.toggle("on", open); $("shade").classList.toggle("on", open);
+  $("brand").setAttribute("aria-expanded", open); $("brand").classList.toggle("on", open);
+  $("menu").classList.toggle("on", open);
   if (open) menu();
 }
-$("gear").onclick = () => openMenu(!menuOpen);
-$("shade").onclick = () => openMenu(false);
+$("brand").onclick = () => openMenu(!menuOpen);
+// A click outside shuts it, and still does whatever it would have done.
+document.addEventListener("click", e => { if (menuOpen && !e.target.closest("#menu,#brand")) openMenu(false); }, true);
 $("menu").onclick = e => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.do === "close") openMenu(false);
   if (b.dataset.choose) {
     if (b.dataset.choose === "device") localStorage.removeItem("display"); else localStorage.setItem("display", b.dataset.choose);
     display(); menu();
@@ -520,7 +519,11 @@ $("land").onclick = () => can("land") && order("land");
 $("go").onpointerdown = () => can("clear") ? order("clear") : startHold();
 $("go").onpointerup = $("go").onpointerleave = endHold;
 addEventListener("keydown", e => {
-  if (e.key === "Escape") { e.preventDefault(); stop(); openMenu(false); return; }  // the motors first, whatever is open
+  if (e.key === "Escape") {  // the motors first, whatever is open
+    e.preventDefault(); stop();
+    if (menuOpen) { openMenu(false); $("brand").focus(); }
+    return;
+  }
   if (e.target.matches("input,select") || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === " ") { e.preventDefault(); if (tab === "fly") startHold(); }
   else if (e.key === "l" || e.key === "L") { if (can("land")) order("land"); }

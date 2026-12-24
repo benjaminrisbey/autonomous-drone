@@ -1,0 +1,27 @@
+name: Cluster
+
+# Sends trainings to a cluster of one machine with real Slurm, installs there what they need, lets a
+# job run out of time, and brings back what they wrote.
+on:
+  push:
+    paths:
+      - src/air65/clusters/**
+      - tests/clusters/**
+      - uv.lock
+      - .github/workflows/cluster.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  slurm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends slurm-wlm munge
+      - run: sudo tests/clusters/start_slurm.sh
+      - run: uv sync --locked
+      - run: uv run pytest -n 3 -rP --durations=0 tests/clusters/test_real_slurm.py

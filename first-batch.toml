@@ -1,0 +1,34 @@
+# A batch of trainings for air65 cluster. This one is small, to try a cluster with: four short
+# trainings. See what it would start, without a cluster:
+#
+#     uv run air65 cluster send cluster.example.toml first-batch.toml --show
+#
+# A run is called after this file, its own name and its seed, such as first-batch-calm-s0. For a batch
+# of your own, copy this to another name.
+
+program = "train-circuit"    # or train, train-detector, train-joints
+
+# Each run once with each of these. One lucky run says little: only several tell a better setting
+# from chance.
+seeds = [0, 1]
+
+# What all of the runs share: options of the program, as `air65 train-circuit --help` lists them,
+# without the --. A list for an option with several values, true for one without any. A file, such as
+# the pilot for carry-on, is named as on a command line here, and is sent along.
+[options]
+circuits = ["track1", "track2"]
+updates = 100
+drones = 16384
+tune = "air65-ii-racing"
+video = [4, 8]
+sticks = [1, 3]
+measured-to = 1.0
+
+# And what each has of its own, which goes before what they share.
+[[runs]]
+name = "calm"
+entropy = 0.003
+
+[[runs]]
+name = "bold"
+entropy = 0.01

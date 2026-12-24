@@ -87,6 +87,7 @@ layers = [
     "windows",
     "station",
     "dashboard",
+    "clusters",
     "flight",
     "training",
     "trials",
@@ -106,6 +107,7 @@ type = "forbidden"
 source_modules = [
     "air65.cli",
     "air65.station",
+    "air65.clusters",
     "air65.dashboard",
     "air65.flight",
     "air65.training",

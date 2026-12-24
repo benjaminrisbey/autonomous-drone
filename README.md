@@ -69,7 +69,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 
 ## What's here
 
-The code is in `src/air65`, in twelve folders. They are in an order, and each uses only the ones
+The code is in `src/air65`, in thirteen folders. They are in an order, and each uses only the ones
 before it, which `uv run lint-imports` checks. Every program is started as `uv run air65 <name>`, and
 `uv run air65` lists them all.
 
@@ -85,6 +85,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `trials/` | Trying trained pilots out: on unseen tracks, by camera, against the clock, and on a page |
 | `training/` | Teaching policies and detectors, and marking real video for a detector to learn from |
 | `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
+| `clusters/` | Sending trainings to a cluster of other machines, and bringing back what they write |
 | `dashboard/` | The page in the browser that shows every training: what runs, its pilots, and how it learns |
 | `windows/` | The Raylib windows: many drones learning and racing, a few by camera, and logged flights |
 
@@ -181,6 +182,14 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `preflight.py` | Says what keeps the pilot from flying a drone as it is set |
 | `rehearsal.py` | The same flight by many simulated drones first, from where the real one stands |
 
+| In `clusters/` | What |
+| --- | --- |
+| `cluster.py` | The program: about, send, fetch and stop |
+| `site.py`, `batch.py` | Read what is particular to a cluster, and which trainings to run |
+| `send.py`, `fetch.py`, `far.py` | Code, packages and jobs to there, results to here, and the ssh and rsync that carry them |
+| `slurm.py` | All that is particular to Slurm: the job, the queue and its answers |
+| `cluster_job.py`, `record.py` | What a job there does with its training, and what it writes down about it |
+
 | In `dashboard/` | What |
 | --- | --- |
 | `dashboard.py`, `page/` | The program that answers the page, and the page itself |
@@ -207,6 +216,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `src/air65/cli.py` | The `air65` command, which starts each program by its name |
 | `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and as the windows draw it |
 | `model/` | The Blender script that makes those two models |
+| `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
 | `policies/detector.pt` | The trained detector |
 | `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for the two real tracks, and one for made-up ones |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
@@ -673,6 +683,88 @@ says nothing against the pilot. So the Pilots screen groups the pilots by how th
 where two runs were tested differently, Now and Compare say so, and in what, in place of better or
 worse.
 
+## On a cluster
+
+Many trainings at once need more graphics cards than one computer has. `air65 cluster` sends a batch
+of them to a cluster, a set of machines that many people share, and brings back what they write. It
+needs an account there, `ssh` and `rsync`, and that the cluster shares itself out with
+[Slurm](https://slurm.schedmd.com), as most do. It has run with real Slurm on GitHub's machine, but on
+no cluster with graphics cards yet.
+
+**Once for each cluster**, say in `~/.ssh/config` how to log in. The last three lines keep a login open,
+so that a password or a code is asked for once and not every minute:
+
+```
+Host cluster
+    HostName login.cluster.example.ac.uk
+    User your-account
+    # ProxyJump your-account@gateway.example.ac.uk    if it can only be reached through another machine
+    ControlMaster auto
+    ControlPath ~/.ssh/%C
+    ControlPersist 8h
+```
+
+Then copy `cluster.example.toml` to `my-cluster.toml`, which git ignores, and correct it with what
+`about` prints:
+
+```bash
+uv run air65 cluster about my-cluster.toml
+```
+
+| To find out | For the line | Who says so |
+| --- | --- | --- |
+| Which queue has graphics cards, and how one is asked for | `partition`, `gres` | `about` |
+| The longest a job may take there | `time` | `about` |
+| Whether jobs have to name an account or a quality of service | `account`, `qos` | `about`, or its guide |
+| How many jobs one person may run at once | `at_once` | its guide |
+| Where large files go, how much fits, and when they are deleted | `folder` | its guide |
+| Whether the login machine reaches the internet, for installing Python and torch | | its guide |
+| The version of the cards' driver, if it is older than 580 | `torch` | the first job's log |
+
+**A batch** is a file with a list of settings. Each run goes with each of the `seeds`, because one lucky
+run says little. The options are those of the training program, and it checks them here, before
+anything is sent:
+
+```toml
+program = "train-circuit"
+seeds = [0, 1, 2]
+
+[options]                       # what all of them share
+circuits = ["track1", "track2"]
+by-camera = true
+carry-on = "runs/told.pt"       # is sent along
+
+[[runs]]
+name = "calm"
+entropy = 0.003
+
+[[runs]]
+name = "bold"
+entropy = 0.01
+```
+
+```bash
+uv run air65 cluster send my-cluster.toml first-batch.toml --show    # what it would start
+uv run air65 cluster send my-cluster.toml first-batch.toml
+uv run air65 cluster fetch my-cluster.toml --every 60                # until Ctrl-C
+uv run air65 cluster stop my-cluster.toml first-batch-calm-s0
+```
+
+`send` takes the code of the last commit, and refuses if there are changes that aren't in one, so that it
+can always be told what a pilot was trained with. The first time, it also installs Python and torch in
+the cluster's folder, about 6 GB, which needs no administrator. Then every training gets a job with a
+graphics card of its own, `at_once` of them at a time.
+
+**A training may take longer than a job.** Two minutes before a job's time is up its training is ended
+and put in the queue again, and the next job goes on from what it had saved, which is at most a few
+seconds old. If a cluster doesn't allow that, or something else ends a training, send the same batch
+again: it starts whatever isn't through, not running and not waiting. A training that ended with an
+error is not tried again by itself.
+
+**What comes back** is in `runs/machines/NAME`: the same files as from a training here, and
+`machine.json` with what the cluster says of each. Logs come every time, and pilots at the start and
+once they stop changing, because they are large. Nothing is ever deleted, neither there nor here.
+
 ## Flight logs
 
 ```bash
@@ -1027,7 +1119,7 @@ What it adds is the time on the ground. It can be started before anything is plu
   what happened. The same lines are kept in `station.log` beside the flight logs.
 - **Flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
   and battery over the whole flight.
-- The button at the right end of the top bar opens the settings: light or dark, the pilot for a race,
+- The page's name at the left end of the top bar opens the settings: light or dark, the pilot for a race,
   the limits, what the setup file says of this drone, and the keys.
 
 Three things to know before trusting it with a real drone:
