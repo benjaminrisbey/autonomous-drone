@@ -399,7 +399,7 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monk
         station.order("start")
         over = wait_for(station, st.STOPPED, 60, lambda v: v.get("ended"))
         last = over["last"]
-        assert last["why"] == "lost: its pictures aren't what it expects"
+        assert last["why"] == "it can't see where it stands"
         assert "camera's angle" in last["look_at"]
         assert any(found["bad"] for found in last["findings"])
         assert any(armed for _, armed, _ in line.frames)

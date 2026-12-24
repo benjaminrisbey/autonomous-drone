@@ -939,7 +939,7 @@ In those seconds the careful pilot also plans its line, and just before the moto
 its memory. In the middle of a flight either would hold the sticks up for 0.1 to 0.2 s, and the pilot
 may fall no more than 0.08 s behind.
 
-The motors stop, and don't start again, when
+The motors don't start with less than 20 pictures a second. They stop, and don't start again, when
 
 - the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within
   0.1 s. Without it the radio module would repeat the last sticks for a second.
@@ -950,6 +950,8 @@ The motors stop, and don't start again, when
 - the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes.
+- it still stands on the floor after 1.5 s, because no picture agrees with where it was put down. It takes
+  off when one has shown at least four things to place it by, or after a second when one agrees at all.
 - someone presses Enter.
 
 **Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a
