@@ -110,7 +110,7 @@ def main() -> None:
         drone=tuned(args.tune),
         link=JointSight if args.by_camera else CircuitLink,
     )
-    page = replay(args.policies, circuit, args.drones, args.seconds, given=given)
+    page = replay(args.policies, circuit, args.drones, args.seconds, hard=args.hard, given=given)
     args.out.write_text(page, encoding="utf-8")
     print(f"Open {args.out} in a browser.")
 
