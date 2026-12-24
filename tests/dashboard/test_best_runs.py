@@ -1,0 +1,262 @@
+"""The page of the best run: which runs it is offered, how its film is sent, and what its code
+works out from a run."""
+
+import http.client
+import json
+import math
+import re
+import shutil
+import subprocess
+import threading
+from typing import Any
+
+import pytest
+import torch
+
+from air65.dashboard.best_runs import best_runs
+from air65.dashboard.dashboard import PAGE, Server
+from air65.physics import quat
+from air65.tracks.circuit import about
+from air65.vision.camera import HEIGHT, WIDTH, Lens
+
+FILM = bytes(range(256)) * 4
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
+# Asks the page's own code what it makes of a run at some moments.
+WORKS_OUT = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const {Run} = await import(pathToFileURL(`${page}/best-run.js`).href);
+const {told, times, points, pose} = JSON.parse(readFileSync(given, "utf8"));
+const run = new Run(told);
+console.log(JSON.stringify({
+  laps: times.map(t => run.laps(t)),
+  passed: times.map(t => run.passed(t)),
+  pictures: times.map(t => run.picture(t)),
+  states: times.map(t => run.state(t)),
+  seen: run.see(points, pose),
+}));
+"""
+
+
+def a_run(best_s: float = 8.1, **changed) -> dict[str, Any]:
+    """Two laps of two gates, a second each, along a line."""
+    k = 260
+    gate = [0 if i < 10 or 60 <= i < 110 or i >= 160 else 1 for i in range(k)]
+    return {
+        "pilot": "swift",
+        "track": about("track1") | {"gates": 2},
+        "best_s": best_s,
+        "laps": [1.0, 0.5],
+        "drones": 1000,
+        "finished": 900,
+        "written": 1_800_000_000.0,
+        "crossings": [0.1, 1.1, 1.6],
+        "dt": 0.01,
+        "lens": vars(Lens()),
+        "film": {"hz": 60, "wide": 1536, "high": 768, "lines": 180, "pictures": 150},
+        "rows": {
+            "position": [[i / 100, 0, -1] for i in range(k)],
+            "attitude": [[1, 0, 0, 0] if i % 2 else [-1, 0, 0, 0] for i in range(k)],
+            "velocity": [[1, 0, 0]] * k,
+            "air": [0.2] * k,
+            "gate": gate,
+            "picture": [-1 if i < 5 else 0 for i in range(k)],
+        },
+        "pictures": [{"at": 1, "came": 5, "marks": [[1, 2, 0], [3, 4, 1], [5, 6, 2]]}],
+    } | changed
+
+
+@pytest.fixture
+def keep(left):
+    """Keeps a run as `air65 best-run` does."""
+
+    def kept(name: str, told: dict[str, Any], film: bytes | None = FILM):
+        folder = left.folder / "best" / name
+        folder.mkdir(parents=True)
+        (folder / "run.json").write_text(json.dumps(told), encoding="utf-8")
+        if film is not None:
+            (folder / "run.mp4").write_bytes(film)
+        return folder
+
+    return kept
+
+
+@pytest.fixture
+def ask(board):
+    """Asks a dashboard that is served on a port that was free."""
+    server = Server(0, board)
+    answering = threading.Thread(target=server.serve_forever, daemon=True)
+    answering.start()
+
+    def asked(address: str, **headers: str):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=20)
+        try:
+            connection.request("GET", address, headers=headers)
+            reply = connection.getresponse()
+            return reply.status, reply.headers, reply.read()
+        finally:
+            connection.close()
+
+    yield asked
+    server.shutdown()
+    server.server_close()
+    answering.join()
+
+
+def test_the_quickest_run_comes_first_and_half_a_run_not_at_all(left, keep):
+    keep("slow", a_run(9.0))
+    keep("quick", a_run(8.0))
+    (keep("being-written", a_run()) / "run.json").write_text('{"pilot": "sw', encoding="utf-8")
+    keep("of-another-kind", {"pilot": "swift"})
+    assert [run.folder.name for run in best_runs([left.folder])] == ["quick", "slow"]
+
+
+def test_the_page_is_told_of_the_runs_and_not_where_they_are(ask, keep, left):
+    assert json.loads(ask("/best/runs")[2]) == []
+    assert json.loads(ask("/state")[2])["best"] is False
+    keep("one", a_run())
+    status, _, body = ask("/best/runs")
+    assert status == 200
+    assert str(left.folder) not in body.decode()
+    (run,) = json.loads(body)
+    assert (run["pilot"], run["best_s"], run["laps"]) == ("swift", 8.1, 2)
+    assert json.loads(ask(f"/best/run?run={run['key']}")[2]) == a_run()
+    assert json.loads(ask("/state")[2])["best"] is True
+    assert ask("/best")[2] == (PAGE / "best.html").read_bytes()
+
+
+def test_kept_runs_are_no_trainings(ask, keep):
+    keep("one", a_run())
+    assert json.loads(ask("/state")[2])["runs"] == []
+
+
+@pytest.mark.parametrize(
+    ("asked", "status", "part"),
+    [
+        (None, 200, FILM),
+        ("bytes=0-", 206, FILM),
+        ("bytes=100-199", 206, FILM[100:200]),
+        ("bytes=1000-9999", 206, FILM[1000:]),
+        ("bytes=-24", 206, FILM[-24:]),
+        ("bytes=1024-", 416, b""),
+        ("bytes=9-3", 416, b""),
+        ("bytes=-", 416, b""),
+        ("lines=1-2", 416, b""),
+    ],
+)
+def test_a_browser_gets_the_part_of_the_film_that_it_asks_for(ask, keep, asked, status, part):
+    keep("one", a_run())
+    (run,) = json.loads(ask("/best/runs")[2])
+    headers = {"Range": asked} if asked else {}
+    got, told, body = ask(f"/best/film?run={run['key']}", **headers)
+    assert (got, body) == (status, part)
+    if status == 206:
+        first = FILM.index(part) if len(part) > 256 or len(part) == len(FILM) else None
+        said = re.fullmatch(r"bytes (\d+)-(\d+)/1024", told["Content-Range"])
+        assert said
+        assert int(said[2]) - int(said[1]) + 1 == len(part)
+        assert first is None or int(said[1]) == first
+
+
+def test_a_run_without_a_film_can_be_played_and_an_unknown_one_not(ask, keep):
+    keep("one", a_run(), film=None)
+    (run,) = json.loads(ask("/best/runs")[2])
+    assert ask(f"/best/run?run={run['key']}")[0] == 200
+    assert ask(f"/best/film?run={run['key']}")[0] == 404
+    for address in ("/best/run?run=0", "/best/film?run=0", "/best/run", "/best/film"):
+        assert ask(address)[0] == 404
+
+
+@pytest.fixture
+def work_out(tmp_path):
+    """What the page's code makes of a run."""
+    script, given = tmp_path / "works-out.mjs", tmp_path / "given.json"
+    script.write_text(WORKS_OUT, encoding="utf-8")
+
+    def worked_out(**asked):
+        given.write_text(json.dumps(asked), encoding="utf-8")
+        done = subprocess.run(
+            [NODE or "node", script, PAGE, given], check=True, capture_output=True, timeout=60
+        )
+        return json.loads(done.stdout)
+
+    return worked_out
+
+
+LOOKING = {"position": [0.0, 0.0, -1.0], "attitude": [1.0, 0.0, 0.0, 0.0]}
+
+
+@needs_node
+def test_the_page_knows_how_the_laps_stand(work_out):
+    told = work_out(told=a_run(), times=[0, 0.7, 1.3, 2.0], points=[], pose=LOOKING)
+    laps = told["laps"]
+    assert [(lap["lap"], lap["over"]) for lap in laps] == [
+        (0, False),
+        (1, False),
+        (2, False),
+        (3, True),
+    ]
+    assert laps[1]["now"] == pytest.approx(0.6)
+    assert (laps[2]["last"], laps[3]["last"], laps[3]["best"]) == (1.0, 0.5, 0.5)
+    assert laps[3]["three"] is None  # there are only two
+    # Gate 2 is passed 0.5 s into the first lap, and gate 1 begins it.
+    assert told["passed"][1] == [None, pytest.approx(0.5)]
+    assert told["passed"][2] == [None, None]
+    before, seen, *_ = told["pictures"]
+    assert before is None
+    assert (seen["found"], seen["missed"], seen["mistaken"]) == (1, 1, 1)
+    assert (seen["age"], seen["late"]) == (pytest.approx(0.69), pytest.approx(0.04))
+
+
+@needs_node
+def test_a_turn_that_is_written_in_two_ways_is_no_turn(work_out):
+    told = work_out(told=a_run(), times=[0.105], points=[], pose=LOOKING)
+    (state,) = told["states"]
+    assert [abs(x) for x in state["attitude"]] == [1, 0, 0, 0]
+    assert state["position"] == pytest.approx([0.105, 0, -1])
+
+
+@needs_node
+def test_the_page_sees_a_point_where_the_camera_does(work_out):
+    torch.manual_seed(0)
+    lens = Lens(158.0, 0.05, WIDTH / 2 + 3, HEIGHT / 2 - 2, 25.0)
+    turned = torch.nn.functional.normalize(torch.tensor([0.9, 0.1, -0.2, 0.3]), dim=0)
+    place, points = torch.tensor([0.3, -0.2, -1.1]), torch.randn(60, 3) * 2
+    body = quat.rotate_inverse(turned.expand(60, 4), points - place)
+    spot, inside = lens.pixels(body[None])
+    run = a_run(lens=vars(lens))
+    pose = {"position": place.tolist(), "attitude": turned.tolist()}
+    told = work_out(told=run, times=[], points=points.tolist(), pose=pose)
+    compared = 0
+    for (x, y), seen, ok in zip(spot[0].tolist(), told["seen"], inside[0].tolist(), strict=True):
+        if ok:
+            compared += 1
+            # The film shows 180 of the camera's lines, and twice as many columns.
+            assert seen["x"] * 360 + (WIDTH - 360) / 2 == pytest.approx(x, abs=0.1)
+            assert seen["y"] * 180 + (HEIGHT - 180) / 2 == pytest.approx(y, abs=0.1)
+            assert seen["ahead"] > 0
+    assert compared > 5
+    assert math.isfinite(sum(seen["x"] + seen["y"] for seen in told["seen"]))
+
+
+def test_the_page_has_every_part_that_its_code_asks_for():
+    page = (PAGE / "best.html").read_text(encoding="utf-8")
+    code = (PAGE / "best.js").read_text(encoding="utf-8")
+    ids = set(re.findall(r'id="([\w-]+)"', page + code))
+    asked = set(re.findall(r'(?:\$|say|fill|stick)\("([\w-]+)"', code))
+    assert len(asked) > 30
+    assert asked <= ids
+    assert '<meta name="darkreader-lock">' in page
+
+
+def test_the_pages_style_has_rules_only_for_what_it_has():
+    style = (PAGE / "best.css").read_text(encoding="utf-8")
+    sheet = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+    heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
+    classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
+    files = ("best.html", "best.js")
+    used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
+    assert classes - used == set()

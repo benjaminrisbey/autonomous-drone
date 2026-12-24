@@ -62,7 +62,7 @@ function gauge(chip, model) {
 
 export function top(model) {
   const state = model.state, race = state.race;
-  const tabs = TABS.map(([id, name]) => `<button class="tab${model.tab === id ? " on" : ""}" data-tab="${id}"${model.tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
+  const tabs = TABS.map(([id, name]) => `<button class="tab${model.tab === id ? " on" : ""}" data-tab="${id}"${model.tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("") + (state.best && !model.still ? `<a class="tab" href="/best">Best run</a>` : "");
   const chips = state.chips.map(chip => gauge(chip, model)).join("");
   // Its time is that of the last answer. When no answer comes any more, it says so.
   const time = `<div class="meta time${state.lost ? " lost" : ""}"><span>Time</span><b>${state.lost ? "No answer since " : ""}${esc(state.time)}</b></div>`;

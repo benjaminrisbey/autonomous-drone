@@ -348,9 +348,10 @@ class Renderer:
             self._board_gates = torch.compile(_board_gates)
             self._real_colours = torch.compile(RealScene.colours)
 
-    def _light(
+    def light(
         self, scene: Scene | RealScene, gates: Tracks | Pipework, start: Tensor, way: Tensor
     ) -> Tensor:
+        """What comes back along rays (b, k, 3) of any kind."""
         if isinstance(scene, RealScene):
             if isinstance(gates, Tracks):
                 raise ValueError("only pipes can stand in a real room, not gates")
@@ -382,7 +383,7 @@ class Renderer:
             turn = torch.arange(self.samples, device=device)[:, None]
             moment = ((turn + shift[..., 2]) / self.samples - 0.5).flatten(1) * exposure_s[:, None]
             start, way = view.looking(lens.rays(pixels), view.line_time(pixels[..., 1]) + moment)
-            light = self._light(scene, gates, start, way)
+            light = self.light(scene, gates, start, way)
             return light.view(self.samples, HEIGHT, WIDTH, 3).mean(0).permute(2, 0, 1)[None]
         total = torch.zeros(b, HEIGHT * WIDTH, 3, device=device)
         for i in range(self.samples):
@@ -391,7 +392,7 @@ class Renderer:
             moment = ((i + shift[..., 2]) / self.samples - 0.5) * exposure_s[:, None]
             time = view.line_time(pixels[..., 1]) + moment
             start, way = view.looking(lens.rays(pixels), time)
-            total += self._light(scene, gates, start, way)
+            total += self.light(scene, gates, start, way)
         return (total / self.samples).transpose(1, 2).reshape(b, 3, HEIGHT, WIDTH)
 
 

@@ -5,7 +5,8 @@
     air65 dashboard --also-as my-pc        # for a phone to look at it too: the last lines here
 
 Now is what is running and how far it is, Runs every run with its settings, Pilots the pilots they
-made with their tests, Compare some runs side by side, and Guide how the learning works.
+made with their tests, Compare some runs side by side, and Guide how the learning works. Where
+`air65 best-run` kept a run, a page of its own plays it.
 
 It only reads what trainings write and never uses the graphics card, so it can be opened and
 closed while they run. A training that is running is found by itself, wherever it writes. Those of
@@ -19,10 +20,12 @@ such a device is shown everything, and can start nothing.
 """
 
 import argparse
+import contextlib
 import gzip
 import hashlib
 import json
 import os
+import re
 import signal
 import threading
 import time
@@ -34,6 +37,7 @@ from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
+from .best_runs import RUN, BestRun, best_runs
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
@@ -55,6 +59,7 @@ FRESH_S = 1.0  # the runs are read again at most this often, however many pages 
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
 MOST_COMPARED = 3
+AT_ONCE = 1 << 18  # bytes of a film that are read at a time
 # What a program adds to a request that it hands on from another device. A browser adds none.
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 
@@ -62,6 +67,19 @@ HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 def kept() -> Path:
     """Where the dashboard keeps the flights it made, unless it is told another place."""
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "air65-dashboard"
+
+
+def _part(asked: str, size: int) -> tuple[int, int] | None:
+    """The first and the last byte that a Range header asks for of so many. None if there are
+    none such."""
+    said = re.fullmatch(r"bytes=(\d*)-(\d*)", asked.strip())
+    if not said or not (said[1] or said[2]):
+        return None
+    if said[1]:
+        first, last = int(said[1]), min(int(said[2] or size), size - 1)
+    else:  # the last so many
+        first, last = max(0, size - int(said[2])), size - 1
+    return (first, last) if first <= last else None
 
 
 def version(now: float) -> str | None:
@@ -137,6 +155,7 @@ class Dashboard:
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
             "flown": airtime.together(runs, now),
+            "best": bool(self.best_runs()),
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -164,6 +183,13 @@ class Dashboard:
     def replay(self, key: str) -> Path | None:
         """The replay page that a screen links to by that key, if there is one."""
         return keyed(key, replays(self.book.folders, self.jobs.kept))
+
+    def best_runs(self) -> list[BestRun]:
+        """The runs that the page of the best run can play, the quickest first."""
+        return best_runs(self.book.folders)
+
+    def best_run(self, key: str) -> BestRun | None:
+        return next((run for run in self.best_runs() if run.key == key), None)
 
     def make(self, kind: str, key: str, circuit: str, now: float) -> bool:
         """Has a flight made of a run's pilot on a track, unless there is one. False if there is
@@ -252,6 +278,12 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(page.read_bytes(), KINDS[".html"])
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)
+            case "/best":
+                self._file(PAGE / "best.html")
+            case "/best/runs":
+                self._json([run.told() for run in board.best_runs()])
+            case "/best/run" | "/best/film":
+                self._best(board.best_run(asked.get("run", "")), film=url.path == "/best/film")
             case path if path.startswith("/page/"):
                 self._file(PAGE / path.removeprefix("/page/"))
             case _:
@@ -312,6 +344,48 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         self._send(path.read_bytes(), KINDS[path.suffix])
+
+    def _best(self, run: BestRun | None, *, film: bool) -> None:
+        """A kept run, or its film."""
+        try:
+            if run and film:
+                self._film(run.film)
+            elif run:
+                self._send((run.folder / RUN).read_bytes(), "application/json")
+        except FileNotFoundError:
+            run = None
+        if run is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _film(self, path: Path) -> None:
+        """A film, or the part of it that was asked for: a browser jumps in it only where it can
+        have parts, and an iPhone plays none without."""
+        with path.open("rb") as film:
+            size = os.fstat(film.fileno()).st_size
+            asked = self.headers.get("Range")
+            part = _part(asked, size) if asked else None
+            if asked and part is None:
+                self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            first, last = part or (0, size - 1)
+            self.send_response(HTTPStatus.PARTIAL_CONTENT if part else HTTPStatus.OK)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Accept-Ranges", "bytes")
+            if part:
+                self.send_header("Content-Range", f"bytes {first}-{last}/{size}")
+            self.send_header("Content-Length", str(last - first + 1))
+            # The page asks for it with when it was made, so a newer one has another address.
+            self.send_header("Cache-Control", "private, max-age=86400")
+            self.end_headers()
+            film.seek(first)
+            left = last - first + 1
+            with contextlib.suppress(ConnectionError):  # a browser that jumps drops the old part
+                while left and (body := film.read(min(left, AT_ONCE))):
+                    self.wfile.write(body)
+                    left -= len(body)
 
     def _send(self, body: bytes, kind: str) -> None:
         self.send_response(HTTPStatus.OK)

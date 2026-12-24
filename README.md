@@ -167,6 +167,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `places.py` | Where on the track its drones ended that did not get round |
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
+| `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
@@ -209,6 +210,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
+| `best_runs.py` | The best runs that are kept, for the page that plays them |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
 | In `windows/` | What |
@@ -788,6 +790,35 @@ known, and whether it flies by its camera at all. In harder conditions fewer dro
 says nothing against the pilot. So the Pilots screen groups the pilots by how they were tested, and
 where two runs were tested differently, Now and Compare say so, and in what, in place of better or
 worse.
+
+## The best run
+
+A page that plays a pilot's best run like a film, and shows beside it what the drone did, saw and
+believed at every moment: its camera, the laps, its tilt and sticks, the air to the nearest pipe,
+the track from above, and the picture that the network got with every joint it found, missed or
+mistook.
+
+```bash
+uv run air65 best-run                         # the newest pilot on Track 1, then open the dashboard
+uv run air65 best-run --pilot runs/swift1 --name swift1 --rooms runs/rooms/tested.pt
+uv run air65 best-run --draw runs/best/swift1 --wide 1920 --hz 120    # draws a kept run again
+```
+
+Where a run is kept, the dashboard has "Best run" in its top bar. The page plays it at a quarter of
+its speed up to twice it. A click in the bar at the bottom jumps there. The space bar plays and
+pauses, the arrows go a second back or on, a lap with Shift, and a comma and a full stop go one step
+of the simulation's back and on.
+
+A thousand drones fly ten laps each first, with a stand-in for the detector, and the quickest eight
+that touched nothing fly again with every picture drawn and the real detector looking at it. The best
+run is the one of those with ten clean laps and the quickest three in a row. So it is the best that the
+pilot can do in the simulator, and not what it usually does: how many of the thousand got round is
+kept with it.
+
+With `--rooms` it flies in one of the [real rooms](#teaching-the-joint-detector-in-real-rooms), and else in a made-up one. A run is
+kept in `runs/best`, which stays out of the repository: `run.json` has all its numbers, a hundred
+times a second, and `run.mp4` its pictures. `--device cpu` does without a graphics card, slowly: a run
+takes an hour or two.
 
 ## On a cluster
 
