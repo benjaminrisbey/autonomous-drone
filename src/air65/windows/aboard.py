@@ -5,8 +5,7 @@ import math
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
-from dataclasses import dataclass, fields
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
 
 import numpy as np
 import torch
@@ -17,14 +16,12 @@ from air65.navigation.joint_sight import JointSight
 from air65.tracks.course import Tracks
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.pipework import Pipework, find_joints, of_circuits
+from air65.vision.real_rooms import RealScene
 from air65.vision.render import Renderer, Scene, random_scenes
 from air65.vision.video import Settings, analog
 
 from .crowd import AGE, Crowd, PipeCrowd, RaceMoment
 from .film import Film
-
-if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
 
 BADNESS = 0.06  # of the radio link: a good one, or a small picture would show little
 EXPOSURE_S = 0.004
@@ -33,16 +30,11 @@ SHORTEST_S = 0.03  # from one picture to the next
 FULL_S = 5.0  # until another try, when the graphics card has no room for one
 
 
-def _one[T: DataclassInstance](things: T, which: Tensor) -> T:
-    """Only one of many, where every field has a row for each."""
-    return type(things)(*(getattr(things, f.name)[which] for f in fields(things)))
-
-
 @dataclass(frozen=True)
 class Camera:
     """One drone's camera, and what stands round it. Every tensor is for one picture."""
 
-    room: Scene  # which is made up
+    room: Scene | RealScene
     stands: Pipework | Tracks
     lens: Lens
     readout_s: Tensor
@@ -62,7 +54,7 @@ class Camera:
         settings.text[:] = settings.edge[:] = False
         if isinstance(link, JointSight):
             eyes = link.eyes
-            room, stands, lens = _one(eyes.scene, one), eyes.work.pick(one), _one(eyes.lens, one)
+            room, stands, lens = eyes.scene.pick(one), eyes.work.pick(one), eyes.lens.pick(one)
             return cls(room, stands, lens, eyes.readout[one], settings, random)
         room = random_scenes(1, flock.room, random, testing=True)
         readout = torch.full((1,), READOUT_S).to(sim.position)
