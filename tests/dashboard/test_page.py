@@ -682,6 +682,10 @@ def test_among_many_curves_only_the_watched_one_has_its_name_at_its_end(board, l
     ends = {name: re.findall(r'<div class="lab e[^>]*>(\w+)</div>', drawn[name]) for name in drawn}
     assert sorted(ends["few"]) == ["p", "q0", "q1", "q2", "q3"]
     assert ends["many"] == ["p"]
+    # The watched one's stands at its dot, wherever the others have to go.
+    dot = float(there(re.search(r' cy="([\d.]+)" r="6"', drawn["few"]))[1])
+    stands = int(there(re.search(r'<div class="lab e s"[^>]*;top:(\d+)px', drawn["few"]))[1])
+    assert stands == pytest.approx(dot - 8, abs=0.6)
     behind = "Behind it are the 9 of its 40 sister runs that were told most like it."
     assert [behind in drawn[name] for name in ("few", "many")] == [False, True]
 

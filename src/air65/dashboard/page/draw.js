@@ -108,14 +108,15 @@ const last = (xs, ys) => { for (let i = ys.length - 1; i >= 0; i--) if (real(ys[
 // A chart of curves over one horizontal measure, `w` by `h`. `lines` are {xs, ys, colour, width,
 // name}: the first is drawn on top. It is the one being watched and has a dot at its end, unless
 // `equals` says that the curves are of equal standing: then each ends in a dot of its own colour.
-// Each has its name at its end, but where there are more than NAMED only the watched one has.
+// Each has its name at its end, but where there are more than NAMED only the watched one has: all
+// of them stand under the chart.
 // `marks` are {x, says}: places along the bottom where something changes. With `whole` the chart
 // reaches down to nothing, so that a small change looks as small as it is. The words are laid
 // over the drawing, so that they are text of the page's own kind.
 // A chart with little room across keeps it for its curves: it leaves out the names at their ends,
 // what the marks say and the name of what runs along the bottom, all of which its screen says
 // beside it.
-const NAMED = 5;
+const NAMED = 8, ROW = 17;  // how high a line of words is
 export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
   const narrow = w < 560, left = narrow ? 50 : 56, right = narrow ? 20 : 150, top = 12, bottom = 28;
   const pw = w - left - right, ph = h - top - bottom;
@@ -145,21 +146,26 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
   }
   for (const e of ends) if (equals || e.first) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? PANEL : INK}" stroke-width="2"/>`;
   if (narrow) return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
-  // The names at the ends of the curves, moved apart where they would cover each other: down, and
-  // where that leads out of the chart, up again from its bottom.
-  ends.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 17);
-  for (let i = ends.length - 1, lowest = top + ph; i >= 0; i--, lowest -= 17) ends[i].y = Math.min(ends[i].y, lowest);
-  for (const e of ends) words += `<div class="lab e${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${Math.min(Math.max(e.y - 8, 0), h - 18).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
+  // The names at the ends of the curves, the watched one's first: each as near its end as it can
+  // stand without covering another. One that would stand far from its curve is left out.
+  const named = [];
+  for (const e of ends.reverse()) {
+    const wide = 8 * e.name.length, beside = named.filter(n => n.x < e.x + wide && e.x < n.x + n.wide);
+    const free = y => y > top - 1 && y < top + ph + 1 && beside.every(n => Math.abs(n.y - y) > ROW - 1);
+    const places = [e.y, ...beside.flatMap(n => [n.y - ROW, n.y + ROW])].filter(free);
+    const y = places.sort((a, b) => Math.abs(a - e.y) - Math.abs(b - e.y))[0];
+    if (Math.abs(y - e.y) <= 3 * ROW) named.push({...e, y, wide});
+  }
+  for (const e of named) words += `<div class="lab e${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${Math.min(Math.max(e.y - 8, 0), h - 18).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
   // What a mark says stands at the top, right of its line: left of it where the name at the end
   // of a curve is in the way, and a line lower where what another mark says is.
   const said = [];
   for (const m of marks) {
     const x = px(m.x), wide = 6.8 * m.says.length;
     const free = (from, y) => from > left
-      && !ends.some(e => e.y - 8 < y + 18 && e.y + 9 > y && e.x + 12 < from + wide && e.x + 12 + 8 * e.name.length > from)
+      && !named.some(e => e.y - 8 < y + 18 && e.y + 9 > y && e.x + 12 < from + wide && e.x + 12 + e.wide > from)
       && !said.some(s => s.y === y && s.from < from + wide + 8 && from < s.from + s.wide + 8);
-    const places = [0, 1, 2].flatMap(line => [x + 6, x - 6 - wide].map(from => ({from, wide, y: top + 4 + 17 * line})));
+    const places = [0, 1, 2].flatMap(line => [x + 6, x - 6 - wide].map(from => ({from, wide, y: top + 4 + ROW * line})));
     const at = places.find(p => free(p.from, p.y)) || places[0];
     said.push(at);
     const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`;
