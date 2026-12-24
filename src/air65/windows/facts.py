@@ -133,8 +133,9 @@ def lately(
     share of the time."""
     now = math.floor(film.at)
     moments = [film[i] for i in range(max(now - round(LATELY_S / moment_s), film.first), now + 1)]
-    flight = np.array([moment.flights[drone] for moment in moments]) == moments[-1].flights[drone]
-    speed = np.array([moment.poses[drone, 0, 3] % 1.0 for moment in moments]) * FASTEST_MPS
+    # Both are in one number, as in Moment.poses.
+    speed, number = np.modf([moment.poses[drone, 0, 3] for moment in moments])
+    flight, speed = number == number[-1], speed * FASTEST_MPS
     state = np.array([moment.state[drone] for moment in moments])
     race = np.array([moment.race[drone] for moment in moments])
     air, off = 100 * state[:, AIR].clip(0.0), 100 * np.linalg.norm(state[:, OFF], axis=-1)
