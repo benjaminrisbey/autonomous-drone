@@ -22,7 +22,7 @@ from air65.vision.detector import SURE, Found
 from .ahead import Ahead
 from .careful import Careful
 from .estimator import Filter
-from .eyes import READOUT_S, Draw, Eyes, GateEyes, State
+from .eyes import READOUT_S, Draw, Eyes, GateEyes, State, filmed
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .standing import NEEDS, find_place
@@ -379,7 +379,7 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         f.predict(self.sent, self.expected, moving=self.age > self.wait)
         self.age = self.age + 1
 
-        taken = (3 * (self.tick - delay)) % 5 < 3  # 60 pictures for 100 radio frames
+        taken = filmed(self.tick - delay)
         self.tick += 1
         self.found = None
         if taken.any():

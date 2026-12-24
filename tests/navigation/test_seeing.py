@@ -6,13 +6,13 @@ import pytest
 import torch
 
 from air65.navigation.estimator import DELAY, STRENGTH, Filter
-from air65.navigation.eyes import READOUT_S
+from air65.navigation.eyes import PICTURES_HZ, READOUT_S, filmed
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
-from air65.physics.sim import Sim
+from air65.physics.sim import STICK_HZ, Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
@@ -44,6 +44,16 @@ def perfect_pictures(n: int, seed: int = 0):
     order = torch.randperm(24, generator=random)
     found = Found(found.spot[:, order], found.middle[:, order], found.sure[:, order])
     return tracks, position, attitude, still, found, Filter(n, "cpu", Room(), Lens(), READOUT_S)
+
+
+def test_the_camera_is_slower_than_the_radio_and_evenly_so():
+    second = round(STICK_HZ)
+    took = [filmed(frame) for frame in range(-second, 2 * second)]  # a late picture counts back
+    assert {sum(took[i : i + second]) for i in range(2 * second)} == {PICTURES_HZ}
+    assert all(took[i] or took[i + 1] for i in range(len(took) - 1))
+    assert took[second : second + 5] == [True, False, True, False, True]  # as the pilots learned it
+    # A thousand drones are asked at once, each with its own delay.
+    assert filmed(torch.arange(-second, 2 * second)).tolist() == took
 
 
 def test_pictures_pull_it_to_the_right_place():

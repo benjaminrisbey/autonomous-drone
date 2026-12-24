@@ -8,13 +8,15 @@ real one was measured to.
 from abc import ABC, abstractmethod
 from dataclasses import fields, replace
 from enum import Enum
+from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, overload, override
 
 import torch
 from torch import Tensor
 
 from air65.paths import DETECTOR
+from air65.physics.sim import STICK_HZ
 from air65.pilots.real import REAL, Conditions
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
@@ -28,6 +30,8 @@ from air65.vision.video import Settings, analog
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
+PICTURES_HZ = 60  # that the camera takes
+_OF_FRAMES = Fraction(PICTURES_HZ, round(STICK_HZ))  # the radio's, of which it has fewer: 3 for 5
 READOUT_S = 0.009
 ORANGE = (1.0, 0.18, 0.02)
 
@@ -53,6 +57,17 @@ class Draw(Enum):
     NONE = "none"
     FIRST = "the first drone's"
     ALL = "all"
+
+
+@overload
+def filmed(frame: int) -> bool: ...
+@overload
+def filmed(frame: Tensor) -> Tensor: ...
+def filmed(frame: int | Tensor) -> bool | Tensor:
+    """Whether the camera takes a picture in this frame of the radio's. Its 60 pictures are spread
+    over 100 frames as evenly as that goes, and no two frames in a row are without one."""
+    pictures, frames = _OF_FRAMES.as_integer_ratio()
+    return pictures * frame % frames < pictures
 
 
 def with_orange_gates(scene: Scene) -> Scene:

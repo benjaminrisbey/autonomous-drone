@@ -17,7 +17,7 @@ from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture, Sighting
-from air65.navigation.eyes import Draw, GateEyes
+from air65.navigation.eyes import PICTURES_HZ, Draw, GateEyes, filmed
 from air65.navigation.joint_sight import JointEyes
 from air65.physics import quat
 from air65.physics.params import AIR65, FACTORY_TUNE, Drone
@@ -27,7 +27,6 @@ from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, Tracks, random_tracks
 from air65.tracks.race import Race
 
-PICTURES_HZ = 60
 SAYS_EVERY = 20  # frames between two words from the drone
 USUAL = replace(AIR65, controller=FACTORY_TUNE)
 
@@ -143,7 +142,7 @@ class SimulatedAir65:
         sim = self.race.sim
         sticks = self.board.sticks if self.board.armed else CENTRED
         sticks = as_flown(sticks, self.board.rate_profile if self.has_computers_rates else 0)
-        if 3 * self.frames % 5 < 3:  # 60 pictures for 100 frames
+        if filmed(self.frames):
             self.arriving.append((self.frames + self.video_late, self._picture()))
         self.crashed_into_something |= bool(
             self.race.step(torch.tensor([sticks]).to(sim.position)).crashed
