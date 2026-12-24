@@ -54,16 +54,23 @@ function curve(run, picks) {
   for (const other of run.beside) lines.push({xs: other.series.update, ys: other.series[m.key] || [], colour: GREY, width: 2, name: other.name});
   const xMax = Math.max(run.of || 0, ...lines.map(l => l.xs[l.xs.length - 1] || 0), 1);
   const marks = run.of ? run.marks.map(k => ({x: k.share * run.of, says: k.says})) : [];
-  const others = run.beside.map(o => `<div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:3px;background:${GREY}"></i><span><b style="font-weight:700">${esc(o.name)}</b>${o.tries.length ? ": " + esc(o.tries.join(", ")) : ""}</span></div>`).join("");
+  // Under the curve stands each line's run, and what a sister run tries. However many sisters
+  // share that one line, their names stay whole: what they try gives way, and a pointer that
+  // rests on it is told the rest.
+  const sample = (colour, high, before = 0) => `<i style="flex:none;width:18px;height:${high}px;background:${colour};margin:0 8px 0 ${before}px"></i>`;
+  const others = run.beside.map(o => {
+    const tries = o.tries.length ? ": " + esc(o.tries.join(", ")) : "", whole = `title="${esc(o.name)}${tries}"`;
+    return `${sample(GREY, 3, 22)}<b style="flex:none;font-weight:700" ${whole}>${esc(o.name)}</b><span style="min-width:0;overflow:hidden;text-overflow:ellipsis" ${whole}>${tries}</span>`;
+  }).join("");
   return `<div class="p" style="height:560px"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
 ${switchers(run.measures, m.key)}${chart({w: 786, h: 384 - SECOND_ROW * (rows(run.measures) - 1), lines, xMax, marks, whole: m.whole})}
-<div class="row" style="gap:22px;margin-top:8px;height:20px;overflow:hidden;white-space:nowrap"><div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:4px;background:${INK}"></i><b style="font-weight:700">${esc(run.name)}</b></div>${others}</div>
+<div class="row" style="align-items:center;margin-top:8px;height:20px;overflow:hidden;white-space:nowrap">${sample(INK, 4)}<b style="flex:none;font-weight:700">${esc(run.name)}</b>${others}</div>
 <div class="note" style="margin-top:6px;height:40px;overflow:hidden">${esc(m.says)}</div></div>`;
 }
 
 const GOING = {up: "rising", down: "falling", level: "level"};
 function numbers(run) {
-  const live = run.alive && run.state !== "stalled";
+  const live = run.alive && !["stalled", "testing"].includes(run.state);  // in its tests it prints no more of them
   const wanted = ["reward", "gates", "crashes", "loss", "speed"], cells = wanted.map(k => run.cells.find(c => c.key === k)).filter(Boolean).slice(0, 4);
   const blocks = cells.map((c, i) => `<div class="cell${i ? "" : " y"}" style="height:112px"><div class="k">${esc(c.name)}${c.unit ? ", " + esc(c.unit) : ""}</div><div class="big">${esc(c.value)}</div><div class="row" style="gap:6px;align-items:center;font-size:13px;line-height:16px;font-weight:600">${trend(c.trend, i ? c.good : null)}${GOING[c.trend]}</div></div>`).join("");
   const marks = run.marks.map(m => m.share), share = run.share ?? 1;

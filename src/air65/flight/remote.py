@@ -189,6 +189,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             self.detector = torch.compile(detector)
         self.waiting: deque[Picture | Sighting] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
+        self.too_late = 0
 
     @property
     @override
@@ -241,6 +242,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         while self.waiting and self.waiting[0].taken <= moment + DT / 2:
             picture = self.waiting.popleft()
             if picture.taken < moment - TOO_OLD * DT:
+                self.too_late += 1
                 continue
             all_of_it = torch.ones(1, dtype=torch.bool, device=before.device)
             self.found, self.taken_at = (self._find(picture), all_of_it), picture.taken - self.start

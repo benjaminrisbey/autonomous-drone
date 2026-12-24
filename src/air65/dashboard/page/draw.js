@@ -33,11 +33,14 @@ export function play(replay, says = "") {
   return says ? `<a class="pl" ${to}><span class="play">${PLAY}</span>${esc(says)}</a>` : `<a class="play" ${to}>${PLAY}</a>`;
 }
 // A flight that is not made yet: a button that asks for it, or how far it is. `kind` is "replay"
-// or "places", `told` what the server says of it, and `says` what the button is to say.
-export function asking(kind, circuit, told, says) {
+// or "places", `told` what the server says of it, and `says` what the button is to say. `here`
+// is whether the page is open on the dashboard's own computer: only there is a flight asked for,
+// so another device is shown no button.
+export function asking(kind, circuit, told, says, here) {
   if (told.state === "making") return `<div class="row" style="gap:8px;align-items:center;white-space:nowrap"><div class="tag s y" style="border-width:0">Being flown</div><span>${real(told.share) && kind === "places" ? Math.floor(100 * told.share) + " % of its laps, " : ""}for ${esc(told.for || "a moment")}</span></div>`;
   if (told.state === "waiting") return `<div class="tag s n" style="border-width:0">Waiting its turn</div>`;
   const failed = told.state === "failed" ? `<div class="tag s r" style="border-width:0" title="${esc(told.error)}">Failed</div>` : "";
+  if (!here) return failed || `<span class="k">Not made yet</span>`;
   return `<div class="row" style="gap:8px;align-items:center">${failed}<button class="mk" data-make="${kind}" data-circuit="${esc(circuit)}">${esc(failed ? "Try again" : says)}</button></div>`;
 }
 export const dot = look => `<div class="dot" style="background:${MARK[look] || GREY}"></div>`;

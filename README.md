@@ -646,6 +646,9 @@ uv run air65 dashboard                        # then open http://localhost:8780
 uv run air65 dashboard --runs runs ../other/runs --port 8781
 ```
 
+The settings open from the name "Training" at the top left: the page is light or dark, or as the
+device is.
+
 It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a training leaves there
 under one name, its log and the files it saves:
 
@@ -671,8 +674,21 @@ numbers mean. A run from before there was a journal is shown as it always was.
 
 **It only reads.** Nothing is asked of a training and nothing is written into a folder of runs, so the
 page can be opened and closed while trainings run. It never uses the graphics card: the card is asked
-for its counters through `nvidia-smi` every five seconds, and nothing is computed on it. It answers
-this machine only.
+for its counters through `nvidia-smi` every five seconds, and nothing is computed on it.
+
+**It listens on this machine only.** No other device can connect to it, and a page of another site,
+open in the same browser, is told nothing. A phone can still look at it where a program on the machine
+hands the page on to one's own devices, as Tailscale Serve does, and the dashboard is told the names
+they will use:
+
+```bash
+tailscale serve --bg --http=80 8780           # once: http://my-pc is then port 8780, in the tailnet only
+uv run air65 dashboard --also-as my-pc my-pc.example.ts.net
+```
+
+Under such a name it shows everything and starts nothing: a flight is asked for only on the machine
+itself. That also holds for a request that says it was handed on (`X-Forwarded-For`), whatever name it
+came under.
 
 **It flies a pilot again when asked.** A training's test says how many drones got round, not where the
 others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400
@@ -1088,6 +1104,52 @@ before it asks to start the motors, and won't fly if either fails. It can only k
 so save a new one after every change to the drone.
 
 Training can use the same file: `air65 train-circuit --tune my-drone.txt --camera-deg 35`.
+
+### The ground station
+
+```bash
+uv run --group real air65 station                    # the drone that my-drone.toml describes
+uv run air65 station --simulate                      # a stand-in, with no hardware at all
+uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
+```
+
+Then open http://localhost:8770 in a browser on the same computer. It is `remote.py` with a page in
+front of it: the same pilot, the same limits, the same rehearsal and the same flight logs. **Like the
+rest of this section, it has only ever flown the stand-in**, and met a real video and a real serial
+line only as a recording and a pretend module.
+
+What it adds is the time on the ground. It can be started before anything is plugged in:
+
+- The setup file, the drone's settings, the video and the radio are each looked at ten times a second
+  and opened again by themselves. The camera can be watched with no radio connected, and a file that
+  is saved or a cable that is plugged in is noticed without a restart.
+- **Before take-off** lists what a flight needs, in the order to see to it: the setup file, the
+  drone's settings (what `air65 preflight` says), the video, the track in view, the radio module, a
+  drone that answers in acro mode with its motors off, the battery, the rehearsal, and your word that
+  nobody is near (`R`). Whatever is missing says what to do about it.
+- **Next flight**, at the top, is a hover, slow laps or a race, in the order the first flights should
+  go. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
+  being started. `L` lands. `Enter` clears a flight that is over.
+- After a flight, **Why it ended** says what stopped it and what to look at, with the last two
+  seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
+  map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
+  `air65 fit --delay` does, and can write that into the setup file (the file as it was is kept).
+- While it flies, the video says how late the sticks left at worst and how many pictures were dropped
+  or came too late to use.
+- **Copy report** puts all of that into the clipboard as text, with the list before take-off and
+  what happened. The same lines are kept in `station.log` beside the flight logs.
+- **Flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
+  and battery over the whole flight.
+- The page's name at the left end of the top bar opens the settings: light or dark, the pilot for a race,
+  the limits, what the setup file says of this drone, and the keys.
+
+Three things to know before trusting it with a real drone:
+
+- A browser only hears keys while its window is in front. Keep it in front during a flight.
+- If the page is closed or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
+  program itself dies, the radio process stops the motors, as above.
+- Only the ground station's own page can start a flight, and only when the computer is asked as
+  `localhost`. Any other web page that tries is refused; it could stop the motors and nothing more.
 
 ### Its factory settings
 

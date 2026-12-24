@@ -16,6 +16,7 @@ from air65.dashboard.runs import (
     QUIET_TESTING_S,
     SETTLED_S,
     Runs,
+    apart,
     parent,
     sisters,
     tried,
@@ -145,6 +146,58 @@ def test_two_runs_of_one_name_are_told_apart_by_their_place(left):
     book.add(other.folder)  # a folder that is added twice is looked in once
     keys = sorted(run.key for run in book.look(time.time()))
     assert keys == ["p (elsewhere)", "p (here)", "q"]
+    assert len(Runs([left.folder, left.folder / ".." / "runs"]).look(time.time())) == 2
+
+
+def test_runs_of_one_name_are_told_apart_wherever_their_folders_are(left):
+    # Two batches of trainings, each kept in a folder inside the folder of runs: the folder above
+    # them is the same, and what tells them apart is their own names.
+    first, second = left.within("first"), left.within("second")
+    for folder in (first, second):
+        folder.run("p", LESSON, upto=20)
+        folder.run("q", LESSON, upto=20)
+    first.run("only", LESSON, upto=20)
+    book = Runs([first.folder, second.folder])
+    runs = book.look(time.time())
+    assert sorted(run.key for run in runs) == [
+        "only",
+        "p (first)",
+        "p (second)",
+        "q (first)",
+        "q (second)",
+    ]
+    assert {run.key: run.folder for run in runs if run.name == "p"} == {
+        "p (first)": first.folder,
+        "p (second)": second.folder,
+    }
+    # With one beside them and one elsewhere, each is still told from every other, in as few
+    # words as do it.
+    for folder in (left, left.elsewhere("elsewhere")):
+        folder.run("p", LESSON, upto=20)
+        book.add(folder.folder)
+    keys = {run.key: run.folder for run in book.look(time.time()) if run.name == "p"}
+    assert keys == {
+        "p (first)": first.folder,
+        "p (second)": second.folder,
+        "p (here/runs)": left.folder,
+        "p (elsewhere/runs)": left.folder.parent.parent / "elsewhere" / "runs",
+    }
+
+
+@pytest.mark.parametrize(
+    ("folders", "places"),
+    [
+        (["/home/a/runs", "/home/b/runs"], ["a", "b"]),
+        (["/home/a/runs/first", "/home/a/runs/second"], ["first", "second"]),
+        (["/home/a/runs", "/home/a/runs/first"], ["runs", "first"]),
+        (["/home/a/runs", "/home/b/runs", "/home/b/runs/first"], ["a/runs", "b/runs", "first"]),
+        (["/x/a/runs", "/y/a/runs", "/y/b/runs"], ["x/a", "y/a", "b"]),
+        (["/runs", "/home/runs"], ["/", "home"]),
+        (["/home/a/runs"], ["/"]),  # alone, nothing has to tell it from another
+    ],
+)
+def test_folders_are_told_apart_by_the_end_of_their_paths_that_no_other_has(folders, places):
+    assert apart([Path(folder) for folder in folders]) == places
 
 
 def test_sisters_are_one_recipe_with_a_setting_or_two_varied(left):
