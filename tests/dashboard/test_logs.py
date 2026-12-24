@@ -107,7 +107,7 @@ def test_warnings_and_empty_lines_are_left_out_of_what_it_said():
 
 def test_a_log_is_read_a_little_at_a_time_as_it_grows(left):
     path = left.log("p", [left.line(5)])
-    reader, half = Reader(path), 20
+    reader, half = Reader(path, Log), 20
     assert updates(reader.read()) == [5]
     with path.open("a", encoding="utf-8") as file:
         file.write(left.line(10) + "\n" + left.line(15)[:half])  # its last line half written
@@ -121,10 +121,19 @@ def test_a_log_is_read_a_little_at_a_time_as_it_grows(left):
 
 def test_a_log_that_was_written_anew_or_is_gone_is_read_from_its_start(left):
     path = left.log("p", [left.line(5), left.line(10), left.line(15)])
-    reader = Reader(path)
+    reader = Reader(path, Log)
     reader.read()
     left.log("p", [left.line(5)])
     log = reader.read()
     assert (updates(log), log.started) == ([5], 1)
     path.unlink()
     assert reader.read().steps == []
+
+
+def test_a_file_that_was_written_anew_and_is_longer_than_it_was_is_read_from_its_start(left):
+    path = left.log("p", ["compiling", left.line(5)])
+    reader = Reader(path, Log)
+    assert reader.read().said == ["compiling"]
+    left.log("p", ["building 64 drones", left.line(5), left.line(10), left.line(15)])
+    log = reader.read()
+    assert (log.said, updates(log), log.started) == (["building 64 drones"], [5, 10, 15], 1)

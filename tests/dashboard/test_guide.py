@@ -138,6 +138,26 @@ def test_the_states_off_that_way_are_named_as_everywhere_else():
     assert told[1]["says"].startswith("Its program is there but has printed nothing for 60 s.")
 
 
+def test_the_numbers_of_a_journal_are_explained_only_for_a_run_that_keeps_one(left):
+    left.run("kept", LESSON, upto=20, noted={})
+    left.run("none", LESSON, upto=20)
+    by = {run.name: run for run in left.look()[0]}
+    plain = guide.words(by["none"])
+    assert guide.words(None) == plain
+    told = guide.words(by["kept"])
+    assert told[: len(plain)] == plain
+    assert [entry["word"] for entry in told[len(plain) :]] == [
+        "Change",
+        "Foreseen",
+        "Held back",
+        "Judge's error",
+        "Pull",
+    ]
+    assert told[len(plain)]["says"].startswith(
+        f"How far an update moved the pilot's choices. The training aims at {ppo.KL_TARGET:g}: "
+    )
+
+
 def test_everything_the_guide_shows(left):
     pilot = left.run("p", LESSON, upto=20)
     told = guide.guide(left.one("p")[0], saved.shapes(pilot))

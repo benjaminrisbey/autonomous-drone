@@ -10,7 +10,7 @@ import math
 import os
 import sys
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -25,6 +25,7 @@ from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records.pages import filled
+from air65.training.journal import NUMBERS, Journal
 from air65.training.ppo import FRAMES, Learner, Progress, save_policy, save_progress
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Raced
@@ -33,6 +34,10 @@ from air65.trials.replay import PAGE as REPLAY_PAGE
 DRONES = 32768
 PRINTS_EVERY = 5  # updates, at two seconds each: a line every ten seconds
 PATIENCE_S = 20.0  # for what another thread or program is about to do
+# What a training that learns well notes of its learning, in the order of the journal's NUMBERS.
+LEARNS_WELL = dict(zip(NUMBERS, (0.018, 0.8, 0.1, 0.15, 1.2), strict=True))
+STARTED_WITH = ["/somewhere/bin/air65", "train-circuit", "--out", "runs/p.pt", "--updates", "3000"]
+Each = float | Callable[[int], float]  # a number of every line, or one asked for each update
 
 
 class Left:
@@ -87,24 +92,48 @@ class Left:
         save_progress(pilot, Progress(repr(lesson), {}, {}, 1e-4, updates, took))
         return pilot
 
+    def journal(
+        self,
+        name: str,
+        updates: Iterable[int],
+        start: int = 0,
+        code: str = "0abc123",
+        changed: bool = False,
+        **noted: Each,
+    ) -> Path:
+        """What a training that starts from update `start` adds to its journal: where it came
+        from, and at each of `updates` the numbers of its learning, which are those of one that
+        learns well unless given. The journal."""
+        kept = Journal(self.folder / f"{name}.pt")
+        kept.begin(start, command=STARTED_WITH, code=code, changed=changed, torch="2.9.1")
+        for update in updates:
+            now = {k: v(update) if callable(v) else v for k, v in (LEARNS_WELL | noted).items()}
+            kept.add("step", update=update, **now)
+        assert kept.path
+        return kept.path
+
     def run(
         self,
         name: str,
         lesson: Lesson,
         upto: int | None = None,
         then: Sequence[str] = (),
-        **each_second: float | Callable[[int], float],
+        noted: Mapping[str, Each] | None = None,
+        **each_second: Each,
     ) -> Path:
         """A whole run as far as update `upto`, or through all its updates: its lines, the last
         one a few updates before where it saved, and `then` what it printed after them, such as
-        its tests. A number that is given as a function is asked for each line's update. Its
-        pilot's file."""
+        its tests. A number that is given as a function is asked for each line's update. With
+        `noted` it kept a journal, with those numbers of its learning in place of the ones of a
+        training that learns well. Its pilot's file."""
         upto = lesson.updates if upto is None else upto
         lines = []
         for update in range(PRINTS_EVERY, upto, PRINTS_EVERY):
             now = {k: v(update) if callable(v) else v for k, v in each_second.items()}
             lines.append(self.line(update, **now))
         self.log(name, [*lines, *then])
+        if noted is not None:
+            self.journal(name, range(PRINTS_EVERY, upto, PRINTS_EVERY), **noted)
         return self.saved(name, lesson, upto)
 
     def race_window(self, pilot: Path, **changed: object) -> None:

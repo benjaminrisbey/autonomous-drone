@@ -115,10 +115,11 @@ def draw(tmp_path) -> Callable[[dict[str, dict[str, Any]]], dict[str, str]]:
 @pytest.fixture
 def evening(board, left, stand_in, replay_page, until) -> float:
     """Leaves an evening's trainings, in every state a run can be in, with flights of their
-    pilots in every state a flight can be in. The time it is."""
+    pilots in every state a flight can be in. Two of them kept a journal: sure10, which is over,
+    and wild, which is learning. The time it is."""
     sure0 = left.run("sure0", LESSON, then=flew(left, 863, 874))
     left.run("sure3", replace(LESSON, unsure=-3.0), then=flew(left, 866, 878))
-    sure10 = left.run("sure10", replace(LESSON, unsure=-10.0), then=flew(left, 872, 853))
+    sure10 = left.run("sure10", replace(LESSON, unsure=-10.0), then=flew(left, 872, 853), noted={})
     left.run("faster", replace(LESSON, carry_on=sure0, updates=50), then=flew(left, 840, 830))
     left.run("early", replace(LESSON, entropy=0.02), upto=20)
     left.log("old", [left.line(5), left.line(10)])  # and nothing saved beside it
@@ -129,7 +130,7 @@ def evening(board, left, stand_in, replay_page, until) -> float:
     left.race_window(sure10)
     replay_page(left.folder / "show" / "race.html", TRACK1, ["sure10", "sure3"])
 
-    left.run("wild", replace(LESSON, hard=True), upto=60)
+    left.run("wild", replace(LESSON, hard=True), upto=60, noted={})
     left.run("flat", replace(LESSON, carry_on=sure0, updates=2000), upto=700)
     left.run("through", replace(LESSON, standing=0.5))  # all its updates, and no test yet
     left.run("silent", replace(LESSON, discount=0.99), upto=40)
@@ -260,6 +261,40 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "fresh has no saved pilot that races round pipes" in screens["guide fresh"]
 
 
+def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
+    learning, over = screens["now wild"], screens["runs sure10"]
+    # Its buttons stand in two rows: what it prints, and the numbers of its learning.
+    flying = '<div class="k" style="width:56px">Flying</div><div class="seg">'
+    inner = '<div class="k" style="width:56px">Learning</div><div class="seg">'
+    assert f'{flying}<button class="on" data-measure="reward">Reward</button>' in learning
+    assert f'{inner}<button class="" data-measure="change">Change</button>' in learning
+    assert "width:786px;height:348px" in learning  # its chart makes room for the second row
+    assert learning.count('<div class="chk" style="height:36px">') == 7  # and closer together
+    for check in ("Updates are gentle", "The judge foresees"):
+        assert f'<b style="width:160px;font-weight:700">{check}</b>' in learning
+
+    # The curves of its learning stand under its tests and where its drones crash.
+    assert over.index("Where they crash<span>") < over.index("How it learnt<span>from its journal")
+    assert "Judge's error</b>" in over
+    assert "Where it came from<span>from its journal</span>" in over
+    assert "<span>Its code</span><b>commit 0abc123</b>" in over
+    assert "air65 train-circuit --out runs/p.pt --updates 3000</div>" in over
+    assert "<span>Its journal of the learning</span><b>sure10.journal, " in over
+
+    three = screens["compare three"]  # of which the first, sure10, kept a journal
+    assert flying in three
+    assert "width:1238px;height:484px" in three
+    assert three.count(">Change<") == 1  # a button: the table holds what a training prints
+
+    for name in ("now flat", "runs sure3", "compare"):  # runs that kept none
+        for said in ("Flying</div>", "How it learnt", "Where it came from"):
+            assert said not in screens[name], (name, said)
+    assert "width:786px;height:384px" in screens["now flat"]
+    assert screens["now flat"].count('<div class="chk" style="height:44px">') == 5
+    assert "Held back" in screens["guide wild"]
+    assert "Held back" not in screens["guide flat"]
+
+
 def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, draw):
     now = evening
     detail = board.run("sure10", now)
@@ -298,12 +333,17 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
         "pilots": model(board, now, "pilots", "wild", pilots=board.pilots(now)),
         "compare": model(board, now, "compare", "wild", compare=board.compare([], now)),
     }
+    models["inner"] = json.loads(json.dumps(models["now"]))
     models["now"]["picks"]["measure"] = "crashes"
+    models["inner"]["picks"]["measure"] = "foreseen"  # one of its journal's numbers
     models["pilots"]["picks"]["track"] = "track2"
     models["compare"]["picks"]["across"] = "hours"
     drawn = draw(models)
     assert '<option value="wild" selected>wild · running</option>' in drawn["now"]
     assert '<button class="on" data-measure="crashes">' in drawn["now"]
+    assert '<button class="on" data-measure="foreseen">' in drawn["inner"]
+    assert '<div class="h">Foreseen<span>higher is better</span></div>' in drawn["inner"]
+    assert 'stroke="#15181C" stroke-width="3"' in drawn["inner"]  # its curve, in black
     assert '<button class="on" data-track="track2">' in drawn["pilots"]
     assert '<button class="on" data-across="hours">' in drawn["compare"]
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}

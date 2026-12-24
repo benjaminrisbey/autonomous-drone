@@ -3,6 +3,7 @@
 import math
 import os
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import pytest
 
 from air65.dashboard import pilots, shown, words
 from air65.dashboard.flights import Flights
+from air65.dashboard.runs import RECENT_LINES
 from air65.tracks.circuit import about
 from air65.training.ppo import FADES_FROM, Crashes
 from air65.training.train_circuit import Lesson
@@ -18,6 +20,12 @@ LESSON = Lesson(("track1",), updates=3000, drones=16384, last_crash=-5.0)
 SHORT = replace(LESSON, updates=100)
 WENT_ON = replace(SHORT, carry_on=Path("runs/base.pt"))
 ERROR = ["Traceback (most recent call last):", "torch.OutOfMemoryError: CUDA out of memory."]
+
+
+def lately(now: float, before: float) -> Callable[[int], float]:
+    """A number of a training's learning that changed a little more than a minute before the
+    last line of a run left at update 1,000."""
+    return lambda update: now if update > 960 else before
 
 
 def test_a_learning_training_in_a_few_words(left):
@@ -205,6 +213,139 @@ def test_a_number_that_has_run_away_fails_its_check(left):
     assert sound == {"name": "Numbers are sound", "ok": False, "says": "Reward is not a number"}
 
 
+def test_a_training_that_keeps_a_journal_has_the_numbers_of_its_learning_too(left):
+    left.run("p", LESSON, upto=1000, noted={"change": lambda update: update / 1e5})
+    run, now = left.one("p", alive=True)
+    told = shown.measures(run)
+    assert [(measure["key"], measure["name"]) for measure in told if measure["inner"]] == [
+        ("change", "Change"),
+        ("foreseen", "Foreseen"),
+        ("held", "Held back"),
+        ("miss", "Judge's error"),
+        ("pull", "Pull"),
+    ]
+    assert [measure["key"] for measure in told if not measure["inner"]][-1] == "speed"
+    assert all(measure["says"] for measure in told)
+    # Its numbers of this moment are still the ones it prints.
+    assert [cell["key"] for cell in shown.cells(run)][-2:] == ["step", "speed"]
+    last = shown.summary(run, [run], now)["now"]
+    assert (last["reward"], last["foreseen"], last["change"]) == (5.0, 0.8, 995 / 1e5)
+
+    curves = shown.series(run.log.steps, 500, run.journal)
+    assert {len(curve) for curve in curves.values()} == {199}
+    assert (curves["held"][0], curves["change"][-1]) == (0.1, 995 / 1e5)
+    thinned = shown.series(run.log.steps, 100, run.journal)
+    assert thinned["change"] == [update / 1e5 for update in thinned["update"]]
+
+
+def test_a_curve_of_the_learning_has_a_gap_where_its_journal_has_no_line(left):
+    left.run("p", SHORT, upto=50)
+    left.journal("p", [20, 25, 45])
+    run, _ = left.one("p")
+    pull = shown.series(run.log.steps, kept=run.journal)["pull"]
+    there = [None if math.isnan(value) else value for value in pull]
+    assert there == [None, None, None, 1.2, 1.2, None, None, None, 1.2]  # of its lines 5 to 45
+
+
+def test_a_training_that_keeps_a_journal_is_checked_on_its_learning_too(left):
+    left.run("p", LESSON, upto=1000, noted={})
+    run, now = left.one("p", alive=True)
+    checks = {check["name"]: check for check in shown.checks(run, now, card_full=0.5)}
+    assert list(checks) == [
+        "Still writing",
+        "Numbers are sound",
+        "Reward holding",
+        "Updates are gentle",
+        "The judge foresees",
+        "Speed steady",
+        "Saved lately",
+        "Card has room",
+    ]
+    assert all(check["ok"] for check in checks.values())
+    assert checks["Updates are gentle"]["says"] == "its choices moved 0.018; up to 0.04 is fine"
+    assert checks["The judge foresees"]["says"] == (
+        "it foresees 80 % of the swings in points to come"
+    )
+
+
+def test_a_training_whose_learning_goes_wrong_fails_those_checks(left):
+    noted = {
+        "change": lately(0.061, before=0.018),
+        "foreseen": lately(-0.2, before=0.8),
+        "pull": lambda update: math.nan if update == 995 else 1.2,
+    }
+    left.run("p", LESSON, upto=1000, noted=noted)
+    run, now = left.one("p", alive=True)
+    checks = {check["name"]: check for check in shown.checks(run, now)}
+    assert [name for name, check in checks.items() if not check["ok"]] == [
+        "Numbers are sound",
+        "Updates are gentle",
+        "The judge foresees",
+    ]
+    assert checks["Numbers are sound"]["says"] == "Pull is not a number"
+    assert checks["Updates are gentle"]["says"] == "its choices moved 0.061; over 0.04 is a lurch"
+    assert checks["The judge foresees"]["says"] == "its guesses are no better than an average"
+
+
+def test_the_learning_is_not_judged_before_its_journal_holds_a_minute_of_it(left):
+    left.run("p", LESSON, upto=30, noted={})
+    run, now = left.one("p", alive=True)
+    assert len(run.journal.steps) == RECENT_LINES - 1
+    assert [check["name"] for check in shown.checks(run, now)] == [
+        "Still writing",
+        "Numbers are sound",
+        "Reward holding",
+        "Speed steady",
+        "Saved lately",
+    ]
+
+
+def test_where_a_training_came_from_is_told_from_its_journal(left):
+    left.run("p", SHORT, upto=50, noted={})
+    left.run("none", SHORT, upto=50)
+    run, now = left.one("p")
+    told = shown.origin(run, now)
+    assert told["command"] == "air65 train-circuit --out runs/p.pt --updates 3000"
+    assert told["rows"] == [
+        {"name": "Its code", "value": "commit 0abc123"},
+        {"name": "Began", "value": words.when(run.journal.starts[0].at, now)},
+        {"name": "Torch", "value": "2.9.1"},
+    ]
+    assert shown.origin(left.one("none")[0], now) is None
+
+    left.journal("p", [50, 55], start=45, code="1def456")
+    left.journal("p", [60], start=55, code="1def456", changed=True)
+    run, now = left.one("p")
+    rows = {row["name"]: row["value"] for row in shown.origin(run, now)["rows"]}
+    last = words.when(run.journal.starts[-1].at, now)
+    assert list(rows) == ["Its code", "Began", "Went on 2 times, last", "Torch"]
+    assert rows["Its code"] == (
+        "commit 0abc123, then commit 1def456, then commit 1def456, with changes"
+    )
+    assert rows["Went on 2 times, last"] == f"from update 55, {last}"
+
+
+def test_a_journal_that_begins_where_a_training_went_on_says_so(left):
+    left.run("p", SHORT, upto=50)
+    left.journal("p", [45], start=40)
+    run, now = left.one("p")
+    rows = shown.origin(run, now)["rows"]
+    began = words.when(run.journal.starts[0].at, now)
+    assert rows[1] == {"name": "Its journal begins", "value": f"at update 40, {began}"}
+
+
+def test_a_journal_left_by_an_earlier_training_of_its_name_is_not_shown_as_its_own(left):
+    pilot = left.run("p", SHORT, upto=50, noted={})
+    run, now = left.one("p")
+    assert [file["name"] for file in shown.files(run, now)][-1] == "p.journal"
+    long_ago = pilot.stat().st_mtime - 3600.0
+    os.utime(left.folder / "p.journal", (long_ago, long_ago))
+    run, now = left.one("p")
+    assert shown.origin(run, now) is None
+    assert [file["name"] for file in shown.files(run, now)] == ["p.pt", "p.progress", "p.log"]
+    assert not any(measure["inner"] for measure in shown.measures(run))
+
+
 def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(left):
     left.run("base", SHORT, then=[left.test("track1", 800, run_s=10.0)])
     left.run("a", WENT_ON, then=[left.test("track1", 870, run_s=9.5)])
@@ -260,6 +401,7 @@ def test_everything_about_one_run(left, jobs):
     assert told["flights"] == {"track1": {"replay": {"state": "none"}, "places": {"state": "none"}}}
     assert told["replays"] == []
     assert [file["name"] for file in told["files"]] == ["p.pt", "p.progress", "p.log"]
+    assert told["origin"] is None  # it kept no journal
     assert told["settings"][0] == {
         "key": "carry_on",
         "name": "Goes on from",
@@ -272,8 +414,8 @@ def test_everything_about_one_run(left, jobs):
 
 
 def test_a_learning_run_is_shown_with_its_checks_and_its_sisters_behind_it(left, jobs):
-    left.run("p", LESSON, upto=500)
-    left.run("q", replace(LESSON, last_crash=-8.0), upto=500)
+    left.run("p", LESSON, upto=500, noted={})
+    left.run("q", replace(LESSON, last_crash=-8.0), upto=500, noted={"held": 0.3})
     runs, now = left.look(alive=["p", "q"])
     run = next(run for run in runs if run.name == "p")
     told = shown.detail(run, runs, now, Flights(jobs, [], now), card_full=0.5)
@@ -281,6 +423,10 @@ def test_a_learning_run_is_shown_with_its_checks_and_its_sisters_behind_it(left,
     assert [(other["name"], other["tries"]) for other in told["beside"]] == [
         ("q", ["a crash costs 8 points"])
     ]
+    # With their journals, the numbers of their learning are drawn as the ones they print are.
+    assert (told["series"]["held"][-1], told["beside"][0]["series"]["held"][-1]) == (0.1, 0.3)
+    assert told["origin"]["rows"][0] == {"name": "Its code", "value": "commit 0abc123"}
+    assert [file["name"] for file in told["files"]][-1] == "p.journal"
     assert told["tries"] == ["a crash costs 5 points"]
     assert told["flights"] == {}
     assert next(fact for fact in told["facts"] if fact["tried"])["name"] == "A crash costs"

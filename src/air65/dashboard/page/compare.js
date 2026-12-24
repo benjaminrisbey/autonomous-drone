@@ -3,7 +3,7 @@
 // tests, by a rule that is written out.
 
 import {INK, BLU, MAG, SOFT, BAR, esc, fix, count, shown, chart} from "./draw.js";
-import {switcher, better} from "./now.js";
+import {switcher, switchers, rows as buttonRows, SECOND_ROW, better} from "./now.js";
 
 // Not green, yellow or red: on these screens those say how something is doing.
 export const COLOURS = [INK, BLU, MAG];
@@ -32,13 +32,15 @@ function curves(model) {
   const lines = told.runs.map((run, i) => ({xs: run.series[across.key] || [], ys: run.series[m.key] || [], colour: COLOURS[i], width: i ? 2 : 3, name: run.name}));
   const xMax = Math.max(...lines.map(l => l.xs[l.xs.length - 1] || 0), across.key === "update" ? first.of || 0 : 0) || 1;
   // The table under the chart is as wide as the chart: the name of the spread is the long one.
-  const name = 200, stands = 290, each = Math.min(100, Math.floor((WIDE - name - stands - 50) / first.measures.length));
+  // It holds the numbers that a training prints. Those of its journal are for the chart.
+  const printed = first.measures.filter(x => !x.inner);
+  const name = 200, stands = 290, each = Math.min(100, Math.floor((WIDE - name - stands - 50) / printed.length));
   const wide = x => x.key === "spread" ? each + 50 : each;
-  const head = `<div class="tr hd"><div style="width:${name}px">Run</div><div style="width:${stands}px">Where it stands</div>${first.measures.map(x => `<div style="width:${wide(x)}px">${esc(x.name)}</div>`).join("")}</div>`;
-  const rows = told.runs.map((run, i) => `<div class="tr"><div class="row" style="width:${name}px;gap:10px;align-items:center">${swatch(i)}<b style="font-weight:800">${esc(run.name)}</b></div><div style="width:${stands}px;padding-right:10px">${esc(run.tag)}</div>${first.measures.map(x => `<div style="width:${wide(x)}px"><b style="font-weight:700">${shown(run.now[x.key], x.digits)}</b></div>`).join("")}</div>`).join("");
+  const head = `<div class="tr hd"><div style="width:${name}px">Run</div><div style="width:${stands}px">Where it stands</div>${printed.map(x => `<div style="width:${wide(x)}px">${esc(x.name)}</div>`).join("")}</div>`;
+  const rows = told.runs.map((run, i) => `<div class="tr"><div class="row" style="width:${name}px;gap:10px;align-items:center">${swatch(i)}<b style="font-weight:800">${esc(run.name)}</b></div><div style="width:${stands}px;padding-right:10px">${esc(run.tag)}</div>${printed.map(x => `<div style="width:${wide(x)}px"><b style="font-weight:700">${shown(run.now[x.key], x.digits)}</b></div>`).join("")}</div>`).join("");
   return `<div class="p grow"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
-<div class="row" style="margin:10px 0;justify-content:space-between">${switcher(first.measures, m.key)}${switcher(ACROSS, across.key, "across")}</div>
-${chart({w: WIDE, h: 520, lines, xMax, xName: across.key === "update" ? "updates" : "hours", equals: true, whole: m.whole})}
+<div class="row" style="justify-content:space-between;align-items:flex-start">${switchers(first.measures, m.key)}<div style="margin-top:10px">${switcher(ACROSS, across.key, "across")}</div></div>
+${chart({w: WIDE, h: 520 - SECOND_ROW * (buttonRows(first.measures) - 1), lines, xMax, xName: across.key === "update" ? "updates" : "hours", equals: true, whole: m.whole})}
 <div class="note" style="margin:6px 0 10px;height:20px;overflow:hidden">${esc(m.says)}</div>${head}${rows}</div>`;
 }
 
