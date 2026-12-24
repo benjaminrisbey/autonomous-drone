@@ -6,6 +6,7 @@ and looks the same all along, but a joint is one spot in a colour that few rooms
 
 import math
 from dataclasses import dataclass, fields
+from typing import Self
 
 import torch
 from torch import Tensor
@@ -13,6 +14,7 @@ from torch import Tensor
 from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_M, PIPE_RADIUS_M, Circuits
 
 from .camera import Lens, View
+from .real_rooms import RealScene
 from .render import FAR, Corners, Scene, nearest
 
 MAGENTA = (0.85, 0.02, 0.42)  # of white light, how much it sends back
@@ -33,8 +35,8 @@ class Pipework:
     paint: Tensor  # (b, 3), the joints' colour
     sleeve_m: Tensor  # (b,), how far along the pipes a joint reaches
 
-    def pick(self, index: Tensor) -> "Pipework":
-        return Pipework(*(getattr(self, f.name)[index] for f in fields(self)))
+    def pick(self, index: Tensor) -> Self:
+        return type(self)(*(getattr(self, f.name)[index] for f in fields(self)))
 
     def nearest(self, start: Tensor, way: Tensor) -> Tensor:
         """The first thing that meet() says, but all at once: quicker for a few rays, and too large
@@ -191,7 +193,9 @@ def random_pipework(b: int, random: torch.Generator) -> Pipework:
 
 
 @torch.no_grad()
-def find_joints(scene: Scene | None, pipework: Pipework, view: View, lens: Lens) -> Corners:
+def find_joints(
+    scene: Scene | RealScene | None, pipework: Pipework, view: View, lens: Lens
+) -> Corners:
     """Where the joints are in the pictures: like gates that have one corner each, in the middle."""
     joints = pipework.joints
     spot, inside, time = view.find(joints, lens)

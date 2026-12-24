@@ -7,7 +7,7 @@ lamps, so that the detector learns gates and not one room.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING
 
 import torch
@@ -16,6 +16,7 @@ from torch import Tensor
 from air65.tracks.course import Room, Tracks
 
 from .camera import HEIGHT, WIDTH, Lens, View
+from .real_rooms import RealScene
 
 if TYPE_CHECKING:
     from .pipework import Pipework
@@ -53,6 +54,9 @@ class Scene:
     lamps: Tensor  # (b, 2, 3)
     lamp_power: Tensor  # (b, 2, 3), each colour
     daylight: Tensor  # (b, 3), from everywhere
+
+    def pick(self, some: Tensor) -> Scene:
+        return Scene(*(getattr(self, f.name)[some] for f in fields(self)))
 
 
 def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = False) -> Scene:
@@ -315,11 +319,15 @@ def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) 
     return colour * light + glow[..., None]
 
 
-def nearest(scene: Scene | None, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
+def nearest(
+    scene: Scene | RealScene | None, gates: Tracks | Pipework, start: Tensor, way: Tensor
+) -> Tensor:
     """How far each ray gets before it meets anything: only gates or pipes, without a scene."""
     own = _gates(gates, start, way)[0] if isinstance(gates, Tracks) else gates.nearest(start, way)
     if scene is None:
         return own
+    if isinstance(scene, RealScene):
+        return torch.minimum(scene.nearest(start, way), own)
     far = torch.minimum(_room(scene, start, way)[0], _boxes(scene, start, way)[0])
     return torch.minimum(far, own)
 
@@ -334,11 +342,19 @@ class Renderer:
     def __init__(self, samples: int = 4, compiled: bool = True) -> None:
         self.samples = samples
         self._colours, self._board_gates = _colours, _board_gates
+        self._real_colours = RealScene.colours
         if compiled:
             self._colours = torch.compile(_colours)
             self._board_gates = torch.compile(_board_gates)
+            self._real_colours = torch.compile(RealScene.colours)
 
-    def _light(self, scene: Scene, gates: Tracks | Pipework, start: Tensor, way: Tensor) -> Tensor:
+    def _light(
+        self, scene: Scene | RealScene, gates: Tracks | Pipework, start: Tensor, way: Tensor
+    ) -> Tensor:
+        if isinstance(scene, RealScene):
+            if isinstance(gates, Tracks):
+                raise ValueError("only pipes can stand in a real room, not gates")
+            return self._real_colours(scene, gates.meet(start, way), start, way).clamp(max=4.0)
         if isinstance(gates, Tracks):
             met = self._board_gates(scene, gates, start, way)
         else:
@@ -348,7 +364,7 @@ class Renderer:
     @torch.no_grad()
     def draw(
         self,
-        scene: Scene,
+        scene: Scene | RealScene,
         gates: Tracks | Pipework,
         view: View,
         lens: Lens,
@@ -393,7 +409,9 @@ class Corners:
 
 
 @torch.no_grad()
-def find_corners(scene: Scene | None, tracks: Tracks, view: View, lens: Lens) -> Corners:
+def find_corners(
+    scene: Scene | RealScene | None, tracks: Tracks, view: View, lens: Lens
+) -> Corners:
     b, g = tracks.headings.shape
     points = tracks.corners()
     spot, inside, time = view.find(points.view(b, -1, 3), lens)

@@ -6,7 +6,7 @@ Camera axes are right, down, forward. The camera sits at the drone's middle.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import torch
 from torch import Tensor
@@ -26,6 +26,10 @@ class Lens:
     middle_x: float | Tensor = WIDTH / 2
     middle_y: float | Tensor = HEIGHT / 2
     tilt_deg: float | Tensor = TILT_DEG
+
+    def pick(self, some: Tensor) -> "Lens":
+        values = (getattr(self, f.name) for f in fields(self))
+        return Lens(*(v[some] if isinstance(v, Tensor) else v for v in values))
 
     def _numbers(self, like: Tensor) -> list[Tensor]:
         """Pixels per radian, bend, middle and tilt, shaped (b or 1, 1)."""
@@ -60,7 +64,8 @@ class Lens:
         angle = torch.atan2(across, ahead)
         r = angle
         for _ in range(4):  # Newton, to undo the bend
-            r = r - (r * (1 + bend * r * r) - angle) / (1 + 3 * bend * r * r)
+            slope = (1 + 3 * bend * r * r).clamp(min=0.1)  # it is more in all of the picture
+            r = (r - (r * (1 + bend * r * r) - angle) / slope).clamp(0, math.pi)
         spot = torch.stack((mx + scale * r * right / across, my + scale * r * down / across), -1)
         inside = (spot >= 0).all(-1) & (spot[..., 0] < WIDTH) & (spot[..., 1] < HEIGHT)
         return spot, inside
@@ -75,6 +80,9 @@ class View:
     velocity: Tensor  # (b, 3), world
     rate: Tensor  # (b, 3), body, rad/s
     readout_s: Tensor  # (b,), from the top line to the bottom one: they are not taken at once
+
+    def pick(self, some: Tensor) -> "View":
+        return View(*(getattr(self, f.name)[some] for f in fields(self)))
 
     def looking(self, body: Tensor, time: Tensor) -> tuple[Tensor, Tensor]:
         """World start and direction of rays (b, k, 3), each at its own time (b, k)."""
