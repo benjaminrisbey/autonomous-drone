@@ -36,6 +36,10 @@ folders, and the tests. Its machine has no graphics card, no ffmpeg, no Raylib a
 so it skips the tests that need one of them. For any other branch the checks are started by hand:
 `gh workflow run checks.yml --ref BRANCH`.
 
+`uv run --group live ty check` checks the types, as `pyproject.toml` tells it to. It needs the
+windows' library installed to read their code, hence the group. GitHub does not run it yet: it still
+finds fault in some forty places, all of them where the code for pipes is built on the code for gates.
+
 The programs run from this checkout, started at its top. The trained pilots are in `policies/`,
 beside the code and not inside the package, so a wheel built from here would have the code and no
 pilots. `runs/`, `logs/` and `labels/` are looked for where a program is started.
