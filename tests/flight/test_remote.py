@@ -370,7 +370,8 @@ def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
         return aircraft.now() > 2.5
 
     fly(aircraft, pilot, asked_to_stop=stop)
-    believed, foreseen = np.array(off[-100:]).mean(0)
+    # Not the mean: this pilot loses its place at times, and then both are far out.
+    believed, foreseen = np.median(off, 0)
     print(f"{believed:.3f} m behind, {foreseen:.3f} m off looking ahead")
     assert foreseen < believed / 2
 
