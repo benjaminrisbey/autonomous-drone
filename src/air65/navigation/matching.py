@@ -18,7 +18,7 @@ STORIES = 8  # how many are followed up, from the likeliest pairs of an answer a
 SURELY = 0.99  # how sure a pair has to be
 # What the detector does, see joint_sight.py: the share of the points in the picture that it finds,
 # how many it makes up in each picture, and the few errors that are far larger, in pixels.
-FINDS, MAKES_UP, WILD, WILD_PX = 0.8, 0.33, 0.07, 3.1
+FINDS, MAKES_UP, WILD, WILD_PX = 0.8, 0.47, 0.07, 3.1
 # What it says for a pair that the answer is there at all, and not made up.
 FOR_IT = math.log(FINDS / (1 - FINDS)) + math.log(WIDTH * HEIGHT / MAKES_UP) - math.log(2 * math.pi)
 IN_VIEW = math.log(1 - FINDS)  # and for each point that ought to be seen: it may be missed
