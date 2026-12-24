@@ -5,6 +5,8 @@ import http.client
 import json
 import math
 import shutil
+import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -112,6 +114,18 @@ def test_the_measured_delay_goes_into_the_setup_file():
 def test_a_port_that_isnt_there_is_said_before_anything_is_opened(tmp_path):
     pytest.importorskip("serial")
     assert "Is the radio module plugged in" in st.port_trouble(str(tmp_path / "ttyUSB7"))
+
+
+def test_a_second_station_opens_nothing(tmp_path, monkeypatch):
+    opened: list[bool] = []
+    monkeypatch.setattr(Station, "start", lambda _: opened.append(True))
+    with socket.create_server(("127.0.0.1", 0)) as first:
+        port = str(first.getsockname()[1])
+        told = ["station", "--simulate", "--logs", str(tmp_path), "--port", port]
+        monkeypatch.setattr(sys, "argv", told)
+        with pytest.raises(SystemExit, match=f"port {port}"):
+            st.main()
+    assert not opened
 
 
 def station_for(tmp_path, **told) -> Station:
