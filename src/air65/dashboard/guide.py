@@ -14,6 +14,7 @@ from air65.tracks.circuit_race import LAPS_TIMED
 from air65.training import ppo, train_circuit
 
 from .runs import LEVEL_LINES, QUIET_S, STATES, Run
+from .shown import inner, measure
 from .words import MINUS, big, percent
 
 STICKS = ("Roll", "Pitch", "Yaw", "Throttle")
@@ -254,6 +255,14 @@ WORDS = (
 )
 
 
+def words(run: Run | None) -> list[dict[str, str]]:
+    """The words the screens use. Those for the numbers of a journal are among them only for a
+    run that keeps one: no other run's screens have them."""
+    noted = [measure(key, "") for key in inner(run)] if run else []
+    rows = (*WORDS, *((told.name, told.says) for told in noted if told.says))
+    return [{"word": word, "says": says} for word, says in rows]
+
+
 def guide(run: Run | None, shapes: Shapes | None) -> dict[str, Any]:
     """Everything the Guide screen shows, about this run if there is one."""
     return {
@@ -263,5 +272,5 @@ def guide(run: Run | None, shapes: Shapes | None) -> dict[str, Any]:
         "earns": earns(run),
         "stages": stages(run),
         "otherwise": otherwise(),
-        "words": [{"word": word, "says": says} for word, says in WORDS],
+        "words": words(run),
     }

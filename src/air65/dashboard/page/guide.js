@@ -2,7 +2,7 @@
 // pilot's network with its real sizes, what one update does, what earns points, how a training
 // goes from start to end, and the words the other screens use.
 
-import {INK, GRN, RED, SOFT, FAINT, esc, count} from "./draw.js";
+import {INK, PANEL, GRN_TEXT, RED_TEXT, SOFT, FAINT, esc, count} from "./draw.js";
 
 const HIGH = 330;  // of the drawing of the network
 
@@ -24,7 +24,7 @@ function drawing(net) {
     const h = Math.max(60, 300 * size / widest), to = [(HIGH - h) / 2, (HIGH + h) / 2];
     funnels += funnel(x, from, x + gap, to);
     x += gap;
-    boxes += `<div style="position:absolute;left:${x.toFixed(0)}px;top:${to[0].toFixed(0)}px;width:${wide.layer}px;height:${h.toFixed(0)}px;background:${INK};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-weight:900;font-size:18px;line-height:20px">${size}</b><span style="font-size:13px;line-height:16px">sums</span></div>`;
+    boxes += `<div style="position:absolute;left:${x.toFixed(0)}px;top:${to[0].toFixed(0)}px;width:${wide.layer}px;height:${h.toFixed(0)}px;background:${INK};color:${PANEL};display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-weight:900;font-size:18px;line-height:20px">${size}</b><span style="font-size:13px;line-height:16px">sums</span></div>`;
     x += wide.layer;
     from = to;
   }
@@ -41,24 +41,24 @@ function drawing(net) {
 function network(told) {
   const net = told.network;
   if (!net) return `<div class="p" style="width:572px"><div class="h">The pilot's network</div><div class="note" style="margin-top:12px">${told.name ? esc(told.name) + " has no saved pilot that races round pipes, so there is no network to draw. Choose another run under Watching." : "No run has saved a pilot yet."}</div></div>`;
-  const rows = net.inputs.map(t => `<div class="row" style="gap:12px;padding:8px 0;border-top:1px solid #E1E4E8"><div style="width:170px;flex-shrink:0"><b style="font-weight:700">${esc(t.name)}</b></div><div style="color:${SOFT}">${esc(t.says)}</div></div>`).join("");
+  const rows = net.inputs.map(t => `<div class="row" style="gap:12px;padding:8px 0;border-top:1px solid ${FAINT}"><div style="width:170px;flex-shrink:0"><b style="font-weight:700">${esc(t.name)}</b></div><div style="color:${SOFT}">${esc(t.says)}</div></div>`).join("");
   return `<div class="p" style="width:572px"><div class="h" style="margin-bottom:12px">The pilot's network<span>${told.name ? "as " + esc(told.name) + " saved it" : ""}</span></div>${drawing(net)}
 <div class="say" style="margin-top:14px">${esc(net.says)}</div><div class="note" style="margin:10px 0 14px">${esc(net.judge.says)} It has ${count(net.judge.numbers)} numbers of its own and is not needed to fly.</div>
 <div class="h" style="margin-bottom:8px">What it is told</div><div class="scroll" data-keep="input">${rows}</div></div>`;
 }
 
 function update(told) {
-  const steps = told.update.map((s, i) => `<div class="row" style="gap:14px;padding:11px 0;border-top:1px solid #E1E4E8"><div style="width:44px;height:44px;background:${INK};color:#fff;font-weight:900;font-size:24px;line-height:28px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${i + 1}</div><div class="col grow"><div class="row" style="gap:10px;align-items:baseline;white-space:nowrap"><b style="font-weight:800;font-size:20px;line-height:24px">${esc(s.name)}</b><b style="font-weight:700">${esc(s.does)}</b></div><div style="color:${SOFT};margin-top:2px">${esc(s.says)}</div></div></div>`).join("");
+  const steps = told.update.map((s, i) => `<div class="row" style="gap:14px;padding:11px 0;border-top:1px solid ${FAINT}"><div style="width:44px;height:44px;background:${INK};color:${PANEL};font-weight:900;font-size:24px;line-height:28px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${i + 1}</div><div class="col grow"><div class="row" style="gap:10px;align-items:baseline;white-space:nowrap"><b style="font-weight:800;font-size:20px;line-height:24px">${esc(s.name)}</b><b style="font-weight:700">${esc(s.does)}</b></div><div style="color:${SOFT};margin-top:2px">${esc(s.says)}</div></div></div>`).join("");
   return `<div class="p"><div class="h" style="margin-bottom:10px">One update<span>a training does thousands of these</span></div>${steps}</div>`;
 }
 
 function earns(told) {
-  const colour = points => points.startsWith("+") ? GRN : /\d/.test(points) ? RED : INK;
-  const rows = told.earns.map(e => `<div class="row" style="gap:14px;padding:10px 0;border-top:1px solid #E1E4E8"><div class="mid" style="width:84px;flex-shrink:0;color:${colour(e.points)}">${esc(e.points)}</div><div class="col grow"><b style="font-weight:700">${esc(e.what)}</b><div style="color:${SOFT}">${esc(e.says)}</div></div></div>`).join("");
+  const colour = points => points.startsWith("+") ? GRN_TEXT : /\d/.test(points) ? RED_TEXT : INK;
+  const rows = told.earns.map(e => `<div class="row" style="gap:14px;padding:10px 0;border-top:1px solid ${FAINT}"><div class="mid" style="width:84px;flex-shrink:0;color:${colour(e.points)}">${esc(e.points)}</div><div class="col grow"><b style="font-weight:700">${esc(e.what)}</b><div style="color:${SOFT}">${esc(e.says)}</div></div></div>`).join("");
   return `<div class="p grow"><div class="h" style="margin-bottom:10px">What earns points<span>the reward${told.name ? ", at the prices of " + esc(told.name) : ""}</span></div><div class="scroll" data-keep="prices">${rows}</div></div>`;
 }
 
-const stage = s => `<div style="padding:10px 0;border-top:1px solid #E1E4E8"><div class="row" style="margin-bottom:6px"><div class="tag s ${s.look}" style="border-width:${s.look === "w" ? 2 : 0}px">${esc(s.name)}</div></div><div style="color:${SOFT}">${esc(s.says)}</div></div>`;
+const stage = s => `<div style="padding:10px 0;border-top:1px solid ${FAINT}"><div class="row" style="margin-bottom:6px"><div class="tag s ${s.look}" style="border-width:${s.look === "w" ? 2 : 0}px">${esc(s.name)}</div></div><div style="color:${SOFT}">${esc(s.says)}</div></div>`;
 
 function stages(told) {
   return `<div class="p"><div class="h" style="margin-bottom:10px">From start to end<span>the word on the banner</span></div>${told.stages.map(stage).join("")}</div>
@@ -66,7 +66,7 @@ function stages(told) {
 }
 
 function words(told) {
-  const rows = told.words.map(w => `<div style="padding:9px 0;border-top:1px solid #E1E4E8"><b style="font-weight:700">${esc(w.word)}</b><div style="color:${SOFT}">${esc(w.says)}</div></div>`).join("");
+  const rows = told.words.map(w => `<div style="padding:9px 0;border-top:1px solid ${FAINT}"><b style="font-weight:700">${esc(w.word)}</b><div style="color:${SOFT}">${esc(w.says)}</div></div>`).join("");
   return `<div class="p grow"><div class="h" style="margin-bottom:10px">Words on these screens</div><div class="scroll" data-keep="words">${rows}</div></div>`;
 }
 

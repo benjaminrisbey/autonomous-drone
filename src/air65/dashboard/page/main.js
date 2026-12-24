@@ -3,6 +3,7 @@
 
 import {screen} from "./screen.js";
 import {TABS} from "./top.js";
+import {chosen, choose, dark} from "./display.js";
 
 const app = document.getElementById("app");
 const EVERY_MS = 2000;  // between two looks at the state
@@ -11,7 +12,10 @@ const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, gui
 // What the address keeps, each with what it is where the address does not say.
 const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update"};
 const picks = {...SAID, compare: []};
-const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false};
+// `menu` is the menu that is open, "" while none is. `display` is how the page was chosen to be
+// shown on this device: "device", "light" or "dark".
+const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen()};
+const device = matchMedia("(prefers-color-scheme: dark)");  // whether the device is set to dark
 const kept = new Map();  // answers by address, each with when it came
 let drawn = "", busy = false, again = false;
 
@@ -118,6 +122,22 @@ function changed() {
   refresh();
 }
 
+// Shows the page light or dark, as model.display and the device have it, and gives the
+// browser's own bar the colour of the page's bar.
+function display() {
+  const root = document.documentElement;
+  if (dark(model.display, device.matches)) root.dataset.display = "dark";
+  else delete root.dataset.display;
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.content = getComputedStyle(root).getPropertyValue("--panel").trim();
+}
+
+// Opens the menu by that name, or with "" shuts the one that is open.
+function menu(name) {
+  model.menu = name;
+  draw();
+}
+
 // Has a flight of the chosen run made: a replay, or where its drones crash.
 async function make(kind, circuit) {
   if (!model.chosen) return;
@@ -127,6 +147,27 @@ async function make(kind, circuit) {
   kept.clear();  // what the screens show of the run is no longer so
   refresh();
 }
+
+// A list that was opened and shut again without a choice still has the keyboard, and while it
+// has, nothing is drawn. A click anywhere else takes the keyboard from it, whichever browser.
+document.addEventListener("click", event => {
+  const el = document.activeElement;
+  if (el && el.tagName === "SELECT" && !el.contains(event.target)) el.blur();
+}, true);
+
+// The settings. A click on what opens a menu opens it, or shuts it if it is open; a click
+// anywhere else but in the open menu shuts it, and then does what it does otherwise.
+document.addEventListener("click", event => {
+  const sets = event.target.closest("[data-menu],[data-choose]");
+  if (!sets) {
+    if (model.menu && !event.target.closest(".menu")) menu("");
+  } else if (sets.dataset.choose) {
+    model.display = sets.dataset.choose;
+    choose(model.display);
+    display();
+    draw();
+  } else menu(model.menu === sets.dataset.menu ? "" : sets.dataset.menu);
+});
 
 app.addEventListener("click", event => {
   if (event.target.closest("a")) return;  // a link opens by itself
@@ -159,6 +200,14 @@ app.addEventListener("change", event => {
 app.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target.matches("[role=link]")) event.target.click();
 });
+// Esc shuts an open menu, and the keyboard is back on what opened it.
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || !model.menu) return;
+  const opened = `[data-menu="${model.menu}"]`;
+  menu("");
+  app.querySelector(opened)?.focus({preventScroll: true});
+});
+device.addEventListener("change", display);
 
 function fit() {
   const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
@@ -172,5 +221,6 @@ addEventListener("hashchange", () => { readAddress(); drawn = ""; refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);  // a hidden page asks nothing
 readAddress();
+display();
 fit();
 refresh();

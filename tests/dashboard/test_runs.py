@@ -10,6 +10,7 @@ import torch
 
 from air65.dashboard import saved
 from air65.dashboard.runs import (
+    JOURNAL_BEHIND_S,
     QUIET_S,
     QUIET_STARTING_S,
     QUIET_TESTING_S,
@@ -160,6 +161,40 @@ def test_sisters_are_one_recipe_with_a_setting_or_two_varied(left):
     assert set(tried(by["b"], runs)) == {"last_crash", "entropy", "seed"}
     assert sisters(by["longer"], runs) == sisters(by["nameless"], runs) == []
     assert (parent(by["a"]), parent(by["nameless"])) == ("sure3", None)
+
+
+def test_a_training_that_keeps_a_journal_is_read_with_it(left):
+    left.run("kept", LESSON, upto=500, noted={})
+    left.run("none", LESSON, upto=500)
+    by = {run.name: run for run in left.look(alive=["kept", "none"])[0]}
+    told = by["kept"].journal
+    assert [(start.update, start.code) for start in told.starts] == [(0, "0abc123")]
+    assert list(told.steps) == list(range(5, 500, 5))  # one for each line it printed
+    assert told.now == {"change": 0.018, "foreseen": 0.8, "held": 0.1, "miss": 0.15, "pull": 1.2}
+    assert (by["none"].journal.starts, by["none"].journal.steps) == ([], {})
+
+
+def test_a_journal_is_read_on_as_a_training_that_went_on_adds_to_it(left):
+    left.run("p", LESSON, upto=500, noted={})
+    book = Runs([left.folder])
+    (first,) = book.look(time.time())
+    assert list(first.journal.steps)[-1] == 495
+    left.journal("p", [495, 500, 505], start=490, code="1def456")
+    (second,) = book.look(time.time())
+    assert [(start.update, start.code) for start in second.journal.starts] == [
+        (0, "0abc123"),
+        (490, "1def456"),
+    ]
+    assert list(second.journal.steps)[-4:] == [490, 495, 500, 505]
+
+
+def test_a_journal_far_behind_the_pilot_was_left_by_an_earlier_training_of_the_name(left):
+    saved_at = left.run("p", LESSON, upto=500, noted={}).stat().st_mtime
+    journal = left.folder / "p.journal"
+    for behind_s, steps in ((JOURNAL_BEHIND_S + 1.0, 0), (JOURNAL_BEHIND_S - 1.0, 99)):
+        os.utime(journal, (saved_at - behind_s, saved_at - behind_s))
+        run, _ = left.one("p")
+        assert (len(run.journal.steps), len(run.journal.starts)) == (steps, min(steps, 1))
 
 
 def test_what_a_learning_training_saved_is_read_again_only_once_it_goes_quiet(left, monkeypatch):
