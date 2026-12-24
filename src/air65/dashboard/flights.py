@@ -35,7 +35,7 @@ class Flights:
 
     def _replays(self, run: Run) -> list[Replay]:
         own = self.jobs.made("replay", pilot_of(run))
-        return replays.of(run.name, run.folder, own, self.pages)
+        return replays.of(run.name, [run.folder, *run.copies], own, self.pages)
 
     def of(self, run: Run) -> dict[str, dict[str, Any]]:
         """For each named track a run's pilot was tested on: its replay and where its drones

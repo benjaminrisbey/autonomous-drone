@@ -640,6 +640,14 @@ class Bench:
     pilot: RemotePilot
     plan: Plan
     stand_in: SimulatedAir65 | None
+    joint_off_m: float | None = None  # how exactly it is known where the pipes stand
+
+
+def _named_changed(setup: Setup | None) -> float:
+    """When one of the files that the setup file names last changed."""
+    if not setup:
+        return _changed(None)
+    return max(_changed(setup.settings), _changed(setup.measured.path if setup.measured else None))
 
 
 @dataclass
@@ -874,7 +882,7 @@ class Station:
             )
             self.setup_stamp = (0.0, 0.0)
             return
-        stamp = (stamp[0], _changed(self.setup.settings if self.setup else None))
+        stamp = (stamp[0], _named_changed(self.setup))
         if stamp == self.setup_stamp and (self.setup or self.setup_trouble):
             return
         try:
@@ -886,7 +894,7 @@ class Station:
             self.setup_trouble = f"{path} can't be used: {said}"
             self.setup_stamp = (stamp[0], 0.0)
             return
-        self.setup_stamp = (stamp[0], _changed(self.setup.settings))
+        self.setup_stamp = (stamp[0], _named_changed(self.setup))
         self.complaints, self.settings_trouble = None, ""
         if not self.setup.settings:
             self.settings_trouble = (
@@ -978,6 +986,9 @@ class Station:
         try:
             course, title, records = self._course(setup)
             pipes = isinstance(course, Circuits)
+            off_m = None
+            if setup and isinstance(course, Circuits):
+                course, off_m = setup.pipes(self.choice.track or self._tracks(setup)[0])
             policy = self._policy(pipes) if choice.plan == RACE else None
             plan = Plan(policy, choice.flown_laps, HOVER_S if choice.plan == HOVER else 0.0)
             drone, lens = self.usual_stand_in[0], Lens(tilt_deg=self.usual_stand_in[1])
@@ -1001,7 +1012,7 @@ class Station:
                 plan.hover_s,
                 choice.find_gates,
                 look_on=self.look_on,
-                joint_off_m=setup.joint_off_m if setup else None,
+                joint_off_m=off_m,
                 **more,
             )
             pilot.warm_up()
@@ -1010,7 +1021,7 @@ class Station:
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             self.bench_trouble = (key, str(error))
             return
-        self.bench = Bench(key, course, race, pilot, plan, stand_in)
+        self.bench = Bench(key, course, race, pilot, plan, stand_in, off_m)
         self.arrived.clear()
         self.lately.clear()
         with self.lock:
@@ -1073,7 +1084,7 @@ class Station:
                 setup.source.oldest_s,
                 sticks_late_s,
                 float(setup.lens.tilt_deg),
-                setup.joint_off_m,
+                bench.joint_off_m,
             )
             how = preflight.REHEARSALS, conditions, setup.place
             flown = rehearse(bench.plan, bench.course, setup.drone, *how)

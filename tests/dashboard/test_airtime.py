@@ -1,8 +1,11 @@
 """How long the simulated drones have flown: those of a run, and of all runs together."""
 
+import time
+
 import pytest
 
 from air65.dashboard.airtime import Airtime, flown, together
+from air65.dashboard.runs import Runs
 from air65.dashboard.words import month_ago
 from air65.physics.sim import STICK_HZ
 from air65.training.ppo import FRAMES
@@ -54,6 +57,13 @@ def test_a_run_without_drones_or_that_does_not_say_how_many_is_left_out(left):
     ]
     assert [flown(run, now) for run in runs] == [None] * 3
     assert together(runs, now) is None
+
+
+def test_a_run_that_lies_in_two_folders_has_flown_once(left):
+    left.run("over", LESSON)
+    folders, now = [left.folder, left.copied("copy").folder], time.time()
+    told = there(together(Runs(folders).look(now), now))
+    assert told["s"] == pytest.approx(100 * AN_UPDATE_S)
 
 
 def test_all_runs_together_say_what_flies_now_and_since_when_one_drone_would_have(left):

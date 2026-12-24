@@ -60,10 +60,10 @@ def test_a_pilots_replays_are_the_newest_of_each_track_beside_its_runs_or_made_o
     own = replay_page(kept / "0123-track2.html", TRACK2, ["sure10"], age_s=50.0)
     pages = replays.replays([runs, elsewhere], kept)
 
-    mine = replays.of("sure10", runs, [own], pages)
+    mine = replays.of("sure10", [runs], [own], pages)
     assert [replay.path for replay in mine] == [own, newer]
-    assert [replay.path for replay in replays.of("sure3", runs, [], pages)] == [older]
-    assert replays.of("nobody", runs, [own], pages) == []
+    assert [replay.path for replay in replays.of("sure3", [runs], [], pages)] == [older]
+    assert replays.of("nobody", [runs], [own], pages) == []
 
     assert replays.linked(mine) == [
         {"track": TRACK2, "page": mine[0].key},
