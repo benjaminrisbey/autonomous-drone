@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from air65.hardware.radio import enter_pressed
-from air65.hardware.receiver import PICTURE_BYTES, Picture, Receiver, exactly
+from air65.hardware.receiver import PICTURE_BYTES, Picture, Receiver, exactly, piped
 from air65.hardware.setup import Setup
 from air65.vision.camera import HEIGHT, WIDTH
 
@@ -58,6 +58,7 @@ class Footage:
             stdin=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
+        self._pixels = piped(self._ffmpeg.stdin)
         self._thread = threading.Thread(target=self._write, name="footage", daemon=True)
         self._thread.start()
 
@@ -75,7 +76,7 @@ class Footage:
                 self.left_out += 1
                 continue
             try:
-                self._ffmpeg.stdin.write(picture.seen.tobytes())
+                self._pixels.write(picture.seen.tobytes())
             except OSError:  # ffmpeg has given up, and close() says why
                 broken = True
                 self.left_out += 1
@@ -107,12 +108,13 @@ def pictures(flight: Flight) -> Iterator[Picture]:
     path = flight.path.with_name(flight.start["film"])
     command = ffmpeg_with("-i", str(path), "-fps_mode", "passthrough", *RAW, "pipe:1")
     with subprocess.Popen(command, stdout=subprocess.PIPE) as ffmpeg:
+        film = piped(ffmpeg.stdout)
         for noted in flight.films:
-            if (pixels := exactly(ffmpeg.stdout, PICTURE_BYTES)) is None:
+            if (pixels := exactly(film, PICTURE_BYTES)) is None:
                 break  # cut off before the log was
             seen = np.frombuffer(pixels, np.uint8).reshape(HEIGHT, WIDTH, 3)
             yield Picture(noted["taken"], seen)
-        ffmpeg.stdout.close()
+        film.close()
 
 
 def by_hand(receiver: Receiver, folder: Path, asked_to_stop: Callable[[], bool]) -> Path:

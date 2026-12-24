@@ -10,6 +10,7 @@ The gate finder learned on single fields, so frames are taken apart again.
 """
 
 import contextlib
+import io
 import math
 import queue
 import shutil
@@ -18,6 +19,7 @@ import threading
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import IO
 
 import numpy as np
 
@@ -26,6 +28,8 @@ from air65.vision.detector import Found
 
 PICTURE_BYTES = WIDTH * HEIGHT * 3
 KEPT = 8  # pictures waiting for the pilot; more only means that it isn't looking
+
+type Pipe = io.RawIOBase | io.BufferedIOBase  # one end of a pipe to another program
 
 
 @dataclass(frozen=True)
@@ -110,6 +114,7 @@ class Receiver:
         self._ffmpeg = subprocess.Popen(
             source.command(ffmpeg), stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0
         )
+        self._pixels, self._complaints = piped(self._ffmpeg.stdout), piped(self._ffmpeg.stderr)
         self._threads = [
             threading.Thread(target=work, name=name, daemon=True)
             for work, name in ((self._receive, "video"), (self._listen, "video errors"))
@@ -124,9 +129,9 @@ class Receiver:
         self.close()
 
     def _receive(self) -> None:
-        pipe, last = self._ffmpeg.stdout, -math.inf
+        last = -math.inf
         in_frame = 2 if self.source.fields else 1
-        while (pixels := exactly(pipe, in_frame * PICTURE_BYTES)) is not None:
+        while (pixels := exactly(self._pixels, in_frame * PICTURE_BYTES)) is not None:
             newest = self._clock() - self.source.late_s
             seen = np.frombuffer(pixels, np.uint8).reshape(in_frame, HEIGHT, WIDTH, 3)
             for i in range(in_frame):  # they come at once, but weren't filmed at once
@@ -146,7 +151,7 @@ class Receiver:
                     self.missed += 1
 
     def _listen(self) -> None:
-        for line in self._ffmpeg.stderr:
+        for line in self._complaints:
             self._errors = [*self._errors[-4:], line.decode(errors="replace").strip()]
 
     @property
@@ -175,11 +180,18 @@ class Receiver:
             self._ffmpeg.wait()
         for thread in self._threads:
             thread.join(1.0)
-        self._ffmpeg.stdout.close()
-        self._ffmpeg.stderr.close()
+        self._pixels.close()
+        self._complaints.close()
 
 
-def exactly(pipe, count: int) -> bytearray | None:
+def piped(stream: IO[bytes] | None) -> Pipe:
+    """A program's pipe, which it only has if it was started with one."""
+    if not isinstance(stream, io.RawIOBase | io.BufferedIOBase):
+        raise ValueError("the program was started without this pipe")
+    return stream
+
+
+def exactly(pipe: Pipe, count: int) -> bytearray | None:
     """So many bytes, or None if the pipe ends before that."""
     data = bytearray(count)
     view, got = memoryview(data), 0
