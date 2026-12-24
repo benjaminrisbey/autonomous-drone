@@ -95,7 +95,7 @@ class Eye:
             self.move(-metres * moved.x, metres * moved.y)
         self.away = min(max(self.away * 0.9 ** rl.get_mouse_wheel_move(), 1.5), 30.0)
 
-    def camera(self, now: np.ndarray, was: np.ndarray, dt: float, old):
+    def camera(self, now: np.ndarray, was: np.ndarray, dt: float, old: rl.Camera3D) -> rl.Camera3D:
         """Raylib's camera for this picture. `now` is where the followed drone is, `was` where it
         was a moment ago, and `old` the camera before, for smooth following."""
         up = rl.Vector3(0, 1, 0)
@@ -129,7 +129,7 @@ class Eye:
 class Scene:
     """What every window has: panels that can be hidden, and somebody looking at the track."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.panels, self.panelled = Panels(), True
         self.eye = Eye()
         self.camera = rl.Camera3D(

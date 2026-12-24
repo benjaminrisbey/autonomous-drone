@@ -50,7 +50,17 @@ select = [
     "E", "W", "F", "I", "UP", "B", "C4", "SIM", "RET", "PERF", "ARG", "PLE", "PLW", "SLF", "RUF",
     "TID",  # another folder is named in full, never as `..`
     "EXE",  # only what can be run is executable
+    "ANN",  # a function says what it takes and what it gives back
 ]
+# `Any` is said where it is true: a value read from JSON or from a saved text is anything until it
+# has been looked at.
+ignore = ["ANN401"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest alone calls a test, and Blender alone its two scripts, so nothing else has to know what
+# they take. `ty check` reads them all the same.
+"tests/**" = ["ANN"]
+"model/**" = ["ANN"]
 
 # What `ty check` checks: its own rules, and these four that are off until asked for.
 [tool.ty.rules]

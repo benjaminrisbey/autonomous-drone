@@ -47,7 +47,7 @@ class Env[R: (Race, CircuitRace)](ABC):
     crash: Tensor  # the reward for a crash, which changes during the training
     flight_s: float  # flights are cut short at random, after this long on average
 
-    def __init__(self, race: R, link: GoBetween, first_crash: float, flight_s: float):
+    def __init__(self, race: R, link: GoBetween, first_crash: float, flight_s: float) -> None:
         self.race, self.link, self.flight_s = race, link, flight_s
         self.crash = torch.tensor(first_crash, device=race.sim.device)
         everyone = torch.ones(race.sim.n, dtype=torch.bool, device=race.sim.device)
@@ -183,7 +183,7 @@ class Learner:
         saved: Progress | None = None,
         entropy: float = ENTROPY,
         discount: float = DISCOUNT,
-    ):
+    ) -> None:
         self.env, self.policy, self.out, self.settings = env, policy, out, settings
         self.entropy, self.discount = entropy, discount
         self.updates, self.rate, self.resumed = 0, FIRST_STEP, saved is not None

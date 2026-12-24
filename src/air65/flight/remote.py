@@ -115,7 +115,7 @@ class Aircraft(Protocol):
 class RealAir65:
     kind = "real"
 
-    def __init__(self, receiver: Receiver, radio: Radio):
+    def __init__(self, receiver: Receiver, radio: Radio) -> None:
         self.receiver, self.radio = receiver, radio
         self.late_s = receiver.source.oldest_s
         self.stamped_late_s = receiver.source.late_s
@@ -166,7 +166,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         find_gates: bool = False,
         drone: Drone[Value] = AIR65,
         looks_ahead: bool = False,
-    ):
+    ) -> None:
         expected = max(0.0, wait + sticks_late_s / DT)
         super().__init__(
             race,
@@ -317,7 +317,7 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
         find_gates: bool = False,
         look_on: str | None = None,  # the detector's device, if not the course's
         sticks_late_s: float = STICKS_LATE_S,  # more than the pictures are said to be
-    ):
+    ) -> None:
         pipes, sim = isinstance(race, CircuitRace), race.sim
         flies = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK) if policy else None
         history, ahead = wanted_by(flies)
@@ -400,7 +400,7 @@ class Guard:
     odd_tilts: int = 0
     low_since: float = math.inf  # the battery
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.picture_at = self.known_at = self.passed_at = self.began
 
     @torch.no_grad()

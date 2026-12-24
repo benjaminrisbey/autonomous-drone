@@ -192,7 +192,7 @@ def levelling(steps: list[Step]) -> bool:
 class Runs:
     """The runs in some folders, read again whenever they are looked at."""
 
-    def __init__(self, folders: list[Path]):
+    def __init__(self, folders: list[Path]) -> None:
         self.folders = [folder.resolve() for folder in folders]
         self._readers: dict[Path, Reader[Log]] = {}
         self._journals: dict[Path, Reader[journals.Told]] = {}

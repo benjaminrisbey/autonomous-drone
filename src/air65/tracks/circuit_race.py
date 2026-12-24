@@ -50,7 +50,7 @@ class CircuitRace:
         patience_s: float = 3.0,  # the longest it may take to the next gate
         starts: Starts | None = None,
         seed: int = 0,
-    ):
+    ) -> None:
         self.sim, self.circuits, self.radius = sim, circuits, radius_m
         self.room = circuits.room()
         self.patience, self.starts = patience_s, starts or Starts()

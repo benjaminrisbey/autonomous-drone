@@ -20,6 +20,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch import Tensor
 
@@ -69,7 +70,7 @@ def seen_in(flight: Flight, detector: Detector, device: str) -> tuple[Tensor, Fo
     return torch.tensor(times).double(), Found(*joint)
 
 
-def _upright(seen) -> Tensor:
+def _upright(seen: np.ndarray) -> Tensor:
     return torch.from_numpy(seen.copy()).permute(2, 0, 1)
 
 

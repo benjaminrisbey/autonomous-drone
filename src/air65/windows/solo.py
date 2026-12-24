@@ -81,7 +81,7 @@ class Shot:
 class Poses:
     """Turns a Flight's pictures into Moments: numbers the flights, and notes who is down."""
 
-    def __init__(self, drones: int):
+    def __init__(self, drones: int) -> None:
         self.flights, self.times, self.down_s = np.zeros((3, drones), dtype=np.float32)
 
     def moment(self, picture: Picture, dt: float) -> Moment:
@@ -104,7 +104,7 @@ class Pilots(threading.Thread):
     It flies for as long as a `with` lasts.
     """
 
-    def __init__(self, make: Callable[[], Flight]):
+    def __init__(self, make: Callable[[], Flight]) -> None:
         super().__init__(daemon=True)
         self.make, self.flight = make, None
         self.shots: deque[Shot] = deque()
@@ -173,7 +173,7 @@ class Pilots(threading.Thread):
 class Solo(Scene):
     """The window."""
 
-    def __init__(self, pilots: Pilots, room: Room, drones: int):
+    def __init__(self, pilots: Pilots, room: Room, drones: int) -> None:
         super().__init__()
         self.pilots, self.room, self.drones = pilots, room, drones
         self.shot: Shot | None = None  # what is shown is `share` of the way from here to the next

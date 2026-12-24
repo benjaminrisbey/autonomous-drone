@@ -143,7 +143,7 @@ class Machine:
     """Looks at the machine every few seconds on a thread of its own, so that no page waits for
     it."""
 
-    def __init__(self, disk: Path, every_s: float = EVERY_S):
+    def __init__(self, disk: Path, every_s: float = EVERY_S) -> None:
         self.disk, self.every_s = disk, every_s
         self.seen = Seen()
         self._before: tuple[float, float, float, float] | None = None

@@ -65,7 +65,7 @@ class RealPictures:
 
     def __init__(
         self, paths: Sequence[Path], b: int, seed: int, device: str, testing: bool = False
-    ):
+    ) -> None:
         self.b, self.testing, self.device = b, testing, device
         self.random = torch.Generator(device=device).manual_seed(seed)
         parts = []

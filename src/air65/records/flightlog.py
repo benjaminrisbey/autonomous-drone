@@ -19,6 +19,7 @@ import json
 import math
 import sys
 import threading
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -51,7 +52,7 @@ class FlightLog:
     """Writes one flight. The disk has a thread of its own, so a slow one can't hold up the drone.
     If writing fails, the flight goes on, and close() raises what went wrong."""
 
-    def __init__(self, path: Path, **start: Any):
+    def __init__(self, path: Path, **start: Any) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._file = path.open("x", encoding="utf-8")  # never over an older flight
@@ -110,11 +111,11 @@ class FlightLog:
     def _write_line(self, record: Record) -> None:
         self._file.write(json.dumps(_tidy(record), separators=(",", ":")) + "\n")
 
-    def _try(self, do, *args: Any) -> None:
+    def _try[**P](self, do: Callable[P, object], *args: P.args, **more: P.kwargs) -> None:
         if self._failed:
             return
         try:
-            do(*args)
+            do(*args, **more)
         except OSError as error:
             self._failed = error
             print(f"The flight log {self.path} has stopped: {error}", file=sys.stderr, flush=True)

@@ -84,7 +84,7 @@ class Poses:
     velocity: Tensor
     rate: Tensor
 
-    def __getitem__(self, some) -> "Poses":
+    def __getitem__(self, some: Tensor | slice | list[int]) -> "Poses":
         return Poses(*(getattr(self, f.name)[some] for f in fields(self)))
 
     def moved(self, by: Tensor) -> "Poses":
@@ -361,7 +361,7 @@ class Tracer:
         return rows[: max(abs(told - t) + 1, 1)] if (told - t) * pictures.step >= 0 else rows[:1]
 
 
-def pick(found: Found, some) -> Found:
+def pick(found: Found, some: list[int]) -> Found:
     return Found(found.spot[some], found.middle[some], found.sure[some])
 
 

@@ -54,7 +54,7 @@ def kept() -> Path:
 class Dashboard:
     """Everything the page can ask for."""
 
-    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs):
+    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs) -> None:
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
         self._lock = threading.Lock()
         self._runs: list[Run] = []
@@ -164,7 +164,7 @@ class Server(ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, port: int, dashboard: Dashboard):
+    def __init__(self, port: int, dashboard: Dashboard) -> None:
         self.dashboard = dashboard  # first: a port that cannot be had closes the server at once
         super().__init__(("127.0.0.1", port), Handler)
 

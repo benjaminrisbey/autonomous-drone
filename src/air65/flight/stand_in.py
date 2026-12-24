@@ -56,7 +56,7 @@ class SimulatedAir65:
         has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
         drone: Drone[float] = USUAL,  # and it is a little unlike this one
         camera_deg: float = REAL.camera_deg,
-    ):
+    ) -> None:
         told = race.sim
         random = torch.Generator().manual_seed(seed)
         off = torch.randn(3, generator=random).to(told.position)

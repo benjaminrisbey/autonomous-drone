@@ -18,12 +18,19 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from ctypes import c_double
 from dataclasses import dataclass, replace
 from enum import IntEnum
-from typing import Any
+from multiprocessing.sharedctypes import SynchronizedArray
+from typing import TYPE_CHECKING
 
 from . import betaflight, crsf
 from .betaflight import CENTRED, Sticks
+
+if TYPE_CHECKING:
+    import serial  # at run time it is imported where a real port is opened, and only there
+
+type Shared = SynchronizedArray[float]  # numbers that the pilot and the sending process both see
 
 STALE_S = 0.1  # sticks older than this mean that the pilot is gone
 SAFE_S = 0.5  # how long the arm switch is shown off before it goes on
@@ -83,7 +90,7 @@ class Transmitter:
     """Decides what to send at each moment. It has no clock or port of its own, so that it can be
     tested without either."""
 
-    def __init__(self, now: float):
+    def __init__(self, now: float) -> None:
         self.phase, self.since = Phase.SAFE, now
 
     def _go(self, phase: Phase, now: float) -> None:
@@ -143,7 +150,7 @@ def hear(heard: Heard, said: crsf.Telemetry | None, now: float) -> Heard:
     return heard
 
 
-def _write(shared: Any, values: list[float]) -> None:
+def _write(shared: Shared, values: list[float]) -> None:
     """Leaves it for next time if the other side has the lock, or died with it."""
     if shared.get_lock().acquire(timeout=LOCK_S):
         try:
@@ -152,7 +159,7 @@ def _write(shared: Any, values: list[float]) -> None:
             shared.get_lock().release()
 
 
-def _read(shared: Any) -> list[float] | None:
+def _read(shared: Shared) -> list[float] | None:
     if not shared.get_lock().acquire(timeout=LOCK_S):
         return None
     try:
@@ -161,7 +168,7 @@ def _read(shared: Any) -> list[float] | None:
         shared.get_lock().release()
 
 
-def _open(name: str, baud: int) -> Any:
+def _open(name: str, baud: int) -> "serial.Serial":
     """The serial port. pyserial 3.5 can't set unusual speeds, such as CRSF's own, on a Linux with
     glibc 2.42 or later, so there it is done by hand."""
     import serial  # only needed with a real port
@@ -180,7 +187,7 @@ def _open(name: str, baud: int) -> Any:
     return port
 
 
-def _run(port_name: str, baud: int, rate_hz: float, orders: Any, answers: Any) -> None:
+def _run(port_name: str, baud: int, rate_hz: float, orders: Shared, answers: Shared) -> None:
     """The sending process."""
     import serial
 
@@ -247,11 +254,11 @@ def _order(numbers: list[float]) -> Order:
 class Radio:
     """Use it in a `with`. Call start() to start the motors, then send() at least every STALE_S."""
 
-    def __init__(self, port: str, baud: int, rate_hz: float = 250.0):
+    def __init__(self, port: str, baud: int, rate_hz: float = 250.0) -> None:
         # Not a fork, which would take the pilot's GPU and threads along.
         context = multiprocessing.get_context("spawn")
-        self._orders = context.Array("d", [-math.inf, *[0.0] * (_ORDER - 1)])
-        self._answers = context.Array("d", _numbers(Heard()))
+        self._orders = context.Array(c_double, [-math.inf, *[0.0] * (_ORDER - 1)])
+        self._answers = context.Array(c_double, _numbers(Heard()))
         self._fly = self._stop = False
         self._last = Heard()
         self._process = context.Process(

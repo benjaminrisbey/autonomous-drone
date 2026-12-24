@@ -80,7 +80,7 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         look_first: bool = False,  # work out from the first picture where it stands
         drone: Drone[Value] = AIR65,  # what the filter takes each one to be, but for its settings
         looks_ahead: bool = False,  # tell the policy where it will be when its action takes effect
-    ):
+    ) -> None:
         self.race, sim, self.drone = race, race.sim, drone
         self.history, self.lens = history, lens
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
@@ -289,7 +289,7 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         look_first: bool = False,
         drone: Drone[Value] = AIR65,
         looks_ahead: bool = False,
-    ):
+    ) -> None:
         self.link = self._new_link(race, history, conditions, seed)
         self.eyes = self._new_eyes(race, seed, draw, conditions)
         self.on_truth, self.measured_to = on_truth, conditions.measured_to
@@ -434,7 +434,7 @@ class SeeingPilot[S: AnySight]:
 
     def __init__(
         self, sight: S, policy: Policy | None, laps: int | None = None, hover_s: float = 0.0
-    ):
+    ) -> None:
         made, wanted = (sight.history, sight.looks_ahead), wanted_by(policy)
         if made != wanted:
             raise ValueError(

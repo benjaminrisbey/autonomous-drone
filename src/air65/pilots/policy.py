@@ -112,7 +112,9 @@ class Policy(nn.Module):
 
     looks_ahead: Tensor  # one boolean, kept with the weights
 
-    def __init__(self, history: int = HISTORY, judge_sees_truth: bool = True, look: int = LOOK):
+    def __init__(
+        self, history: int = HISTORY, judge_sees_truth: bool = True, look: int = LOOK
+    ) -> None:
         super().__init__()
         self.history = history
         self.inputs = look + 4 * history

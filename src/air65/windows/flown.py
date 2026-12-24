@@ -18,7 +18,7 @@ import torch
 
 from air65.records import debrief
 from air65.records.flightlog import read
-from air65.records.pair import Pair, alike, newest
+from air65.records.pair import Pair, Side, alike, newest
 from air65.tracks.circuit import load, names
 from air65.vision.camera import HEIGHT, WIDTH
 
@@ -77,7 +77,7 @@ def built_from_pipes(gates: list[list[float]]) -> np.ndarray | None:
 class Flown(Scene):
     """The window."""
 
-    def __init__(self, pair: Pair):
+    def __init__(self, pair: Pair) -> None:
         super().__init__()
         self.pair, self.sides = pair, pair.sides
         self.numbers = [debrief.numbers(side.flight) for side in self.sides]
@@ -108,7 +108,7 @@ class Flown(Scene):
         self.gates.place(gate_lines(gates, room["gate_opening_m"], room["gate_board_m"]))
 
     @property
-    def side(self):
+    def side(self) -> Side:
         """The followed one."""
         return self.sides[self.followed]
 

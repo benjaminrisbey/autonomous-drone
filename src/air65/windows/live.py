@@ -113,7 +113,9 @@ class Found:
 class Show(Scene):
     """The window: what is flying, what it looks like, and what the keys do."""
 
-    def __init__(self, grounds: Grounds, choice: str, history: History, stage: int, plays: bool):
+    def __init__(
+        self, grounds: Grounds, choice: str, history: History, stage: int, plays: bool
+    ) -> None:
         self.grounds, self.history = grounds, history
         # The drones fly in a thread of their own, because the GPU keeps whoever asks it something
         # waiting while it is busy. Everything that changes the crowd has to happen there.

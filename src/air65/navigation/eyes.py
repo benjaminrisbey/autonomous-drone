@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import fields, replace
 from enum import Enum
 from pathlib import Path
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 import torch
 from torch import Tensor
@@ -24,6 +24,9 @@ from air65.vision.detector import Detector, Found, corners_in
 from air65.vision.pipework import Pipework
 from air65.vision.render import Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import Settings, analog
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 READOUT_S = 0.009
 ORANGE = (1.0, 0.18, 0.02)
@@ -76,7 +79,9 @@ class Eyes[R: (Race, CircuitRace)](ABC):
 
     detector_path: ClassVar[Path]
 
-    def __init__(self, race: R, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL):
+    def __init__(
+        self, race: R, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL
+    ) -> None:
         self.race, sim = race, race.sim
         n, device = sim.n, sim.device
         self.random = torch.Generator(device=device).manual_seed(seed + 1)
@@ -160,7 +165,7 @@ class Eyes[R: (Race, CircuitRace)](ABC):
         spare = -len(wanted) % self.at_once
         for some in torch.cat((wanted, wanted[:1].expand(spare))).split(self.at_once):
 
-            def pick(thing, some=some):
+            def pick[T: DataclassInstance](thing: T, some: Tensor = some) -> T:
                 values = (getattr(thing, f.name) for f in fields(thing))
                 return type(thing)(*(v[some] for v in values))
 
@@ -204,7 +209,13 @@ class GateEyes(Eyes[Race]):
         return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
 
     def _stand_in(
-        self, view: View, middles, headings, count, chance: Tensor, normal: Tensor
+        self,
+        view: View,
+        middles: Tensor,
+        headings: Tensor,
+        count: Tensor,
+        chance: Tensor,
+        normal: Tensor,
     ) -> Found:
         g = headings.shape[1]
         tracks = Tracks(self.race.room, middles, headings, count)

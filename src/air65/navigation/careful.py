@@ -209,7 +209,7 @@ def _alike(one: object, other: object) -> bool:
 class Careful:
     """Stands where Lander does, for circuits. It can also do the whole of a slow flight."""
 
-    def __init__(self, n: int, like: Tensor):
+    def __init__(self, n: int, like: Tensor) -> None:
         def zeros(*shape: int, dtype: torch.dtype = like.dtype) -> Tensor:
             return torch.zeros(n, *shape, device=like.device, dtype=dtype)
 

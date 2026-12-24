@@ -89,7 +89,7 @@ void main() {
 class Canvas:
     """A picture to draw on whose colours have no upper limit."""
 
-    def __init__(self, width: int, height: int):
+    def __init__(self, width: int, height: int) -> None:
         self.width, self.height = width, height
         self.id = rl.rl_load_framebuffer()
         colour = rl.rl_load_texture(rl.ffi.NULL, width, height, HALF_FLOATS, 1)
@@ -126,7 +126,7 @@ class Canvas:
 class Glow:
     """Call begin() before drawing what shines and end() after it, then show()."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.canvases: list[Canvas] = []
         self.blur, self.finish = Program(SCREEN_VS, BLUR_FS), Program(SCREEN_VS, FINISH_FS)
 
@@ -170,7 +170,7 @@ class Glow:
 class Lines:
     """Glowing lines that stay where they are."""
 
-    def __init__(self, most: int = MAX_LINES):
+    def __init__(self, most: int = MAX_LINES) -> None:
         self.program, self.mesh = Program(LINE_VS, STRIP_FS), no_corners()
         self.numbers, self.count, self.most = Numbers(2, most), 0, most
 

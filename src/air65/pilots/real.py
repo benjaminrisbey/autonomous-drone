@@ -139,7 +139,7 @@ class Link[R: (Race, CircuitRace)](ABC):
         conditions: Conditions,
         seed: int = 0,
         looks_ahead: bool = False,
-    ):
+    ) -> None:
         if looks_ahead:
             conditions = replace(conditions, video_frames=(0, 0), stick_frames=(0, 0))
         self.race, self.history, self.conditions = race, history, conditions
@@ -257,7 +257,7 @@ class LearnedPilot[R: (Race, CircuitRace)]:
         seed: int = 0,
         *,
         link: MakesLink[R],
-    ):
+    ) -> None:
         self.policy = policy.to(race.sim.device, race.sim.dtype)
         ahead = bool(policy.looks_ahead)
         self.link = link(race, policy.history, conditions, seed, looks_ahead=ahead)
