@@ -51,6 +51,7 @@ from air65.flight import preflight
 from air65.flight.rehearsal import Plan, rehearse
 from air65.flight.remote import (
     DT,
+    ENOUGH_HZ,
     Aircraft,
     Limits,
     RealAir65,
@@ -94,7 +95,6 @@ SURE_ENOUGH = 0.7
 PAGE_GONE_S = 1.5  # a flight ends if the page hasn't asked for this long
 THINGS_TO_SEE = 2  # joints or corners it has to find before it may start: what the guard asks for
 FRESH_S = 1.0  # how old the drone's last word may be on the ground
-ENOUGH_HZ = 20  # pictures a second, at the least
 TRAIL = 400  # places behind the drone on the map
 SERIES = 600  # points in each curve of a flight that is looked at afterwards
 EVENTS = 40
@@ -176,6 +176,14 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
         (
             "Look at the receiver, its channel and its cable. If pictures were dropped (below), "
             "the computer was behind instead."
+        ),
+    ),
+    "it can't see where it stands": (
+        STOPPED,
+        "Its motors ran, but it stayed on the floor: no picture agreed with its start place.",
+        (
+            "Put it where the setup file says it starts, facing the track, with several joints in "
+            "view. If it stands right, look at the camera's angle and the light."
         ),
     ),
     "lost: its pictures aren't what it expects": (
@@ -1492,6 +1500,8 @@ class Telling:
     def phase(self) -> str:
         """What the pilot is doing, by the recorder's names."""
         pilot = self.pilot
+        if bool(pilot.looking[0]):
+            return "look"
         lander, explorer = pilot.lander, pilot.sight.explorer
         if isinstance(lander, Careful) and (pilot.policy is None or bool(lander.down[0])):
             name = PHASES[CAREFUL[int(lander.phase[0])]]
@@ -1532,7 +1542,8 @@ class Telling:
         clock.note(passed, t)
         state = STATES[self.phase()]
         down = state == LANDING
-        if station.land_now.is_set() and not self.landing_asked and not down:
+        up = not down and not bool(pilot.looking[0])
+        if station.land_now.is_set() and not self.landing_asked and up:
             self.landing_asked = True
             self.land()
             station.note("Landing asked for", "live")
