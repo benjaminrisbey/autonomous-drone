@@ -9,7 +9,7 @@ from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.options import tuned
-from air65.pilots.policy import HISTORY, Policy
+from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
@@ -70,11 +70,21 @@ def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
     assert Lesson(("track1",), carry_on=tmp_path / "p.pt", remember=12).policy().history == 12
 
 
+def test_it_can_be_told_about_its_own_drone_only_by_camera(monkeypatch, capsys):
+    lesson = lesson_for("--by-camera --know-itself")
+    assert lesson.policy().wants == Wants(knows_itself=True)
+    assert not lesson_for("--by-camera").policy().knows_itself
+    monkeypatch.setattr("sys.argv", ["train-circuit", "--know-itself"])
+    with pytest.raises(SystemExit):
+        train_circuit.main()
+    assert "--know-itself needs --by-camera" in capsys.readouterr().err
+
+
 def test_being_unsure_of_its_position_costs(monkeypatch):
     monkeypatch.setattr(torch, "compile", lambda function: function)
     assert lesson_for("--by-camera --unsure -3").unsure == -3.0
     race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
-    env = CircuitEnv(race, JointSight(race, HISTORY), first_crash=-5.0, unsure=-3.0)
+    env = CircuitEnv(race, JointSight(race, Wants()), first_crash=-5.0, unsure=-3.0)
     doubts = torch.tensor([0.0, 0.1, 20.0])
     env.sight.filter.cov[:] = 0.0
     env.sight.filter.cov.diagonal(dim1=1, dim2=2)[:, PLACE] = (doubts**2 / 3)[:, None]
@@ -91,7 +101,7 @@ def test_being_unsure_of_its_position_costs(monkeypatch):
 def test_a_policy_that_is_told_where_it_is_cannot_be_made_to_pay_for_doubt():
     race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
     with pytest.raises(ValueError, match="only a policy that flies by camera is unsure"):
-        CircuitEnv(race, CircuitLink(race, HISTORY, REAL), first_crash=-5.0, unsure=-3.0)
+        CircuitEnv(race, CircuitLink(race, Wants(), REAL), first_crash=-5.0, unsure=-3.0)
 
 
 @pytest.mark.xdist_group("gpu")

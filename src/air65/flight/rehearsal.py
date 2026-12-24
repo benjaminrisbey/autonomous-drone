@@ -76,12 +76,11 @@ def rehearse(
     pipes, sim = isinstance(course, Circuits), quickest(assorted(drone, n, seed), n, device)
     race = stand(course, sim, place, seed)
     policy = Policy.load(plan.policy, CIRCUIT_LOOK if pipes else LOOK) if plan.policy else None
-    history, ahead = wanted_by(policy)
-    flight = history, conditions, seed
+    flight = wanted_by(policy), conditions, seed
     if isinstance(race, CircuitRace):
-        sight = JointSight(race, *flight, look_first=True, drone=drone, looks_ahead=ahead)
+        sight = JointSight(race, *flight, look_first=True, drone=drone)
     else:
-        sight = GateSight(race, *flight, look_first=True, drone=drone, looks_ahead=ahead)
+        sight = GateSight(race, *flight, look_first=True, drone=drone)
     pilot = SeeingPilot(sight, policy, plan.laps, plan.hover_s)
 
     # A policy crosses the first gate once more, and its lap time ends there.

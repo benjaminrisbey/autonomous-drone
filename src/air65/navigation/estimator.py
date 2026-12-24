@@ -206,7 +206,11 @@ class Filter:
     @property
     def doubt(self) -> Tensor:
         """How far out it thinks each position typically is, m."""
-        return self.cov.diagonal(dim1=1, dim2=2)[:, PLACE].sum(-1).clamp(min=0).sqrt()
+        return self.doubt_of(PLACE)
+
+    def doubt_of(self, which: slice) -> Tensor:
+        """How far out it thinks one of its beliefs typically is, such as PLACE or SPEED."""
+        return self.cov.diagonal(dim1=1, dim2=2)[:, which].sum(-1).clamp(min=0).sqrt()
 
     def reset(
         self, mask: Tensor, position: Tensor, velocity: Tensor, attitude: Tensor, charge: Tensor

@@ -8,7 +8,7 @@ from air65.dashboard import guide, saved, words
 from air65.dashboard.runs import STATES
 from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK
-from air65.pilots.policy import HISTORY, Policy
+from air65.pilots.policy import HISTORY, ITSELF, Policy
 from air65.training import ppo, train_circuit
 from air65.training.ppo import save_policy
 from air65.training.train_circuit import Lesson
@@ -54,6 +54,16 @@ def test_a_pilot_that_remembers_more_of_its_sticks_is_told_more(tmp_path):
     assert (sticks["name"], sticks["count"]) == ("Its own last sticks", 48)
     assert sticks["says"].startswith("The last 12 it sent.")
     assert network["layers"][0] == CIRCUIT_LOOK + 48
+
+
+def test_a_pilot_that_knows_its_own_drone_is_told_that_as_well(tmp_path):
+    policy = Policy(history=12, look=CIRCUIT_LOOK, knows_itself=True)
+    inputs = there(network_of(policy, tmp_path))["inputs"]
+    assert [(told["name"], told["count"]) for told in (inputs[1], inputs[-1])] == [
+        ("Its own last sticks", 48),
+        ("Its own drone", ITSELF),
+    ]
+    assert sum(told["count"] for told in inputs) == policy.inputs
 
 
 def test_a_file_that_is_no_pilot_of_the_pipes_is_not_described(tmp_path):

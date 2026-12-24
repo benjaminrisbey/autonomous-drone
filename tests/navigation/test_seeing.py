@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.navigation.estimator import DELAY, PLACE, STRENGTH, TILT, Filter
+from air65.navigation.estimator import DELAY, PLACE, SPEED, STRENGTH, TILT, Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
@@ -14,7 +14,7 @@ from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
-from air65.pilots.policy import Policy
+from air65.pilots.policy import ITSELF, Policy, Wants
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace, Starts
@@ -100,8 +100,7 @@ def test_it_follows_real_flights_and_learns_strength_and_delay():
     race = Race(Sim(assorted(AIR65, n, 5), n), random_tracks(Room(), n, 5, oval_share=0.0))
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "real.pt")
-    history, ahead = wanted_by(policy)
-    pilot = SeeingPilot(GateSight(race, history, REAL, 5, on_truth=True, looks_ahead=ahead), policy)
+    pilot = SeeingPilot(GateSight(race, wanted_by(policy), REAL, 5, on_truth=True), policy)
     alive = torch.ones(n, dtype=torch.bool)
     for _ in range(250):
         alive &= ~race.step(pilot.sticks()).done
@@ -136,8 +135,7 @@ def test_late_pictures_and_sticks_and_a_steeper_camera():
     everyone = torch.ones(n, dtype=torch.bool)
     race.start_on_floor(everyone, torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "real.pt")
-    history, ahead = wanted_by(policy)
-    sight = GateSight(race, history, late, 5, on_truth=True, looks_ahead=ahead)
+    sight = GateSight(race, wanted_by(policy), late, 5, on_truth=True)
     tilts = sight.eyes.lens.tilt_deg  # each drone's camera sits a little differently
     assert isinstance(tilts, torch.Tensor) and (tilts - 45).abs().max() <= 0.5
     assert sight.filter.lens.tilt_deg == 45
@@ -207,7 +205,7 @@ def test_starts_with_the_delay_that_was_measured(measured_to):
     race = Race(Sim(AIR65, n), random_tracks(Room(), n, 5, oval_share=0.0))
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
     late = replace(REAL, video_frames=(3, 6), stick_frames=(1, 3), measured_to=measured_to)
-    sight = GateSight(race, 8, late)
+    sight = GateSight(race, Wants(), late)
     sight.see()
     true = sight.link.video_delay + 1 + sight.link.stick_delay
     off = (sight.expected + sight.filter.delay - true).abs()
@@ -228,8 +226,8 @@ def test_the_filter_works_out_how_much_the_air_slows_each_drone():
     race.restart(torch.ones(n, dtype=torch.bool))
     policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
     exact = replace(REAL, camera_off_deg=0.0)
-    sight = JointSight(race, policy.history, exact, 5)
-    truth = CircuitLink(race, policy.history, EXACT)
+    sight = JointSight(race, policy.wants, exact, 5)
+    truth = CircuitLink(race, policy.wants, EXACT)
     alive = torch.ones(n, dtype=torch.bool)
     for _ in range(250):
         sight.see()
@@ -277,7 +275,7 @@ def test_it_tells_joints_apart_even_when_its_place_is_out(monkeypatch):
 
 def test_the_filter_knows_the_drones_settings_but_not_its_weight():
     drone = replace(AIR65, controller=RACING_II_TUNE, quad=replace(AIR65.quad, mass_kg=0.03))
-    sight = JointSight(CircuitRace(Sim(drone, 2), load(["track1"])), 8)
+    sight = JointSight(CircuitRace(Sim(drone, 2), load(["track1"])), Wants())
     assert sight.filter.model.controller.cfg == RACING_II_TUNE
     assert (sight.filter.model.quad.mass_kg == AIR65.quad.mass_kg).all()
 
@@ -285,7 +283,7 @@ def test_the_filter_knows_the_drones_settings_but_not_its_weight():
 @pytest.mark.parametrize("off", [REAL.camera_off_deg, 2.0])
 def test_a_camera_may_look_elsewhere_than_the_pilot_thinks(off):
     race = Race(Sim(AIR65, 200), random_tracks(Room(), 200, 0, "cpu"))
-    sight = GateSight(race, 1, replace(REAL, camera_off_deg=off))
+    sight = GateSight(race, Wants(1), replace(REAL, camera_off_deg=off))
     tilts = sight.eyes.lens.tilt_deg  # one for each drone
     assert isinstance(tilts, torch.Tensor)
     wrong = (tilts - REAL.camera_deg).abs()
@@ -296,15 +294,37 @@ def test_a_camera_may_look_elsewhere_than_the_pilot_thinks(off):
 def test_only_gates_can_be_found():
     race = CircuitRace(Sim(AIR65, 2), load(["track1"]))
     with pytest.raises(ValueError, match="only gates can be found, not pipes"):
-        JointSight(race, 8, find_gates=True)
+        JointSight(race, Wants(), find_gates=True)
 
 
 def test_a_pilot_refuses_a_sight_that_was_made_for_another_policy():
     race = Race(Sim(AIR65, 2), random_tracks(Room(), 2, 0, "cpu"))
     policy = Policy.load(SAVED / "real.pt")
-    history, ahead = wanted_by(policy)
-    assert SeeingPilot(GateSight(race, history, looks_ahead=ahead), policy).policy is policy
-    with pytest.raises(ValueError, match="see wanted_by"):
-        SeeingPilot(GateSight(race, history + 1, looks_ahead=ahead), policy)
-    with pytest.raises(ValueError, match="see wanted_by"):
-        SeeingPilot(GateSight(race, history, looks_ahead=not ahead), policy)
+    wants = wanted_by(policy)
+    assert SeeingPilot(GateSight(race, wants), policy).policy is policy
+    for other in (
+        replace(wants, history=wants.history + 1),
+        replace(wants, looks_ahead=not wants.looks_ahead),
+        replace(wants, knows_itself=not wants.knows_itself),
+    ):
+        with pytest.raises(ValueError, match="see wanted_by"):
+            SeeingPilot(GateSight(race, other), policy)
+
+
+def test_a_policy_that_wants_to_know_its_drone_is_told_what_the_filter_knows():
+    race = CircuitRace(Sim(AIR65, 2), load(["track1"]))
+    race.restart(torch.ones(2, dtype=torch.bool))
+    sight = JointSight(race, Wants(knows_itself=True))
+    plain, told = JointSight(race, Wants()).see(), sight.see()
+    torch.testing.assert_close(told[:, :-ITSELF], plain)
+    torch.testing.assert_close(told[:, -ITSELF:], sight.itself())
+
+    f = sight.filter
+    f.strength, f.delay, f.drag = (torch.tensor([0.0, x]) for x in (0.1, -2.0, 0.2))
+    f.unfit, f.cov = torch.tensor([0.0, 0.5]), torch.zeros_like(f.cov)
+    f.cov.diagonal(dim1=1, dim2=2)[1, PLACE] = 0.05**2 / 3
+    f.cov.diagonal(dim1=1, dim2=2)[1, SPEED] = 0.2**2 / 3
+    itself = torch.tensor([[0.0] * ITSELF, [0.5, -1.0, 0.6, 0.5, 0.4, 0.5]])
+    torch.testing.assert_close(sight.itself(), itself)
+    with pytest.raises(ValueError, match="nothing about the drone itself"):
+        JointSight(race, Wants(knows_itself=True), on_truth=True)

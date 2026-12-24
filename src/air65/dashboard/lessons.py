@@ -149,6 +149,7 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
         lambda v: "worked out from what its camera sees" if v else "it is told, nearly right",
     ),
     "look_ahead": ("Told where it will be when its sticks act", _yes),
+    "know_itself": ("Told what the filter works out about its own drone", _yes),
     "remember": (
         "Its own last sticks that it is told",
         lambda v: f"{v}" if v else "as many as before",
@@ -219,6 +220,7 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "standing": lambda v: f"{percent(v)} start from the floor",
     "by_camera": lambda v: "flies by its camera" if v else "is told where it is",
     "look_ahead": lambda v: "looks ahead" if v else "does not look ahead",
+    "know_itself": lambda v: "knows its own drone" if v else "does not know its own drone",
     "tune": lambda v: f"{PurePath(v).name} settings",
     "conditions.video_frames": lambda v: f"video {_frames(v)} late" if max(v) else "video on time",
     "conditions.stick_frames": lambda v: (

@@ -41,8 +41,8 @@ def flown():
     """A slow flight, as the detector's stand-in saw it: when, what, and where the drone was."""
     sim = Sim(AIR65, 1)
     race = stand(load(["track1"]), sim, None, 3)
-    history, ahead = wanted_by(None)  # no policy: the careful pilot flies
-    sight = JointSight(race, history, REAL, 3, look_first=True, looks_ahead=ahead)
+    wants = wanted_by(None)  # no policy: the careful pilot flies
+    sight = JointSight(race, wants, REAL, 3, look_first=True)
     pilot = SeeingPilot(sight, None, 1, 0.3)
     eyes, everyone = JointEyes(race, 4), torch.ones(1, dtype=torch.bool)
     times, found, true = [], [], []

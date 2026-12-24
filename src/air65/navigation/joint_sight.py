@@ -13,7 +13,7 @@ from torch import Tensor
 
 from air65.paths import SAVED
 from air65.pilots.circuit_link import CircuitLink, circuit_look
-from air65.pilots.policy import policy_input
+from air65.pilots.policy import Wants, policy_input
 from air65.pilots.real import Conditions
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
@@ -108,7 +108,7 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
     @override
     def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Circuits) -> Tensor:
         seen = self._look(gates, belief, next_gate, belief.position, belief.velocity)
-        return policy_input(seen, self.actions[:, : self.history])
+        return policy_input(seen, self.actions[:, : self.wants.history])
 
 
 class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoints):
@@ -117,9 +117,9 @@ class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoi
 
     @override
     def _new_link(
-        self, race: CircuitRace, history: int, conditions: Conditions, seed: int
+        self, race: CircuitRace, wants: Wants, conditions: Conditions, seed: int
     ) -> CircuitLink:
-        return CircuitLink(race, history, conditions, seed)
+        return CircuitLink(race, wants, conditions, seed)
 
     @override
     def _new_eyes(

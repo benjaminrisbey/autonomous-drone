@@ -107,8 +107,7 @@ def measure(path: Path, laps: int = 3, seed: int = UNSEEN) -> dict[str, list[flo
     """Milliseconds in each frame, by part."""
     race = unseen_race(1, seed, assorted(AIR65, 1, seed))
     policy = Policy.load(path)
-    history, ahead = wanted_by(policy)
-    sight = TimedSight(race, history, REAL, seed, draw=Draw.ALL, looks_ahead=ahead)
+    sight = TimedSight(race, wanted_by(policy), REAL, seed, draw=Draw.ALL)
     pilot = SeeingPilot(sight, policy, laps)
     timed, eyes = sight.filter, sight.eyes
     if not isinstance(timed, TimedFilter):

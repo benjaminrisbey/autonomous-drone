@@ -155,17 +155,15 @@ def fly(
         patience_s = LOOP_PATIENCE_S if loop else SLOW_LAP_PATIENCE_S
     race = unseen_race(n, seed, assorted(AIR65, n, seed), room, patience_s)
     policy = Policy.load(path)
-    history, ahead = wanted_by(policy)
     sight = GateSight(
         race,
-        history,
+        wanted_by(policy),
         conditions,
         seed,
         draw=draw,
         on_truth=on_truth,
         find_gates=find_gates,
         loop=loop,
-        looks_ahead=ahead,
     )
     pilot = SeeingPilot(sight, policy, laps)
     recorder = None

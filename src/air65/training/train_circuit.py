@@ -123,6 +123,7 @@ class Lesson:
     conditions: Conditions = REAL
     by_camera: bool = False  # it knows only what the filter works out from the joints it sees
     look_ahead: bool = False  # tell it where it will be when its actions take effect
+    know_itself: bool = False  # and what the filter works out about its own drone
     last_crash: float = LAST_CRASH
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
@@ -137,7 +138,7 @@ class Lesson:
         else:
             policy = Policy(self.remember or HISTORY, look=CIRCUIT_LOOK)
         policy.looks_ahead |= self.look_ahead
-        return policy
+        return policy.knowing_itself() if self.know_itself else policy
 
     @property
     def kind(self) -> Kind:
@@ -170,9 +171,8 @@ def train(
     torch.manual_seed(seed)
     policy, race = lesson.policy(), lesson.race(seed)
     policy = policy.to(race.sim.device)
-    link = (JointSight if lesson.by_camera else CircuitLink)(
-        race, policy.history, lesson.conditions, seed, looks_ahead=bool(policy.looks_ahead)
-    )
+    kind = JointSight if lesson.by_camera else CircuitLink
+    link = kind(race, policy.wants, lesson.conditions, seed)
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
@@ -202,6 +202,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="tell it where it will be when its actions take effect; without --by-camera, that is "
         "the same as no delays",
+    )
+    parser.add_argument(
+        "--know-itself",
+        action="store_true",
+        help="tell it what the filter works out about its own drone, such as how strong it is; "
+        "only with --by-camera",
     )
     add_drone_options(parser)
     parser.add_argument("--crash", type=float, default=usual.last_crash, help="reward for a crash")
@@ -249,6 +255,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         conditions=conditions_from(args),
         by_camera=args.by_camera,
         look_ahead=args.look_ahead,
+        know_itself=args.know_itself,
         last_crash=args.crash,
         unsure=args.unsure,
         standing=args.standing,
@@ -262,6 +269,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.unsure and not args.by_camera:
         parser.error("--unsure needs --by-camera: else it is told where it is")
+    if args.know_itself and not args.by_camera:
+        parser.error("--know-itself needs --by-camera: only then is there a filter")
     lesson = _lesson(args)
     if not args.test:
         train(lesson, args.out, args.resume, args.keep_history)
