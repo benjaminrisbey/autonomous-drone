@@ -7,7 +7,7 @@ little likelier, and go again.
 import math
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -147,6 +147,24 @@ def log_likelihood(action: Tensor, mean: Tensor, log_std: Tensor) -> Tensor:
     return (-0.5 * z.square() - log_std - 0.5 * math.log(2 * math.pi)).sum(-1)
 
 
+def line_of_progress(
+    elapsed_s: float,
+    updates: int,
+    frames_a_second: float,
+    each_second: Sequence[float],
+    spread: float,
+    rate: float,
+) -> str:
+    """What a training prints every SHOW_EVERY_S, and the dashboard reads. `each_second` is what a
+    drone got in a second of flying: its reward, gates and crashes, and how often it gave up."""
+    reward, gates, crashes, idle = each_second
+    return (
+        f"{elapsed_s:5.0f} s  update {updates:5}  {frames_a_second / 1e6:4.1f} M "
+        f"frames/s  each second: reward {reward:6.2f}, gates {gates:5.2f}, crashes "
+        f"{crashes:6.3f}, gave up {idle:6.3f}  spread {spread:.2f} step {rate:.0e}"
+    )
+
+
 class Learner:
     """Improves a policy in an environment. Call learn()."""
 
@@ -232,14 +250,12 @@ class Learner:
     def show(self, updates: int, seconds: float) -> None:
         frames = updates * FRAMES * self.env.race.sim.n
         flown = frames * self.env.race.sim.stick_dt  # drone-seconds
-        reward, gates, crashes, idle = (self.tally / flown).tolist()
+        each_second = (self.tally / flown).tolist()
         spread = self.policy.log_std.exp().mean().item()
-        print(
-            f"{self.elapsed_s:5.0f} s  update {self.updates:5}  {frames / seconds / 1e6:4.1f} M "
-            f"frames/s  each second: reward {reward:6.2f}, gates {gates:5.2f}, crashes "
-            f"{crashes:6.3f}, gave up {idle:6.3f}  spread {spread:.2f} step {self.rate:.0e}",
-            flush=True,
+        said = line_of_progress(
+            self.elapsed_s, self.updates, frames / seconds, each_second, spread, self.rate
         )
+        print(said, flush=True)
         self.tally.zero_()
 
     @torch.no_grad()
