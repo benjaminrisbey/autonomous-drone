@@ -364,6 +364,8 @@ def test_joints_are_as_far_off_the_plan_as_it_is_told():
     race = CircuitRace(Sim(AIR65, 500), load(["track1"]))
     for off in (REAL.joint_off_m, 0.03):
         sight = JointSight(race, Wants(), replace(REAL, joint_off_m=off), 5)
-        sight.forget(torch.ones(500, dtype=torch.bool))
-        assert (sight.joints - race.mine.joints).std().item() == pytest.approx(off, rel=0.05)
+        for again in (False, True):  # from the first flight on, as a rehearsal has only that
+            if again:
+                sight.forget(torch.ones(500, dtype=torch.bool))
+            assert (sight.joints - race.mine.joints).std().item() == pytest.approx(off, rel=0.05)
         assert sight.filter.map_m == off

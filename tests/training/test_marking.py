@@ -34,6 +34,7 @@ from air65.vision.render import Corners
 from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES, some_labels
 
 SECONDS = 5.0
+FLIGHT = 5  # a typical one: over eight of these, the lens's middle came out 0.8 pixels off
 
 
 @pytest.fixture(scope="module")
@@ -42,9 +43,9 @@ def flown():
     sim = Sim(AIR65, 1)
     race = stand(load(["track1"]), sim, None, 3)
     wants = wanted_by(None)  # no policy: the careful pilot flies
-    sight = JointSight(race, wants, REAL, 3, look_first=True)
+    sight = JointSight(race, wants, REAL, FLIGHT, look_first=True)
     pilot = SeeingPilot(sight, None, 1, 0.3)
-    eyes, everyone = JointEyes(race, 4), torch.ones(1, dtype=torch.bool)
+    eyes, everyone = JointEyes(race, FLIGHT + 1), torch.ones(1, dtype=torch.bool)
     times, found, true = [], [], []
     for frame in range(round(SECONDS / sim.stick_dt)):
         race.step(pilot.sticks())

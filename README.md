@@ -959,6 +959,8 @@ at 35°, flew the stand-in three laps round `track1` and `track2`, 40 times each
 | Told the simulator's tune, which is much softer | 44 |
 | Video 60 ms late, or 80 ms, and the sticks 10 or 20 ms later than usual | 73, 66 |
 
+The stand-in's pipe joints stand exactly on the plan. Those of real pipes don't, so expect fewer.
+
 What is still missing or unknown:
 
 - How late the drone really obeys. A first hover tells (see below); the policies learned with a video at
@@ -985,11 +987,16 @@ It steers by where the drone will be once the sticks already on their way have t
 `rehearsal.py` flies whole flights like that, from the floor and back, with many simulated drones that
 all differ a little. With an Air65 II Racing's settings:
 
-| 100 drones, 200 for the hover | Usual delays, camera at 32° | Video 50 to 70 ms and sticks 10 to 30 ms late, camera at 35° |
+| 200 drones | Usual delays, camera at 32° | Video 50 to 70 ms and sticks 10 to 30 ms late, camera at 35° |
 |---|---|---|
-| Hover for 5 s and land | 199 of 200 | 199 of 200 |
-| Two slow laps of `track1` and land | 98 | 93 |
-| Two slow laps of `track2` and land | 100 | 99 |
+| Hover for 5 s and land | 200 | 200 |
+| Two slow laps of `track1` and land | 183 | 176 |
+| Two slow laps of `track2` and land | 193 | 180 |
+
+Here each pipe joint is typically 1 cm from where the plan has it, in each direction. That matters: with 3 cm,
+61 of 300 landed after three slow laps of `track1`, and 263 with 1 cm. Close past only a few joints the drone's
+idea of its place then jumps by 10 to 25 cm, and its line keeps 30 cm from the pipes. (Until 24 December 2026
+rehearsals had every joint exactly on the plan, so older figures are too good.)
 
 `remote.py` does the same with the real drone's settings before each flight, and doesn't start the motors
 if fewer than 80 % land.

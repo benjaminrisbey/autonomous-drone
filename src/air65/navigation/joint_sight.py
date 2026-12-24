@@ -136,9 +136,17 @@ class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoi
         return self.conditions.joint_off_m
 
     @override
+    def _set_up(self) -> None:
+        super()._set_up()
+        self._misplace(torch.ones_like(self.race.sim.crashed))
+
+    @override
     def forget(self, mask: Tensor) -> None:
         """They also get new errors in where the plan has each joint."""
         super().forget(mask)
+        self._misplace(mask)
+
+    def _misplace(self, mask: Tensor) -> None:
         joints = self.race.mine.joints
         off = torch.randn(joints.shape, generator=self.eyes.random, device=joints.device)
         self.joints = torch.where(

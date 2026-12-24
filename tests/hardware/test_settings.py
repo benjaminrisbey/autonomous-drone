@@ -2,15 +2,17 @@
 
 import re
 from dataclasses import replace
+from typing import override
 
 import pytest
 
-from air65.flight import preflight, remote
+from air65.flight import preflight, rehearsal, remote
 from air65.flight.preflight import complaints, like_it
 from air65.flight.rehearsal import Plan, Rehearsal
 from air65.hardware.receiver import Source
 from air65.hardware.settings import Settings, built
 from air65.hardware.setup import Setup
+from air65.navigation.joint_sight import JointSight
 from air65.paths import SAVED
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.pilots.options import tuned
@@ -143,6 +145,26 @@ def test_a_rehearsal_counts_who_gets_round(monkeypatch):
     assert said and "only 0 of 16" in said
     assert "air65 fit" in said  # as nobody has measured the delay
     assert preflight.rehearsed(built({}, Settings.read(READY)), *how) is None
+
+
+@pytest.mark.parametrize("off", [0.01, 0.03])
+def test_in_a_rehearsal_no_joint_is_quite_where_the_plan_has_it(off, monkeypatch):
+    flown = []
+
+    class Kept(JointSight):
+        @override
+        def _set_up(self) -> None:
+            super()._set_up()
+            flown.append(self)
+
+    monkeypatch.setattr(rehearsal, "JointSight", Kept)
+    monkeypatch.setattr(rehearsal, "LONGEST_S", 0.02)  # they needn't get far
+    course = load(["track1"])
+    rehearsal.rehearse(Plan(None, 1), course, AIR65, 60, replace(REAL, joint_off_m=off))
+    (sight,) = flown
+    apart = (sight.joints - course.joints).square().mean((1, 2)).sqrt()
+    assert apart.mean().item() == pytest.approx(off, rel=0.05)
+    assert apart.min() > off / 2  # for every one of the drones
 
 
 def test_steeper_camera_reaches_the_rehearsal(monkeypatch):
