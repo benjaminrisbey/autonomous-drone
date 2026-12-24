@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.navigation.estimator import DELAY, STRENGTH, Filter
+from air65.navigation.estimator import DELAY, PLACE, STRENGTH, TILT, Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
@@ -17,7 +17,7 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
-from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import Race
 from air65.trials.seeing import fly
@@ -242,6 +242,37 @@ def test_the_filter_works_out_how_much_the_air_slows_each_drone():
     learned, true = f.drag[placed], share.log()[placed]
     assert torch.corrcoef(torch.stack((learned, true)))[0, 1] > 0.7
     assert (learned - true).abs().median() < 0.1
+
+
+def test_it_tells_joints_apart_even_when_its_place_is_out(monkeypatch):
+    """As after a hard turn with none in view. The nearest joint is often the wrong one then: taking
+    that one went wrong for a sixth of these drones."""
+    n = 1000
+    everyone = torch.ones(n, dtype=torch.bool)
+    torch.manual_seed(0)
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]), starts=Starts(0.0))
+    race.restart(everyone)
+    sim, joints, still = race.sim, race.mine.joints, torch.zeros(n, 3)
+    view = View(sim.position, sim.attitude, still, still, torch.full((n,), READOUT_S))
+    spot, inside, _ = view.find(joints, Lens())
+    f = Filter(n, "cpu", None, Lens(), READOUT_S)
+    turned = quat.integrate(sim.attitude, 0.03 * torch.randn(n, 3), 1.0)
+    f.reset(everyone, sim.position + 0.1 * torch.randn(n, 3), still, turned, torch.ones(n))
+    f.cov[:, PLACE, PLACE], f.cov[:, TILT, TILT] = 0.1**2 * torch.eye(3), 0.03**2 * torch.eye(3)
+    pairs = []
+
+    def pair(found: Found, *more: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        pairs.append(Filter.pair(found, *more))
+        return pairs[-1]
+
+    monkeypatch.setattr(f, "pair", pair)
+    f.correct_by_points(Found(spot, spot, inside.float()), joints, everyone)
+    [(which, paired)] = pairs
+    many = inside.sum(-1) >= 5
+    wrong = paired & (which != torch.arange(joints.shape[1]))
+    assert many.sum() > 100
+    assert wrong[many].any(-1).float().mean() < 0.05
+    assert paired[many].sum() > 0.75 * inside[many].sum()
 
 
 def test_the_filter_knows_the_drones_settings_but_not_its_weight():

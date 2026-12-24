@@ -53,6 +53,11 @@ MAP_M = 0.03  # typical error of the gate positions it is given
 TRUST_PX = 5.0  # how far off an answer may be without cause, before it is taken for something else
 AIM_PX, AIM_SHARE = 2.5, 0.35  # and the same for the way to its gate's middle
 AIM_WEIGHT = 1.0
+# Telling the joints of pipes apart, see _suppose(): how many pairs it tries, what an answer costs
+# that fits nothing (as much as one that is 3 standard errors off), and how far off a joint may be
+# from having been moved in a straight line.
+TRIES, STRAY, SLACK_PX, SLACK = 16, 4.5, 1.0, 0.1
+NEAREST_M = 0.2  # anything nearer than this is too close to be of use
 
 # Making the map. Its zero is where the drone stands at the start, so that is known.
 FIRST = {PLACE: 0.002, SPEED: 0.01, TILT: 0.01, RATE: 0.05} | OF_THE_DRONE
@@ -82,6 +87,13 @@ def _rotation(q: Tensor) -> Tensor:
 def _turn(q: Tensor, by: Tensor) -> Tensor:
     """q turned by a small rotation given in body axes."""
     return quat.integrate(q, by, 1.0)
+
+
+def _inverse(a: Tensor) -> Tensor:
+    """Of symmetric 2 by 2 matrices."""
+    x, y, z = a[..., 0, 0], a[..., 0, 1], a[..., 1, 1]
+    turned = torch.stack((z, -y, -y, x), -1).unflatten(-1, (2, 2))
+    return turned / (x * z - y * y)[..., None, None]
 
 
 def _solve(a: Tensor, b: Tensor) -> Tensor:
@@ -469,7 +481,8 @@ class Filter:
         if self.own_map:
             h[..., SIZE:] = self._map_slopes(by_world, tracks, gate)
             noise = OWN_CORNER_PX**2 + OWN_MAP_M**2 * blur
-        taken = self._take_in(found, spot, middle[:, gate], inside, far, h, noise, mask, whole)
+        pairs = self.pair(found, spot, middle[:, gate], inside, self._spread(h, noise))
+        taken = self._take_in(found, spot, pairs, far, h, noise, mask, whole)
 
         spare = (found.sure > SURE) & mask[:, None]
         if self.own_map:
@@ -485,30 +498,70 @@ class Filter:
         spot, inside = self._in_picture(points)
         h, _, far, blur = self._slopes(points)
         noise = CORNER_PX**2 + self.map_m**2 * blur
-        return self._take_in(found, spot, spot, inside, far, h, noise, mask, mask).beliefs
+        likely, spread = self._suppose(found, spot, inside & (far > NEAREST_M), h, noise)
+        pairs = self.pair(found, likely, likely, inside, spread)
+        return self._take_in(found, spot, pairs, far, h, noise, mask, mask).beliefs
+
+    def _spread(self, h: Tensor, noise: Tensor) -> Tensor:
+        """How far off in the picture each point may be, in pixels: by the errors of the beliefs
+        and by `noise`, the squared error to expect in the picture itself."""
+        return torch.sqrt(noise + ((h @ self.cov[:, None]) * h).sum(-1).amax(-1))
+
+    def _suppose(
+        self, found: Found, spot: Tensor, inside: Tensor, h: Tensor, noise: Tensor
+    ) -> tuple[Tensor, Tensor]:
+        """Where the points most likely are in the picture, and how far off they may be then.
+
+        After a hard turn with nothing in view the beliefs can be out by as much as two points are
+        apart, and the answer nearest to a point is then its neighbour's. So it supposes that an
+        answer and a point belong together, which says how far out the beliefs would be and where
+        all the other points then are. It tries the likeliest such pairs, and keeps the one under
+        which everything it sees fits best."""
+        n, k = spot.shape[:2]
+        shared = torch.einsum("nij,nkpj->nkip", self.cov, h)
+        spread = torch.einsum("nkpi,nkiq->nkpq", h, shared) + torch.diag_embed(
+            noise[..., None].expand(-1, -1, 2)
+        )
+        sure = _inverse(spread)
+        off = found.spot[:, :, None] - spot[:, None]  # (n, answers, k, 2)
+        real = found.sure > SURE
+        odds = 0.5 * torch.einsum("nakp,nkpq,nakq->nak", off, sure, off)
+        odds = odds.masked_fill(~real[..., None] | ~inside[:, None], 1e6).flatten(1)
+        cost, pair = odds.topk(min(TRIES, odds.shape[1]), largest=False)
+        row, answer, point = torch.arange(n, device=pair.device)[:, None], pair // k, pair % k
+        pull = torch.einsum("nmpq,nmq->nmp", sure[row, point], off[row, answer, point])
+        move = torch.einsum("nmip,nmp->nmi", shared[row, point], pull)
+        # Or the beliefs are right as they are.
+        cost, move = (torch.cat((torch.zeros_like(x[:, :1]), x), 1) for x in (cost, move))
+
+        shift = torch.einsum("nkpi,nmi->nmkp", h, move)
+        there = spot[:, None] + shift
+        gap = (found.spot[:, None, :, None] - there[:, :, None]).square().sum(-1)
+        slack = noise[:, None] + (SLACK_PX + SLACK * shift.norm(dim=-1)).square()  # (n, tries, k)
+        misfit = (0.5 * gap / slack[:, :, None]).masked_fill(~inside[:, None, None], STRAY)
+        misfit = misfit.amin(-1).clamp(max=STRAY) * real[:, None]
+        best = (cost + misfit.sum(-1)).argmin(1)
+        return there[row[:, 0], best], slack[row[:, 0], best].sqrt()
 
     def _take_in(
         self,
         found: Found,
         spot: Tensor,  # where the points should be in the picture
-        own: Tensor,  # and the middles of their gates, or the points again if they have none
-        inside: Tensor,
+        pairs: tuple[Tensor, Tensor],  # which answers are theirs, see pair()
         far: Tensor,
         h: Tensor,
         noise: Tensor,  # the squared error to expect in each, pixels^2
         mask: Tensor,
         whole: Tensor,
     ) -> _Taken:
-        doubt = ((h @ self.cov[:, None]) * h).sum(-1).amax(-1)  # pixels^2, from its own error
-        spread = torch.sqrt(noise + doubt)
-        which, paired = self.pair(found, spot, own, inside, spread)
-        paired = paired & mask[:, None] & (far > 0.2)
+        which, paired = pairs
+        paired = paired & mask[:, None] & (far > NEAREST_M)
         unfit, cov = self._lose_trust(found, paired, mask, whole)
 
         seen = found.spot.gather(1, which[..., None].expand(-1, -1, 2))
         off = torch.where(paired[..., None], seen - spot, 0.0)
         # Answers further off than they should be count for less.
-        strange = off.norm(dim=-1) / spread
+        strange = off.norm(dim=-1) / self._spread(h, noise)
         weight = paired * (2.0 / strange.clamp(min=2.0)) / noise
         move, new = self._update(h, off, weight, cov)
 
