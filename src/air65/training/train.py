@@ -23,8 +23,7 @@ from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Outcom
 from air65.trials.evaluate import evaluate
 from air65.trials.seeing import fly
 
-from .history import KEEP_AFTER, History
-from .ppo import ENTROPY, FRAMES, Budget, Crashes, Env, Learner, load_progress
+from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
 
 TRACKS = 20_000  # to learn on
 
@@ -123,22 +122,11 @@ def train(
         crashes = Crashes(first=crashes.last)
     env = TrackEnv(race, link, lesson.speed_limit_mps, crashes.first)
     learner = Learner(env, policy, out, settings, saved, lesson.entropy)
-
-    history = History(lesson.drones, FRAMES)
-    if saved and keep_history and keep_history.exists():
-        history = History.load(keep_history)
-
-    def keep() -> None:
-        history.keep(policy, learner.updates, learner.elapsed_s)
-        history.save(keep_history)
-
-    def watch() -> None:
-        if learner.updates in KEEP_AFTER:
-            keep()
-
-    learner.learn(Budget(minutes=lesson.minutes), crashes, watch if keep_history else None)
+    budget = Budget(minutes=lesson.minutes)
     if keep_history:
-        keep()
+        learner.learn_and_keep(budget, crashes, keep_history)
+    else:
+        learner.learn(budget, crashes)
     return policy
 
 
