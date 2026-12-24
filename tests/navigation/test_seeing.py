@@ -4,6 +4,7 @@ from dataclasses import replace
 
 import pytest
 import torch
+from torch import Tensor
 
 from air65.navigation.estimator import DELAY, PLACE, SPEED, STRENGTH, TILT, Filter
 from air65.navigation.eyes import PICTURES_HZ, READOUT_S, filmed
@@ -23,6 +24,9 @@ from air65.tracks.race import Race
 from air65.trials.seeing import fly
 from air65.vision.camera import Lens, View
 from air65.vision.detector import Found
+from air65.vision.pipework import find_joints
+from air65.vision.real_rooms import RealRooms, RealScene, directions
+from air65.vision.render import Scene
 
 
 def perfect_pictures(n: int, seed: int = 0):
@@ -369,3 +373,33 @@ def test_joints_are_as_far_off_the_plan_as_it_is_told():
                 sight.forget(torch.ones(500, dtype=torch.bool))
             assert (sight.joints - race.mine.joints).std().item() == pytest.approx(off, rel=0.05)
         assert sight.filter.map_m == off
+
+
+def test_drones_can_fly_by_camera_in_a_real_room():
+    """The room here ends 0.8 m round the spot its photo is from, all round, so a drone near there
+    sees no joint beyond that."""
+    n = 6
+    everyone = torch.ones(n, dtype=torch.bool)
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]), seed=3)
+    race.restart(everyone)
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    eyes = JointSight(race, wanted_by(policy), seed=3).eyes
+    way = directions()
+    eyes.move_to(
+        RealRooms.of("round", torch.ones_like(way), torch.full(way.shape[:2], 0.8), height_m=0.5)
+    )
+    still = torch.zeros(n, 3)
+    half = torch.arange(n) * torch.pi / n  # each looks another way
+    attitude = torch.stack((half.cos(), 0 * half, 0 * half, half.sin()), -1)
+    state = still + torch.tensor([0.0, 0.0, -0.3]), attitude, still, still
+
+    def joints(scene: Scene | RealScene | None) -> Tensor:
+        return find_joints(scene, eyes.work, View(*state, eyes.readout), eyes.lens).seen[..., 0]
+
+    assert isinstance(eyes.scene, RealScene)
+    away = (eyes.work.joints - eyes.scene.spot[:, None]).norm(dim=-1)
+    behind = away - 0.8 * eyes.scene.size[:, None]
+    clear = behind.abs() > 0.03  # a joint in the wall itself still shows
+    assert (joints(None) & (behind > 0.03)).any()
+    assert torch.equal(joints(eyes.scene) & clear, joints(None) & (behind < 0) & clear)
+    assert len(eyes.picture(state, everyone).sure) == n

@@ -24,6 +24,7 @@ from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import Detector, Found, corners_in
 from air65.vision.pipework import Pipework
+from air65.vision.real_rooms import RealRooms, RealScene
 from air65.vision.render import Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import Settings, analog
 
@@ -113,7 +114,7 @@ class Eyes[R: (Race, CircuitRace)](ABC):
             near(conditions.camera_deg, conditions.camera_off_deg),
         )
         self.readout = near(READOUT_S, 0.002)
-        self.scene = random_scenes(n, race.room, self.random, testing=True)
+        self.scene: Scene | RealScene = self._made_up()
         self.edges = torch.tensor([float(WIDTH), float(HEIGHT)], device=device)
         self._prepare()
         self.draw = Draw(draw)
@@ -127,6 +128,15 @@ class Eyes[R: (Race, CircuitRace)](ABC):
                 self.detector = torch.compile(self.detector)
             self.renderer = Renderer()
             self.at_once = 1 if alone else 16  # always as many: it is compiled
+
+    def _made_up(self) -> Scene:
+        """A room for each drone."""
+        sim = self.race.sim
+        return random_scenes(sim.n, self.race.room, self.random, testing=True)
+
+    def move_to(self, rooms: RealRooms) -> None:
+        """Puts what they fly round in real rooms, in the middle of where the photo was taken."""
+        self.scene = rooms.around(torch.zeros_like(self.race.sim.position), self.random)
 
     @abstractmethod
     def _prepare(self) -> None:
@@ -197,8 +207,11 @@ class GateEyes(Eyes[Race]):
     detector_path = DETECTOR
 
     @override
+    def _made_up(self) -> Scene:
+        return with_orange_gates(super()._made_up())  # the numbers above are for those
+
+    @override
     def _prepare(self) -> None:
-        self.scene = with_orange_gates(self.scene)  # the numbers above are for those
         gates = self.race.mine.headings
         self.hard = torch.rand(gates.shape, generator=self.random, device=gates.device)
         self._stand_in = torch.compile(self._stand_in) if gates.is_cuda else self._stand_in

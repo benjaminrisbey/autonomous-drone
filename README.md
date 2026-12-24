@@ -115,6 +115,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | --- | --- |
 | `camera.py` | The lens, and where things appear in the picture |
 | `render.py` | Draws what the camera sees, in made-up rooms |
+| `real_rooms.py` | Real rooms instead, from 360-degree photos |
 | `pipework.py` | What it sees of pipes and their joints |
 | `video.py` | What the camera and the analog radio do to it |
 | `detector.py` | The network that finds gate corners |
@@ -173,6 +174,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `train.py` | Teaching a policy to race through gates |
 | `train_circuit.py` | Teaching a policy to race round pipes, and testing it |
 | `train_detector.py`, `train_joints.py` | Teaching the detectors of gate corners and of joints, and testing them |
+| `rooms.py`, `rooms.toml` | Fetches those photos, and which rooms they are |
 | `detector_figures.py` | Measures a detector's mistakes, for the stand-in that makes the same ones |
 | `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
 | `measuring.py` | Measures from a video where a track's joints really stand |
@@ -1066,6 +1068,40 @@ minute. The log says when each picture was taken. An ffmpeg process does the enc
 pictures are left out of the video and the log says how many, but the drone's sticks never wait for it.
 
 `uv run air65 footage --setup my-drone.toml --log logs` records a flight that you fly by hand.
+
+### Teaching the joint detector in real rooms
+
+A made-up room has patterns, posters, boxes and lamps, but no lampshades, tools or window frames. So pipes can
+also be drawn into photos of real rooms:
+
+```bash
+uv run air65 rooms                                                          # fetches 900 MB into runs/rooms
+uv run air65 train-joints --carry-on policies/joints.pt --rooms runs/rooms  # needs the graphics card
+uv run air65 train-circuit --test policies/any-pipes.pt --draw --rooms runs/rooms/tested.pt
+```
+
+The photos are 140 of [Poly Haven](https://polyhaven.com/hdris/indoor)'s, which are free for any use (CC0):
+homes, offices, workshops, halls, museums, empty buildings and studios. They show everything round one spot, and
+how bright it was, so the pipes get the light that was in the room. Half of the pictures in training are then
+taken in 112 of these rooms, and the other half in made-up ones. The other 28 are only for testing. The last
+line flies simulated drones by camera in those.
+
+A photo doesn't say how far away anything is, so each room is taken for a box with the floor 1.5 m below the
+camera, and pipes are never behind the furniture. That is why the detector was also tested in 20 spots of five
+buildings that were measured with depth cameras or a laser: 16 from
+[ToF-360](https://huggingface.co/datasets/COLE-Ricoh/ToF-360) (Ricoh and DFKI, CC BY-NC-SA 4.0) and 4 from
+Indoor3Dmapping (Gexcel and CRS4, CC BY 4.0). Nothing learns from those, and `air65 rooms` doesn't fetch them.
+
+What `joints.pt` finds, with a usual radio link:
+
+| Rooms | Joints found | False finds in a picture | Of those, away from any joint |
+|---|---|---|---|
+| Made-up | 67 % | 0.9 | 0.3 |
+| Real, from photos | 62 % | 1.9 | 1.3 |
+| Real, measured | 49 % | 2.0 | 1.6 |
+
+These are from 144 pictures each, so a few points either way mean nothing. What it takes for a joint in a real
+room are mostly small dark spots, lamps, and the corners of things on the ceiling.
 
 ### Teaching the detector with real video
 
