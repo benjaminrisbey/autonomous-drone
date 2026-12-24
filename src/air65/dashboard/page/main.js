@@ -1,6 +1,7 @@
 // The page in the browser: it asks the dashboard's program what there is, draws it, and takes
 // the clicks. All drawing is in screen.js; nothing here knows how a screen looks.
 
+import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {TABS} from "./top.js";
@@ -10,6 +11,7 @@ const app = document.getElementById("app"), root = document.documentElement;
 const EVERY_MS = 2000;  // between two looks at the state
 const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
 const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
+const TICK_MS = 50;  // between two steps of the clock on Runs
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
 // What the address keeps, each with what it is where the address does not say.
@@ -18,8 +20,10 @@ const picks = {...SAID, compare: []};
 // `menu` is what is open under the top bar: "settings", one of the machine's numbers by its name,
 // or "" for nothing. `display` is how the page was chosen to be
 // shown on this device: "device", "light" or "dark". `sizes` is the room that each drawing has.
-const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen(), sizes: {}};
+// `flown` is what the clock on Runs shows, in seconds.
+const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen(), sizes: {}};
 const device = matchMedia("(prefers-color-scheme: dark)");  // whether the device is set to dark
+const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
 
 const kept = new Map();  // answers by address, each with when it came
 const places = new Map();  // how far down each screen was, for when it is come back to
@@ -70,7 +74,7 @@ const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.pl
 async function look() {
   // The page is read anew whenever it is opened, its program only when that starts. A program from
   // before it could say where the page is open answers to its own computer alone.
-  const state = {here: true, ...await ask("/state", 0)};
+  const state = {here: true, ...await ask("/state", 0), came: Date.now()};
   renew(state.page);
   const known = key => state.runs.some(r => r.key === key) ? key : "";
   const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run);
@@ -139,11 +143,30 @@ function reveal(row) {
   if (at.top < top + at.height || at.bottom > end) list.scrollTop += (at.top + at.bottom - top - end) / 2;
 }
 
+// Brings the clock on Runs up to now.
+function tick() {
+  const {flown, came} = model.state;
+  if (flown) model.flown = reads(flown, Date.now() - came, model.flown);
+}
+
+// Has it go on while trainings run. Nothing else is drawn for that.
+function goOn() {
+  const going = model.tab === "runs" && model.state?.flown?.a_second && !document.hidden && !calm.matches;
+  const shows = going ? app.querySelectorAll(".clock>div") : [];
+  if (!shows.length) return;
+  tick();
+  faces(model.flown).forEach((says, i) => says.forEach((said, j) => {
+    const text = shows[i].children[j].firstChild;
+    if (text.data !== said) text.data = said;
+  }));
+}
+
 function draw() {
   if (!model.state) {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
   }
+  tick();
   const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));
   if (measured()) show(screen(model));
@@ -271,6 +294,7 @@ addEventListener("resize", enlarge);
 addEventListener("hashchange", () => { readAddress(); refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);  // a hidden page asks nothing
+setInterval(goOn, TICK_MS);
 history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 display();

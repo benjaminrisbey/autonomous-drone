@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
-from . import gauges, guide, lessons, pilots, saved, shown
+from . import airtime, gauges, guide, lessons, pilots, saved, shown
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
@@ -136,6 +136,7 @@ class Dashboard:
             "race": race and pilots.told_of(race),
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
+            "flown": airtime.together(runs, now),
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
