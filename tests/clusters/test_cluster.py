@@ -176,6 +176,17 @@ def test_what_the_queue_no_longer_knows_is_gone(sent, states, slurm, there):
     assert sent(updates=20, a={}) == ["try-a"]
 
 
+def test_a_job_that_never_reached_its_training_says_why(sent, slurm, far, there):
+    sent(a={})
+    for python in there.parent.glob("envs/*/bin/python"):
+        python.unlink()
+    slurm.work()
+    state, why = fetch.look(far).state("try-a")
+    assert state == GONE
+    assert "it was waiting" in why
+    assert "bin/python: No such file" in why
+
+
 def test_the_same_name_with_other_settings_is_refused(sent):
     sent(a={"seed": 1})
     with pytest.raises(RefusedError, match="was sent before with other settings"):

@@ -50,9 +50,13 @@ class Queued:
 
     @property
     def place(self) -> tuple[str, int] | None:
-        """What it was sent as, and which of those it is. None for a job that isn't ours."""
-        together, _, number = self.job.partition("_")
-        return (together, int(number)) if number.isdigit() else None
+        return place_of(self.job)
+
+
+def place_of(job: str) -> tuple[str, int] | None:
+    """What a job was sent as, and which of those it is. None for one that isn't ours."""
+    together, _, number = job.partition("_")
+    return (together, int(number)) if number.isdigit() else None
 
 
 def queued(line: str) -> Queued:

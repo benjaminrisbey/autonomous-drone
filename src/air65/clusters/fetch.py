@@ -12,7 +12,7 @@ from typing import Any
 from .far import Far
 from .record import ENDING, GONE, OVER, RUNNING, RUNS, WAITING, Record, write_whole
 from .site import Site
-from .slurm import ID, LIST, QUEUE, SENT, Queued, queued
+from .slurm import ID, LIST, QUEUE, SENT, Queued, place_of, queued
 
 MACHINES = Path(RUNS) / "machines"  # a folder here for each cluster
 STATE = "machine.json"
@@ -28,7 +28,12 @@ _LOOK = f"""
 echo "now $(date +%s)"
 for id in {SENT}/*/{ID}; do
     [ -e "$id" ] || continue
-    echo "sent $(cat "$id") $(cut -d' ' -f1 "$(dirname "$id")/{LIST}" | tr '\\n' ' ')"
+    place=$(dirname "$id")
+    echo "sent $(cat "$id") $(cut -d' ' -f1 "$place/{LIST}" | tr '\\n' ' ')"
+    for out in "$place"/*.out; do
+        [ -s "$out" ] || continue
+        echo "said $(cat "$id")_$(basename "$out" .out) $(tail -n 1 "$out")"
+    done
 done
 [ -d {RUNS} ] || exit 0
 find {RUNS} -maxdepth 1 -type f -printf 'file %T@ %s %f\\n'
@@ -53,6 +58,7 @@ class Seen:
     queue: dict[str, Queued] = field(default_factory=dict)  # by the training's name
     records: dict[str, Record] = field(default_factory=dict)
     files: dict[str, File] = field(default_factory=dict)
+    said: dict[str, str] = field(default_factory=dict)  # the last words of a training's job
 
     def state(self, name: str) -> tuple[str, str]:
         """The state of a training, and why it is in it."""
@@ -64,7 +70,8 @@ class Seen:
         if job:
             return RUNNING, ""
         what = "it was running" if record.state == RUNNING else "it was waiting"
-        return GONE, f"{what}, and the cluster no longer knows it: send the batch again"
+        said = f' Its job\'s last words: "{self.said[name]}".' if name in self.said else ""
+        return GONE, f"{what}, and the cluster no longer knows it.{said} Send the batch again"
 
     def told(self, site: Site, every_s: float | None) -> dict[str, Any]:
         """What machine.json says."""
@@ -122,7 +129,9 @@ def look(far: Far) -> Seen:
 
 def understood(answer: str) -> Seen:
     """What the lines say that _LOOK printed."""
-    seen, sent, jobs = Seen(), {}, []
+    seen, jobs = Seen(), list[Queued]()
+    sent: dict[str, list[str]] = {}
+    said: dict[str, str] = {}
     for line in answer.splitlines():
         kind, _, told = line.partition(" ")
         if kind == "now":
@@ -132,6 +141,9 @@ def understood(answer: str) -> Seen:
         elif kind == "sent":
             job, *names = told.split()
             sent[job] = names
+        elif kind == "said":
+            job, _, words = told.partition(" ")
+            said[job] = words
         elif kind == "file":
             changed, size, name = told.split(" ", 2)
             seen.files[name] = File(float(changed), int(size))
@@ -139,15 +151,18 @@ def understood(answer: str) -> Seen:
             record = Record.read(told)
             seen.records[record.name] = record
     for job in jobs:
-        if name := _name(job, sent):
+        if name := _name(job.place, sent):
             seen.queue[name] = job
+    for job, words in said.items():
+        if name := _name(place_of(job), sent):
+            seen.said[name] = words
     return seen
 
 
-def _name(job: Queued, sent: Mapping[str, list[str]]) -> str | None:
-    if not job.place:
+def _name(place: tuple[str, int] | None, sent: Mapping[str, list[str]]) -> str | None:
+    if not place:
         return None
-    together, number = job.place
+    together, number = place
     names = sent.get(together, [])
     return names[number] if number < len(names) else None
 
