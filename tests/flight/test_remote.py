@@ -469,3 +469,12 @@ def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module
     kept = list(footage.pictures(flight))
     # 60 pictures a second come, and the last ones are still on their way when the flight ends.
     assert len(kept) == len(flight.films) >= 30 * gives_up_s
+
+
+def test_a_picture_that_is_repeated_is_left_out():
+    race = put_down(load(["track1"]), "cpu")
+    pilot = RemotePilot(race, None, 1, late_s=0.03)
+    first, other = (np.full((HEIGHT, WIDTH, 3), value, np.uint8) for value in (10, 11))
+    pilot.tell(0.0, [Picture(0.00, first), Picture(0.02, first.copy())], 4.0)
+    pilot.tell(0.1, [Picture(0.05, first.copy()), Picture(0.07, other), Picture(0.08, first)], 4.0)
+    assert [picture.taken for picture in pilot.sight.waiting] == [0.00, 0.07, 0.08]

@@ -8,7 +8,7 @@ import torch
 from air65.navigation.estimator import DELAY, PLACE, SPEED, STRENGTH, TILT, Filter
 from air65.navigation.eyes import PICTURES_HZ, READOUT_S, filmed
 from air65.navigation.joint_sight import JointSight
-from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
+from air65.navigation.sight import FROZEN_S, GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
@@ -338,3 +338,32 @@ def test_a_policy_that_wants_to_know_its_drone_is_told_what_the_filter_knows():
     torch.testing.assert_close(sight.itself(), itself)
     with pytest.raises(ValueError, match="nothing about the drone itself"):
         JointSight(race, Wants(knows_itself=True), on_truth=True)
+
+
+def test_frozen_video_shows_nothing_new_for_a_moment():
+    n, frames, often = 400, 300, 1.0
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]))
+    sight = JointSight(race, Wants(), replace(REAL, freezes=often), 5)
+    frozen = torch.stack([sight.freeze() for _ in range(frames)])
+    # After each second in which none begins, one lasts 0.15 s on average.
+    assert frozen.float().mean().item() == pytest.approx(0.15 / 1.15, rel=0.15)
+    lasts = frozen.float().cumsum(0)  # none lasts longer than the longest
+    longest = round(FROZEN_S[1] / race.sim.stick_dt) + 1
+    assert (lasts[longest:] - lasts[:-longest]).max() <= longest
+
+    sight.frozen[:] = 1000.0
+    sight.fresh[:] = False
+    assert all(not sight.see().isnan().any() and not _taken(sight).any() for _ in range(5))
+
+
+def _taken(sight: JointSight) -> torch.Tensor:
+    return sight.found[1] if sight.found else torch.zeros(1, dtype=torch.bool)
+
+
+def test_joints_are_as_far_off_the_plan_as_it_is_told():
+    race = CircuitRace(Sim(AIR65, 500), load(["track1"]))
+    for off in (REAL.joint_off_m, 0.03):
+        sight = JointSight(race, Wants(), replace(REAL, joint_off_m=off), 5)
+        sight.forget(torch.ones(500, dtype=torch.bool))
+        assert (sight.joints - race.mine.joints).std().item() == pytest.approx(off, rel=0.05)
+        assert sight.filter.map_m == off

@@ -28,6 +28,7 @@ from .mapping import GATES, Explorer
 from .standing import NEEDS, find_place
 
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
+FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
 
 
 @dataclass
@@ -306,8 +307,9 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
             raise ValueError("what is told of the truth says nothing about the drone itself")
         self.link = self._new_link(race, Wants(wants.history), conditions, seed)
         self.eyes = self._new_eyes(race, seed, draw, conditions)
-        self.on_truth, self.measured_to = on_truth, conditions.measured_to
+        self.on_truth, self.conditions = on_truth, conditions
         self.tick = 0
+        self.frozen = race.sim.position.new_zeros(race.sim.n)  # frames until its video goes on
         video, sticks = conditions.video_frames, conditions.stick_frames
         wait = video[1] / 2 + video[0] / 2 + 1
         super().__init__(
@@ -366,17 +368,29 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
             sim.charge.clone(),
         )
         self.filter.reset(some, *self._began)
-        if self.measured_to is not None:
+        if (measured_to := self.conditions.measured_to) is not None:
             off = 2 * torch.rand(sim.n, generator=random, device=sim.device) - 1
-            own = self.link.video_delay + 1 + self.link.stick_delay + self.measured_to * off
+            own = self.link.video_delay + 1 + self.link.stick_delay + measured_to * off
             self.filter.delay = torch.where(some, own - self.expected, self.filter.delay)
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
+        self.frozen = self.frozen.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
         self.passed = self.passed.masked_fill(some, 0)
         if self.explorer:
             w, _, _, z = sim.attitude.unbind(-1)
             self.explorer.begin(some, sim.position, 2 * torch.atan2(z, w))
+
+    def freeze(self) -> Tensor:
+        """Whose video stands still in this frame, so that nothing new is in it."""
+        dt, (short, long) = self.race.sim.stick_dt, FROZEN_S
+        chance = torch.rand(
+            2, len(self.frozen), generator=self.eyes.random, device=self.frozen.device
+        )
+        begins = (self.frozen <= 0) & (chance[0] < self.conditions.freezes * dt)
+        lasts = (short + (long - short) * chance[1]) / dt
+        self.frozen = torch.where(begins, lasts, self.frozen - 1)
+        return self.frozen > 0
 
     @override
     @torch.no_grad()
@@ -393,6 +407,8 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         self.age = self.age + 1
 
         taken = filmed(self.tick - delay)
+        if self.conditions.freezes:
+            taken = taken & ~self.freeze()
         self.tick += 1
         self.found = None
         if taken.any():

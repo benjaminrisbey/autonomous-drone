@@ -1,12 +1,14 @@
 """Delays, wrong gate positions and drones that differ."""
 
+from dataclasses import replace
+
 import pytest
 import torch
 
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.policy import HISTORY, ITSELF, LOOK, MOTION, Policy, Wants, look, to_sticks
-from air65.pilots.real import EXACT, REAL, Conditions, GateLink, LearnedPilot, assorted
+from air65.pilots.real import EXACT, REAL, Conditions, GateLink, LearnedPilot, assorted, fleet
 from air65.tracks.course import Room, oval, random_tracks
 from air65.tracks.race import Race
 
@@ -75,6 +77,21 @@ def test_assorted_drones_differ_within_their_ranges():
     assert abs(torch.corrcoef(torch.stack((thrust, lag)))[0, 1]) < 0.05
     assert drone.quad.arm_length_m == AIR65.quad.arm_length_m
     Sim(drone, 5000).step(torch.full((5000, 4), 0.3))
+
+
+def test_one_motor_of_each_drone_can_be_weak():
+    n, rough = 5000, replace(REAL, weak_motor=0.15)
+    drones = fleet(AIR65, n, rough, seed=1)
+    assert drones.motors is not None
+    shares = torch.stack([torch.as_tensor(motor) for motor in drones.motors], -1)
+    assert ((shares < 1).sum(-1) == 1).all()  # never two
+    weakest, which = shares.min(-1)
+    assert 0.85 <= weakest.min() < 0.86 and weakest.max() > 0.99
+    assert which.bincount().min() > 0.2 * n
+    # In all else they are the same drones as without.
+    plain = fleet(AIR65, n, REAL, seed=1)
+    assert plain.motors is None
+    assert torch.equal(torch.as_tensor(plain.quad.mass_kg), torch.as_tensor(drones.quad.mass_kg))
 
 
 def test_policies_are_saved_and_loaded_whole(tmp_path):

@@ -21,7 +21,7 @@ from air65.physics.params import Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import LOOK, Policy
-from air65.pilots.real import REAL, Conditions, assorted
+from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, load, names
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
@@ -73,7 +73,10 @@ def rehearse(
     seed: int = UNSEEN,
     device: str = "cpu",
 ) -> Rehearsal:
-    pipes, sim = isinstance(course, Circuits), quickest(assorted(drone, n, seed), n, device)
+    pipes, sim = (
+        isinstance(course, Circuits),
+        quickest(fleet(drone, n, conditions, seed), n, device),
+    )
     race = stand(course, sim, place, seed)
     policy = Policy.load(plan.policy, CIRCUIT_LOOK if pipes else LOOK) if plan.policy else None
     flight = wanted_by(policy), conditions, seed

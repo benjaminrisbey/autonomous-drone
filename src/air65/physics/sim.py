@@ -87,6 +87,10 @@ class Sim:
         self._drag_area = torch.stack((p.drag_area_x, p.drag_area_y, p.drag_area_z), -1)
         self._usual_drag = self._drag_area.clone(), p.rotor_drag_ns_per_m.clone()
         self._weight = p.mass_kg * GRAVITY
+        self._most_thrust = p.max_thrust_n[:, None].expand(n, 4).clone()  # of each motor
+        if drone.motors is not None:
+            shares = [torch.as_tensor(m).to(self._most_thrust) for m in drone.motors]
+            self._most_thrust *= torch.stack([share.expand(n) for share in shares], -1)
         self._offset = (p.arm_length_m / math.sqrt(2.0))[:, None]
         self._motor_gain = -torch.expm1(-self.dt / p.motor_tau_s)[:, None]
         self._reaction = p.rotor_inertia_kgm2 * p.full_rotor_speed_rpm * 2.0 * math.pi / 60.0
@@ -209,7 +213,7 @@ class Sim:
         v_body = quat.rotate_inverse(self.attitude, self.velocity)
         inflow = (-v_body[:, 2:]).clamp(min=-VORTEX_RING_SINK_MPS)
         lost = inflow / p.prop_zero_thrust_speed_mps[:, None]
-        thrust = (p.max_thrust_n[:, None] * rotor * (rotor - lost)).clamp(min=0.0)
+        thrust = (self._most_thrust * rotor * (rotor - lost)).clamp(min=0.0)
         total = thrust.sum(-1)
 
         torque = torch.stack(

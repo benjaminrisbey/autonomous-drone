@@ -1,6 +1,7 @@
 """What a training on circuits is made of, and that an interrupted one can go on."""
 
 import math
+from dataclasses import replace
 
 import pytest
 import torch
@@ -121,6 +122,23 @@ def test_being_unsure_of_its_position_costs(monkeypatch):
     env.unsure = 0.0
     paid = earned - env.reward(before, still, still, out)
     torch.testing.assert_close(paid, torch.tensor([0.0, -0.003, -0.015]), atol=1e-6, rtol=0)
+
+
+def test_flying_above_its_pace_costs(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--pace 4").pace == 4.0
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    envs = [CircuitEnv(race, CircuitLink(race, Wants(), REAL), -5.0, pace=p) for p in (4.0, None)]
+    before, still = envs[0].before(), torch.zeros(3, 4)
+    out = race.step(still)
+    race.sim.velocity = torch.tensor([[1.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 3.0, 4.0]])
+    paced, free = (env.reward(before, still, still, out) for env in envs)
+    torch.testing.assert_close(paced - free, torch.tensor([0.0, 0.0, -0.03]), atol=1e-6, rtol=0)
+
+
+def test_options_for_a_rougher_simulator():
+    rough = lesson_for("--joints-off 0.03 --weak-motor 0.15 --freezes 0.2").conditions
+    assert rough == replace(REAL, joint_off_m=0.03, weak_motor=0.15, freezes=0.2)
 
 
 def test_a_policy_that_is_told_where_it_is_cannot_be_made_to_pay_for_doubt():

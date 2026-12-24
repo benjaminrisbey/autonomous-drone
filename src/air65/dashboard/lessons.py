@@ -31,6 +31,10 @@ BEFORE: dict[str, Any] = {
     "conditions.camera_deg": 32.0,
     "conditions.camera_off_deg": 0.5,
     "conditions.measured_to": None,
+    "conditions.joint_off_m": 0.01,
+    "conditions.weak_motor": 0.0,
+    "conditions.freezes": 0.0,
+    "pace": None,
 }
 _UNKNOWN = object()
 
@@ -169,6 +173,19 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
         "Its own delay is known to",
         lambda v: "not measured" if v is None else f"{v * FRAME_MS:g} ms",
     ),
+    "conditions.joint_off_m": ("Pipe joints are off the plan by", lambda v: f"{100 * v:g} cm"),
+    "conditions.weak_motor": (
+        "One motor is weaker by",
+        lambda v: f"up to {percent(v)}" if v else "nothing",
+    ),
+    "conditions.freezes": (
+        "Video freezes",
+        lambda v: f"{v:g} times a second" if v else "never",
+    ),
+    "pace": (
+        "Flying faster costs from",
+        lambda v: "no speed: it may be as fast as it likes" if v is None else f"{v:g} m/s",
+    ),
     "last_crash": ("A crash costs", lambda v: _points(-v)),
     "unsure": (
         "A metre of doubt where it is costs",
@@ -249,6 +266,14 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "conditions.measured_to": lambda v: (
         "its delay not measured" if v is None else f"its delay known to {v * FRAME_MS:g} ms"
     ),
+    "conditions.joint_off_m": lambda v: f"joints {100 * v:g} cm off the plan",
+    "conditions.weak_motor": lambda v: (
+        f"one motor up to {percent(v)} weaker" if v else "motors equally strong"
+    ),
+    "conditions.freezes": lambda v: (
+        f"video freezes {v:g} times a second" if v else "video never freezes"
+    ),
+    "pace": lambda v: "no speed limit" if v is None else f"pace {v:g} m/s",
     "last_crash": lambda v: f"a crash costs {_points(-v)}",
     "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
     "entropy": lambda v: f"{v:g} for trying things out",

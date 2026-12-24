@@ -14,8 +14,8 @@ be, in training and in tests alike. The longer the delays, the more it has to re
 
     ... --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12 --camera-deg 35
 
-There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
-and if it is interrupted, run the same command again with --resume.
+There is no speed limit, unless --pace sets one. Start again from a saved policy with --carry-on to
+go on getting faster, and if it is interrupted, run the same command again with --resume.
 """
 
 import argparse
@@ -48,6 +48,7 @@ GATE = 0.5
 SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
 JERKY = -0.002  # per unit^2 the action changes, each frame
 MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
+TOO_FAST = -3.0  # a second, for each m/s above its pace. Each m/s quicker earns about 1.5
 NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
@@ -62,11 +63,13 @@ class CircuitEnv(Env[CircuitRace]):
         link: CircuitLink | JointSight,
         first_crash: float,
         unsure: float = 0.0,  # reward a second for each metre of doubt about its position
+        pace: float | None = None,  # m/s: flying faster costs reward
     ) -> None:
         if unsure and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         self.unsure = unsure * race.sim.stick_dt
+        self.pace, self.too_fast = pace, TOO_FAST * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     @property
@@ -96,6 +99,9 @@ class CircuitEnv(Env[CircuitRace]):
         earned = self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
         if self.unsure:
             earned = earned + self.unsure * self.sight.filter.doubt.clamp(max=MOST_DOUBT_M)
+        if self.pace is not None:
+            speed = race.sim.velocity.norm(dim=-1)
+            earned = earned + self.too_fast * (speed - self.pace).clamp(min=0.0)
         return earned
 
 
@@ -128,6 +134,7 @@ class Lesson:
     know_itself: bool = False  # and what the filter works out about its own drone
     last_crash: float = LAST_CRASH
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
+    pace: float | None = None  # m/s: flying faster than this costs reward
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
     last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
@@ -179,7 +186,7 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    env = CircuitEnv(race, link, crashes.first, lesson.unsure)
+    env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace)
     how = lesson.entropy, lesson.discount, lesson.last_spread
     learner = Learner(env, policy, out, settings, saved, *how)
     budget = Budget(updates=lesson.updates)
@@ -221,6 +228,13 @@ def _parser() -> argparse.ArgumentParser:
         default=usual.unsure,
         help="reward a second for each metre that it is unsure of its position, such as -3; "
         "only with --by-camera",
+    )
+    parser.add_argument(
+        "--pace",
+        type=float,
+        default=usual.pace,
+        metavar="MPS",
+        help="make flying faster than this cost reward, for a pilot that is easier on its drone",
     )
     parser.add_argument(
         "--standing",
@@ -269,6 +283,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         know_itself=args.know_itself,
         last_crash=args.crash,
         unsure=args.unsure,
+        pace=args.pace,
         standing=args.standing,
         entropy=args.entropy,
         last_spread=args.last_spread,

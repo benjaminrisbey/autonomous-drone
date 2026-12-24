@@ -187,6 +187,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             self.detector = torch.compile(detector)
         self.waiting: deque[Picture | Sighting] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
+        self.latest: np.ndarray | None = None  # the last picture's pixels
         self.too_late = 0
 
     @property
@@ -200,9 +201,17 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         return to_sticks(self._actions[:, 0])
 
     def tell(self, now: float, pictures: Sequence[Picture | Sighting], volts: float) -> None:
-        """What has come in. Call it before each see()."""
+        """What has come in. Call it before each see().
+
+        A receiver that gets no video may repeat its last picture. Such a repeat is left out: it
+        shows where the drone was, and not where it is."""
         self.now, self.volts = now, volts
-        self.waiting.extend(pictures)
+        for picture in pictures:
+            if isinstance(picture, Picture):
+                if self.latest is not None and np.array_equal(picture.seen, self.latest):
+                    continue
+                self.latest = picture.seen
+            self.waiting.append(picture)
 
     def _begin(self) -> None:
         sim, f = self.race.sim, self.filter
@@ -214,6 +223,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         self.next_gate = self.race.next_gate.clone()
         self.passed = torch.zeros_like(self.passed)
         self.waiting.clear()
+        self.latest = None
         if self.explorer:
             w, _, _, z = sim.attitude.unbind(-1)
             self.explorer.begin(self.fresh, sim.position, 2 * torch.atan2(z, w))

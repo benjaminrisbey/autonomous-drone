@@ -69,6 +69,27 @@ def add_drone_options(parser: argparse.ArgumentParser) -> None:
         metavar="DEG",
         help="how far from that it may really look, without the pilot knowing",
     )
+    parser.add_argument(
+        "--joints-off",
+        type=float,
+        default=REAL.joint_off_m,
+        metavar="METRES",
+        help="typical error in where the plan has each pipe joint",
+    )
+    parser.add_argument(
+        "--weak-motor",
+        type=float,
+        default=REAL.weak_motor,
+        metavar="SHARE",
+        help="one motor of each drone may lack up to this share of its thrust, such as 0.15",
+    )
+    parser.add_argument(
+        "--freezes",
+        type=float,
+        default=REAL.freezes,
+        metavar="A SECOND",
+        help="how often the video stands still for a moment; only with --by-camera",
+    )
 
 
 def conditions_from(args: argparse.Namespace) -> Conditions:
@@ -81,4 +102,7 @@ def conditions_from(args: argparse.Namespace) -> Conditions:
         camera_deg=args.camera_deg,
         camera_off_deg=args.camera_off,
         measured_to=args.measured_to,
+        joint_off_m=args.joints_off,
+        weak_motor=args.weak_motor,
+        freezes=args.freezes,
     )

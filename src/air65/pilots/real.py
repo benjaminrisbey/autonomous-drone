@@ -38,6 +38,10 @@ class Conditions:
     # How far out a drone's own delay may have been measured, from the sticks to the video, in
     # frames either way. None: nobody measured it, and the filter takes it to be the middling one.
     measured_to: float | None = None
+    joint_off_m: float = 0.01  # typical error in where the plan has each pipe joint, each way
+    # What the simulator is kinder about than a real drone, unless told otherwise:
+    weak_motor: float = 0.0  # up to this share of its thrust is missing from one motor
+    freezes: float = 0.0  # how often a second the video stands still, by camera
 
 
 REAL = Conditions()
@@ -83,8 +87,17 @@ def assorted(drone: Drone[Value], n: int, seed: int) -> Drone[Value]:
 
 def fleet(drone: Drone[Value], n: int, conditions: Conditions, seed: int) -> Drone[Value]:
     """The n drones that fly in these conditions: all like `drone` if those are exact, and
-    assorted if not."""
-    return drone if conditions == EXACT else assorted(drone, n, seed)
+    assorted if not. One motor of each may be weaker than its others."""
+    if conditions == EXACT:
+        return drone
+    drones = assorted(drone, n, seed)
+    if not conditions.weak_motor:
+        return drones
+    random = torch.Generator().manual_seed(seed + 1)
+    which = torch.randint(4, (n,), generator=random)
+    left = 1 - conditions.weak_motor * torch.rand(n, generator=random)
+    a, b, c, d = (torch.where(which == motor, left, 1.0) for motor in range(4))
+    return replace(drones, motors=(a, b, c, d))
 
 
 class GoBetween(Protocol):

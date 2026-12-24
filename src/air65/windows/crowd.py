@@ -12,7 +12,7 @@ from torch import Tensor
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
+from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted, fleet
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.course import FAR_BELOW_M, Room, Tracks
@@ -180,7 +180,7 @@ class PipeCrowd(Flock[CircuitRace]):
     """Drones on circuits of pipes."""
 
     def __init__(self, drones: int, circuits: Circuits, pilot: PipePilot, seed: int = 0) -> None:
-        sim = FastSim(assorted(pilot.drone, drones, seed), drones)
+        sim = FastSim(fleet(pilot.drone, drones, pilot.conditions, seed), drones)
         self.circuits, self.room = circuits.to(sim.device), circuits.room()
         starts = Starts(standing=PRACTICE_FLOOR_STARTS)
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
