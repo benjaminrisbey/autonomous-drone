@@ -138,7 +138,7 @@ def can_fly(who: str) -> bool:
 class Flight:
     """The drones being watched, all on the same track."""
 
-    def __init__(self, drones: int, speed: float, tracks: Tracks, want: Want):
+    def __init__(self, drones: int, speed: float, tracks: Tracks, want: Want) -> None:
         self.tracks, self.drones, self.speed = tracks, drones, speed
         self.want = want  # what was asked for last
         # The race and pilot for each way of flying by camera: slow to make, so made once.

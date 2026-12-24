@@ -23,7 +23,7 @@ NUMBER, DRONE, GATE, PLACE = 0, 1, 2, slice(3, 6)  # the columns of Tally.crashe
 class Bins:
     """Many times, kept as counts, so that a million of them take no more room than ten."""
 
-    def __init__(self, rows: int, width_s: float, longest_s: float):
+    def __init__(self, rows: int, width_s: float, longest_s: float) -> None:
         self.width = width_s
         self.counts = np.zeros((rows, round(longest_s / width_s)), dtype=np.int64)
 
@@ -42,7 +42,7 @@ class Tally:
     """Call add() with every moment, in order. Gates count from 0. A run is LAPS_TIMED laps in a
     row, timed from gate 0 to gate 0."""
 
-    def __init__(self, drones: int, gates: int):
+    def __init__(self, drones: int, gates: int) -> None:
         self.drones, self.gates = drones, gates
         self.passes, self.crashed = (np.zeros(gates, dtype=np.int64) for _ in range(2))
         self.crashes = np.full((REMEMBERED, 6), math.nan)  # the oldest are overwritten
@@ -121,7 +121,7 @@ class Tally:
             self.quickest_lap_s = float(starts[best, 0] - starts[best, 1])
             self.quickest_splits = self._mine[round_[best]].mean(0)
 
-    def _crash(self, drones, due, places, number: int) -> None:
+    def _crash(self, drones: np.ndarray, due: np.ndarray, places: np.ndarray, number: int) -> None:
         self._fail(drones)
         at = (self.crashed.sum() + np.arange(len(drones))) % REMEMBERED
         self.crashes[at] = np.column_stack((np.full(len(drones), number), drones, due, places))

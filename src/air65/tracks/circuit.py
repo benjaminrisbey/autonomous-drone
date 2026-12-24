@@ -10,6 +10,7 @@ rough line to fly, the guide, which says which way round everything goes.
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from functools import cache
 from pathlib import Path
@@ -21,6 +22,7 @@ from torch import Tensor
 from .course import FAR_BELOW_M, Room
 
 type Layout = dict[str, Any]  # one circuit, as circuits.json has it
+type Nested = Sequence[float] | Sequence[Nested]  # numbers in a list, or lists of those
 
 LAYOUTS = Path(__file__).with_name("circuits.json")
 PIPE_M = 0.6096  # from joint to joint
@@ -84,7 +86,7 @@ class Circuits:
     def pick(self, index: Tensor) -> "Circuits":
         return Circuits(*(getattr(self, f.name)[index] for f in fields(self)))
 
-    def to(self, device) -> "Circuits":
+    def to(self, device: str | torch.device) -> "Circuits":
         return Circuits(*(getattr(self, f.name).to(device) for f in fields(self)))
 
     def room(self) -> Room:
@@ -160,7 +162,7 @@ def built(chosen: list[str]) -> list[dict[str, Tensor]]:
     return [build(name, _layouts()[name]) for name in chosen]
 
 
-def world(points) -> Tensor:
+def world(points: Nested) -> Tensor:
     """From a layout's pipe lengths with z up to metres with z down, without mirroring it."""
     return torch.tensor(points, dtype=torch.float64) * PIPE_M * torch.tensor([1.0, -1.0, -1.0])
 

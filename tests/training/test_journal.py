@@ -101,14 +101,14 @@ def test_a_number_that_has_run_away_is_written_as_nothing_and_read_as_no_number(
 
 @pytest.mark.parametrize(
     "line",
-    (
+    [
         '{"kind": "step", "update": 5, "chan',  # cut short where a training was stopped
         "[1, 2]",
         '{"kind": "step"}',
         '{"kind": "step", "update": true}',
         '{"kind": "of a later day", "update": 5}',
         "",
-    ),
+    ],
 )
 def test_what_is_no_line_of_a_journal_is_passed_over(line):
     told = Told()

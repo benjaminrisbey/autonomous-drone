@@ -26,8 +26,8 @@ LEG_M = 0.025
 SMALL_PX = 5.0  # an opening that looks smaller than this is too hard to find
 FAR = 1e6
 
-# Wall patterns. The last three are kept for testing, and never used in training.
-PATTERNS = ("plain", "stripes", "checks", "tiles", "blotches", "bricks", "dots", "waves")
+# Wall patterns, by their numbers: plain, stripes, checks, tiles, blotches, bricks, dots and waves.
+# The last three are kept for testing, and never used in training.
 FOR_TRAINING, FOR_TESTING = (0, 1, 2, 3, 4), (5, 6, 7)
 
 
@@ -331,7 +331,7 @@ class Renderer:
     place in the pixel, which gives motion blur and smooth edges at once.
     """
 
-    def __init__(self, samples: int = 4, compiled: bool = True):
+    def __init__(self, samples: int = 4, compiled: bool = True) -> None:
         self.samples = samples
         self._colours, self._board_gates = _colours, _board_gates
         if compiled:

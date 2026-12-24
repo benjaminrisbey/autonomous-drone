@@ -31,7 +31,7 @@ from air65.training.train_detector import with_real
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import Detector, Found, loss
 from air65.vision.render import Corners
-from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
+from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES, some_labels
 
 SECONDS = 5.0
 
@@ -197,24 +197,6 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     told = json.loads(in_page[1])
     assert len(told["pictures"]) == len(labels)
     assert told["pictures"][0][2].startswith("data:image/jpeg;base64,/9j/")
-
-
-def some_labels(n: int, joints: int) -> Labels:
-    random = torch.Generator().manual_seed(joints)
-    spot = torch.rand(n, joints, 1, 2, generator=random) * 200 + 20
-    corners = Corners(
-        spot,
-        torch.ones(n, joints, 1, dtype=torch.bool),
-        spot[:, :, 0],
-        torch.full((n, joints), 5.0),
-        torch.full((n, joints), 2.0),
-        torch.ones(n, joints, dtype=torch.bool),
-    )
-    pictures = torch.zeros(n, 3, HEIGHT, WIDTH, dtype=torch.uint8)
-    for i in range(n):  # a bright pixel where the first joint is
-        x, y = spot[i, 0, 0].long().tolist()
-        pictures[i, :, y, x] = 255
-    return Labels(pictures, corners, torch.arange(n) * 6)
 
 
 def test_pictures_can_be_left_out(tmp_path):

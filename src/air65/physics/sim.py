@@ -61,7 +61,7 @@ class Sim:
         substeps: int = 10,
         device: str | torch.device = "cpu",
         dtype: torch.dtype = torch.float32,
-    ):
+    ) -> None:
         self.n, self.substeps = n, substeps
         self.device, self.dtype = torch.device(device), dtype
         self.stick_dt = 1.0 / stick_hz
@@ -85,6 +85,7 @@ class Sim:
         self.gravity = vec((0.0, 0.0, GRAVITY))
         self._inertia = torch.stack((p.inertia_x, p.inertia_y, p.inertia_z), -1)
         self._drag_area = torch.stack((p.drag_area_x, p.drag_area_y, p.drag_area_z), -1)
+        self._usual_drag = self._drag_area.clone(), p.rotor_drag_ns_per_m.clone()
         self._weight = p.mass_kg * GRAVITY
         self._offset = (p.arm_length_m / math.sqrt(2.0))[:, None]
         self._motor_gain = -torch.expm1(-self.dt / p.motor_tau_s)[:, None]
@@ -146,6 +147,21 @@ class Sim:
         self.quad.mass_kg.copy_(mass_kg)
         self._weight.copy_(mass_kg * GRAVITY)
 
+    def set_drag(self, share: Tensor) -> None:
+        """Gives each drone this many times (n,) the drag it was made with. Written in place too."""
+        area, rotor = self._usual_drag
+        self._drag_area.copy_(area * share[:, None])
+        self.quad.rotor_drag_ns_per_m.copy_(rotor * share)
+
+    def drag(self, v_body: Tensor, load: Tensor) -> Tensor:
+        """The force (n, 3) of the air on drones that move at `v_body` (n, 3), and on their props
+        when these lift `load` (n,) times the drone's weight. In newtons, body axes."""
+        speed = v_body.norm(dim=-1, keepdim=True)
+        force = -0.5 * AIR_DENSITY * speed * self._drag_area * v_body
+        sideways = self.quad.rotor_drag_ns_per_m * torch.sqrt(load)
+        x, y, _ = v_body.unbind(-1)
+        return force - torch.stack((sideways * x, sideways * y, torch.zeros_like(x)), -1)
+
     def step(self, sticks: Tensor) -> None:
         """Flies every drone for one radio frame with `sticks` (n, 4)."""
         self.controller.take_sticks(sticks)
@@ -206,10 +222,9 @@ class Sim:
         )
 
         # Body-frame force: thrust along -z, air drag, and the props' sideways drag.
-        speed = v_body.norm(dim=-1, keepdim=True)
-        force = -0.5 * AIR_DENSITY * speed * self._drag_area * v_body
-        prop_drag = p.rotor_drag_ns_per_m * torch.sqrt(total / self._weight)
-        force = force - torch.stack((prop_drag * v_body[:, 0], prop_drag * v_body[:, 1], total), -1)
+        none = torch.zeros_like(total)
+        lift = torch.stack((none, none, total), -1)
+        force = self.drag(v_body, total / self._weight) - lift
         accel = quat.rotate(self.attitude, force) / p.mass_kg[:, None] + self.gravity
         velocity = self.velocity + accel * dt
         position = self.position + velocity * dt

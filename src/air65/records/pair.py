@@ -21,7 +21,7 @@ NAMES = {"real": "Real", "stand-in": "Practice", "simulated": "Simulated"}
 class Side:
     """One flight, as numbers over time. Times are s on the common clock."""
 
-    def __init__(self, flight: Flight):
+    def __init__(self, flight: Flight) -> None:
         self.flight = flight
         self.frames, self.pictures = frames, pictures = flight.frames, flight.pictures
         if not frames:
@@ -119,7 +119,7 @@ class Side:
 class Pair:
     """One flight, or two on one clock."""
 
-    def __init__(self, flights: list[Flight]):
+    def __init__(self, flights: list[Flight]) -> None:
         self.sides = [Side(flight) for flight in flights]
         both = set.intersection(*(set(side.passes) for side in self.sides))
         for side in self.sides:

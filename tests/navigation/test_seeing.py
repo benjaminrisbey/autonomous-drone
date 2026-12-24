@@ -5,18 +5,19 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.navigation.estimator import DELAY, STRENGTH, Filter
-from air65.navigation.eyes import READOUT_S
+from air65.navigation.estimator import DELAY, PLACE, STRENGTH, TILT, Filter
+from air65.navigation.eyes import PICTURES_HZ, READOUT_S, filmed
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
-from air65.physics.sim import Sim
+from air65.physics.sim import STICK_HZ, Sim
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
-from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import Race
 from air65.trials.seeing import fly
@@ -43,6 +44,16 @@ def perfect_pictures(n: int, seed: int = 0):
     order = torch.randperm(24, generator=random)
     found = Found(found.spot[:, order], found.middle[:, order], found.sure[:, order])
     return tracks, position, attitude, still, found, Filter(n, "cpu", Room(), Lens(), READOUT_S)
+
+
+def test_the_camera_is_slower_than_the_radio_and_evenly_so():
+    second = round(STICK_HZ)
+    took = [filmed(frame) for frame in range(-second, 2 * second)]  # a late picture counts back
+    assert {sum(took[i : i + second]) for i in range(2 * second)} == {PICTURES_HZ}
+    assert all(took[i] or took[i + 1] for i in range(len(took) - 1))
+    assert took[second : second + 5] == [True, False, True, False, True]  # as the pilots learned it
+    # A thousand drones are asked at once, each with its own delay.
+    assert filmed(torch.arange(-second, 2 * second)).tolist() == took
 
 
 def test_pictures_pull_it_to_the_right_place():
@@ -214,6 +225,64 @@ def test_starts_with_the_delay_that_was_measured(measured_to):
         assert off.max() > 2
     else:
         assert off.max() < measured_to + 0.3  # the first picture has already had a say
+
+
+def test_the_filter_works_out_how_much_the_air_slows_each_drone():
+    """The policy flies on the truth, and the filter only watches. The drones differ in nothing
+    else, so what it makes of their drag is not some other difference."""
+    n = 48
+    torch.manual_seed(0)
+    share = torch.linspace(0.6, 1.4, n)
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]))
+    race.sim.set_drag(share)
+    race.restart(torch.ones(n, dtype=torch.bool))
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    exact = replace(REAL, camera_off_deg=0.0)
+    sight = JointSight(race, policy.history, exact, 5)
+    truth = CircuitLink(race, policy.history, EXACT)
+    alive = torch.ones(n, dtype=torch.bool)
+    for _ in range(250):
+        sight.see()
+        action = policy.act(truth.see())
+        truth.send(action)
+        alive &= ~race.step(sight.send(action)).done
+    f = sight.filter
+    placed = alive & ((f.position - sight.truth[0]).norm(dim=-1) < 0.5)  # the rest are lost
+    assert placed.sum() > 20
+    learned, true = f.drag[placed], share.log()[placed]
+    assert torch.corrcoef(torch.stack((learned, true)))[0, 1] > 0.7
+    assert (learned - true).abs().median() < 0.1
+
+
+def test_it_tells_joints_apart_even_when_its_place_is_out(monkeypatch):
+    """As after a hard turn with none in view. The nearest joint is often the wrong one then: taking
+    that one went wrong for a sixth of these drones."""
+    n = 1000
+    everyone = torch.ones(n, dtype=torch.bool)
+    torch.manual_seed(0)
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]), starts=Starts(0.0))
+    race.restart(everyone)
+    sim, joints, still = race.sim, race.mine.joints, torch.zeros(n, 3)
+    view = View(sim.position, sim.attitude, still, still, torch.full((n,), READOUT_S))
+    spot, inside, _ = view.find(joints, Lens())
+    f = Filter(n, "cpu", None, Lens(), READOUT_S)
+    turned = quat.integrate(sim.attitude, 0.03 * torch.randn(n, 3), 1.0)
+    f.reset(everyone, sim.position + 0.1 * torch.randn(n, 3), still, turned, torch.ones(n))
+    f.cov[:, PLACE, PLACE], f.cov[:, TILT, TILT] = 0.1**2 * torch.eye(3), 0.03**2 * torch.eye(3)
+    pairs = []
+
+    def pair(found: Found, *more: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        pairs.append(Filter.pair(found, *more))
+        return pairs[-1]
+
+    monkeypatch.setattr(f, "pair", pair)
+    f.correct_by_points(Found(spot, spot, inside.float()), joints, everyone)
+    [(which, paired)] = pairs
+    many = inside.sum(-1) >= 5
+    wrong = paired & (which != torch.arange(joints.shape[1]))
+    assert many.sum() > 100
+    assert wrong[many].any(-1).float().mean() < 0.05
+    assert paired[many].sum() > 0.75 * inside[many].sum()
 
 
 def test_the_filter_knows_the_drones_settings_but_not_its_weight():

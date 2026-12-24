@@ -132,7 +132,7 @@ class Reader[T: Takes]:
     """Reads a file of lines as it grows, and remembers how far it got. `fresh` makes what its
     lines fill: a Log for what a training prints, a journal's Told for its journal."""
 
-    def __init__(self, path: Path, fresh: Callable[[], T]):
+    def __init__(self, path: Path, fresh: Callable[[], T]) -> None:
         self.path, self._fresh = path, fresh
         self._start()
 

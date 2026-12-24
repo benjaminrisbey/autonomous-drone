@@ -328,12 +328,17 @@ def page(flight: Flight) -> str:
         ],
         "maps": [{"t": m["t"], "gates": [g for g in m["gates"] if g]} for m in flight.maps],
         "events": [{"t": e["t"], "what": e["what"], "says": describe(e)} for e in flight.events],
-        "numbers": [
-            [k, round(v, 2) if isinstance(v, float) and math.isfinite(v) else v if v == v else None]
-            for k, v in numbers(flight).items()
-        ],
+        "numbers": [[k, _rounded(v)] for k, v in numbers(flight).items()],
     }
     return filled(PAGE, FLIGHT=data)
+
+
+def _rounded(value: float | str) -> float | str | None:
+    """As the page shows it. A number that is none, such as the typical lap of a flight without a
+    lap, is left out: JSON has no way to write it."""
+    if isinstance(value, float):
+        return round(value, 2) if math.isfinite(value) else None
+    return value
 
 
 def main() -> None:

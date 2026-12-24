@@ -1,7 +1,6 @@
 """Writing flight logs, reading them back, and what the debrief makes of them."""
 
 import json
-import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -104,7 +103,7 @@ def test_a_program_that_dies_leaves_its_log(tmp_path):
         read(path)
 
 
-@pytest.mark.skipif(not os.path.exists("/dev/full"), reason="needs Linux")
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs Linux")
 def test_a_full_disk_does_not_stop_the_flight(tmp_path, monkeypatch):
     real_open = Path.open
     monkeypatch.setattr(Path, "open", lambda *_, **__: real_open(Path("/dev/full"), "w"))

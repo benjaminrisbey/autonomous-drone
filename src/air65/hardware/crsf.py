@@ -78,7 +78,7 @@ def channels_in(payload: bytes) -> list[int]:
 class Reader:
     """Finds the frames in what a serial port delivers, in whatever pieces it comes."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._waiting = bytearray()
         self.damaged = 0  # frames that failed their checksum
 

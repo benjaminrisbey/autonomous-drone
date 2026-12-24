@@ -184,7 +184,14 @@ def film(
     return ui.clicked(MARGIN - 10, y - 16, NAMES - 10, 32)
 
 
-def pointer(ui: Panels, spot, area, title: str, below: str, line_below: float = 58.0) -> None:
+def pointer(
+    ui: Panels,
+    spot: tuple[float, float],
+    area: tuple[float, float, float, float],
+    title: str,
+    below: str,
+    line_below: float = 58.0,
+) -> None:
     """A ring round a place, and beside it, away from the middle of the picture, what is there."""
     x, y, wide, high = area
     middle = np.array([x + wide / 2, y + high / 2])
