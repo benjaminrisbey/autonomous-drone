@@ -23,7 +23,7 @@ import torch
 from torch import Tensor
 
 from air65.hardware.setup import Setup
-from air65.navigation.estimator import DELAY, MAP_M, STRENGTH, Filter
+from air65.navigation.estimator import DELAY, DRAG, MAP_M, STRENGTH, Filter
 from air65.navigation.joint_sight import JOINT_OFF_M
 from air65.physics.params import Drone, Value
 from air65.physics.sim import cell_voltage
@@ -122,7 +122,7 @@ class Judge(Filter):
         self, n: int, room: Room | None, guess: Guess, readout_s: float, map_m: float = MAP_M
     ):
         super().__init__(n, "cpu", room, guess.lens, readout_s, guess.drone, map_m=map_m)
-        for known in (STRENGTH, DELAY):
+        for known in (STRENGTH, DELAY, DRAG):
             self.start[known] = self.drift[known] = 0.0
         self.likely = torch.zeros(n)
 
