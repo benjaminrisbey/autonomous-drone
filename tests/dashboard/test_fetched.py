@@ -195,7 +195,7 @@ def test_a_training_there_says_where_it_is_and_how_far(left, cluster):
         None,
     )
     assert late["tag"] == "No word from Cluster for 1 h"
-    assert "The fetching has stopped here, or Cluster cannot be reached." in late["why"]
+    assert late["why"].startswith(f"Nothing has come from Cluster since {late['heard']}, when it")
 
     waits = said(left, "q", now)
     assert waits["line"] == "Waiting, no numbers yet: no graphics card is free"
@@ -248,18 +248,23 @@ def test_where_a_training_is_has_its_card_and_what_the_queue_says(left, cluster)
     left.run("here", LESSON, upto=20)
     cluster.run("p", LESSON, upto=60)
     (cluster.folder / "p.card").write_text("97, 14000, 40960, 61, 250.3, A Card\n")
-    now = cluster.fetched({"p": RUNNING}, tries=3) + 20.0
+    now = cluster.fetched({"p": RUNNING, "q": WAITING}, tries=3) + 20.0
     runs = look(left, now)
     assert shown.place(runs["here"], now) is None
     place = there(shown.place(runs["p"], now))
     rows = {row["name"]: row["value"] for row in place["rows"]}
-    assert place["name"] == "Cluster"
+    assert (place["name"], place["heard"]) == ("Cluster", "fetched 20 s ago")
+    assert place["command"] == "train-circuit --seed=1 --tune 'my own.txt'"
     assert rows["Its card"] == "A Card, 97 % busy, 61 °C"
     assert rows["The card's memory"] == "13.7 of 40.0 GB in use"
     assert rows["Runs on"] == "gpu04"
     assert rows["Started"].startswith("3 times, last ")
     assert rows["May run until"].endswith(", and then goes on later")
-    assert rows["Fetched"] == "20 s ago"
+    assert "Sent" not in rows  # it is long since it waited
+    assert there(shown.place(runs["p"], now + 3600.0))["heard"].startswith("no word since ")
+
+    waits = there(shown.place(runs["q"], now))
+    assert [row["name"] for row in waits["rows"]] == ["Sent"]
 
 
 def test_the_health_of_a_training_there_is_as_of_its_fetch(left, cluster):

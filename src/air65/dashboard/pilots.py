@@ -317,6 +317,7 @@ def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[
         "key": run.key if run else None,
         "when": when(pilot.written, now) if pilot.written else None,
         "parent": parent(run) if run else None,
+        "machine": run.far.name if run and run.far else None,
         "tries": [lessons.brief(key, run.settings[key]) for key in tried(run)] if run else [],
         "racing": racing,
         "tracks": cells(pilot.tests),

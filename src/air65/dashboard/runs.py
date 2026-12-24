@@ -274,9 +274,10 @@ class Runs:
             self.folders.append(folder.resolve())
 
     def look(self, now: float, alive: Mapping[Path, float] | None = None) -> list[Run]:
-        """Every run as it is now, each with its sisters: those being written first and then those
-        that wait to be, by their names, and then the newest. `alive` are the logs and the pilot
-        files that a program is writing, with when each program began."""
+        """Every run as it is now, each with its sisters: those being written first, then those on
+        a machine that is out of touch and those that wait their turn, each by their names, and
+        then the newest. `alive` are the logs and the pilot files that a program is writing, with
+        when each program began."""
         writing = {path.resolve(): began for path, began in (alive or {}).items()}
         runs: list[Run] = []
         elsewhere: dict[str, list[Tested]] = {}
@@ -302,7 +303,7 @@ class Runs:
                 run.key = f"{name} ({place})" if len(same) > 1 else name
         # Both whole, for whoever reads them while the next look is under way.
         self.elsewhere, self.machines = elsewhere, machines
-        runs.sort(key=_place)
+        runs.sort(key=lambda run: _place(run, now))
         families(runs)
         return runs
 
@@ -384,12 +385,14 @@ def _changed(path: Path, far: Fetched | None = None) -> float | None:
         return None
 
 
-def _place(run: Run) -> tuple[int, float, tuple[int | str, ...]]:
+def _place(run: Run, now: float) -> tuple[int, float, tuple[int | str, ...]]:
     """Where a run stands among the others: see Runs.look(). Those that run are heard from every
     few seconds, and would change places each time if that counted."""
-    waits = run.queued == WAITING
-    group = 0 if run.alive else 1 if waits else 2
-    return group, 0.0 if run.alive or waits else -run.written, in_order(run.name)
+    if run.alive:
+        return int(bool(run.far and run.far.lost(now))), 0.0, in_order(run.name)
+    if run.queued == WAITING:
+        return 2, 0.0, in_order(run.name)
+    return 3, -run.written, in_order(run.name)
 
 
 def in_order(name: str) -> tuple[int | str, ...]:

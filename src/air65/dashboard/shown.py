@@ -459,7 +459,7 @@ def files(run: Run, now: float) -> list[dict[str, str]]:
 
 def place(run: Run, now: float) -> dict[str, Any] | None:
     """Where it is, for one that is on another machine: the card it has there, and what the queue
-    there knew of it."""
+    there knew of it, with the command it was sent with."""
     far, job = run.far, run.job
     if not far:
         return None
@@ -473,20 +473,25 @@ def place(run: Run, now: float) -> dict[str, Any] | None:
             rows.append(("Runs on", job.node))
         if job.until is not None:
             rows.append(("May run until", f"{when(job.until, now)}, and then goes on later"))
-        if job.asked is not None:
-            rows.append(("Sent", when(job.asked, now)))
         if job.began is not None:
             times = f"{many(job.tries, 'time')}, last " if job.tries > 1 else ""
             rows.append(("Started", times + when(job.began, now)))
-    rows.append(("Fetched", _fetched(far, now)))
-    return {"name": far.name, "rows": [{"name": name, "value": value} for name, value in rows]}
+        elif job.asked is not None:
+            rows.append(("Sent", when(job.asked, now)))
+    return {
+        "name": far.name,
+        "heard": _fetched(far, now),
+        "rows": [{"name": name, "value": value} for name, value in rows],
+        "command": job.command if job else "",
+    }
 
 
 def _fetched(far: Fetched, now: float) -> str:
     """When something was last fetched from another machine."""
-    if far.every_s is None or far.lost(now):
-        return when(far.came, now)
-    return f"{lasting(now - far.came)} ago"
+    if far.lost(now):
+        return f"no word since {when(far.came, now)}"
+    ago = when(far.came, now) if far.every_s is None else f"{lasting(now - far.came)} ago"
+    return f"fetched {ago}"
 
 
 def machines(others: Sequence[Fetched], runs: Sequence[Run], now: float) -> list[dict[str, Any]]:
@@ -498,9 +503,8 @@ def machines(others: Sequence[Fetched], runs: Sequence[Run], now: float) -> list
         said = [f"{sum(run.alive for run in there)} running"]
         if waiting := sum(run.queued == WAITING for run in there):
             said.append(f"{waiting} waiting")
-        lost = far.lost(now)
-        said.append(f"{'no word since' if lost else 'fetched'} {_fetched(far, now)}")
-        found.append({"name": far.name, "value": ", ".join(said), "lost": lost})
+        said.append(_fetched(far, now))
+        found.append({"name": far.name, "value": ", ".join(said), "lost": far.lost(now)})
     return found
 
 
@@ -634,11 +638,11 @@ WHY = {  # what a state means, where that is the same for every training
 
 def _there(run: Run, far: Fetched, now: float) -> str:
     """What is to be said of one on a machine that is out of touch."""
-    did = "waited for its turn" if run.queued == WAITING else "was running"
+    did = "was waiting its turn" if run.queued == WAITING else "was running"
     return (
-        f"It {did} on {far.name} when that was last heard from, {when(far.came, now)}. The "
-        f"fetching has stopped here, or {far.name} cannot be reached. What it does there does "
-        "not depend on that."
+        f"Nothing has come from {far.name} since {when(far.came, now)}, when it {did} there. The "
+        f"fetching has stopped on this machine, or {far.name} cannot be reached. The training "
+        "itself does not depend on that."
     )
 
 

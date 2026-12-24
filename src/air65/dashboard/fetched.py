@@ -7,6 +7,7 @@ been silent then, and this computer's clock only how long ago that was.
 """
 
 import json
+import shlex
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,6 +35,7 @@ class Job:
     until: float | None = None  # when its time there is up, and it goes on in another job
     node: str | None = None  # which of the machines there it is on
     tries: int = 0  # how often it was started
+    command: str = ""  # what it was sent with, as on a command line
 
 
 @dataclass(frozen=True)
@@ -92,4 +94,5 @@ def _job(said: Mapping[str, Any], ahead_s: float) -> Job:
         at("until"),
         said.get("node"),
         int(said.get("tries") or 0),
+        shlex.join(said.get("command") or []),
     )

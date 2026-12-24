@@ -66,7 +66,7 @@ function list(model, chosen) {
   if (column) runs.sort(column.order);
   // Each button counts what a press on it would show, of what the other row of buttons leaves.
   const counted = (kinds, left) => kinds.map(([key, name, of]) => [key, name, all.filter(r => of(r) && left(r)).length]);
-  const buttons = (what, chosen, kinds) => `<div class="seg">${kinds.map(([key, name, n]) => `<button class="${key === chosen ? "on" : ""}" data-${what}="${esc(key)}">${esc(name)} ${count(n)}</button>`).join("")}</div>`;
+  const buttons = (what, chosen, kinds) => `<div class="seg">${kinds.map(([key, name, n]) => `<button class="${key === chosen ? "on" : ""}" data-${what}="${esc(key)}">${esc(name)}<i> ${count(n)}</i></button>`).join("")}</div>`;
   const some = counted(SHOWS, there).filter(([key, , n]) => n || key === kind || !key);
   const is = c => `c c-${c.key}${c.figure ? " fig" : ""}`;
   const heads = COLUMNS.map(c => `<button class="${is(c)}${c === column ? " on" : ""}" data-sort="${c.key}">${c.name}</button>`).join("");
@@ -76,7 +76,7 @@ function list(model, chosen) {
   const found = runs.length === all.length ? `${count(all.length)} found` : `${count(runs.length)} of ${count(all.length)}`;
   const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}${column ? "" : ", running first, then the newest"}</span>`;
   return `<div class="p list"><div class="h">Runs${beside}</div>
-<div class="sift">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div>
+<div class="sift${spots.length ? " both" : ""}">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div>
 <div class="scroll" data-keep="runs"><div class="pick heads">${heads}</div>${rows || none}</div></div>`;
 }
 
@@ -145,9 +145,11 @@ function crashes(run, here) {
 }
 
 function told(run) {
-  const there = run.place ? `<div class="h">Its machine<span>${esc(run.place.name)}</span></div>${kv(run.place.rows)}` : "";
   // What a training that keeps a journal says of itself: its code, its starts and its command.
+  // One on another machine that has none, as while it waits there, was sent there with a command.
   const from = run.origin ? `<div class="h">Where it came from<span>from its journal</span></div>${kv(run.origin.rows)}<div class="k">Started with</div><div class="code">${esc(run.origin.command)}</div>` : "";
+  const sent = run.place && run.place.command && !from ? `<div class="k">Sent there with</div><div class="code">${esc(run.place.command)}</div>` : "";
+  const there = run.place ? `<div class="h">Its machine<span>${esc(run.place.name)}, ${esc(run.place.heard)}</span></div>${kv(run.place.rows)}${sent}` : "";
   const files = run.files.map(f => ({name: f.what, value: `${f.name}, ${f.size}, ${f.written}`}));
   const error = run.error.length ? `<div class="h">The error it ended with</div><div class="code">${esc(run.error.join("\n"))}</div>` : "";
   return `<div class="p told"><div class="h">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${kv(run.settings) || `<div class="note">It saved no settings.</div>`}${there}${from}

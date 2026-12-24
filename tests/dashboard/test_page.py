@@ -437,7 +437,7 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
     }
     for name, banner in banners.items():
         assert re.search(rf'<div class="st( m)?">{banner}</div>', screens[f"now {name}"]), name
-    tally = "1 stalled, 2 learning, 1 levelling off, 1 starting, 1 out of touch, 1 testing"
+    tally = "1 stalled, 2 learning, 1 levelling off, 1 starting, 1 testing, 1 out of touch"
     assert f"Training now<span>{tally}</span>" in screens["now wild"]
     assert "Card in use" in screens["now wild"]
     assert "Is it healthy?" in screens["now wild"]
@@ -646,12 +646,13 @@ def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(bo
     assert set(rows["by the time left"][:2]) == {"flat", "wild"}  # the two that are learning
     assert (rows["found"], rows["not found"]) == (["sure10"], [])
     # Each button says how many runs it shows, and the heads which one the order is by.
-    buttons = re.findall(r'<button class="(\w*)" data-show="(\w*)">([^<]+)<', drawn["running"])
+    button = r'<button class="(\w*)" data-show="(\w*)">([^<]+)<i> (\d+)<'
+    buttons = re.findall(button, drawn["running"])
     assert buttons == [
-        ("", "", "All 12"),
-        ("on", "running", "Running 5"),
-        ("", "finished", "Finished 4"),
-        ("", "cut", "Cut short 3"),
+        ("", "", "All", "12"),
+        ("on", "running", "Running", "5"),
+        ("", "finished", "Finished", "4"),
+        ("", "cut", "Cut short", "3"),
     ]
     assert "Runs<span>5 of 12, running first, then the newest</span>" in drawn["running"]
     assert "Runs<span>4 of 12</span>" in drawn["finished, by name"]
@@ -672,7 +673,8 @@ def test_the_screens_say_which_machine_a_training_is_on(screens):
         assert "<span>Laptop</span><b>1 running, no word since " in screen
     assert re.search(r"Update 55 of 100, on Cluster</div>", far)
     assert 'data-tab="runs" data-show="waiting">1 waits in a queue</button>' in here
-    assert "Its machine<span>Cluster</span>" in screens["runs far0"]
+    assert "Its machine<span>Cluster, fetched " in screens["runs far0"]
+    assert "Sent there with</div>" in screens["runs far2"]
     assert "Its machine" not in screens["runs wild"]
     assert re.search(r"far1</b> &nbsp;on Cluster, [^<]+, seed 2<", screens["runs"])
 
@@ -688,18 +690,17 @@ def test_the_list_of_runs_can_be_of_one_machine(board, machines, draw):
     assert rows["cluster"] == ["far0", "far2", "far1"]
     assert (rows["both"], rows["typed"]) == (["far2"], ["lost"])
     # Each button counts what it would show of what the other row of them leaves.
-    buttons = re.findall(
-        r'<button class="(\w*)" data-(?:show|at)="([\w ]*)">([^<]+)<', drawn["both"]
-    )
+    button = r'<button class="(\w*)" data-(?:show|at)="([\w ]*)">([^<]+)<i> (\d+)<'
+    buttons = re.findall(button, drawn["both"])
     assert buttons == [
-        ("", "", "All 3"),
-        ("", "running", "Running 1"),
-        ("on", "waiting", "Waiting 1"),
-        ("", "finished", "Finished 1"),
-        ("", "", "Everywhere 1"),
-        ("", "here", "This machine 0"),
-        ("on", "on Cluster", "Cluster 1"),
-        ("", "on Laptop", "Laptop 0"),
+        ("", "", "All", "3"),
+        ("", "running", "Running", "1"),
+        ("on", "waiting", "Waiting", "1"),
+        ("", "finished", "Finished", "1"),
+        ("", "", "Everywhere", "1"),
+        ("", "here", "This machine", "0"),
+        ("on", "on Cluster", "Cluster", "1"),
+        ("", "on Laptop", "Laptop", "0"),
     ]
 
 

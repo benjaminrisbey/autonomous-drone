@@ -172,7 +172,7 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     const at = places.find(p => free(p.from, p.y)) || places[0];
     said.push(at);
     const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`;
-    words += `<div class="lab" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
+    words += `<div class="lab over" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
   }
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
 }

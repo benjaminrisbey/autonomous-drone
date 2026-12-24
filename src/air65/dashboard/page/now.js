@@ -151,7 +151,7 @@ function happened(state) {
 // The machine that the watched run is on, and below it the others that trainings are fetched from.
 function machine(state, run) {
   const there = run.place, name = there ? esc(there.name) : "This machine";
-  return `<div class="p machine"><div class="h">${name}<span>${there ? "as it was when it was last asked" : "read every five seconds"}</span></div>${kv(there ? there.rows : state.machine)}${kv(state.machines || [])}</div>`;
+  return `<div class="p machine"><div class="h">${name}<span>${there ? esc(there.heard) : "read every five seconds"}</span></div>${kv(there ? there.rows : state.machine)}${kv(state.machines || [])}</div>`;
 }
 
 export function now(model) {

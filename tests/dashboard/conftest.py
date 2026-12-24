@@ -38,6 +38,7 @@ STARTED_WITH = ["/somewhere/bin/air65", "train-circuit", "--out", "runs/p.pt", "
 Each = float | Callable[[int], float]  # a number of every line, or one asked for each update
 CLUSTER = Site("Cluster", "somewhere", "/scratch/air65", {"time": "04:00:00"})
 FETCH_TAKES_S = 2.0
+SENT_WITH = ["train-circuit", "--seed=1", "--tune", "my own.txt"]
 
 
 class Left:
@@ -159,7 +160,7 @@ class Left:
         for name, told in trainings.items():
             state, why = (told, "") if isinstance(told, str) else told
             left_as = RUNNING if state == GONE else state  # by a job that could say no more
-            record = Record(name, ["train-circuit"], "0abc123", "e", at - 7200.0, left_as, why)
+            record = Record(name, SENT_WITH, "0abc123", "e", at - 7200.0, left_as, why)
             if state != WAITING or (self.folder / f"{name}.log").exists():
                 record.tries, record.began, record.node = tries, at - began_s_ago, "gpu04"
             if state in (RUNNING, WAITING):
