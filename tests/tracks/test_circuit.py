@@ -10,7 +10,16 @@ from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.real import REAL
-from air65.tracks.circuit import LAYOUTS, PIPE_M, PIPE_RADIUS_M, Circuits, load, names, nearest_on
+from air65.tracks.circuit import (
+    LAYOUTS,
+    PIPE_M,
+    PIPE_RADIUS_M,
+    Circuits,
+    about,
+    load,
+    names,
+    nearest_on,
+)
 from air65.tracks.circuit_race import CircuitRace, Starts, apart
 
 BALL_M = 0.05
@@ -55,6 +64,15 @@ def test_pipes_are_whole_lengths_that_end_at_joints_or_in_the_air(name):
     assert (c.pipes[..., 2] <= 0).all()  # nothing under the floor
     ends = (c.joints[0][:, None] - c.pipes[0].flatten(0, 1)).norm(dim=-1)
     assert (ends.amin(-1) < 1e-6).all()  # every joint holds a pipe
+
+
+@pytest.mark.parametrize("name", names())
+def test_what_is_said_of_a_track_is_as_it_is_built(name):
+    told = about(name)
+    assert told["gates"] == int(load([name]).gates[0])
+    assert told["title"]
+    assert told["records"]  # the times to beat over three laps, by who flew them
+    assert all(seconds > 0 for seconds in told["records"].values())
 
 
 def test_the_layouts_are_not_mirrored():
