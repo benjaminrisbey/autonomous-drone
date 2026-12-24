@@ -48,6 +48,7 @@ from .sheet import (
     Sheet,
     dashes,
 )
+from .shine import Shine, studio
 from .solid import Ground, Pipes
 from .swarm import Swarm
 from .take import KINDS, Shelf, Take, listed, looking_back
@@ -220,7 +221,7 @@ class Playback(Scene):
         self.pressed_s = -1.0  # when the bird's-eye view was last clicked
         self.point = Viewpoint()
         self.glow, self.swarm = Glow(), Swarm(2, 2)
-        self.ground, self.pipes = Ground(), None
+        self.ground, self.pipes, self.studio = Ground(), None, Shine(studio())
         self.ways, self.trails = ([Lines(MOST_LINES) for _ in range(2)] for _ in range(2))
         self.hall: Hall | None = None
         self.in_hall = True
@@ -525,10 +526,11 @@ class Playback(Scene):
         rl.begin_mode_3d(self.camera)
         self._aim()
         self.ground.draw(self.look, area)
-        if self.hall and self.in_hall:
-            self.hall.draw(self.look, area)
+        hall = self.hall if self.in_hall else None
+        if hall:
+            hall.draw(self.look, area, self.pipes)
         if self.pipes:
-            self.pipes.draw(self.look, area)
+            self.pipes.draw(self.look, area, hall.shine if hall else self.studio)
         if not aboard:  # the drones would be in front of the camera
             self.swarm.draw_bodies(every=2, size=self.point.size)
             for i in range(len(take.flyers)):

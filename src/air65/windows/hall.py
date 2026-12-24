@@ -12,9 +12,13 @@ import pyray as rl
 import torch
 from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
 
+from air65.tracks.circuit import PIPE_RADIUS_M
+
 from .look import LOOK, SHOWN, Look
 from .rooms import GAIN, Scan
 from .shaders import Numbers, Program, pointer, put_away
+from .shine import DEVELOPED, SHADOW, Shine
+from .solid import Pipes
 
 HIGH, WIDE = 240, 480  # pieces of the skin, up and round
 FARTHEST_M = 60.0
@@ -26,12 +30,14 @@ layout(location = 0) in vec3 corner;
 layout(location = 1) in vec2 where;
 uniform mat4 mvp;
 out vec2 at;
+out vec3 place;
 out float angle;
 """
     + LOOK
     + """
 void main() {
     at = where;
+    place = corner;
     angle = 0.0;
     gl_Position = lens.x > 0.0 ? through_lens(corner, angle) : mvp * vec4(corner, 1.0);
 }
@@ -41,18 +47,22 @@ void main() {
 SKIN_FS = (
     """#version 330
 in vec2 at;
+in vec3 place;
 in float angle;
 uniform sampler2D light;
-uniform float dim, gain;
+uniform vec3 eye;
 out vec4 colour;
 """
     + SHOWN
+    + DEVELOPED
+    + SHADOW
     + """
 void main() {
     if (angle > 2.4) discard;  // behind the lens
-    vec3 x = gain * texture(light, at).rgb;
-    x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);  // as best_film.py develops it
-    colour = vec4(light_for(dim * pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2))), 1.0);
+    vec3 facing = normalize(cross(dFdx(place), dFdy(place)) + 1e-12);
+    if (dot(facing, eye - place) < 0.0) facing = -facing;
+    vec3 seen = texture(light, at).rgb * left_by_pipes(place, facing);
+    colour = vec4(light_for(developed(seen)), 1.0);
 }
 """
 )
@@ -107,6 +117,7 @@ class Hall:
 
     def __init__(self, scan: Scan, spot: np.ndarray, turn: float, size: float) -> None:
         mesh, light = skin(scan.near, spot, turn, size), scan.light
+        self.shine = Shine(light, turn)
         self.corners = len(mesh)
         self.program = Program(SKIN_VS, SKIN_FS)
         self.light = Numbers(light.shape[1], light.shape[0])
@@ -121,10 +132,14 @@ class Hall:
             rl.rl_enable_vertex_attribute(place)
         rl.rl_disable_vertex_array()
 
-    def draw(self, look: Look, area: tuple[float, float, float, float]) -> None:
-        """Call between begin_mode_3d and end_mode_3d, before what glows."""
+    def draw(
+        self, look: Look, area: tuple[float, float, float, float], pipes: Pipes | None
+    ) -> None:
+        """With the shadows of these pipes. Call between begin_mode_3d and end_mode_3d, before what
+        glows."""
         self.program.use(self.mesh)
-        self.program.look_up(light=self.light.id)
+        self.program.look_up(light=self.light.id, **({"pipes": pipes.ends.id} if pipes else {}))
+        self.program.set(many=pipes.many if pipes else 0, thick=PIPE_RADIUS_M, lamp=self.shine.lamp)
         look.tell(self.program, area)
         self.program.set(dim=1.0 if look.bends else DIM, gain=GAIN)
         rl.rl_draw_vertex_array(0, self.corners)
@@ -134,4 +149,5 @@ class Hall:
         rl.rl_unload_vertex_array(self.mesh)
         rl.rl_unload_vertex_buffer(self.buffer)
         rl.rl_unload_texture(self.light.id)
+        self.shine.close()
         rl.unload_shader(self.program.shader)

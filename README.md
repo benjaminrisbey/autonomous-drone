@@ -233,6 +233,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `playback.py` | The Raylib window that plays any flight in 3D: a kept best run, a flight log or a blackbox file |
 | `take.py` | What it knows of a flight, whatever that comes from |
 | `hall.py` | The scanned room round a flight |
+| `solid.py`, `shine.py` | The pipes as plastic, and how the light of the room falls on them |
 | `again.py` | What the network would have got in that room |
 | `window.py` | What the windows have in common |
 

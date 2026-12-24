@@ -15,6 +15,7 @@ playback = pytest.importorskip(
 hall = pytest.importorskip("air65.windows.hall", reason="needs the live group")
 look = pytest.importorskip("air65.windows.look", reason="needs the live group")
 solid = pytest.importorskip("air65.windows.solid", reason="needs the live group")
+shine = pytest.importorskip("air65.windows.shine", reason="needs the live group")
 
 LEVEL = np.array([1.0, 0.0, 0.0, 0.0])
 CAME_FROM = np.array([-1.0, 0.0])  # it flies north
@@ -109,4 +110,24 @@ def test_a_joint_holds_the_ends_of_its_pipes():
     corners = solid.pipework(np.array([[[0, 0, 0], [0, 0, -1.0]]]), np.array([[0, 0, -1.0]]))
     pink = corners[corners[:, 6] != corners[:, 7]]
     assert corners[:, 1].min() == pytest.approx(0.0) and corners[:, 1].max() > 1.0
+    assert corners[corners[:, 11] == 0][:, 9].max() == pytest.approx(1.0)  # metres along the pipe
     assert pink[:, 1].min() == pytest.approx(0.95)
+
+
+def test_the_light_of_a_room_falls_on_the_pipes():
+    even = np.full((90, 180, 3), 0.4, dtype=np.float32)
+    assert shine.soft(even) == pytest.approx(np.full((32, 64, 3), 0.4), abs=0.01)
+    even[12:18, 120:128] = 60.0  # a lamp 60 degrees up, and as far to the right of north
+    way, share = shine.lamp(even)
+    up, across = math.degrees(math.asin(-way[2])), math.degrees(math.atan2(way[1], way[0]))
+    assert (up, across) == (pytest.approx(60, abs=4), pytest.approx(68, abs=6))
+    assert 0.3 < share < 1.0
+    lit = shine.soft(even)
+    assert lit[5].mean() > 1.5 * lit[-5].mean()  # what faces up gets more of it
+
+
+def test_a_smaller_panorama_is_as_bright():
+    light = np.random.default_rng(0).random((720, 1440, 3)).astype(np.float32)
+    small = shine.smaller(light, 32, 64)
+    assert small.shape == (32, 64, 3)
+    assert small.mean() == pytest.approx(light.mean(), abs=1e-3)
