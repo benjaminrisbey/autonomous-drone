@@ -168,6 +168,12 @@ def _useful(flight: Flight) -> float:
     return ends[0]["t"] if ends else end - CUT_S
 
 
+def _takes_off(flight: Flight) -> float:
+    """When its pilot stopped looking where it stands, s: before, nothing shows how it flies."""
+    phases = [e for e in flight.events if e["what"] == "phase" and e["to"] != "look"]
+    return phases[0]["t"] if phases else 0.0
+
+
 @torch.no_grad()
 def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     """How likely each of n copies found this flight, as a logarithm (n,)."""
@@ -185,7 +191,8 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     map_m = start.get("map_m", JOINT_OFF_M if pipes else MAP_M)
     judge = Judge(n, room, guess, start["readout_s"], map_m)
 
-    first = flight.frames[0]
+    began = _takes_off(flight)
+    first = next(frame for frame in flight.frames if frame["t"] >= began)
     place, attitude = (torch.tensor(first[k]).expand(n, -1) for k in ("position", "attitude"))
     charge = torch.full((n,), _full(first["volts"]))
     judge.reset(everyone, place, torch.zeros_like(place), attitude, charge)
@@ -193,6 +200,8 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     judge.delay = late.expand(n).clone()
     sent, picture, k = torch.zeros(n, start["sent"], 4), None, 0
     for record in flight.records:
+        if record.get("t", 0.0) < began:
+            continue
         if record.get("t", 0.0) > end:
             break
         if record["kind"] == "picture":
