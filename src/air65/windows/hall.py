@@ -6,6 +6,7 @@ pillar the skin is drawn out."""
 
 import math
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyray as rl
@@ -90,10 +91,15 @@ def skin(near: np.ndarray, spot: np.ndarray, turn: float, size: float) -> np.nda
 
 
 class Hall:
-    """Draws the room that is in this file, the place.pt of a kept run."""
+    """Draws the scanned room of a kept run."""
 
-    def __init__(self, path: Path) -> None:
+    @classmethod
+    def of(cls, path: Path) -> "Hall | None":
+        """The room in this file, the place.pt of a kept run, or None if it was a made-up one."""
         kept = torch.load(path, map_location="cpu", weights_only=True)
+        return cls(kept) if kept.get("rooms") else None
+
+    def __init__(self, kept: dict[str, Any]) -> None:
         room, scene = kept["rooms"], kept["scene"]
         which = int(scene["which"][0])
         mesh = skin(

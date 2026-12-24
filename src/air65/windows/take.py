@@ -255,7 +255,8 @@ class Shelf:
     def open(self, path: Path) -> Playable:
         """A file from anywhere, or the folder of a kept run. ValueError if it can't be played."""
         if path.is_dir():
-            found = [run for run in best_runs([path.resolve().parents[1]]) if run.path == path]
+            whole = path.resolve()
+            found = [run for run in best_runs([whole.parents[1]]) if run.path == whole]
             if not found:
                 raise ValueError(f"{path} holds no {RUN}")
             return found[0]

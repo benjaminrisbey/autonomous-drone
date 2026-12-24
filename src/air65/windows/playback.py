@@ -201,7 +201,7 @@ class Playback(Scene):
                 old.close()
         track = take.track
         self.pipes = Pipes(np.array(track["pipes"]), np.array(track["joints"])) if track else None
-        self.hall = Hall(take.room) if take.room else None
+        self.hall = Hall.of(take.room) if take.room else None
         self.board = Board(self.sheet, take)
         # A blackbox knows of no track, so there is more to see from behind.
         self.point.go("On board" if track else "Chase")

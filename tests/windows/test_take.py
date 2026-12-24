@@ -2,6 +2,7 @@
 
 import json
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -68,7 +69,7 @@ def test_a_blackbox_flight_has_the_simulated_drone_beside_it():
     assert "rpm" not in take.rows
 
 
-def test_the_shelf_holds_what_is_beside_the_runs(tmp_path):
+def test_the_shelf_holds_what_is_beside_the_runs(tmp_path, monkeypatch):
     folder = tmp_path / "runs" / "best" / "one"
     folder.mkdir(parents=True)
     shelf = Shelf([tmp_path / "runs"], tmp_path / "kept")
@@ -78,6 +79,8 @@ def test_the_shelf_holds_what_is_beside_the_runs(tmp_path):
     (folder / "run.json").write_text(json.dumps(a_run()), encoding="utf-8")
     run = shelf.open(folder)
     assert shelf.newest() == run
+    monkeypatch.chdir(tmp_path)
+    assert shelf.open(Path("runs/best/one")) == run
     assert listed(run)[:2] == ("A track, swift", "best three 8.10 s")
     assert shelf.take(run).room is None
     (tmp_path / "photo.jpg").write_bytes(b"no log")
