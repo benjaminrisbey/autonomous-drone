@@ -1,6 +1,7 @@
 """Sending sticks to a real drone, with a radio module and flight controller that stand in at the
 other end of a serial line."""
 
+import contextlib
 import math
 import os
 import random
@@ -9,6 +10,7 @@ import struct
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import pytest
 
@@ -16,6 +18,7 @@ from air65.hardware import betaflight, crsf, radio
 from air65.hardware.betaflight import ARM, CENTRED, MODE, PITCH, ROLL, THROTTLE, YAW
 from air65.hardware.radio import (
     ARMING_S,
+    GOODBYE_S,
     SAFE_S,
     STALE_S,
     Heard,
@@ -219,6 +222,22 @@ def test_a_pilot_that_hangs_loses_the_motors(module):
         assert link.heard().phase is Phase.STOPPED
 
 
+def ended(pid: int, within_s: float) -> bool:
+    """Whether a process that isn't ours to wait for is over within this time."""
+    end = time.monotonic() + within_s
+    while time.monotonic() < end:
+        try:
+            os.kill(pid, 0)  # sends nothing: it only asks whether the process is there
+        except ProcessLookupError:
+            return True
+        # On Linux it is still there when it is over and nobody has asked after it yet.
+        with contextlib.suppress(OSError):
+            if Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z":
+                return True
+        time.sleep(0.01)
+    return False
+
+
 @pytest.mark.parametrize("end", ["killed", "terminated", "forgets to close it", "radio told to go"])
 def test_a_pilot_that_ends_loses_the_motors(module, end):
     line = module()
@@ -234,7 +253,9 @@ def test_a_pilot_that_ends_loses_the_motors(module, end):
         "        radio.send((0.0, 0.0, 0.0, 0.5))\n"
         "        time.sleep(0.01)\n"
     )
-    with subprocess.Popen([sys.executable, "-c", program], stdout=subprocess.PIPE) as pilot:
+    # This pilot is killed, and Python would remark on the two locks it then has to clear away.
+    quietly = [sys.executable, "-W", "ignore:resource_tracker:UserWarning", "-c", program]
+    with subprocess.Popen(quietly, stdout=subprocess.PIPE) as pilot:
         sender = int(pilot.stdout.readline())
         time.sleep(0.1)
         assert line.drone.armed
@@ -247,6 +268,9 @@ def test_a_pilot_that_ends_loses_the_motors(module, end):
             os.kill(sender, signal.SIGTERM)
         assert line.off_after(began) < STALE_S + (0.45 if "forgets" in end else 0.15)
         pilot.kill()
+    # The radio goes on saying "motors off" for GOODBYE_S, then hangs up and is over. Only after
+    # that is the module unplugged: a radio whose port breaks says so loudly on its way out.
+    assert ended(sender, GOODBYE_S + 2.0)
 
 
 @pytest.mark.parametrize(

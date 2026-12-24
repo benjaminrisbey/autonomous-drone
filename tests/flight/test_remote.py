@@ -1,6 +1,7 @@
 """Video from a capture device, and whole flights of a stand-in for the real drone."""
 
 import contextlib
+import gc
 import math
 import shutil
 import socket
@@ -13,12 +14,14 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from torch import Tensor, nn
 
-from air65.flight.remote import RealAir65, RemotePilot, fly, put_down, watch
+from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
-from air65.hardware.receiver import Receiver, Source
+from air65.hardware.receiver import Picture, Receiver, Source
 from air65.hardware.setup import Setup
+from air65.navigation.careful import Line
 from air65.paths import SAVED
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
@@ -178,6 +181,11 @@ class Trouble(SimulatedAir65):
         }
         return replace(said, **changes.get(self.what, {}))
 
+    def send(self, sticks) -> None:
+        if self.what == "slow computer" and self.now() >= self.began + 1.5:
+            self.wait_until(self.now() + 0.1)  # its clock only runs on while the pilot waits
+        super().send(sticks)
+
 
 def ready(what: str = "", laps: int = 1, draw: bool = False) -> tuple[Trouble, RemotePilot]:
     race = put_down(practice_track(0, "cpu"), "cpu")
@@ -214,6 +222,7 @@ def test_a_flight_from_the_floor_and_back(tmp_path):
         ("failsafe", "switched its motors off", 0.1),
         ("disarmed", "switched its motors off", 0.1),
         ("upside down", "crashed", 0.6),
+        ("slow computer", "too slow", 0.2),
     ],
 )
 def test_what_ends_a_flight(what, why, within_s):
@@ -260,6 +269,21 @@ def test_a_pilot_that_fails_leaves_the_motors_off_and_its_log_closed(tmp_path, m
     assert read(path).events[-1]["what"] == "the program failed"
 
 
+def test_python_tidies_its_memory_before_a_flight_and_not_in_it():
+    """Looking through everything takes it 0.2 s once a pilot is warmed up, and the sticks can't
+    wait that long. In a flight it is left with what the flight itself has made."""
+    aircraft, pilot = ready()
+    before, in_flight = len(gc.get_objects()), []
+
+    def look() -> bool:
+        in_flight.append(len(gc.get_objects()))
+        return len(in_flight) == 20
+
+    assert fly(aircraft, pilot, asked_to_stop=look) == "stopped by hand"
+    assert max(in_flight) < before / 4
+    assert len(gc.get_objects()) > before / 2  # and afterwards with all of it again
+
+
 @pytest.mark.parametrize("pipes", [True, False])
 def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     race = put_down(load(["track1"]) if pipes else practice_track(0, "cpu"), "cpu")
@@ -275,6 +299,28 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     lap = ["slow lap"] if pipes else []
     assert phases == ["take-off", "hover", *lap, "landing", "motors off"]
     assert flight.events[-1]["what"] == "landed"
+
+
+@pytest.mark.parametrize(("pipes", "policy"), [(True, None), (True, "pipes.pt"), (False, None)])
+def test_the_careful_pilots_line_is_planned_before_the_flight(pipes, policy, monkeypatch):
+    """Planning it takes a tenth of a second among pipes, and the sticks can't wait that long: not
+    at take-off, and not when a race is over and the careful pilot takes over to land. Round gates
+    it flies only when there is no policy."""
+    race = put_down(load(["track1"]) if pipes else practice_track(0, "cpu"), "cpu")
+    aircraft = SimulatedAir65(race)
+    # No laps: without a policy it only hovers, and with one it is to land after its first gate.
+    pilot = RemotePilot(race, SAVED / policy if policy else None, 0, aircraft.late_s)
+    pilot.warm_up()
+
+    def too_late(*_: object) -> Line:
+        raise AssertionError("the line was planned in the middle of a flight")
+
+    def took_over() -> bool:
+        return bool(pilot.lander.down.any())
+
+    monkeypatch.setattr(Line, "through", too_late)
+    assert fly(aircraft, pilot, asked_to_stop=took_over) == "stopped by hand"
+    assert took_over()
 
 
 def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
@@ -339,26 +385,66 @@ def test_the_detector_reads_whole_pictures(tmp_path):
     assert max(off) < 0.5
 
 
+class Remembered(nn.Module):
+    """Stands in for a detector, and says again what that said about one picture."""
+
+    def __init__(self, detector: nn.Module, picture: Picture):
+        super().__init__()
+        self.detector = detector  # it is asked where its numbers are kept
+        with torch.no_grad():
+            light = torch.from_numpy(picture.seen).permute(2, 0, 1)[None].float() / 255
+            self.said = detector(light)
+
+    def forward(self, _pictures: Tensor) -> Tensor:
+        return self.said
+
+
+def next_picture(receiver: Receiver) -> Picture:
+    end = time.monotonic() + 20
+    while not (pictures := receiver.new()):
+        assert time.monotonic() < end, f"no video. {receiver.trouble}"
+        time.sleep(0.002)
+    return pictures[-1]
+
+
 @needs_ffmpeg
-def test_the_real_thing_as_far_as_that_goes(tmp_path, module):
+@pytest.mark.parametrize(("policy", "gives_up_s"), [("pipes.pt", 0.5), (None, 1.2)])
+def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module):
     """Video from a recording and a serial line, in real time. The recording shows no gates, so the
-    pilot has to give up."""
+    pilot has to give up: a policy that races sooner than the careful pilot, who flies when there
+    is no policy.
+
+    How busy the machine is must not decide a test, so two things are not as in a real flight. The
+    detector looks at the video before the flight, and in it only says again what it said then:
+    without a graphics card it needs longer for a picture than there is until the next one comes.
+    And this flight's guard lets a frame be as late as it likes. That rule has a test of its own,
+    with a clock that the test moves: the slow computer in test_what_ends_a_flight.
+
+    One rule of real time is left, the radio's own: it switches the motors off when it has had no
+    sticks for STALE_S, since then the pilot is gone. A frame's work takes a few milliseconds, so
+    this only ends the flight, as "the radio has stopped", on a machine that keeps the test waiting
+    for a tenth of a second at a time.
+    """
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
     line = module()
     race = put_down(load(["track1"]), "cpu")
     with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
         aircraft = RealAir65(receiver, radio)
-        pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
+        pilot = RemotePilot(race, SAVED / policy if policy else None, 1, aircraft.late_s)
         pilot.warm_up()
         radio.open()
-        assert "pictures a second" in watch(receiver, pilot.sight.detector, 1.0)
-        why = fly(aircraft, pilot, tmp_path / "logs")
-        assert why.startswith("lost") or why == "the computer is too slow"
+        detector = pilot.sight.detector
+        assert watch(receiver, detector, 1.0).endswith("and 0.0 things found in each.")
+        pilot.sight.detector = Remembered(detector, next_picture(receiver))
+        why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
+    assert why == "lost: its pictures aren't what it expects"
     assert any(armed for _, armed, _ in line.frames)
     assert not line.drone.armed
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
+    assert gives_up_s < flight.events[-1]["t"] < gives_up_s + 0.03
     kept = list(footage.pictures(flight))
-    assert len(kept) == len(flight.films) >= 1  # without a graphics card it soon gives up
+    # 60 pictures a second come, and the last ones are still on their way when the flight ends.
+    assert len(kept) == len(flight.films) >= 30 * gives_up_s

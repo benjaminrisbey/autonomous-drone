@@ -741,6 +741,9 @@ can't even hover in a room with neither.
 One drone flies on the processor, where it takes 2.4 to 4 ms for each 10 ms of flight, of which 2 to 2.4 are the
 pilot's. A graphics card is about 20 times slower at this, and only worth it for the detector, which
 takes 11 to 33 ms a picture without one. It starts with some seconds of compiling, which needs g++.
+In those seconds the careful pilot also plans its line, and just before the motors start Python tidies
+its memory. In the middle of a flight either would hold the sticks up for 0.1 to 0.2 s, and the pilot
+may fall no more than 0.08 s behind.
 
 The motors stop, and don't start again, when
 
