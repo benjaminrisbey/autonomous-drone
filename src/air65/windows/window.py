@@ -2,20 +2,26 @@
 
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 import pyray as rl
 
-from .panels import HALL, INK, Panels
+from air65.vision.camera import TILT_DEG
 
+from .panels import HALL, QUIET, Panels
+
+WIDTH, HEIGHT = 1600, 900  # of the window, on a screen that is
+USUAL_WIDTH, USUAL_HEIGHT = 2560, 1440  # or smaller
 PICTURES_A_SECOND = 60  # more would only take the graphics card from the drones
 BEHIND_S = 0.26  # how far the camera flies behind a drone
 NUMBERS_EVERY_S = 0.25  # quicker than this, nobody could read them
 HINT_S = 3.0  # how long the keys are shown after the mouse has moved
 SKIP_S = 0.5  # what the arrow keys wind, where there is something to wind
 WALK_MPS = 2.5  # with the keys
+WIDE_DEG = 50.0  # that the viewer sees from top to bottom
+ABOARD_DEG = 110.0  # and through a drone's eyes. Its real lens sees more, and bends it
 FAR_M = 10.0  # from the middle of the room, where there is nothing left to look at
 
 
@@ -30,27 +36,48 @@ def use_the_graphics_card() -> None:
             os.environ["XDG_SESSION_TYPE"] = "x11"
 
 
-def open_window(title: str, width: int = 1600, height: int = 900) -> None:
+def open_window(title: str, width: int = 0, height: int = 0) -> None:
+    """As big as fits the screen, unless a size is given."""
     use_the_graphics_card()
     flags = rl.ConfigFlags
     rl.set_trace_log_level(rl.TraceLogLevel.LOG_WARNING)
     rl.set_config_flags(
         flags.FLAG_MSAA_4X_HINT | flags.FLAG_VSYNC_HINT | flags.FLAG_WINDOW_RESIZABLE
     )
-    rl.init_window(width, height, title)
+    rl.init_window(width or WIDTH, height or HEIGHT, title)
+    if not (width or height):
+        _fit_the_screen()
     rl.set_target_fps(PICTURES_A_SECOND)
+    ui = Panels()
     for _ in range(2):  # the first picture may be lost while the window opens
         rl.begin_drawing()
         rl.clear_background(HALL)
-        rl.draw_text("Getting the drones ready. This can take half a minute.", 40, 40, 30, INK)
+        ui.measure()
+        ui.begin()
+        words = "Getting the drones ready. This can take half a minute."
+        ui.words(words, 80, ui.height - 64, 36, QUIET)
+        ui.end()
         rl.end_drawing()
+
+
+def _fit_the_screen() -> None:
+    """On a screen with small pixels, makes the window bigger by as much, and everything in it."""
+    screen = rl.get_current_monitor()
+    wide, high = rl.get_monitor_width(screen), rl.get_monitor_height(screen)
+    more = min(wide / USUAL_WIDTH, high / USUAL_HEIGHT)
+    if more > 1:
+        size = round(more * WIDTH), round(more * HEIGHT)
+        rl.set_window_size(*size)
+        corner = rl.get_monitor_position(screen)
+        left, top = (wide - size[0]) // 2, (high - size[1]) // 2
+        rl.set_window_position(int(corner.x) + left, int(corner.y) + top)
 
 
 @dataclass
 class Eye:
     """Where the viewer looks from."""
 
-    ways = ("around", "behind", "above")
+    ways: tuple[str, ...] = ("around", "behind", "above")  # and "aboard", if it is told attitudes
     way: str = "around"
     turn: float = 0.6  # rad
     lift: float = 0.36
@@ -59,6 +86,8 @@ class Eye:
     east: float = 0.0
     height: float = 1.0
     drifts: bool = True  # turns slowly until somebody drags
+    # Which way the followed drone flew last, so that the view stays where it is once it lies still.
+    heading: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0]))
 
     def look_at(self, places: np.ndarray) -> None:
         """Goes as near as it can with all these places (k, 3) in the picture."""
@@ -67,6 +96,11 @@ class Eye:
         self.height = min(max(-down, 0.4), 1.5)
         across = np.linalg.norm((highest - lowest)[:2])
         self.away = float(np.clip(1.05 * across, 3.0, 12.0))
+
+    @property
+    def rides(self) -> bool:
+        """Whether it goes along with a drone."""
+        return self.way in ("behind", "aboard")
 
     def next(self) -> None:
         self.way = self.ways[(self.ways.index(self.way) + 1) % len(self.ways)]
@@ -96,10 +130,17 @@ class Eye:
             self.move(-metres * moved.x, metres * moved.y)
         self.away = min(max(self.away * 0.9 ** rl.get_mouse_wheel_move(), 1.5), 30.0)
 
-    def camera(self, now: np.ndarray, was: np.ndarray, dt: float, old: rl.Camera3D) -> rl.Camera3D:
+    def camera(
+        self,
+        now: np.ndarray,
+        was: np.ndarray,
+        dt: float,
+        old: rl.Camera3D,
+        attitude: np.ndarray | None = None,
+    ) -> rl.Camera3D:
         """Raylib's camera for this picture. `now` is where the followed drone is, `was` where it
         was a moment ago, and `old` the camera before, for smooth following."""
-        up = rl.Vector3(0, 1, 0)
+        up, wide = rl.Vector3(0, 1, 0), WIDE_DEG
         if self.way == "around":
             self.turn += 0.06 * dt * self.drifts
             flat = self.away * math.cos(self.lift)
@@ -114,17 +155,35 @@ class Eye:
             place = rl.Vector3(self.north, self.height + 1.25 * self.away, self.east + 0.01)
             middle = rl.Vector3(self.north, 0, self.east)
             up = rl.Vector3(0, 0, -1)
+        elif self.way == "aboard" and attitude is not None:
+            ahead, above = looking(attitude)
+            place, wide = rl.Vector3(now[0], -now[2], now[1]), ABOARD_DEG
+            middle = rl.vector3_add(place, rl.Vector3(ahead[0], -ahead[2], ahead[1]))
+            up = rl.Vector3(above[0], -above[2], above[1])
         else:
             # It flies the drone's own route a moment later, so it goes through the gates as well.
             way = now - was
             length = float(np.linalg.norm(way))
-            way = way / length if length > 0.05 else np.array([1.0, 0.0, 0.0])
-            behind = now - way * max(length, 0.5)
+            if length > 0.05:
+                self.heading = way / length
+            behind = now - self.heading * max(length, 0.5)
             wanted = rl.Vector3(behind[0], 0.08 - behind[2], behind[1])
             share = 1.0 - math.exp(-20.0 * dt)
             place = rl.vector3_lerp(old.position, wanted, share)
             middle = rl.vector3_lerp(old.target, rl.Vector3(now[0], -now[2], now[1]), share)
-        return rl.Camera3D(place, middle, up, 50.0, rl.CameraProjection.CAMERA_PERSPECTIVE)
+        return rl.Camera3D(place, middle, up, wide, rl.CameraProjection.CAMERA_PERSPECTIVE)
+
+
+def looking(attitude: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Where a drone's own camera looks and what is up in its picture, in the simulator's axes."""
+    w, x, y, z = attitude.tolist()
+    ahead = np.array([1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)])
+    below = np.array([2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)])
+    tilt = math.radians(TILT_DEG)
+    return (
+        math.cos(tilt) * ahead - math.sin(tilt) * below,
+        -math.sin(tilt) * ahead - math.cos(tilt) * below,
+    )
 
 
 class Scene:

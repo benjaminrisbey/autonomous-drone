@@ -182,7 +182,7 @@ def test_flying_close_to_a_pipe_costs_by_the_metre(monkeypatch):
     inwards = (middle - pipe) / (middle - pipe).norm()
     air = torch.tensor([0.0, ENOUGH_AIR_M / 2, ENOUGH_AIR_M / 2, ENOUGH_AIR_M / 2, 0.2])
     race.sim.position = pipe + inwards * (air + race.radius + PIPE_RADIUS_M)[:, None]
-    torch.testing.assert_close(race.air, air, atol=1e-6, rtol=0)
+    torch.testing.assert_close(race.air(race.sim.position), air, atol=1e-6, rtol=0)
     race.sim.velocity = torch.tensor([1.0, 1.0, 4.0, 0.0, 4.0])[:, None] * race.mine.front[:, 0]
     close, free = (env.reward(before, still, still, out) for env in envs)
     dear = torch.tensor([-0.02, -0.005, -0.02, 0.0, 0.0])

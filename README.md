@@ -47,7 +47,8 @@ The programs run from this checkout, started at its top. The trained pilots are 
 beside the code and not inside the package, so a wheel built from here would have the code and no
 pilots. `runs/`, `logs/` and `labels/` are looked for where a program is started.
 
-Watch 4,000 drones at once in a Raylib window, with what they get wrong and where they lose time:
+Watch a thousand drones at once in a Raylib window, with what they get wrong and where they lose
+time:
 
 ```bash
 uv run --group live air65 live                  # on RaceGOW Track 1, built from pipes
@@ -151,6 +152,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `records/` | What |
 | --- | --- |
+| `blackbox.py` | Reads the blackbox files of Betaflight |
 | `flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
 | `recorder.py` | Fills them from a pilot that flies by camera |
 | `footage.py` | Keeps the video next to the flight's log, and records flights by hand |
@@ -167,6 +169,9 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `places.py` | Where on the track its drones ended that did not get round |
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
+| `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
+| `logged_run.py` | Turns a flight log into what the same page plays |
+| `blackbox_run.py` | Flies the sticks of a Betaflight blackbox file in the simulator, beside what the drone did |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
@@ -209,14 +214,19 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
+| `best_runs.py` | The best runs that are kept and the flights that are logged, for the page that plays them |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
 | In `windows/` | What |
 | --- | --- |
 | `live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
+| `airfield.py` | The program of their own that those drones fly in |
 | `tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
+| `causes.py`, `margins.py`, `facts.py` | Why the drones crash, how much they have to spare, and how it draws that |
+| `aboard.py` | What the followed drone's camera sees |
 | `film.py` | Its last half minute, for winding back and replays |
 | `crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
+| `shaders.py`, `smooth.py` | Lines without gaps on the graphics card, and letters, bars and curves with clean edges |
 | `solo.py` | The Raylib window with a few that fly by camera |
 | `viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `flown.py` | The Raylib window with a logged flight beside another |
@@ -368,6 +378,31 @@ The last half minute can be wound back by dragging the line at the bottom. Click
 it in slow motion from behind the drone, clicking a gate shows its numbers, and clicking a drone
 follows it.
 
+Among pipes there is more to know, and I shows or hides it:
+
+- Why they crash, as far as the simulator can tell. The first of these that is true counts. It lost
+  its place: in the last half second it was 10 cm or more from where it took itself to be. It was a
+  few cm off: it took itself to have at least 1 cm of air left. It flew too close, and knew. Or it
+  missed a gate and found none for three seconds. Crashes before a flight's second gate are left
+  out, because everybody starts by being thrown into the air.
+- For each gate, how close to a pipe a typical drone comes on the way there, and how far it is from
+  where it takes itself to be.
+- For the followed drone, its speed, the nearest pipe and how wrong it is about its place, over the
+  last three seconds. From behind it, a second drone made of green light flies where it takes itself
+  to be.
+- For a crash that is replayed, what went wrong, how many joints the drone had to steer by, and both
+  ways: the one it flew and, dashed, the one it took itself to fly.
+
+V shows or hides what the followed drone's camera sees. The picture is drawn as in training, with a
+made-up room, and has a ring round each joint that the drone recognised. It is drawn only as often as
+leaves the graphics card enough time for the drones.
+
+The drones fly in a program of their own beside the one that draws, because Python does one thing at
+a time and each would keep the other waiting. A thousand fly among pipes, and 4,000 among gates,
+where they fly without a camera and that takes less time. `--drones` sets another number. If the
+computer can't fly them in real time, the window slows down and says so. On a screen with small
+pixels it opens bigger, with everything in it.
+
 | Key | What it does |
 | --- | --- |
 | Space | Pause, or go on |
@@ -377,7 +412,10 @@ follows it.
 | X | Replay the last crash, at the chosen gate if there is one. Again: the one before |
 | F | Replay the fastest three laps of the last half minute |
 | 1 to 4, T | The track |
-| C | The view: from around, from behind a drone, or from above |
+| C | The view: from around, from behind a drone, through its eyes, or from above |
+| I | Show or hide why they crash and how much they have to spare |
+| V | Show or hide the picture of the followed drone's camera |
+| K | Mark where drones come closer than 6 cm to a pipe, in white, or are more than 5 cm wrong about their place, in green |
 | W, A, S, D, Q, E | Move the view. Dragging turns it, or moves it with the right button |
 | R | Put the view back |
 | N | Follow the next drone |
@@ -791,6 +829,50 @@ known, and whether it flies by its camera at all. In harder conditions fewer dro
 says nothing against the pilot. So the Pilots screen groups the pilots by how they were tested, and
 where two runs were tested differently, Now and Compare say so, and in what, in place of better or
 worse.
+
+## The best run
+
+A page that plays a pilot's best run like a film, and shows beside it what the drone did, saw and
+believed at every moment: its camera, the laps, its tilt and sticks, the air to the nearest pipe,
+the track from above, and the picture that the network got with every joint it found, missed or
+mistook.
+
+```bash
+uv run air65 best-run                         # the newest pilot on Track 1, then open the dashboard
+uv run air65 best-run --pilot runs/swift1 --name swift1 --rooms runs/rooms/tested.pt
+uv run air65 best-run --draw runs/best/swift1 --wide 1920 --hz 120    # draws a kept run again
+```
+
+The dashboard has "Flights" in its top bar. The page plays it at a quarter of
+its speed up to twice it. A click in the bar at the bottom jumps there. The space bar plays and
+pauses, the arrows go a second back or on, a lap with Shift, and a comma and a full stop go one step
+of the simulation's back and on.
+
+A thousand drones fly ten laps each first, with a stand-in for the detector, and the quickest eight
+that touched nothing fly again with every picture drawn and the real detector looking at it. The best
+run is the one of those with ten clean laps and the quickest three in a row. So it is the best that the
+pilot can do in the simulator, and not what it usually does: how many of the thousand got round is
+kept with it.
+
+With `--rooms` it flies in one of the [real rooms](#teaching-the-joint-detector-in-real-rooms), and else in a made-up one. A run is
+kept in `runs/best`, which stays out of the repository: `run.json` has all its numbers, a hundred
+times a second, and `run.mp4` its pictures. `--device cpu` does without a graphics card, slowly: a run
+takes an hour or two.
+
+**Logged flights play there too.** Its screen Runs lists the kept runs and, under them, every flight
+round pipes that is logged in the folder `logs` beside `runs`: those of the real drone and those of
+practice. Nobody knows where a real drone truly was, so it is drawn where it believed it was, with how
+unsure it was of that, and its joints are not marked as missed or mistaken. If the flight's video was
+kept, it plays in the large view as it came. A browser can't play that file as it is, so the dashboard
+makes a film of it the first time it is asked for on its own machine, and keeps that beside its replays.
+
+**So do the blackbox files of Betaflight.** The drone's own flight controller can write down how fast
+it turned and what its motors did, hundreds of times a second. Open such a file with the page's button
+"Open a log", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`, and the page plays each flight in it beside the simulator: the same sticks, flown with the
+drone's own tune from the file. The curves lie over each other, and the page says how far apart they are
+and which of the two turns later. The file doesn't know where the drone was. The path on the page is
+worked out from tilt and motors, and drifts. `blackbox.py` is written after Betaflight's own writer
+and tested with files made the same way, but it has not read a file of a real drone yet.
 
 ## On a cluster
 

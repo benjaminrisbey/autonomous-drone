@@ -109,7 +109,9 @@ class CircuitEnv(Env[CircuitRace]):
             speed = race.sim.velocity.norm(dim=-1)
             earned = earned + self.too_fast * (speed - self.pace).clamp(min=0.0)
         if self.close:
-            earned = earned + self.close * _closeness(race.air, race.sim.velocity)
+            earned = earned + self.close * _closeness(
+                race.air(race.sim.position), race.sim.velocity
+            )
         return earned
 
 

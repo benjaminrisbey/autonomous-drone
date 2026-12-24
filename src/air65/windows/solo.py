@@ -325,7 +325,7 @@ class Solo(Scene):
         rl.begin_mode_3d(self.camera)
         self._aim()
         shown = round(ROUTE_S / shot.setup.picture_s)
-        self.swarm.draw(self.now_s, shown, 0.8, 1.5, self.followed, bodies=True)
+        self.swarm.draw(self.now_s, shown, 0.8, 1.5, self.followed, bodies=True, ahead=self.share)
         self.gates.draw(MAGENTA)
         self.map.draw(FOUND)
         rl.end_mode_3d()
@@ -368,7 +368,7 @@ class Solo(Scene):
             if at := self._on_screen(north, -down + setup.board_m / 2 + 0.12, east):
                 self.panels.words(str(number), at[0], at[1], 24, QUIET, 0.5)
         if at := self._on_screen(now[0], -now[2], now[1]):
-            rl.draw_ring(at, 17, 18.2, 0, 360, 48, INK)
+            self.panels.ring(at, 17, 18.4, INK)
 
     def _captions(self, shot: Shot, dt: float) -> None:
         ui, now = self.panels, self.numbers
@@ -445,8 +445,7 @@ class Solo(Scene):
             ("rear right", 1, 1),
         ):
             x, top = left + 130 + 62 * across, y - 11 + 20 * down
-            ui.fill(x, top, 54, 5, (50, 50, 54, 255))
-            ui.fill(x, top, 54 * min(max(now[name], 0.0), 1.0), 5, GOOD)
+            ui.track(x, top, 54, min(max(now[name], 0.0), 1.0), 5, GOOD)
 
     def _laps(self, picture: Picture) -> None:
         """Every drone's last and best lap, down the right side. Clicking one follows it."""
@@ -486,7 +485,7 @@ class Solo(Scene):
         size = wide / WIDTH
         for across, down, _, _ in self.corners:
             at = x + (across + 0.5) * size, y + (down + 0.5) * size
-            rl.draw_ring(at, 4.0, 5.6, 0, 360, 20, GOOD)
+            ui.ring(at, 4.0, 5.6, GOOD)
         ui.words("What drone 1 sees", x, y - 12, 22, QUIET)
         found = len(self.corners)
         words = f"{found} gate corner{'' if found == 1 else 's'} found"

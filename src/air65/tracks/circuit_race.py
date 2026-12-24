@@ -79,12 +79,15 @@ class CircuitRace:
         """The latest LAPS_TIMED full laps in a row, s; nan before that many."""
         return self.starts_of_laps[:, 0] - self.starts_of_laps[:, -1]
 
-    @property
-    def air(self) -> Tensor:
-        """From the edge of each drone to the nearest pipe, m; below 0 where they touch."""
-        pipes, here = self.mine.pipes, self.sim.position[:, None]
-        near, _ = nearest_on(here, pipes[:, :, 0], pipes[:, :, 1])
-        return (near - here).norm(dim=-1).amin(-1) - self.radius - PIPE_RADIUS_M
+    def air(self, position: Tensor, mine: Circuits | None = None) -> Tensor:
+        """How much air there would be between each drone and the nearest pipe or joint if it were
+        at this position, m, and if its circuit stood like `mine`. Where there is none, it has
+        crashed."""
+        mine, here = self.mine if mine is None else mine, position[:, None]
+        near, _ = nearest_on(here, mine.pipes[:, :, 0], mine.pipes[:, :, 1])
+        pipe = (near - here).norm(dim=-1).amin(-1) - PIPE_RADIUS_M
+        joint = (mine.joints - here).norm(dim=-1).amin(-1) - JOINT_RADIUS_M
+        return torch.minimum(pipe, joint) - self.radius
 
     def step(self, sticks: Tensor) -> Outcome:
         """Flies one radio frame and applies the rules to it."""
