@@ -176,7 +176,10 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
         raise ValueError(f"{flight.path.name} was flown without a map, and this needs one")
     room, everyone = Room(**flight.start["room"]), torch.ones(n, dtype=torch.bool)
     pipes = load([flight.start["circuit"]]) if flight.start.get("circuit") else None
+    # Older logs don't say where the joints were taken to be: where the plan has them.
     marks = pipes.joints.expand(n, -1, -1) if pipes else None
+    if "joints" in start:
+        marks = torch.tensor(start["joints"]).expand(n, -1, -1)
     gates = None if pipes else tracks_of(room, flight.maps[0]["gates"]).pick(torch.zeros(n).long())
     # Older logs don't say how exact the plan was taken to be.
     map_m = start.get("map_m", JOINT_OFF_M if pipes else MAP_M)
