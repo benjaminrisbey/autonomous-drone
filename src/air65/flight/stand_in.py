@@ -54,7 +54,7 @@ class SimulatedAir65:
         off_m: float = 0.03,  # typical error in where it was put down, each way
         off_deg: float = 2.0,
         has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
-        drone: Drone = USUAL,  # and it is a little unlike this one
+        drone: Drone[float] = USUAL,  # and it is a little unlike this one
         camera_deg: float = REAL.camera_deg,
     ):
         told = race.sim

@@ -340,7 +340,7 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
 
 def line_of(says: str, screen: str) -> int:
     """How far down its chart the words at a mark stand."""
-    return int(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen)[1])
+    return int(there(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen))[1])
 
 
 def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):

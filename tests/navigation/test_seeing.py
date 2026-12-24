@@ -224,6 +224,8 @@ def test_the_filter_knows_the_drones_settings_but_not_its_weight():
 def test_a_camera_may_look_elsewhere_than_the_pilot_thinks(off):
     race = Race(Sim(AIR65, 200), random_tracks(Room(), 200, 0, "cpu"))
     sight = Sight(race, 1, replace(REAL, camera_off_deg=off))
-    wrong = (sight.eyes.lens.tilt_deg - REAL.camera_deg).abs()
+    tilts = sight.eyes.lens.tilt_deg  # one for each drone
+    assert isinstance(tilts, torch.Tensor)
+    wrong = (tilts - REAL.camera_deg).abs()
     assert 0.9 * off < wrong.max() <= off + 1e-4
     assert sight.lens.tilt_deg == REAL.camera_deg

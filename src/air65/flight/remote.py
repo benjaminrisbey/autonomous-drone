@@ -610,8 +610,9 @@ def main() -> None:
         course = load([args.circuit]) if args.circuit else practice_track(args.set, args.device)
         drone, lens = tuned(args.tune), Lens(tilt_deg=args.camera_deg)
         race = put_down(course, args.device, drone=drone)
-        like_that = {"drone": drone, "camera_deg": args.camera_deg}
-        aircraft = SimulatedAir65(race, args.set, args.draw, **like_that)
+        aircraft = SimulatedAir65(
+            race, args.set, args.draw, drone=drone, camera_deg=args.camera_deg
+        )
         pilot = RemotePilot(race, plan.policy, laps, aircraft.late_s, lens, plan.hover_s)
         pilot.warm_up()
         aircraft.warm_up()
