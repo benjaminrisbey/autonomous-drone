@@ -20,7 +20,7 @@ from air65.trials.evaluate import UNSEEN
 from air65.vision.detector import SURE, Detector, corners_in
 from air65.vision.render import Scene
 
-from .train_detector import Pictures, paired
+from .train_detector import AnyPictures, GatePictures, paired
 from .train_joints import JointPictures
 
 BATCHES, BATCH = 60, 64
@@ -30,7 +30,7 @@ WILD_TIMES = 5  # the stand-ins make some errors this many times as large
 FAR_OUT = 3.0  # spreads: where the wild errors show
 
 
-class OrangePictures(Pictures):
+class OrangePictures(GatePictures):
     @override
     def _scenes(self) -> Scene:
         return with_orange_gates(super()._scenes())
@@ -54,7 +54,9 @@ def wild_share(errors: Tensor) -> float:
 
 
 @torch.no_grad()
-def corners_and_answers(detector: Detector, pictures: Pictures, used: int) -> tuple[Tensor, float]:
+def corners_and_answers(
+    detector: Detector, pictures: AnyPictures, used: int
+) -> tuple[Tensor, float]:
     """A row for each corner that should be found: the size of its gate in pixels, whether it was
     found, its error across and down, and that of the way to the middle. And how many answers in a
     picture belong to nothing. Only the first `used` pictures of each batch count."""

@@ -150,12 +150,12 @@ def test_a_perfect_answer_is_read_back_and_costs_little():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_the_saved_detector_finds_gates_in_rooms_it_never_saw():
-    from air65.training.train_detector import Pictures, test
+    from air65.training.train_detector import GatePictures, test
     from air65.trials.evaluate import UNSEEN
     from air65.vision.detector import Detector
 
     score = test(
-        Detector.load(DETECTOR).cuda(), Pictures(64, UNSEEN, testing=True), 8, badness=0.05
+        Detector.load(DETECTOR).cuda(), GatePictures(64, UNSEEN, testing=True), 8, badness=0.05
     )
     print(f"\n{score}")
     assert score.found > 0.8 and score.real > 0.9 and score.middle_px < 1.0

@@ -37,9 +37,8 @@ so it skips the tests that need one of them. For any other branch the checks are
 `gh workflow run checks.yml --ref BRANCH`.
 
 `uv run --group live ty check` checks the types, as `pyproject.toml` tells it to. It needs the
-windows' library installed to read their code, hence the group. GitHub does not run it yet: it still
-finds fault in four places, where the pictures of pipes that a detector learns from are built on those
-of gates.
+windows' library installed to read their code, hence the group. It finds no fault. GitHub does not
+run it yet.
 
 The programs run from this checkout, started at its top. The trained pilots are in `policies/`,
 beside the code and not inside the package, so a wheel built from here would have the code and no

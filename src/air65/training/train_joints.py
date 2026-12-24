@@ -29,9 +29,12 @@ PILOT = SAVED / "pipes.pt"
 RACING = Starts(standing=0.05, fastest_mps=8.0)
 
 
-class JointPictures(Pictures):
-    """The first half are seen from drones racing round known circuits, and the rest from anywhere
-    round random pipes."""
+class JointPictures(Pictures[CircuitRace, Pipework]):
+    """Of pipes, for the detector that finds their joints. The first half are seen from drones
+    racing round known circuits, and the rest from anywhere round random pipes."""
+
+    known_as = "JointPictures"
+    standing: Pipework  # the known circuits with paint on: _race() makes it
 
     @property
     def racing(self) -> int:
@@ -40,7 +43,6 @@ class JointPictures(Pictures):
     @override
     def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot[CircuitRace]]:
         circuits = load(names())
-        self.room = circuits.room()
         sim = FastSim(assorted(AIR65, flying, seed), flying)
         race = CircuitRace(sim, circuits.to("cuda"), starts=RACING, seed=seed)
         self.standing = of_circuits(race.mine, self.random)
