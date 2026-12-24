@@ -6,7 +6,9 @@ can lie flat, to be dived through.
 
 circuits.json has the layouts of real race tracks (racegow.com), measured in lengths of one 24-inch
 pipe, with z up. The positions come from GeddyV's track previews at racegow.geddyv.lt. Each has a
-rough line to fly, the guide, which says which way round everything goes.
+rough line to fly, the guide, which says which way round everything goes. Where a preview lets
+people choose between two gates, over a post or beside it, the layout has the one that the
+preview's own line goes through.
 """
 
 import json
