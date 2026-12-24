@@ -508,7 +508,11 @@ class Playback(Scene):
         return y + high + GAP
 
     def _laps(self, take: Take, y: float) -> float:
-        ui, high = self.panels, 312
+        ui = self.panels
+        fit = max(int((ui.height - FOOT - GAP - y - 120) / 24), 1)  # so many laps are listed
+        first = min(max(take.lap(self.at) - fit // 2, 0), max(len(take.laps) - fit, 0))
+        shown = take.laps[first : first + fit]
+        high = 120 + 24 * max(len(shown), 1)
         left, right = self._panel(y, high, "Laps", "seconds")
         lap = take.lap(self.at)
         words = f"Lap {lap}" if 0 < lap <= len(take.laps) else "Before lap 1" if not lap else "Over"
@@ -521,9 +525,8 @@ class Playback(Scene):
             ui.text("No lap was finished", left, y + 116, 16, QUIET)
             return y + high + GAP
         most, best = max(take.laps), min(take.laps)
-        shown = take.laps[-8:]
-        for i, seconds in enumerate(shown, len(take.laps) - len(shown) + 1):
-            at = y + 112 + 24 * (i - len(take.laps) + len(shown) - 1)
+        for i, seconds in enumerate(shown, first + 1):
+            at = y + 112 + 24 * (i - first - 1)
             done = i < lap
             ui.text(str(i), left, at, 15, QUIET)
             wide = (right - left - 90) * seconds / most
@@ -623,7 +626,9 @@ class Playback(Scene):
             words = next((w for t, w in self.take.events if t <= self.at < t + TOLD_S), "")
         if not words:
             return
-        x, y, wide, _ = self._stage_area()
+        x, y, wide, high = self._stage_area()
+        if self.shown is not None:  # below the list and not over it
+            y += high - 80
         size = ui.text_width(words, 19) + 36
         ui.fill(x + (wide - size) / 2, y + 18, size, 44, INK)
         ui.text(words, x + wide / 2, y + 30, 19, BLACK, 0.5)
