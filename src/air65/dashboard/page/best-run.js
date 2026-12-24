@@ -29,8 +29,9 @@ export class Run {
     // The laps end before the run does, but a logged flight is looked at from the ground to its end.
     this.finish = this.logged ? this.seconds : told.crossings[told.laps.length];
     const end = Math.min(this.frames, Math.ceil(this.finish / told.dt) + 1), off = this.logged ? 0 : Math.floor(told.crossings[0] / told.dt);
-    this.fastest = Math.max(...this.speeds.slice(0, end));
-    this.least = Math.max(0, Math.min(...told.rows.air.slice(off, end)));
+    // One by one: a long flight has more numbers than a call takes.
+    this.fastest = this.speeds.slice(0, end).reduce((a, b) => Math.max(a, b), 0);
+    this.least = Math.max(0, told.rows.air.slice(off, end).reduce((a, b) => Math.min(a, b), Infinity));
     this.knows = Boolean(told.rows.was);  // whether where it really was is known
     this.passes = [];  // which gate was flown through, and when
     for (let i = 1; i < this.frames; i++) if (told.rows.gate[i] !== told.rows.gate[i - 1]) this.passes.push({gate: told.rows.gate[i - 1], at: i * told.dt});

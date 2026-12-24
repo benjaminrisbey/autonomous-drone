@@ -2,6 +2,7 @@
 // moment that the film shows. The film is the clock, so nothing can run ahead of the picture.
 
 import {FOUND, MISSED, Run, length, path, rotate} from "./best-run.js";
+import {Flown, curves, follow, motors} from "./blackbox.js";
 import {DISPLAYS, chosen, choose, dark} from "./display.js";
 import {esc} from "./draw.js";
 
@@ -83,9 +84,57 @@ function pace(to) {
 const kv = (name, value) => `<div class="kv"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
 const meta = (name, value) => `<div class="meta"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
 
+// The parts that both layouts have move to the one that is shown.
+function lay() {
+  const [shown, other] = run.box ? ["box", "replay"] : ["replay", "box"];
+  $(shown).append($("ban"), $("tilt"), $("play"));
+  $(other).hidden = true;
+  $(shown).hidden = !$("runs").hidden;
+  say("n-speed", run.box ? "Speed, worked out" : "Speed");
+  say("n-height", run.box ? "Height, worked out" : "Height");
+  say("fastest", `Full bar: ${run.fastest.toFixed(1)} m/s, its fastest`);
+  say("total", ` of ${run.seconds.toFixed(1)} s`);
+}
+
+function stillBox() {
+  const {told} = run, turn = (x, i) => `${x.dps.toFixed(0)}°/s apart${x.later_ms === null ? "" : Math.abs(x.later_ms) < 3 ? ", in step" : `, ${Math.abs(x.later_ms)} ms ${x.later_ms > 0 ? "later" : "sooner"}`}`;
+  $("metas").innerHTML = meta("Blackbox file", told.file) + meta("Flight in it", String(told.number)) + meta("Flight controller", told.firmware);
+  say("made", "Blackbox");
+  $("against").innerHTML = told.apart.length ? ["Roll", "Pitch", "Yaw"].map((name, i) => `<div class="kv tall"><span>${name}</span><b>${turn(told.apart[i], i)}</b></div>`).join("") : '<div class="kv tall"><span>It did not take off.</span></div>';
+  say("against-says", "Typical difference in the air. The simulator flies the same sticks with the drone's own settings, and starts from the drone's tilt every half a second.");
+  $("x-file").innerHTML = kv("Numbers written", `${Math.round(told.frames / Math.max(.01, told.seconds)).toLocaleString("en")} times a second`) + kv("Damaged", told.damaged ? `${told.damaged} of ${told.frames + told.damaged}` : "none") + kv("Tilt", told.own_attitude ? "written by the drone" : "from its turning");
+}
+
+function paintBox() {
+  const {rows, told} = run, i = run.frame(time), flying = run.flying(time), event = run.event(time), over = time >= run.seconds - .05;
+  $("ban").className = `ban ${over ? "g" : flying ? "y" : "n"}`;
+  const state = over ? "Ended" : flying ? "Flying" : "On ground";
+  $("b-state").classList.toggle("m", state.length > 8);
+  say("b-state", state);
+  say("b-lap", `Flight ${told.number} of the file`);
+  say("b-says", event ? `${event[1][0].toUpperCase()}${event[1].slice(1)}.` : `Turning at ${run.turning[i].toFixed(0)}° a second.`);
+  const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`, volts = rows.volts ? rows.volts[i] : null;
+  fill("chips", (volts === null ? "" : chip("Battery", `${volts.toFixed(2)} V`, volts > 3.3 ? "g" : volts > 3 ? "y" : "r")) + (rows.amps ? chip("Current", `${rows.amps[i].toFixed(1)} A`, "n") : "") + chip("Throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`, "n"));
+  // On a phone fewer units across make the words larger.
+  const [across, down] = NARROW.matches ? [600, 340] : [1152, 576];
+  $("curves").setAttribute("viewBox", `0 0 ${across} ${down}`);
+  fill("curves", curves(run, time, across, down));
+  fill("motors", motors(run, i));
+  say("x-volts", volts === null ? "–" : volts.toFixed(2));
+  const canvas = $("follow"), wide = canvas.clientWidth, high = canvas.clientHeight, sharp = (devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide || 1);
+  if (wide) {
+    if (canvas.width !== Math.round(wide * sharp) || canvas.height !== Math.round(high * sharp)) { canvas.width = Math.round(wide * sharp); canvas.height = Math.round(high * sharp); }
+    follow(canvas.getContext("2d"), run, time, wide, high, sharp, {ink: css("--ink"), panel: css("--panel"), faint: css("--line-faint"), yellow: css("--yellow")});
+  }
+  dials(i, run.state(time));
+  timeline({lap: 0});
+}
+
 function still() {
   const {told} = run;
   $("scr").classList.remove("empty");
+  lay();
+  if (run.box) return stillBox();
   $("metas").innerHTML = meta("Track", told.track.title) + meta("Pilot", run.logged ? told.pilot : `${told.pilot}, by camera`)
     + (run.logged ? meta("Flight log", new Date(told.written * 1000).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) : meta("Why this run", `Fastest clean run of ${told.drones.toLocaleString("en")}`))
     + meta("Best three laps in a row", told.best_s === null ? "–" : `${told.best_s.toFixed(2)} s`);
@@ -97,12 +146,10 @@ function still() {
   say("n-eye", run.logged ? "From the drone's camera, as it came" : "From the drone's camera, drawn sharp");
   $("records").innerHTML = Object.entries(told.track.records).sort((a, b) => a[1] - b[1]).map(([name, s]) => kv(name, s.toFixed(2))).join("");
   say("gates", `${run.gates} gates`);
-  say("fastest", `Full bar: ${run.fastest.toFixed(1)} m/s, its fastest`);
   say("leastsays", `Red mark: ${(run.least * 100).toFixed(0)} cm, its closest in this run`);
   $("least").style.left = `${Math.min(run.least / .6, .99) * 100}%`;
   say("slow", String(SLOW));
   say("fast", String(FAST));
-  say("total", ` of ${run.seconds.toFixed(1)} s`);
   $("none").hidden = filmed();
   film.hidden = !filmed();
   if (!filmed()) say("none", run.logged ? "No video was kept of this flight, or it was not made ready on the drone's computer. Everything else plays." : "This run's camera pictures have not been drawn yet. Everything else plays.");
@@ -127,8 +174,9 @@ function line() {
 
 function paint() {
   if (!run) return;
+  if (run.box) return paintBox();
   const {rows, told} = run, i = run.frame(time), state = run.state(time), laps = run.laps(time), next = rows.gate[i], picture = run.picture(time);
-  const speed = length(state.velocity), air = Math.max(0, rows.air[i]) * 100, off = run.knows ? length(run.error(i)) * 100 : null, unsure = rows.doubt ? rows.doubt[i] * 100 : null;
+  const air = Math.max(0, rows.air[i]) * 100, off = run.knows ? length(run.error(i)) * 100 : null, unsure = rows.doubt ? rows.doubt[i] * 100 : null;
 
   banner(laps, i, next);
   const cell = (name, value, look = "") => `<div class="lapc ${look}"><div class="k">${name}</div><div class="big">${seconds(value)}</div></div>`;
@@ -138,25 +186,30 @@ function paint() {
   ahead(state, next, laps.over);
   say("into", `${time.toFixed(2)} s into the run`);
 
-  const {roll, pitch} = run.tilt(time);
-  say("t-says", `${signed(roll)}° roll, ${signed(pitch)}° pitch`);
-  fill("horizon", `<clipPath id="hz"><circle r="54"/></clipPath><g clip-path="url(#hz)"><g transform="rotate(${(-roll).toFixed(1)}) translate(0 ${Math.max(-60, Math.min(60, pitch)).toFixed(1)})"><rect x="-150" y="-300" width="300" height="300" fill="#1677D2"/><rect x="-150" width="300" height="300" fill="#8A6A45"/><path d="M-150 0H150" stroke="#fff" stroke-width="2"/></g></g><circle r="54" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M-34 0h22M12 0h22M0 -4v8" stroke="#F7BE00" stroke-width="5"/>`);
-  const [r, p, y, throttle] = rows.sticks[i];
-  stick("left", y, 2 * throttle - 1);
-  stick("right", r, p);
-  say("speed", speed.toFixed(1));
-  say("height", Math.max(0, -state.position[2]).toFixed(2));
-  $("speedbar").style.width = `${Math.min(1, speed / run.fastest) * 100}%`;
+  dials(i, state);
   say("charge", `${(rows.charge[i] * 100).toFixed(0)} % left`);
   say("air", air.toFixed(0));
   $("airbar").style.width = `${Math.min(1, air / 60) * 100}%`;
   say("volts", `${rows.volts[i].toFixed(2)} V`);
-  say("throttle", `${(throttle * 100).toFixed(0)} %`);
+  say("throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`);
 
   strip(laps, next);
   above(i, state, next);
   gets(picture, i, next, off, unsure);
   timeline(laps);
+}
+
+// How it is tilted, where the sticks are, and how fast and high it is.
+function dials(i, state) {
+  const {roll, pitch} = run.tilt(time);
+  say("t-says", `${signed(roll)}° roll, ${signed(pitch)}° pitch`);
+  fill("horizon", `<clipPath id="hz"><circle r="54"/></clipPath><g clip-path="url(#hz)"><g transform="rotate(${(-roll).toFixed(1)}) translate(0 ${Math.max(-60, Math.min(60, pitch)).toFixed(1)})"><rect x="-150" y="-300" width="300" height="300" fill="#1677D2"/><rect x="-150" width="300" height="300" fill="#8A6A45"/><path d="M-150 0H150" stroke="#fff" stroke-width="2"/></g></g><circle r="54" fill="none" stroke="var(--ink)" stroke-width="2"/><path d="M-34 0h22M12 0h22M0 -4v8" stroke="#F7BE00" stroke-width="5"/>`);
+  const [r, p, y, throttle] = run.rows.sticks[i], speed = length(state.velocity);
+  stick("left", y, 2 * throttle - 1);
+  stick("right", r, p);
+  say("speed", speed.toFixed(1));
+  say("height", Math.max(0, -state.position[2]).toFixed(2));
+  $("speedbar").style.width = `${Math.min(1, speed / run.fastest) * 100}%`;
 }
 
 // What it is doing. A logged flight says that itself, and how it ended.
@@ -236,7 +289,7 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 
 function sized() {
   const canvas = $("sky"), wide = canvas.clientWidth, high = canvas.clientHeight, sharp = (devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide || 1);
-  if (!run || !wide) return;
+  if (!run || run.box || !wide) return;
   canvas.width = Math.round(wide * sharp);
   canvas.height = Math.round(high * sharp);
   const ramp = [0, 1, 2].map(i => css(`--ramp${i}`).split(",").map(Number));
@@ -371,12 +424,13 @@ function list() {
   const part = (title, note, heads, rows) => !rows.length ? "" : `<section class="p"><h2>${title}<span>${note}</span></h2><div class="run heads">${heads.map(h => `<span>${h}</span>`).join("")}</div>${rows.join("")}</section>`;
   const four = ["Pilot", "Track", "Best three in a row", "Laps"];
   $("runs").innerHTML = part("Best runs", "simulated, choose one to play it", [...four, "Finished ten laps", "Saved"], runs.filter(r => r.kind === "run").map(r => row(r, `${r.finished.toLocaleString("en")} of ${r.drones.toLocaleString("en")} drones`, r.written)))
-    + part("Flight logs", "of the real drone, and of practice", [...four, "Ended with", "Flown"], runs.filter(r => r.kind === "log").map(r => row(r, r.ended, `${r.written}, ${r.source.toLowerCase()}, ${r.seconds.toFixed(0)} s`)));
+    + part("Flight logs", "of the real drone, and of practice", [...four, "Ended with", "Flown"], runs.filter(r => r.kind === "log").map(r => row(r, r.ended, `${r.written}, ${r.source.toLowerCase()}, ${r.seconds.toFixed(0)} s`)))
+    + part("Blackbox files", "of the drone's flight controller, beside the simulator", ["File", "Flight in it", "", "", "Flight controller", "Copied here"], runs.filter(r => r.kind === "blackbox").map(r => `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><b>${esc(r.file)}</b><span>${r.number}</span><span></span><span></span><span>${esc(r.firmware)}</span><span>${esc(r.written)}</span></button>`));
 }
 
 function tab(name) {
   for (const button of document.querySelectorAll("[data-tab]")) button.classList.toggle("on", button.dataset.tab === name);
-  $("replay").hidden = name !== "replay";
+  $(run?.box ? "box" : "replay").hidden = name !== "replay";
   $("runs").hidden = name !== "runs";
   if (name === "runs") { if (run) play(false); list(); }
   else fit();
@@ -387,7 +441,7 @@ async function open(chosenKey) {
   film.pause();
   film.removeAttribute("src");
   film.load();  // or its last picture would stay
-  run = new Run(told);
+  run = told.kind === "blackbox" ? new Flown(told) : new Run(told);
   key = chosenKey;
   time = 0;
   wanted = null;
@@ -447,7 +501,7 @@ $("line").addEventListener("pointerdown", event => { if (run) { $("line").setPoi
 $("line").addEventListener("pointermove", event => { if (run && $("line").hasPointerCapture(event.pointerId)) jump(event); });
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") settings(false);
-  if (!run || $("replay").hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (!run || !$("runs").hidden || event.ctrlKey || event.metaKey || event.altKey) return;
   const does = {ArrowLeft: () => event.shiftKey ? lap(-1) : go(time - 1), ArrowRight: () => event.shiftKey ? lap(1) : go(time + 1), ",": () => go(time - run.told.dt * 2), ".": () => go(time + run.told.dt * 2), Home: () => go(0)};
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }

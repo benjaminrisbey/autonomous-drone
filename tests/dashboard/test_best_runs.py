@@ -10,6 +10,7 @@ import subprocess
 import threading
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 
@@ -19,6 +20,7 @@ from air65.physics import quat
 from air65.records.flightlog import FlightLog
 from air65.tracks.circuit import about
 from air65.vision.camera import HEIGHT, WIDTH, Lens
+from betaflight_writer import FIELDS, NAMES, OVER, headers, packed
 
 FILM = bytes(range(256)) * 4
 NODE = shutil.which("node")
@@ -258,7 +260,7 @@ def test_the_pages_style_has_rules_only_for_what_it_has():
     sheet = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
     heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
     classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
-    files = ("best.html", "best.js")
+    files = ("best.html", "best.js", "blackbox.js")
     used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
     assert classes - used == set()
 
@@ -354,3 +356,35 @@ def test_a_logged_flight_that_ends_within_a_lap_has_not_finished(work_out):
     (laps,) = told["laps"]
     assert (laps["lap"], laps["over"], laps["last"]) == (2, False, 1.0)
     assert laps["now"] == pytest.approx(0.9)
+
+
+def test_the_flights_of_a_blackbox_file_are_played_beside_the_simulator(ask, left):
+    logs = left.folder.parent / "logs"
+    logs.mkdir()
+    count = 1000
+    rows = np.zeros((count, len(FIELDS)), dtype=int)
+    rows[:, NAMES.index("time")] = np.arange(count) * 2000
+    rows[:, NAMES.index("setpoint[3]")] = 400
+    rows[:, NAMES.index("vbatLatest")] = 400
+    for i in range(4):
+        rows[:, NAMES.index(f"motor[{i}]")] = 900
+    flight = headers() + b"".join(packed(rows)) + OVER
+    (logs / "LOG00001.BFL").write_bytes(flight + flight)
+    first, second = json.loads(ask("/best/runs")[2])
+    assert (first["kind"], first["number"], second["number"]) == ("blackbox", 1, 2)
+    assert json.loads(ask("/state")[2])["best"] is True
+    told = json.loads(ask(f"/best/run?run={second['key']}")[2])
+    assert (told["number"], told["damaged"], told["seconds"]) == (2, 0, 2.0)
+    assert (
+        len(told["rows"]["sim_rate"]) == len(told["rows"]["rate"]) == len(told["rows"]["position"])
+    )
+    assert ask(f"/best/film?run={second['key']}")[0] == 404
+    assert [file.name for file in logs.iterdir()] == ["LOG00001.BFL"]
+
+
+def test_a_blackbox_file_with_nothing_in_it_can_be_listed_but_not_played(ask, left):
+    logs = left.folder.parent / "logs"
+    logs.mkdir()
+    (logs / "LOG00002.BBL").write_bytes(headers())
+    (listed,) = json.loads(ask("/best/runs")[2])
+    assert ask(f"/best/run?run={listed['key']}")[0] == 404

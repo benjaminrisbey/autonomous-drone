@@ -30,6 +30,7 @@
   </header>
 
   <main class="replay" id="replay">
+    <!-- These three also stand in the other layout, of a blackbox flight. -->
     <section class="ban y" id="ban"><div class="st" id="b-state"></div><div class="tag" id="b-lap"></div><div class="d" id="b-says"></div></section>
     <section class="p laps"><h2>Laps<span>seconds</span></h2><div class="four" id="four"></div><svg class="bars" id="bars" viewBox="0 0 336 98" role="img" aria-label="How long each lap took"></svg><div class="foot" id="records"></div></section>
     <section class="vid eye" id="eye">
@@ -39,9 +40,9 @@
       <div class="vt tl" id="n-eye"></div><div class="vt tr" id="into"></div>
       <div class="none" id="none" hidden></div>
     </section>
-    <section class="p tilt"><h2>Tilt and sticks<span id="t-says"></span></h2>
+    <section class="p tilt" id="tilt"><h2>Tilt and sticks<span id="t-says"></span></h2>
       <div class="dials"><svg id="horizon" viewBox="-56 -56 112 112" role="img" aria-label="How the drone is tilted"></svg><div><svg id="left" viewBox="0 0 84 84"></svg><div class="k">Yaw, throttle</div></div><div><svg id="right" viewBox="0 0 84 84"></svg><div class="k">Roll, pitch</div></div></div>
-      <div class="two"><div><div class="k">Speed</div><div class="big"><b id="speed"></b><small> m/s</small></div></div><div><div class="k">Height</div><div class="big"><b id="height"></b><small> m</small></div></div></div>
+      <div class="two"><div><div class="k" id="n-speed">Speed</div><div class="big"><b id="speed"></b><small> m/s</small></div></div><div><div class="k" id="n-height">Height</div><div class="big"><b id="height"></b><small> m</small></div></div></div>
       <div class="bar"><i id="speedbar"></i></div><div class="k" id="fastest"></div></section>
     <section class="p power"><h2>Pipes and battery<span id="charge"></span></h2><div class="k">Air to the nearest pipe</div><div class="big"><b id="air"></b><small> cm</small></div><div class="bar"><i id="airbar"></i><u id="least"></u></div><div class="k" id="leastsays"></div>
       <div class="foot"><div class="kv"><span>Battery</span><b id="volts"></b></div><div class="kv"><span>Throttle</span><b id="throttle"></b></div></div></section>
@@ -52,9 +53,16 @@
       <div class="told"><div class="k">Next gates</div><div class="strip" id="next"></div>
         <div class="kv"><span>Joints recognised</span><b id="joints"></b></div><div class="kv"><span id="n-fits"></span><b id="mistaken"></b></div><div class="kv"><span>Picture arrives after</span><b id="late"></b></div><div class="kv"><span>Sticks arrive after</span><b id="obeys"></b></div>
         <div class="k key" id="n-key"></div></div></div></section>
-    <section class="p play"><div class="seg"><button data-do="back" aria-label="One lap back" title="One lap back"><svg width="16" height="16"><path d="M2 2v12M14 2L6 8l8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button><button class="on" id="go" data-do="go" aria-label="Play" title="Play or pause: space"></button><button data-do="on" aria-label="One lap on" title="One lap on"><svg width="16" height="16"><path d="M14 2v12M2 2l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button></div>
+    <section class="p play" id="play"><div class="seg"><button data-do="back" aria-label="One lap back" title="One lap back"><svg width="16" height="16"><path d="M2 2v12M14 2L6 8l8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button><button class="on" id="go" data-do="go" aria-label="Play" title="Play or pause: space"></button><button data-do="on" aria-label="One lap on" title="One lap on"><svg width="16" height="16"><path d="M14 2v12M2 2l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <div class="seg" id="rates"></div><div class="time"><b id="now"></b><span id="total"></span></div>
       <svg class="line" id="line" role="slider" tabindex="0" aria-label="Where in the run" aria-valuemin="0"></svg></section>
+  </main>
+  <main class="replay" id="box" hidden>
+    <section class="p laps"><h2>Drone against simulator</h2><div id="against"></div><div class="k foot" id="against-says"></div></section>
+    <section class="eye curves"><svg id="curves" viewBox="0 0 1152 576" role="img" aria-label="How fast the drone and the simulator turn"></svg><div class="legend"><b class="real">Drone</b><b class="sim">Simulator, same sticks</b><b class="asked">Asked for</b><span>degrees a second</span></div></section>
+    <section class="p power"><h2>Battery and file</h2><div class="k">Battery</div><div class="big"><b id="x-volts"></b><small> V</small></div><div class="foot" id="x-file"></div></section>
+    <section class="p above"><h2>Its path, worked out<span>from its tilt and motors</span></h2><canvas id="follow"></canvas><div class="k">A blackbox doesn't know where the drone was. This drifts, by metres in a long flight.</div></section>
+    <section class="p gets"><h2>Motors<span>what each is told</span></h2><div class="motors" id="motors"></div></section>
   </main>
   <main class="runs" id="runs" hidden></main>
 </div>

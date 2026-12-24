@@ -151,6 +151,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `records/` | What |
 | --- | --- |
+| `blackbox.py` | Reads the blackbox files of Betaflight |
 | `flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
 | `recorder.py` | Fills them from a pilot that flies by camera |
 | `footage.py` | Keeps the video next to the flight's log, and records flights by hand |
@@ -169,6 +170,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
 | `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
 | `logged_run.py` | Turns a flight log into what the same page plays |
+| `blackbox_run.py` | Flies the sticks of a Betaflight blackbox file in the simulator, beside what the drone did |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
@@ -827,6 +829,14 @@ practice. Nobody knows where a real drone truly was, so it is drawn where it bel
 unsure it was of that, and its joints are not marked as missed or mistaken. If the flight's video was
 kept, it plays in the large view as it came. A browser can't play that file as it is, so the dashboard
 makes a film of it the first time it is asked for on its own machine, and keeps that beside its replays.
+
+**So do the blackbox files of Betaflight.** The drone's own flight controller can write down how fast
+it turned and what its motors did, hundreds of times a second. Copy such a file (`.bbl` or `.bfl`) into
+`logs`, and the page plays each flight in it beside the simulator: the same sticks, flown with the
+drone's own tune from the file. The curves lie over each other, and the page says how far apart they are
+and which of the two turns later. The file doesn't know where the drone was. The path on the page is
+worked out from tilt and motors, and drifts. `blackbox.py` is written after Betaflight's own writer
+and tested with files made the same way, but it has not read a file of a real drone yet.
 
 ## On a cluster
 

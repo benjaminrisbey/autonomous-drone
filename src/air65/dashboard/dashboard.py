@@ -39,7 +39,7 @@ from urllib.parse import parse_qs, urlsplit
 from air65.trials import logged_run
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
-from .best_runs import RUN, Films, Playable, any_to_play, best_runs, flights
+from .best_runs import RUN, Made, Playable, any_to_play, best_runs, boxes, flights
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
@@ -102,7 +102,7 @@ class Dashboard:
 
     def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs) -> None:
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
-        self.films = Films(jobs.kept)
+        self.made = Made(jobs.kept)
         self._lock = threading.Lock()
         self._runs: list[Run] = []
         self._at = 0.0
@@ -188,8 +188,10 @@ class Dashboard:
         return keyed(key, replays(self.book.folders, self.jobs.kept))
 
     def playable(self) -> list[Playable]:
-        """What the page of the best run can play: the kept runs, and then the logged flights."""
-        return best_runs(self.book.folders) + flights(self.book.folders)
+        """What the page of the best run can play: the kept runs, the logged flights and
+        those from blackbox files."""
+        folders = self.book.folders
+        return best_runs(folders) + flights(folders) + boxes(folders)
 
     def to_play(self, key: str) -> Playable | None:
         return next((run for run in self.playable() if run.key == key), None)
@@ -351,16 +353,18 @@ class Handler(BaseHTTPRequestHandler):
     def _best(self, run: Playable | None, *, film: bool) -> None:
         """A run that can be played, or its film. Only a page on this machine has the film of a
         logged flight made, as with every other thing that takes work."""
-        films, here = self.serving.dashboard.films, self._here()
+        made, here = self.serving.dashboard.made, self._here()
         try:
             if run and film:
-                self._film(films.film(run, may_make=here))
-            elif run and run.logged:
-                shape = films.shape(run, may_make=here)
+                self._film(made.film(run, may_make=here))
+            elif run and run.kind == "log":
+                shape = made.shape(run, may_make=here)
                 self._json(logged_run.told(run.path) | {"film": shape})
+            elif run and run.kind == "blackbox":
+                self._send(made.told(run), "application/json")
             elif run:
                 self._send((run.path / RUN).read_bytes(), "application/json")
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError):  # a file of the drone's can be damaged
             run = None
         if run is None:
             self.send_error(HTTPStatus.NOT_FOUND)
