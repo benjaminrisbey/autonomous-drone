@@ -86,7 +86,9 @@ class Left:
         upto = lesson.updates if upto is None else upto
         lines = []
         for update in range(PRINTS_EVERY, upto, PRINTS_EVERY):
-            now = {k: v(update) if callable(v) else v for k, v in each_second.items()}
+            now = {
+                k: v if isinstance(v, (int, float)) else v(update) for k, v in each_second.items()
+            }
             lines.append(self.line(update, **now))
         self.log(name, [*lines, *then])
         return self.saved(name, lesson, upto)

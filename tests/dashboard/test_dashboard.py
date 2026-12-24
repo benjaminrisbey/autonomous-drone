@@ -12,7 +12,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,7 @@ from air65.dashboard.words import NONE
 from air65.pilots.real import REAL
 from air65.training.ppo import Budget, Progress, save_progress
 from air65.training.train_circuit import Lesson
+from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
 TRACK1 = "RaceGOW 6, Track 1"
@@ -71,7 +72,7 @@ print(len(state["runs"]), torch.cuda.is_initialized())
 @dataclass(frozen=True)
 class Answer:
     status: int
-    headers: Mapping[str, str]
+    headers: http.client.HTTPMessage
     body: bytes
 
     @property
@@ -113,14 +114,15 @@ def ask(served) -> Callable[..., Answer]:
 
 
 @pytest.fixture
-def running(left, tmp_path) -> Iterator[tuple[subprocess.Popen, int]]:
+def running(left, tmp_path) -> Iterator[tuple[subprocess.Popen[str], int]]:
     """`air65 dashboard` itself, showing the runs that `left` leaves on a port that was free: the
     program, and its port."""
     told = ["--runs", str(left.folder), "--port", "0", "--kept", str(tmp_path / "kept")]
     with subprocess.Popen([*COMMAND, *told], stdout=subprocess.PIPE, text=True) as program:
         try:
-            assert select.select([program.stdout], [], [], PATIENCE_S)[0], "it said nothing"
-            said = SAYS.fullmatch(program.stdout.readline())
+            prints = there(program.stdout)  # it was started with a pipe to print into
+            assert select.select([prints], [], [], PATIENCE_S)[0], "it said nothing"
+            said = SAYS.fullmatch(prints.readline())
             assert said, "it did not say where it is"
             yield program, int(said[1])
         finally:

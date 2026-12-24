@@ -13,6 +13,7 @@ from air65.dashboard.flights import Flights
 from air65.tracks.circuit import about
 from air65.training.ppo import FADES_FROM, Crashes
 from air65.training.train_circuit import Lesson
+from shared import there
 
 LESSON = Lesson(("track1",), updates=3000, drones=16384, last_crash=-5.0)
 SHORT = replace(LESSON, updates=100)
@@ -211,14 +212,14 @@ def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(lef
     left.run("b", replace(WENT_ON, last_crash=-8.0), then=[left.test("track1", 860, run_s=9.5)])
     runs, now = left.look()
     by = {run.name: run for run in runs}
-    result = shown.result(by["a"], runs)
+    result = there(shown.result(by["a"], runs))
     assert [(row["name"], row["what"]) for row in result["against"]] == [
         ("base", "what it went on from"),
         ("b", "a crash costs 8 points"),
     ]
     assert [row["judged"]["verdict"] for row in result["against"]] == ["better", "same"]
     assert (result["tracks"][0]["title"], result["tracks"][0]["finished"]) == ("Track 1", 870)
-    assert {row["name"] for row in shown.result(by["base"], runs)["against"]} == {"a", "b"}
+    assert {row["name"] for row in there(shown.result(by["base"], runs))["against"]} == {"a", "b"}
 
     told = shown.compared([by["a"], by["b"]], runs, now)
     assert told["differs"] == [{"name": "A crash costs", "values": ["5 points", "8 points"]}]

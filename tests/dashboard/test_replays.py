@@ -3,19 +3,20 @@
 import pytest
 
 from air65.dashboard import replays
+from shared import there
 
 TRACK1, TRACK2 = "RaceGOW 6, Track 1", "RaceGOW 6, Track 2"
 
 
 def test_a_page_says_which_track_and_which_pilots_it_replays(tmp_path, replay_page):
     path = replay_page(tmp_path / "race.html", TRACK1, ["sure10", "sure3"])
-    replay = replays.read(path)
+    replay = there(replays.read(path))
     assert (replay.path, replay.track, replay.pilots) == (path, TRACK1, ("sure10", "sure3"))
     assert replay.written == pytest.approx(path.stat().st_mtime)
-    other = replays.read(replay_page(tmp_path / "other.html", TRACK1, ["sure10"]))
+    other = there(replays.read(replay_page(tmp_path / "other.html", TRACK1, ["sure10"])))
     assert (len(replay.key), len(other.key)) == (16, 16)
     assert replay.key != other.key
-    assert replay.key == replays.read(path).key
+    assert replay.key == there(replays.read(path)).key
 
 
 def test_a_page_that_is_no_replay_or_is_not_there_is_none(tmp_path):
@@ -27,9 +28,10 @@ def test_a_page_that_is_no_replay_or_is_not_there_is_none(tmp_path):
 
 def test_a_page_that_was_written_again_is_read_again(tmp_path, replay_page):
     path = replay_page(tmp_path / "race.html", TRACK1, ["sure3"], age_s=60.0)
-    assert replays.read(path).pilots == ("sure3",)
+    assert there(replays.read(path)).pilots == ("sure3",)
     replay_page(path, TRACK2, ["sure10"])
-    assert (replays.read(path).track, replays.read(path).pilots) == (TRACK2, ("sure10",))
+    again = there(replays.read(path))
+    assert (again.track, again.pilots) == (TRACK2, ("sure10",))
 
 
 def test_every_replay_beside_the_runs_or_kept_by_the_dashboard_is_found_the_newest_first(

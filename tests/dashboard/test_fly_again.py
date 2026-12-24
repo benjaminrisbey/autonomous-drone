@@ -20,6 +20,7 @@ from air65.pilots.real import REAL, Conditions
 from air65.tracks.circuit import about
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
+from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
 DRONES = 16  # as many as tests/trials/test_places.py flies, and in its process: see there
@@ -89,7 +90,7 @@ def test_a_replay_of_it_is_a_page_that_the_dashboard_knows_for_that_pilots(left,
     pilot = left.saved("p", LESSON, updates=5)
     page = tmp_path / "replay.html"
     page.write_text(replayed(pilot, "track1", drones=DRONES, seconds=1.0), encoding="utf-8")
-    replay = replays.read(page)
+    replay = there(replays.read(page))
     assert (replay.track, replay.pilots) == (about("track1")["title"], ("p",))
 
 

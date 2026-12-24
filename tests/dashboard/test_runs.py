@@ -20,6 +20,7 @@ from air65.dashboard.runs import (
     tried,
 )
 from air65.training.train_circuit import Lesson
+from shared import there
 
 LESSON = Lesson(("track1",), updates=3000)
 WENT_ON = replace(LESSON, carry_on=Path("runs/sure3.pt"))
@@ -172,4 +173,4 @@ def test_what_a_learning_training_saved_is_read_again_only_once_it_goes_quiet(le
     (second,) = book.look(now + 1.0, {log: now - 60.0})
     assert (len(read), second.progress) == (1, first.progress)
     (third,) = book.look(now + SETTLED_S, {log: now - 60.0})
-    assert (len(read), third.progress.updates) == (2, 510)
+    assert (len(read), there(third.progress).updates) == (2, 510)
