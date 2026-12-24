@@ -33,7 +33,7 @@ from air65.training.history import Copy, History
 from air65.trials.pipe_pilots import NEWEST
 
 from . import insight
-from .crowd import FASTEST_MPS, MOMENT, Flock, RaceMoment
+from .crowd import FASTEST_MPS, MOMENT, Crowd, PipeCrowd, RaceMoment
 from .film import Film
 from .glow import MAX_LINES, Glow, Lines, route_lines
 from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds, Place
@@ -141,13 +141,13 @@ class Show(Scene):
         self._arrive(first)
 
     @property
-    def crowd(self) -> Flock:
+    def crowd(self) -> Crowd | PipeCrowd:
         return self.place.flock
 
     @property
     def learns(self) -> bool:
         """Whether there are stages of a training to look at."""
-        return self.place.choice == "gates"
+        return isinstance(self.crowd, Crowd)
 
     @property
     def copy(self) -> Copy:
@@ -158,12 +158,13 @@ class Show(Scene):
         return self.drone or 0
 
     def go_to(self, stage: int) -> None:
-        if not self.learns:
+        crowd = self.crowd
+        if not isinstance(crowd, Crowd):  # only they are at some stage of a training
             return
         self.go_live()
         self.stage = min(max(stage, 0), len(self.history.copies) - 1)
         self.shown_s = 0.0
-        self.orders.append(self.pilots.submit(self.crowd.fly_like, self.copy))
+        self.orders.append(self.pilots.submit(crowd.fly_like, self.copy))
         # What has been flown up to now, or is on its way, is still from the stage before.
         self.counts_from = self.film.last + 1 + BATCH * (self.coming is not None)
 

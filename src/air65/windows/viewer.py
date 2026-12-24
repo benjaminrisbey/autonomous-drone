@@ -19,7 +19,7 @@ from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.pilot import ScriptedPilot
 from air65.pilots.policy import Policy
-from air65.pilots.real import EXACT, REAL, LearnedPilot, assorted
+from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot, assorted
 from air65.tracks.course import Room, Tracks, random_tracks
 from air65.tracks.race import PATIENCE_S, Race
 
@@ -204,8 +204,8 @@ class Flight:
         if self.who == "script":
             self.pilot = ScriptedPilot(self.sim, self.race.mine, self.start, self.speed)
         else:
-            conditions = REAL if self.real else EXACT
-            self.pilot = LearnedPilot(self.race, Policy.load(POLICIES[self.who]), conditions)
+            policy, conditions = Policy.load(POLICIES[self.who]), REAL if self.real else EXACT
+            self.pilot = LearnedPilot(self.race, policy, conditions, link=GateLink)
 
     def restart(self, mask: torch.Tensor) -> None:
         for i in mask.nonzero()[:, 0].tolist():

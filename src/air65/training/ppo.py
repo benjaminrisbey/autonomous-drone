@@ -16,6 +16,9 @@ import torch
 from torch import Tensor
 
 from air65.pilots.policy import Policy
+from air65.pilots.real import GoBetween
+from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.race import Outcome, Race
 
 from .history import KEEP_AFTER, History
 from .saving import write_whole
@@ -33,17 +36,17 @@ SPREADS = (-2.3, 0.0)  # logarithms of the least and the most it may try things 
 SHOW_EVERY_S = 10.0
 
 
-class Env(ABC):
+class Env[R: (Race, CircuitRace)](ABC):
     """Many races at once, as PPO wants them.
 
-    `race` has a simulator, step(), restart() and an Outcome, and `link` stands between it and the
-    policy, as in race.py and real.py. A subclass says what is worth a reward.
+    `race` is through gates or round pipes, and `link` stands between it and the policy, as in
+    real.py. A subclass says what is worth a reward in its kind of race.
     """
 
     crash: Tensor  # the reward for a crash, which changes during the training
     flight_s: float  # flights are cut short at random, after this long on average
 
-    def __init__(self, race: Any, link: Any, first_crash: float, flight_s: float):
+    def __init__(self, race: R, link: GoBetween, first_crash: float, flight_s: float):
         self.race, self.link, self.flight_s = race, link, flight_s
         self.crash = torch.tensor(first_crash, device=race.sim.device)
         everyone = torch.ones(race.sim.n, dtype=torch.bool, device=race.sim.device)
@@ -59,7 +62,9 @@ class Env(ABC):
         """Whatever reward() needs to know about how things were before the move."""
 
     @abstractmethod
-    def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out) -> Tensor:
+    def reward(
+        self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome
+    ) -> Tensor:
         """What each drone earned with its last move, (n,). `last` is the action before this one."""
 
     @torch.no_grad()
@@ -170,7 +175,7 @@ class Learner:
 
     def __init__(
         self,
-        env: Env,
+        env: Env[Race] | Env[CircuitRace],
         policy: Policy,
         out: Path,
         settings: str,

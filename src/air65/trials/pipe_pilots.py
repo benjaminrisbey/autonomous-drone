@@ -19,7 +19,8 @@ from air65.paths import SAVED
 from air65.physics.params import AIR65, ControllerParams, Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, Conditions
+from air65.pilots.real import REAL, Conditions, MakesLink
+from air65.tracks.circuit_race import CircuitRace
 
 NEWEST = Path("runs/latest")
 PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
@@ -35,7 +36,7 @@ class PipePilot:
     by_camera: bool = False  # it knows only what can be worked out from the joints it sees
 
     @property
-    def link(self) -> type[CircuitLink | JointSight]:
+    def link(self) -> MakesLink[CircuitRace]:
         """What stands between it and the drones."""
         return JointSight if self.by_camera else CircuitLink
 

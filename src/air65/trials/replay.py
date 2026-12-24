@@ -27,7 +27,7 @@ from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about,
 from air65.tracks.circuit_race import LAPS_TIMED
 from air65.tracks.random_circuits import HARD, PLAIN, random_circuits
 
-from .racers import Racers
+from .racers import USUAL, Given, Racers
 
 PAGE = Path(__file__).with_name("replay.html")
 SAVE_EVERY = 2  # radio frames for each picture: 50 a second
@@ -35,9 +35,11 @@ FINER = (1000.0,) * 3 + (32767.0,) * 4  # millimetres, and quaternions, as 16-bi
 
 
 @torch.no_grad()
-def fly(policy: Path, circuits: Circuits, drones: int, seconds: float, **more) -> dict[str, Any]:
-    """One team's flight, from a standstill, as the page takes it. `more` is for Racers."""
-    racers = Racers(policy, circuits, drones, **more)
+def fly(
+    policy: Path, circuits: Circuits, drones: int, seconds: float, given: Given = USUAL
+) -> dict[str, Any]:
+    """One team's flight, from a standstill, as the page takes it."""
+    racers = Racers(policy, circuits, drones, given)
     sim, race = racers.race.sim, racers.race
     poses, laps, ended = [], [[] for _ in range(drones)], [None] * drones
     done = torch.zeros(drones, dtype=torch.bool, device=sim.device)
@@ -66,7 +68,7 @@ def replay(
     drones: int,
     seconds: float,
     hard: bool = False,  # what kind of random one
-    **more,  # for Racers
+    given: Given = USUAL,  # to every team alike
 ) -> str:
     """The whole page."""
     if isinstance(circuit, int):
@@ -85,7 +87,7 @@ def replay(
         "high": circuits.high[0].tolist(),
         "dt": SAVE_EVERY / STICK_HZ,
         "drones": drones,
-        "teams": [fly(policy, circuits, drones, seconds, **more) for policy in policies],
+        "teams": [fly(policy, circuits, drones, seconds, given) for policy in policies],
     }
     model = "data:model/gltf-binary;base64," + base64.b64encode(MODEL.read_bytes()).decode()
     return filled(PAGE, MODEL=model, RACE=race)
@@ -103,15 +105,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("runs/race.html"))
     args = parser.parse_args()
     circuit = args.circuit if args.random is None else args.random
-    page = replay(
-        args.policies,
-        circuit,
-        args.drones,
-        args.seconds,
-        conditions=conditions_from(args),
+    given = Given(
+        conditions_from(args),
         drone=tuned(args.tune),
-        sight=JointSight if args.by_camera else CircuitLink,
+        link=JointSight if args.by_camera else CircuitLink,
     )
+    page = replay(args.policies, circuit, args.drones, args.seconds, given=given)
     args.out.write_text(page, encoding="utf-8")
     print(f"Open {args.out} in a browser.")
 

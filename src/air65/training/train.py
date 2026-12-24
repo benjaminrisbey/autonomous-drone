@@ -17,7 +17,7 @@ from air65.navigation.sight import Sight
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy, look
-from air65.pilots.real import EXACT, REAL, Conditions, Link, assorted
+from air65.pilots.real import EXACT, REAL, Conditions, GateLink, assorted
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Outcome, Race
 from air65.trials.evaluate import evaluate
@@ -37,10 +37,12 @@ JERKY = -0.002  # per unit^2 the action changes, each frame
 LOOK_AWAY = -0.01  # each frame, times 0 facing the gate to 2 facing away: the camera must see it
 
 
-class TrackEnv(Env):
+class TrackEnv(Env[Race]):
     """Races through the gates of random tracks."""
 
-    def __init__(self, race: Race, link: Link | Sight, speed_limit_mps: float, first_crash: float):
+    def __init__(
+        self, race: Race, link: GateLink | Sight, speed_limit_mps: float, first_crash: float
+    ):
         self.speed_limit = speed_limit_mps
         self._look, self._earn = torch.compile(look), torch.compile(self._earn)
         super().__init__(race, link, first_crash, FLIGHT_S)
@@ -116,7 +118,7 @@ def train(
     policy = Policy.load(lesson.carry_on) if lesson.carry_on else Policy()
     race = lesson.race(seed)
     policy = policy.to(race.sim.device)
-    link = (Sight if lesson.by_camera else Link)(race, policy.history, lesson.conditions, seed)
+    link = (Sight if lesson.by_camera else GateLink)(race, policy.history, lesson.conditions, seed)
     crashes = Crashes()
     if lesson.carry_on:
         crashes = Crashes(first=crashes.last)

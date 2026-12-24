@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 
+from air65.navigation.joint_sight import JointSight
 from air65.pilots.policy import Policy
 from air65.tracks.circuit import built, load, together
 from air65.tracks.course import Room, random_tracks
@@ -218,7 +219,9 @@ class TestPipeCrowd:
         pilot = replace(PipePilot.saved(PIPE_PILOT), by_camera=True)
         crowd = PipeCrowd(64, load(["track1", "track2"]), pilot)
         crowd.go_to(1)
-        work, joints = crowd.pilot.link.eyes.work, crowd.circuits.joints[1]
+        sight = crowd.pilot.link
+        assert isinstance(sight, JointSight)
+        work, joints = sight.eyes.work, crowd.circuits.joints[1]
         torch.testing.assert_close(work.joints, joints.expand_as(work.joints))
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0

@@ -15,7 +15,8 @@ import json
 import os
 import sys
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from air65.pilots.options import tuned
 from air65.pilots.real import Conditions
 from air65.tracks.circuit import about, load, names
 from air65.trials.places import fly
-from air65.trials.racers import Racers
+from air65.trials.racers import Given, Racers
 from air65.trials.replay import replay
 
 from . import saved
@@ -39,18 +40,17 @@ PLACES_DRONES, REPLAY_DRONES = 400, 8
 LAPS, REPLAY_S = 10, 25.0
 
 
-def like_its_test(settings: dict[str, Any]) -> dict[str, Any]:
-    """What Racers needs to fly a pilot as train_circuit.py tests it, from the settings its
-    training saved, each by its name as lessons.flat() gives them."""
-    given: dict[str, Any] = {  # as they were saved: Conditions says if it knows no such name
+def like_its_test(settings: dict[str, Any]) -> Given:
+    """What racers are given to fly a pilot as train_circuit.py tests it, from the settings its
+    training saved, each by its name as lessons.flat() gives them. The device is not among them."""
+    conditions: dict[str, Any] = {  # as they were saved: Conditions says if it knows no such name
         name.removeprefix("conditions."): tuple(value) if isinstance(value, list) else value
         for name, value in settings.items()
         if name.startswith("conditions.")
     }
-    flight: dict[str, Any] = {"conditions": Conditions(**given)}
-    flight["drone"] = tuned(settings.get("tune", "simulator"))
+    flight = Given(Conditions(**conditions), drone=tuned(settings.get("tune", "simulator")))
     if settings.get("by_camera"):
-        flight |= {"sight": JointSight, "draw": Draw.NONE}
+        flight = replace(flight, link=partial(JointSight, draw=Draw.NONE))
     return flight
 
 
@@ -58,14 +58,15 @@ class NotFlown(ValueError):
     """Why a saved pilot cannot be flown again as its own test flew it."""
 
 
-def flight_of(pilot: Path) -> dict[str, Any]:
-    """How to fly a saved pilot as its own test did. Raises NotFlown if its training's settings
-    are not beside it, or name something this version of the simulator does not know."""
+def flight_of(pilot: Path) -> Given:
+    """How to fly a saved pilot as its own test did, but on the processor. Raises NotFlown if its
+    training's settings are not beside it, or name something this version of the simulator does
+    not know."""
     progress = saved.progress(pilot.with_suffix(".progress"))
     if progress is None or "circuits" not in progress.settings:
         raise NotFlown(f"{pilot.stem} has no saved settings of a race round pipes beside it")
     try:
-        return like_its_test(progress.settings)
+        return replace(like_its_test(progress.settings), device="cpu")
     except (TypeError, ValueError, OSError) as error:
         raise NotFlown(f"the settings of {pilot.stem} cannot be flown here: {error}") from error
 
@@ -75,7 +76,7 @@ def places(
 ) -> dict[str, Any]:
     """The pilot's test flown again, with how many drones crashed on the way to each gate."""
     began = time.monotonic()
-    racers = Racers(pilot, load([circuit]), drones, device="cpu", **flight_of(pilot))
+    racers = Racers(pilot, load([circuit]), drones, flight_of(pilot))
     flown = fly(racers, laps, heard=lambda share: print(f"{share:.3f}", flush=True))
     crashed = sum(ending.crashed for ending in flown.endings)
     return {
@@ -95,7 +96,7 @@ def replayed(
     pilot: Path, circuit: str, drones: int = REPLAY_DRONES, seconds: float = REPLAY_S
 ) -> str:
     """A page that replays the pilot flying a few drones."""
-    return replay([pilot], circuit, drones, seconds, device="cpu", **flight_of(pilot))
+    return replay([pilot], circuit, drones, seconds, given=flight_of(pilot))
 
 
 def main() -> None:

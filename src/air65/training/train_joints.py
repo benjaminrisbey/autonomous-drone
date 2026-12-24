@@ -38,13 +38,14 @@ class JointPictures(Pictures):
         return self.b // 2
 
     @override
-    def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot]:
+    def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot[CircuitRace]]:
         circuits = load(names())
         self.room = circuits.room()
         sim = FastSim(assorted(AIR65, flying, seed), flying)
         race = CircuitRace(sim, circuits.to("cuda"), starts=RACING, seed=seed)
         self.standing = of_circuits(race.mine, self.random)
-        return race, LearnedPilot(race, Policy.load(PILOT, CIRCUIT_LOOK), REAL, seed, CircuitLink)
+        policy = Policy.load(PILOT, CIRCUIT_LOOK)
+        return race, LearnedPilot(race, policy, REAL, seed, link=CircuitLink)
 
     @override
     def _gates(self, pick: Tensor) -> Pipework:

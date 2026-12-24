@@ -14,7 +14,7 @@ from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
 from air65.physics.sim import Sim
 from air65.pilots.policy import Policy
-from air65.pilots.real import EXACT, REAL, LearnedPilot
+from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, random_tracks
@@ -138,7 +138,8 @@ def test_late_pictures_and_sticks_and_a_steeper_camera():
     assert isinstance(tilts, torch.Tensor) and (tilts - 45).abs().max() <= 0.5
     assert sight.filter.lens.tilt_deg == 45
 
-    truth = LearnedPilot(race, policy, EXACT)  # nobody can fly on pictures as old as these
+    # Nobody can fly on pictures as old as these.
+    truth = LearnedPilot(race, policy, EXACT, link=GateLink)
     alive, past = everyone, []
     for frame in range(150):
         past.append(race.sim.position.clone())

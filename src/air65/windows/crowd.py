@@ -1,6 +1,7 @@
 """Many drones on one track, for live.py to draw: on gates, flown by a policy at any stage of its
 training, or on circuits of pipes, flown by a finished pilot."""
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
 from typing import override
 
@@ -11,7 +12,7 @@ from torch import Tensor
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, LearnedPilot, assorted
+from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.course import FAR_BELOW_M, Room, Tracks
@@ -66,12 +67,12 @@ class RaceMoment(Moment):
     race: np.ndarray
 
 
-class Flock:
+class Flock[R: (Race, CircuitRace)](ABC):
     """All drones share one track, but never touch each other. Subclasses say what stands on it."""
 
     room: Room
 
-    def __init__(self, race: Race | CircuitRace, pilot: LearnedPilot):
+    def __init__(self, race: R, pilot: LearnedPilot[R]):
         self.race, self.pilot, self.track = race, pilot, 0
         sim, drones = race.sim, race.sim.n
         self.flight = torch.zeros(drones, device=sim.device)
@@ -91,8 +92,9 @@ class Flock:
         self._put_up(track)
         self.begin()
 
+    @abstractmethod
     def _put_up(self, track: int) -> None:
-        raise NotImplementedError
+        """Stands this track up, in place of the one that was there."""
 
     def begin(self) -> None:
         self._restart(torch.ones_like(self.down_s, dtype=torch.bool))
@@ -133,7 +135,7 @@ class Flock:
         self._restart(out.gave_up | (self.down_s > DOWN_S))
 
 
-class Crowd(Flock):
+class Crowd(Flock[Race]):
     """Drones among gates. They know nothing until they are told which policy to fly like."""
 
     def __init__(self, drones: int, tracks: Tracks, seed: int = 0):
@@ -148,7 +150,7 @@ class Crowd(Flock):
             seed=seed,
         )
         self.policy = Policy()
-        super().__init__(race, LearnedPilot(race, self.policy, REAL, seed))
+        super().__init__(race, LearnedPilot(race, self.policy, REAL, seed, link=GateLink))
 
     def fly_like(self, copy: Copy) -> None:
         """Lets this stage of the training take over, in full flight."""
@@ -174,7 +176,7 @@ class Crowd(Flock):
         )
 
 
-class PipeCrowd(Flock):
+class PipeCrowd(Flock[CircuitRace]):
     """Drones on circuits of pipes."""
 
     def __init__(self, drones: int, circuits: Circuits, pilot: PipePilot, seed: int = 0):
@@ -183,7 +185,8 @@ class PipeCrowd(Flock):
         starts = Starts(standing=PRACTICE_FLOOR_STARTS)
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
         self._show(race, 0)
-        super().__init__(race, LearnedPilot(race, pilot.policy, pilot.conditions, seed, pilot.link))
+        flies = LearnedPilot(race, pilot.policy, pilot.conditions, seed, link=pilot.link)
+        super().__init__(race, flies)
 
     def _show(self, race: CircuitRace, track: int) -> None:
         # In place, because the race's compiled steps hold on to these tensors, and a pilot that

@@ -19,9 +19,10 @@ and if it is interrupted, run the same command again with --resume.
 """
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
-from typing import Any, override
+from typing import override
 
 import torch
 from torch import Tensor
@@ -38,7 +39,7 @@ from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
-from air65.trials.racers import test
+from air65.trials.racers import Given, test
 
 from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 
@@ -47,12 +48,13 @@ GATE = 0.5
 SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
 JERKY = -0.002  # per unit^2 the action changes, each frame
 MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
+NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
 
 
-class CircuitEnv(Env):
-    race: CircuitRace
+class CircuitEnv(Env[CircuitRace]):
+    """Races round the pipes of circuits."""
 
     def __init__(
         self,
@@ -61,9 +63,19 @@ class CircuitEnv(Env):
         first_crash: float,
         unsure: float = 0.0,  # reward a second for each metre of doubt about its position
     ):
+        if unsure and not isinstance(link, JointSight):
+            raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         self.unsure = unsure * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
+
+    @property
+    def sight(self) -> JointSight:
+        """What stands between the race and the policy, if that flies by camera: only then is
+        there any doubt about where a drone is."""
+        if not isinstance(self.link, JointSight):
+            raise ValueError(NEVER_UNSURE)
+        return self.link
 
     @override
     def truth(self) -> Tensor:
@@ -81,7 +93,7 @@ class CircuitEnv(Env):
         left = torch.where(out.passed, 0.0, race.to_go)
         earned = self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
         if self.unsure:
-            earned = earned + self.unsure * self.link.filter.doubt.clamp(max=MOST_DOUBT_M)
+            earned = earned + self.unsure * self.sight.filter.doubt.clamp(max=MOST_DOUBT_M)
         return earned
 
 
@@ -254,14 +266,15 @@ def main() -> None:
     if not args.test:
         train(lesson, args.out, args.resume, args.keep_history)
     path, n = args.test or args.out, 64 if args.draw else 1000
-    like_that: dict[str, Any] = {"drone": tuned(lesson.tune)}  # what the racers are given besides
+    given = Given(lesson.conditions, drone=tuned(lesson.tune))
     if args.by_camera or args.draw:
-        like_that |= {"sight": JointSight, "draw": Draw.ALL if args.draw else Draw.NONE}
+        by_camera = partial(JointSight, draw=Draw.ALL if args.draw else Draw.NONE)
+        given = replace(given, link=by_camera)
     for circuit in lesson.circuits:
-        print(test(path, circuit, n, conditions=lesson.conditions, **like_that), flush=True)
+        print(test(path, circuit, n, given=given), flush=True)
     if lesson.made_up:
         unseen = random_circuits(200, UNSEEN, lesson.kind)
-        print(test(path, "unseen", n, conditions=lesson.conditions, circuits=unseen, **like_that))
+        print(test(path, "unseen", n, given=given, circuits=unseen))
 
 
 if __name__ == "__main__":

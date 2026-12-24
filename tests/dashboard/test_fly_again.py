@@ -3,6 +3,7 @@
 import json
 import subprocess
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
 import pytest
@@ -15,11 +16,13 @@ from air65.dashboard.jobs import FLY_AGAIN, Jobs
 from air65.navigation.eyes import Draw
 from air65.navigation.joint_sight import JointSight
 from air65.physics.params import AIR65
+from air65.pilots.circuit_link import CircuitLink
 from air65.pilots.options import tuned
 from air65.pilots.real import REAL, Conditions
 from air65.tracks.circuit import about
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
+from air65.trials.racers import Given
 from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
@@ -35,13 +38,19 @@ def saved_by(lesson: Lesson) -> dict[str, Any]:
 def test_a_pilot_is_flown_in_the_conditions_of_its_training():
     late = Conditions(video_frames=(3, 6), stick_frames=(1, 3), camera_deg=35.0, measured_to=1.0)
     flight = like_its_test(saved_by(replace(LESSON, conditions=late, tune="air65-ii-racing")))
-    assert flight == {"conditions": late, "drone": tuned("air65-ii-racing")}
-    assert like_its_test(saved_by(LESSON)) == {"conditions": REAL, "drone": AIR65}
+    assert flight == Given(late, drone=tuned("air65-ii-racing"))
+    assert like_its_test(saved_by(LESSON)) == Given(REAL, drone=AIR65, link=CircuitLink)
 
 
 def test_a_pilot_that_learnt_by_its_camera_is_flown_by_its_camera():
-    flight = like_its_test(saved_by(replace(LESSON, by_camera=True)))
-    assert (flight["sight"], flight["draw"]) == (JointSight, Draw.NONE)
+    link = like_its_test(saved_by(replace(LESSON, by_camera=True))).link
+    assert isinstance(link, partial)
+    assert (link.func, link.args, link.keywords) == (JointSight, (), {"draw": Draw.NONE})
+
+
+def test_it_is_flown_on_the_processor(left):
+    pilot = left.saved("p", LESSON, updates=5)
+    assert flight_of(pilot) == Given(REAL, drone=AIR65, device="cpu")
 
 
 def test_a_pilot_without_the_settings_of_a_race_beside_it_is_not_flown(left):

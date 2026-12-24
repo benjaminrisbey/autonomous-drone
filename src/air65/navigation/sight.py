@@ -9,7 +9,7 @@ from torch import Tensor
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
 from air65.pilots.policy import Body, Policy, look, policy_input
-from air65.pilots.real import REAL, Conditions, Link
+from air65.pilots.real import REAL, Conditions, GateLink
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
 from air65.tracks.race import Race
@@ -55,7 +55,7 @@ class Sight:
     be worked out from pictures, the sticks sent, the battery's voltage, a map of the gates and a
     rough idea of where it starts."""
 
-    link_type: type[Link] = Link
+    link_type: type[GateLink] = GateLink
     eyes_type: type[Eyes] = Eyes
     filter_type: type[Filter] = Filter
 

@@ -19,7 +19,7 @@ from air65.paths import SAVED
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, LearnedPilot, assorted
+from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
 from air65.tracks.course import Room, Tracks, random_tracks
 from air65.tracks.race import Race
 from air65.trials.evaluate import UNSEEN
@@ -51,11 +51,11 @@ class Pictures:
 
     # What the pictures are of. A subclass can change these five.
 
-    def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot]:
+    def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot[Race]]:
         self.room = Room()
         tracks = random_tracks(self.room, 5000, seed, "cuda")
         race = Race(FastSim(assorted(AIR65, flying, seed), flying), tracks, seed=seed)
-        return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed)
+        return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed, link=GateLink)
 
     def _scenes(self) -> Scene:
         return random_scenes(self.b, self.room, self.random, self.testing)

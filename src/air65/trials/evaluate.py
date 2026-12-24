@@ -15,7 +15,7 @@ import torch
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65, Drone, Value
 from air65.pilots.policy import Policy
-from air65.pilots.real import EXACT, REAL, Conditions, LearnedPilot, fleet
+from air65.pilots.real import EXACT, REAL, Conditions, GateLink, LearnedPilot, fleet
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PATIENCE_S, Race
 
@@ -73,7 +73,7 @@ def evaluate(
     if drone is None:
         drone = fleet(AIR65, tracks, conditions, seed)
     race = unseen_race(tracks, seed, drone, room)
-    pilot = LearnedPilot(race, Policy.load(path), conditions, seed)
+    pilot = LearnedPilot(race, Policy.load(path), conditions, seed, link=GateLink)
     finished, failed, crashed = (torch.zeros_like(race.sim.crashed) for _ in range(3))
     lap_time, fastest = race.lap_time.clone(), torch.zeros((), device="cuda")
     for frame in range(round(LONGEST_S / race.sim.stick_dt)):

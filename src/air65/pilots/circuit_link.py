@@ -72,11 +72,10 @@ def circuit_look(
     return torch.cat(parts, -1)
 
 
-class CircuitLink(Link):
+class CircuitLink(Link[CircuitRace]):
     """Late pictures and sticks, and a place and speed that are a little wrong."""
 
     look_size = CIRCUIT_LOOK
-    race: CircuitRace
 
     @override
     def _start_errors(self) -> None:

@@ -10,12 +10,28 @@ from air65.physics.fast import quickest
 from air65.physics.params import AIR65, Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, Conditions, LearnedPilot, fleet
+from air65.pilots.real import REAL, Conditions, LearnedPilot, MakesLink, fleet
 from air65.tracks.circuit import Circuits, load
 from air65.tracks.circuit_race import LAPS_TIMED, CircuitRace, Starts
 from air65.tracks.race import Outcome
 
 from .evaluate import UNSEEN
+
+
+@dataclass(frozen=True)
+class Given:
+    """What racers are given besides a policy and circuits to fly."""
+
+    conditions: Conditions = REAL
+    seed: int = UNSEEN
+    drone: Drone[Value] = AIR65
+    # What stands between the policy and the drones. A CircuitLink tells it where it is, and a
+    # JointSight only what can be worked out from the joints it sees.
+    link: MakesLink[CircuitRace] = CircuitLink
+    device: str = "cuda"
+
+
+USUAL = Given()
 
 
 @dataclass(frozen=True)
@@ -41,22 +57,12 @@ class Raced:
 class Racers:
     """A policy flying drones unlike any it trained with, from a standstill with full batteries."""
 
-    def __init__(
-        self,
-        path: Path,
-        circuits: Circuits,
-        n: int,
-        conditions: Conditions = REAL,
-        seed: int = UNSEEN,
-        drone: Drone[Value] = AIR65,
-        sight: type = CircuitLink,  # what stands between it and the drones
-        device: str = "cuda",
-        **more,  # for that
-    ):
-        sim = quickest(fleet(drone, n, conditions, seed), n, device)
+    def __init__(self, path: Path, circuits: Circuits, n: int, given: Given = USUAL):
+        conditions, seed = given.conditions, given.seed
+        sim = quickest(fleet(given.drone, n, conditions, seed), n, given.device)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
         policy = Policy.load(path, CIRCUIT_LOOK)
-        self.pilot = LearnedPilot(self.race, policy, conditions, seed, sight, **more)
+        self.pilot = LearnedPilot(self.race, policy, conditions, seed, link=given.link)
         everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
         self.race.restart(everyone)
         sim.reset(position=sim.position, attitude=sim.attitude)  # battery full
@@ -73,12 +79,10 @@ def test(
     circuit: str,
     n: int = 1000,
     laps: int = 10,
-    conditions: Conditions = REAL,
-    seed: int = UNSEEN,
+    given: Given = USUAL,
     circuits: Circuits | None = None,
-    **more,  # for Racers
 ) -> Raced:
-    racers = Racers(path, circuits or load([circuit]), n, conditions, seed, **more)
+    racers = Racers(path, circuits or load([circuit]), n, given)
     race = racers.race
     device = race.sim.device
     finished, failed = (torch.zeros(n, dtype=torch.bool, device=device) for _ in range(2))
