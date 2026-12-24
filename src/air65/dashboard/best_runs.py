@@ -18,6 +18,7 @@ from air65.trials import blackbox_run, logged_run
 
 KEPT = "best"  # in a folder of runs: where its best runs are, each in a folder of its own
 LOGS = "logs"  # beside a folder of runs: where flights are logged
+NO_LOG = "it is neither a blackbox file of Betaflight nor a flight log of ours round pipes"
 OURS = ".jsonl"  # how a flight log of our own ends
 BOX_FORMAT = 1  # raise it when blackbox_run.py tells other things
 RUN, FILM = "run.json", "run.mp4"
@@ -157,11 +158,7 @@ class Made:
                     logged_run.told(coming)
             except (ValueError, KeyError, TypeError, IndexError) as error:
                 coming.unlink()
-                why = (
-                    str(error)
-                    if box
-                    else "it is neither a blackbox file of Betaflight nor a flight log of ours round pipes"
-                )
+                why = str(error) if box else NO_LOG
                 raise ValueError(why.replace(coming.name, "it")) from error
             coming.replace(path)
         found = boxes([self.opened]) if box else flights([self.opened])
