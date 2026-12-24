@@ -31,6 +31,11 @@ uv run pytest -n 12
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
+GitHub checks every push to `main` and every pull request: the formatting, `ruff`, the order of the
+folders, and the tests. Its machine has no graphics card, no ffmpeg, no Raylib and no `drone-project`,
+so it skips the tests that need one of them. For any other branch the checks are started by hand:
+`gh workflow run checks.yml --ref BRANCH`.
+
 The programs run from this checkout, started at its top. The trained pilots are in `policies/`,
 beside the code and not inside the package, so a wheel built from here would have the code and no
 pilots. `runs/`, `logs/` and `labels/` are looked for where a program is started.
