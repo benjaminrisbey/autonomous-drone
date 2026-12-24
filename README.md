@@ -668,7 +668,8 @@ The quickest policy practised with `--know-itself`, the steadiest without:
 Where nothing is said about them, joints are 1 cm off. Off means typically, in each direction. Of its ten laps
 each drone's quickest three in a row count, and the time in the table is that of the middle one of the drones
 that finished. So it says how quick a drone is when it goes well, not how long any three laps take. The
-person's time is a best as well.
+person's time is a best as well. The stand-in for the joint detector still made the mistakes of one that had
+only seen made-up rooms: a little fewer than now.
 
 With an older filter the same training was tried with and without `--know-itself`. With it the middle drone's
 three laps took 8.76 s and 9.96 s instead of 9.45 s and 10.96 s, but fewer drones flew ten clean laps: 90.9 %
@@ -946,9 +947,9 @@ can't even hover in a room with neither.
 
 Build the pipes as exactly as you can, measure how far some joints are from the plan, and say so in the
 setup file, as `joint_off_m`. A few centimetres are no longer the end of a race, as the filter works out in
-flight where each joint really stands, and the pilot goes by that. In the simulator 94 of 100 racing drones
-landed after three laps of Track 1, and 95 after three of Track 2, with every joint typically 3 cm off in
-each direction and the pipes and gates with them. With 1 cm it was 99 and 97. On Track 1 as many landed if
+flight where each joint really stands, and the pilot goes by that. In the simulator 95 of 100 racing drones
+landed after three laps of Track 1, and 97 after three of Track 2, with every joint typically 3 cm off in
+each direction and the pipes and gates with them. With 1 cm it was 98 and 99. On Track 1 as many landed if
 the program took them to be 1 cm off when it was 3.
 
 After a flight among pipes that landed, a file beside its log, `..._drone0.joints.toml`, says where it found
@@ -1052,10 +1053,10 @@ all differ a little. With an Air65 II Racing's settings:
 
 | 80 drones, one slow lap and land | Joints 1 cm off the plan | Late video and sticks too | Joints 3 cm off |
 |---|---|---|---|
-| `track1` | 80 | 79 | 77 |
-| `track2` | 80 | 79 | 79 |
-| `track3` | 79 | 78 | 78 |
-| `track4` | 78 | 79 | 78 |
+| `track1` | 80 | 80 | 75 |
+| `track2` | 80 | 80 | 78 |
+| `track3` | 78 | 78 | 79 |
+| `track4` | 79 | 77 | 78 |
 | `track5` | 80 | 80 | 80 |
 
 Off means typically, in each direction, and the pipes and gates are off with their joints. The camera is at
