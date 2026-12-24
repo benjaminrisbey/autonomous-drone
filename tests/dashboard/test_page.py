@@ -332,6 +332,49 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
     assert not re.search(nothing, drawn["gates"])
 
 
+def line_of(says: str, screen: str) -> int:
+    """How far down its chart the words at a mark stand."""
+    return int(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen)[1])
+
+
+def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
+    long = replace(LESSON, updates=3000)
+    scratch = left.run("scratch", long, upto=20)
+    left.run("on", replace(long, carry_on=scratch), upto=20)
+    now = left.look()[1]
+    names = ("scratch", "on")
+    drawn = draw({name: model(board, now, "now", name, run=board.run(name, now)) for name in names})
+    # From scratch a crash costs more as a training goes. That makes three marks, too close for
+    # what they say to stand in one line: the middle one stands a line lower.
+    grows, shrink = "A crash costs more from here", "Steps and trying out shrink from here"
+    full = "A crash costs the full 5 points"
+    tops = [line_of(says, drawn["scratch"]) for says in (grows, shrink, full)]
+    assert tops == [16, 33, 16]
+    said = f"Marks: {grows[0].lower()}{grows[1:]}; {shrink[0].lower()}{shrink[1:]}; a crash costs"
+    assert f'height:32px;overflow:hidden">{said} the full 5 points</div>' in drawn["scratch"]
+    assert '<div class="p" style="height:316px"><div class="h">How far it is' in drawn["scratch"]
+    # One that goes on from a pilot has the one mark, and its words the one line.
+    assert line_of(shrink, drawn["on"]) == 16
+    assert 'height:16px;overflow:hidden">Marks: steps and trying out shrink' in drawn["on"]
+    assert '<div class="p" style="height:300px"><div class="h">How far it is' in drawn["on"]
+
+
+def test_every_list_that_scrolls_keeps_its_place_when_its_screen_is_drawn_again(screens):
+    # The page draws a screen anew every two seconds, and puts each list back to where it was
+    # scrolled by the name the list is marked with.
+    for name, screen in screens.items():
+        lists = re.findall(r'<div class="scroll"', screen)
+        kept = re.findall(r'<div class="scroll"[^>]* data-keep="([a-z]+)"', screen)
+        assert len(kept) == len(lists), name
+        assert len(set(kept)) == len(kept), (name, kept)
+    assert re.findall(r'data-keep="([a-z]+)"', screens["guide wild"]) == [
+        "input",
+        "prices",
+        "otherwise",
+        "words",
+    ]
+
+
 def test_with_no_runs_every_screen_says_so(board, left, draw):
     now = time.time()
     answers = {

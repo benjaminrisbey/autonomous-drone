@@ -17,9 +17,10 @@ function progress(run) {
   const share = run.share ?? 0, left = (run.progress.find(r => r.name === "Time left") || {}).value;
   const marks = run.marks.map(m => `<s style="position:absolute;top:-4px;width:3px;height:22px;background:${SOFT};left:${m.share * 100}%"></s>`).join("");
   const says = run.marks.length ? "Marks: " + run.marks.map(m => m.says.charAt(0).toLowerCase() + m.says.slice(1)).join("; ") : run.share == null ? "Its files do not say how long it was meant to train" : "";
-  return `<div class="p" style="height:300px"><div class="h">How far it is<span>${run.of ? count(run.update) + " of " + count(run.of) + " updates" : count(run.update) + " updates"}</span></div>
+  const lines = run.marks.length > 1 ? 2 : 1;  // what several marks say takes a second line, and the panel is that much higher
+  return `<div class="p" style="height:${284 + 16 * lines}px"><div class="h">How far it is<span>${run.of ? count(run.update) + " of " + count(run.of) + " updates" : count(run.update) + " updates"}</span></div>
 <div class="row" style="margin-top:8px;align-items:flex-end;justify-content:space-between"><div class="big">${percent(run.share)}</div><div class="mid">${esc(left ? left + " left" : run.alive ? "" : run.state === "finished" ? "done" : "not running")}</div></div>
-<div class="bar" style="margin:12px 0 6px"><i style="width:${share * 100}%"></i>${marks}</div><div class="k" style="margin-bottom:8px;height:16px;overflow:hidden">${esc(says)}</div>${kv(run.progress.filter(r => r.name !== "Time left"))}</div>`;
+<div class="bar" style="margin:12px 0 6px"><i style="width:${share * 100}%"></i>${marks}</div><div class="k" style="margin-bottom:8px;height:${16 * lines}px;overflow:hidden">${esc(says)}</div>${kv(run.progress.filter(r => r.name !== "Time left"))}</div>`;
 }
 
 function about(run) {
@@ -106,7 +107,7 @@ export function against(run, height) {
 
 function waiting(run, high) {
   const said = run.error.length ? run.error : run.said;
-  return `<div class="p" style="height:${high}px"><div class="h" style="margin-bottom:8px">${run.error.length ? "The error it ended with" : "The last it printed"}<span>from its log</span></div><div class="scroll" style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${said.length ? esc(said.join("\n")) : `<span style="color:${SOFT}">Its log has nothing but numbers.</span>`}</div></div>`;
+  return `<div class="p" style="height:${high}px"><div class="h" style="margin-bottom:8px">${run.error.length ? "The error it ended with" : "The last it printed"}<span>from its log</span></div><div class="scroll" data-keep="said" style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${said.length ? esc(said.join("\n")) : `<span style="color:${SOFT}">Its log has nothing but numbers.</span>`}</div></div>`;
 }
 
 // As many of the newest events as fit whole into `high`. The rest is reached by scrolling.
