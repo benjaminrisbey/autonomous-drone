@@ -21,6 +21,7 @@ and if it is interrupted, run the same command again with --resume.
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, override
 
 import torch
 from torch import Tensor
@@ -64,13 +65,16 @@ class CircuitEnv(Env):
         self.unsure = unsure * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
 
+    @override
     def truth(self) -> Tensor:
         sim = self.race.sim
         return self._look(self.race.mine, sim, self.race.next_gate, sim.position, sim.velocity)
 
+    @override
     def before(self) -> tuple[Tensor, ...]:
         return (self.race.to_go,)
 
+    @override
     def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome):
         (to_go,), race = before, self.race
         # Whoever went through the gate has none of that leg left.
@@ -130,7 +134,7 @@ class Lesson:
     def tracks(self) -> Circuits:
         """The named ones, and any made-up ones. The drones share them out evenly, so the
         named ones are in it often enough for a fifth of the drones."""
-        named = built(self.circuits)
+        named = built(list(self.circuits))
         if self.made_up:
             named = named * max(1, self.made_up // (4 * len(named)))
         return together(named + random_built(self.made_up, self.seed, self.kind))
@@ -249,15 +253,15 @@ def main() -> None:
     lesson = _lesson(args)
     if not args.test:
         train(lesson, args.out, args.resume, args.keep_history)
-    like_that = {"n": 64 if args.draw else 1000, "conditions": lesson.conditions}
-    like_that["drone"] = tuned(lesson.tune)
+    path, n = args.test or args.out, 64 if args.draw else 1000
+    like_that: dict[str, Any] = {"drone": tuned(lesson.tune)}  # what the racers are given besides
     if args.by_camera or args.draw:
         like_that |= {"sight": JointSight, "draw": Draw.ALL if args.draw else Draw.NONE}
     for circuit in lesson.circuits:
-        print(test(args.test or args.out, circuit, **like_that), flush=True)
+        print(test(path, circuit, n, conditions=lesson.conditions, **like_that), flush=True)
     if lesson.made_up:
         unseen = random_circuits(200, UNSEEN, lesson.kind)
-        print(test(args.test or args.out, "unseen", circuits=unseen, **like_that))
+        print(test(path, "unseen", n, conditions=lesson.conditions, circuits=unseen, **like_that))
 
 
 if __name__ == "__main__":

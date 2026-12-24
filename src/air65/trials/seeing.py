@@ -117,7 +117,7 @@ class _Judge:
         self.slow = torch.where(explorer.done, self.slow, race.gates_passed)
         return race.gates_passed - self.slow >= self.laps * race.mine.count  # the fast ones count
 
-    def judge(self, out: Outcome, before: list[Tensor]) -> None:
+    def judge(self, out: Outcome, before: tuple[Tensor, Tensor, Tensor]) -> None:
         """Call after each frame. `before` is position, velocity and attitude before it."""
         new = self._enough() & self.flying
         self.lap_time = torch.where(new, self.race.lap_time, self.lap_time)
@@ -154,13 +154,12 @@ def fly(
     if find_gates:
         patience_s = LOOP_PATIENCE_S if loop else SLOW_LAP_PATIENCE_S
     race = unseen_race(n, seed, assorted(AIR65, n, seed), room, patience_s)
-    policy = Policy.load(path)
-    how = {"draw": draw, "on_truth": on_truth, "find_gates": find_gates, "loop": loop}
-    pilot = SeeingPilot(race, policy, conditions, seed, laps, **how)
+    flight = race, Policy.load(path), conditions, seed, laps
+    pilot = SeeingPilot(*flight, draw=draw, on_truth=on_truth, find_gates=find_gates, loop=loop)
     recorder = None
     if logs:
-        about = {"policy": path.name, "seed": seed, "drawn": draw is Draw.ALL}
-        recorder = Recorder(pilot, logs, list(range(min(logged, n))), **about)
+        which = list(range(min(logged, n)))
+        recorder = Recorder(pilot, logs, which, policy=path.name, seed=seed, drawn=draw is Draw.ALL)
     sim, errors, judge = race.sim, _Errors(), _Judge(race, pilot.sight, laps)
     for frame in range(round(LONGEST_S / sim.stick_dt)):
         sticks = pilot.sticks()
@@ -168,7 +167,7 @@ def fly(
             recorder.frame()
         if frame % CHECK_EVERY == 0:
             errors.note(pilot.sight, judge.flying)
-        before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
+        before = sim.position.clone(), sim.velocity.clone(), sim.attitude.clone()
         out = race.step(sticks)
         if recorder:
             recorder.outcome(out, before)
