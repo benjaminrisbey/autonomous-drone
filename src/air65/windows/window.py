@@ -189,8 +189,8 @@ def looking(attitude: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 class Scene:
     """What every window has: panels that can be hidden, and somebody looking at the track."""
 
-    def __init__(self) -> None:
-        self.panels, self.panelled = Panels(), True
+    def __init__(self, panels: Panels | None = None) -> None:
+        self.panels, self.panelled = panels or Panels(), True
         self.eye = Eye()
         self.camera = rl.Camera3D(
             rl.Vector3(8, 6, 6), rl.Vector3(0, 0, 0), rl.Vector3(0, 1, 0), 50.0, 0

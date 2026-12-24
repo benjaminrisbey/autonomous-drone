@@ -12,30 +12,50 @@ import pyray as rl
 import torch
 from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
 
+from .look import LOOK, SHOWN, Look
 from .shaders import Numbers, Program, pointer, put_away
 
 HIGH, WIDE = 240, 480  # pieces of the skin, up and round
 FARTHEST_M = 60.0
-DIM = 0.55  # or pipes and drones would be hard to see in front of a bright wall
+DIM = 0.5  # seen from outside the drone, or its light would be lost in front of a bright wall
+GAIN = 0.8  # of the light before it is developed, as best_film.py has it
 
-SKIN_VS = """#version 330
+SKIN_VS = (
+    """#version 330
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec2 where;
 uniform mat4 mvp;
 out vec2 at;
+out float angle;
+"""
+    + LOOK
+    + """
 void main() {
     at = where;
-    gl_Position = mvp * vec4(corner, 1.0);
+    angle = 0.0;
+    gl_Position = lens.x > 0.0 ? through_lens(corner, angle) : mvp * vec4(corner, 1.0);
 }
 """
+)
 
-SKIN_FS = """#version 330
+SKIN_FS = (
+    """#version 330
 in vec2 at;
+in float angle;
 uniform sampler2D light;
-uniform float dim;
+uniform float dim, gain;
 out vec4 colour;
-void main() { colour = vec4(dim * texture(light, at).rgb, 1.0); }
 """
+    + SHOWN
+    + """
+void main() {
+    if (angle > 2.4) discard;  // behind the lens
+    vec3 x = gain * texture(light, at).rgb;
+    x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);  // as best_film.py develops it
+    colour = vec4(light_for(dim * pow(clamp(x, 0.0, 1.0), vec3(1.0 / 2.2))), 1.0);
+}
+"""
+)
 
 
 def skin(near: np.ndarray, spot: np.ndarray, turn: float, size: float) -> np.ndarray:
@@ -97,11 +117,12 @@ class Hall:
             rl.rl_enable_vertex_attribute(place)
         rl.rl_disable_vertex_array()
 
-    def draw(self) -> None:
+    def draw(self, look: Look, area: tuple[float, float, float, float]) -> None:
         """Call between begin_mode_3d and end_mode_3d, before what glows."""
         self.program.use(self.mesh)
         self.program.look_up(light=self.light.id)
-        self.program.set(dim=DIM)
+        look.tell(self.program, area)
+        self.program.set(dim=1.0 if look.bends else DIM, gain=GAIN)
         rl.rl_draw_vertex_array(0, self.corners)
         put_away()
 

@@ -833,18 +833,20 @@ worse.
 ## Watching a flight in 3D
 
 A window drawn with Raylib plays flights in 3D: a pilot's best run in the simulator, a flight that was
-logged, or a blackbox file of Betaflight. It shows the drone's path, its sticks, motors, speed and
-battery, and the laps.
+logged, or a blackbox file of Betaflight. In the middle is what the drone's camera sees, drawn sharp,
+with the next gate outlined. Round it stand the laps, the sticks, speed and battery, the track from
+above, and the picture that the network got with the joints it found in it.
 
 ```bash
-uv run --group live air65 playback                    # the newest flight; L lists them all
+uv run --group live air65 playback                    # the newest flight; Runs or L lists them all
 uv run --group live air65 playback LOG00001.BFL       # a file from anywhere
 uv run --group live air65 playback runs/best/swift1   # a kept run, in the scanned room it was flown in
 ```
 
-The keys 1 to 4 choose the view: chasing the drone, on board, around it, or free, which W, A, S, D, Q
-and E fly through the room. The space bar pauses, the arrows wind, a comma and a full stop go a hundredth
-of a second back and on, plus and minus change the speed, and F shows the whole flight.
+The buttons in the picture, or the keys 1 to 4, choose where to look from: on board, behind the drone,
+around it, or free, which W, A, S, D, Q and E fly through the room. The space bar pauses, the arrows
+wind, a comma and a full stop go a hundredth of a second back and on, square brackets go a lap back and
+on, plus and minus change the speed, F shows the whole flight, and H leaves only the picture.
 
 **The best run** is looked for first:
 

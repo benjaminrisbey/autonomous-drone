@@ -88,14 +88,15 @@ void main() {
 
 class Letters:
     """A typeface: the first of these files that is there. `size` is in pixels, and the biggest
-    letters should not be drawn much bigger."""
+    letters should not be drawn much bigger. `more` are letters that LETTERS lacks."""
 
-    def __init__(self, paths: tuple[str, ...], size: int) -> None:
+    def __init__(self, paths: tuple[str, ...], size: int, more: str = "") -> None:
         there = [path for path in paths if Path(path).exists()]
         if there:
-            letters = rl.ffi.new("int[]", LETTERS)
+            wanted = LETTERS + [ord(letter) for letter in more]
+            letters = rl.ffi.new("int[]", wanted)
             chosen = rl.ffi.cast("int *", letters)
-            self.font = rl.load_font_ex(there[0], size, chosen, len(LETTERS))
+            self.font = rl.load_font_ex(there[0], size, chosen, len(wanted))
             rl.set_texture_filter(self.font.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
         else:
             self.font = rl.get_font_default()

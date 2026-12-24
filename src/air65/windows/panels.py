@@ -37,9 +37,10 @@ QUIET, CHOSEN = (205, 205, 210, 255), (30, 30, 33, 255)
 
 class Panels:
     """Call begin() before drawing panels, and end() after. In between, places and sizes are for a
-    window that is `width` by `height`."""
+    window that is `width` by `height`: at least as big as is given here."""
 
-    def __init__(self) -> None:
+    def __init__(self, wide: float = 1600, high: float = 900) -> None:
+        self.least = wide, high
         self.font = Letters(FONTS, FONT_SIZE)
         self.plain, self.thin = Letters(PLAIN_FONTS, FONT_SIZE), Letters(THIN_FONTS, THIN_SIZE)
         self.shapes = Shapes()
@@ -47,7 +48,7 @@ class Panels:
 
     def measure(self) -> None:
         wide, high = rl.get_screen_width(), rl.get_screen_height()
-        self.scale = self.shapes.scale = max(min(wide / 1600, high / 900), 0.5)
+        self.scale = self.shapes.scale = max(min(wide / self.least[0], high / self.least[1]), 0.4)
         self.width, self.height = wide / self.scale, high / self.scale
         mouse = rl.get_mouse_position()
         self.mouse = rl.Vector2(mouse.x / self.scale, mouse.y / self.scale)

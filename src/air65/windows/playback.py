@@ -5,7 +5,8 @@
     uv run --group live air65 playback runs/best/swift1  a kept run, in its scanned room
 
 It plays kept best runs, flight logs of ours and blackbox files. Beside a blackbox flight, the same
-sticks fly in the simulator. The panels look like those of the dashboard and the ground station.
+sticks fly in the simulator. Round the picture stands what the drone did and saw at that moment,
+laid out and coloured as the dashboard and the ground station are.
 """
 
 import argparse
@@ -22,33 +23,35 @@ import torch
 from air65.dashboard.dashboard import kept
 from air65.trials.playable import Playable
 
-from .glow import Glow, Lines, floor_lines, pipe_lines, route_lines
+from .board import EDGE, GAP, PLAY, TOP, Board
+from .glow import Glow, Lines, route_lines
 from .hall import Hall
+from .look import Look
+from .sheet import BLACK, GREY, INK, LINE, MAGENTA, PAGE, PANEL, QUIET, WHITE, YELLOW, Sheet, dashes
+from .solid import Ground, Pipes
 from .swarm import Swarm
-from .take import AXES, KINDS, Shelf, Take, listed, looking_back
+from .take import KINDS, Shelf, Take, listed, looking_back
 from .window import ABOARD_DEG, WIDE_DEG, Scene, looking, open_window
 
-# The dark colours of the dashboard's style.css.
-INK, PANEL, PAGE = (242, 244, 246, 255), (24, 27, 32, 255), (13, 15, 18, 255)
-OFF, LINE, QUIET = (44, 49, 57, 255), (59, 65, 74, 255), (160, 168, 178, 255)
-YELLOW, BLACK, RED = (247, 190, 0, 255), (21, 24, 28, 255), (255, 92, 102, 255)
-MAGENTA = (238, 90, 171, 255)
-# The same as light, for what glows: the drone's way, the simulated one's, pipes and floor.
+# Light, for what glows: the drone's way and the simulated one's, and a neutral one.
 WAYS = ((1.0, 0.25, 0.65), (1.0, 0.68, 0.05))
-WHITE = (0.75, 0.88, 1.0)
 
-HEAD, FOOT, SIDE, GAP = 60, 84, 350, 10  # sizes, in a window of 1600 by 900
-SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0)
-VIEWS = ("Chase", "On board", "Around", "Free")
+NAMES = {"run": "Best run", "log": "Flight log", "blackbox": "Blackbox"}
+SPEEDS = {0.25: "¼", 0.5: "½", 1.0: "1\u00d7", 2.0: "2\u00d7"}
+VIEWS = ("On board", "Chase", "Around", "Free")
+SAID = {
+    "On board": "From the drone's camera, drawn sharp",
+    "Chase": "From behind the drone",
+    "Around": "From beside the drone",
+    "Free": "From where you like",
+}
 SKIP_S, STEP_S = 0.5, 0.01
 TRAIL_S, TOLD_S = 1.6, 2.0
 KEYS = "Drag to look, W A S D to fly around, F to see it all, Space to pause, H to hide the panels"
-CURVES_S = 1.5  # shown before and after now
 MOST_LINES = 8192
-FLOOR_M = 40.0
-FLOOR_LIGHT = np.array([1.0, 1.0, 1.0, 2.0], dtype=np.float32)  # of its lines, as many times
 BACK_S = 0.25  # how far back it is looked for where the drone came from
 WALK_MPS = 3.0
+HALO_IN_ROOM = 0.012  # in front of bright walls, or they would cover everything with haze
 
 
 def in_raylib(place: np.ndarray) -> np.ndarray:
@@ -60,7 +63,7 @@ class Viewpoint:
     """Where the viewer looks from: behind the drone, through its eyes, round it, or anywhere."""
 
     def __init__(self) -> None:
-        self.view = "Chase"
+        self.view = "On board"
         self.turn, self.lift = 0.6, 0.35  # rad: round the drone, or where the free one looks
         self.away = {"Chase": 0.55, "Around": 1.6}  # m
         self.eye, self.middle = np.array([-2.0, 1.5, 0.0]), np.zeros(3)
@@ -160,8 +163,10 @@ class Playback(Scene):
     """The window."""
 
     def __init__(self, shelf: Shelf) -> None:
-        super().__init__()
+        self.sheet = Sheet()
+        super().__init__(self.sheet)
         self.shelf, self.take = shelf, None
+        self.board: Board | None = None
         self.reader = ThreadPoolExecutor(1)
         self.greeted = False
         self.coming: Future[Take] | None = None
@@ -171,8 +176,7 @@ class Playback(Scene):
         self.at, self.speed, self.paused, self.winding = 0.0, 1.0, False, False
         self.point = Viewpoint()
         self.glow, self.swarm = Glow(), Swarm(2, 2)
-        self.floor, self.pipes = Lines(MOST_LINES), Lines()
-        self.floor.place(floor_lines(FLOOR_M, FLOOR_M) * FLOOR_LIGHT)
+        self.ground, self.pipes = Ground(), None
         self.ways, self.trails = ([Lines(MOST_LINES) for _ in range(2)] for _ in range(2))
         self.hall: Hall | None = None
         self.in_hall = True
@@ -192,13 +196,15 @@ class Playback(Scene):
             places = flyer.place[:: len(flyer.place) // MOST_LINES + 1]
             if len(places) > 1:
                 way.place(route_lines(places, np.full(len(places), 0.13)))
-        self.pipes.count = 0
-        if track := take.track:
-            self.pipes.place(pipe_lines(np.array(track["pipes"]), np.array(track["joints"])))
-        if self.hall:
-            self.hall.close()
+        for old in (self.pipes, self.hall, self.board):
+            if old:
+                old.close()
+        track = take.track
+        self.pipes = Pipes(np.array(track["pipes"]), np.array(track["joints"])) if track else None
         self.hall = Hall(take.room) if take.room else None
-        self.point.jumps = True
+        self.board = Board(self.sheet, take)
+        # A blackbox knows of no track, so there is more to see from behind.
+        self.point.go("On board" if track else "Chase")
         if not self.greeted:
             self.greeted = True
             self.tell(KEYS)
@@ -242,8 +248,9 @@ class Playback(Scene):
             self.paused = not self.paused
 
     def change_speed(self, step: int) -> None:
-        place = SPEEDS.index(self.speed) + step
-        self.speed = SPEEDS[min(max(place, 0), len(SPEEDS) - 1)]
+        speeds = list(SPEEDS)
+        place = speeds.index(self.speed) + step
+        self.speed = speeds[min(max(place, 0), len(speeds) - 1)]
 
     def next_lap(self, way: int) -> None:
         """To the next begin of a lap or event, or the one before."""
@@ -297,7 +304,7 @@ class Playback(Scene):
                 action()
 
     def handle_mouse(self, dt: float) -> None:
-        ui, (left, top, wide, high) = self.panels, self._film_area()
+        ui, (left, top, wide, high) = self.sheet, Board.film(self.sheet)
         if self.shown is None and self.panelled and ui.clicked(left, top, wide, high):
             self.winding = True
         if self.winding:
@@ -316,15 +323,8 @@ class Playback(Scene):
 
     @override
     def _stage_area(self) -> tuple[float, float, float, float]:
-        ui = self.panels
-        if not self.panelled:
-            return 0, 0, ui.width, ui.height
-        side = SIDE + 2 * GAP if self.take else 0
-        return 0, HEAD, ui.width - side, ui.height - HEAD - FOOT
-
-    def _film_area(self) -> tuple[float, float, float, float]:
-        ui = self.panels
-        return 460, ui.height - FOOT + 16, ui.width - 460 - 24, FOOT - 32
+        ui = self.sheet
+        return Board.stage(ui) if self.panelled else (0, 0, ui.width, ui.height)
 
     def draw(self, dt: float) -> None:
         take = self.take
@@ -334,16 +334,21 @@ class Playback(Scene):
         self.glow.end()
         rl.begin_drawing()
         rl.clear_background(PAGE)
-        self.glow.show()
-        ui = self.panels
+        if take and self.hall and self.in_hall:
+            self.glow.show(HALO_IN_ROOM)
+        else:
+            self.glow.show()
+        ui = self.sheet
         ui.begin()
-        if take and self.shown is None:
-            self._names(take)
+        if take and self.board and self.shown is None:
+            if self.panelled:
+                self._margins()
+            self._over_picture(take)
+            if self.panelled:
+                self.board.draw(self.at)
+                self._controls()
         if self.panelled:
-            self._head(take)
-            if take:
-                self._side(take)
-                self._foot(take)
+            self._head()
         if self.shown is not None:
             self._list(self.shown)
         self._words(dt)
@@ -361,260 +366,199 @@ class Playback(Scene):
             self.trails[i].place(route_lines(places, np.linspace(0.0, 1.8, len(places))))
         self.swarm.place(poses)
         back = looking_back(take.flyers[0].place, take.row(self.at), round(BACK_S / take.dt))
-        self.camera = self.point.camera(poses[0, 0, :3], poses[0, 1], back, dt)
+        place, attitude = take.flyers[0].at(row)
+        self.camera = self.point.camera(place, attitude, back, dt)
+        x, y, wide, high = self._stage_area()
+        aboard = self.point.view == "On board"
+        if aboard:
+            ahead, over = map(in_raylib, looking(attitude))
+            shape, lens = wide / high, take.more.get("lens")
+            self.look = Look.aboard(in_raylib(place), ahead, over, shape, lens)
+        else:
+            self.look = Look.plain(self.point.eye, self.point.middle, WIDE_DEG, wide / high)
+        full_wide, full_high = self.sheet.width, self.sheet.height
+        area = (
+            (2 * x + wide) / full_wide - 1,
+            1 - (2 * y + high) / full_high,
+            wide / full_wide,
+            high / full_high,
+        )
         rl.begin_mode_3d(self.camera)
         self._aim()
+        self.ground.draw(self.look, area)
         if self.hall and self.in_hall:
-            self.hall.draw()
-        else:
-            self.floor.draw(WHITE)
-        aboard = self.point.view == "On board"
-        if not aboard:
+            self.hall.draw(self.look, area)
+        if self.pipes:
+            self.pipes.draw(self.look, area)
+        if not aboard:  # the drones would be in front of the camera
             self.swarm.draw_bodies(every=2, size=self.point.size)
-        if take.track:
-            self.pipes.draw(WHITE)
-        for i in range(len(take.flyers)):
-            self.ways[i].draw(WAYS[i])
-            if not aboard:
+            for i in range(len(take.flyers)):
+                if not take.track:  # on a track the whole way would hide the pipes
+                    self.ways[i].draw(WAYS[i])
                 self.trails[i].draw(WAYS[i])
-        if len(take.flyers) > 1 and not aboard:  # it would be in front of the camera
-            self.swarm.draw_spirit(1, (0.0, 0.0, 0.0), WAYS[1], self.point.size)
+            if len(take.flyers) > 1:
+                self.swarm.draw_spirit(1, (0.0, 0.0, 0.0), WAYS[1], self.point.size)
         rl.end_mode_3d()
 
-    def _names(self, take: Take) -> None:
-        """Written beside the drones, and the numbers of the gates."""
-        ui = self.panels
-        if self.point.view in ("Around", "Free"):
+    def _margins(self) -> None:
+        """What was drawn beside the picture is covered."""
+        ui, (x, y, wide, high) = self.sheet, self._stage_area()
+        ui.fill(0, 0, ui.width, y, PAGE)
+        ui.fill(0, y + high, ui.width, ui.height - y - high, PAGE)
+        ui.fill(0, y, x, high, PAGE)
+        ui.fill(x + wide, y, ui.width - x - wide, high, PAGE)
+
+    def _over_picture(self, take: Take) -> None:
+        """The next gates, names, and what one looks at."""
+        ui, (x, y, wide, high) = self.sheet, self._stage_area()
+        ui.inside(x, y, wide, high)
+        laps = take.standing(self.at)
+        if take.track and not laps.over:
+            gates, gate = len(take.track["middle"]), int(take.rows["gate"][take.row(self.at)])
+            if self.point.view == "On board":
+                for spots in self._edges(take.outline((gate + 1) % gates)):
+                    ui.lines(dashes(spots, 9, 8), 2, (*WHITE[:3], 190))
+            edges = self._edges(take.outline(gate))
+            for spots in edges:
+                ui.curve(spots, 5 if self.point.view == "On board" else 3, YELLOW)
+            self._name_gate(f"Gate {gate + 1}", edges)
+        if self.point.view in ("Around", "Free") and len(take.flyers) > 1:
             for i, flyer in enumerate(take.flyers):
                 place, _ = flyer.at(self.at / take.dt)
                 if at := self._on_screen(place[0], -place[2], place[1]):
-                    side = 1 - 2 * i  # one name to the right of its drone, the other to the left
-                    self._tag(flyer.name, at[0] + 34 * side, at[1] - 9, i, float(i))
-        if take.track and self.point.view != "On board":
-            gates: dict[tuple[float, ...], list[str]] = {}
-            for i, middle in enumerate(take.track["middle"], 1):
-                gates.setdefault(tuple(round(v, 2) for v in middle), []).append(str(i))
-            for (north, east, down), numbers in gates.items():
-                if at := self._on_screen(north, -down, east):
-                    ui.text(", ".join(numbers), at[0], at[1] - 9, 18, INK, 0.5)
+                    # One name to the right of its drone, the other to the left.
+                    self._name(flyer.name, at[0] + 34 * (1 - 2 * i), at[1] - 14, i, float(i))
+        ui.everywhere()
+        if self.panelled:
+            said = SAID[self.point.view]
+            if take.kind == "blackbox" and self.point.view != "On board":
+                said += ", its path worked out"
+            ui.tag(said, x, y, 0.0)
+            ui.tag(
+                f"{self.at:.2f} s into the {'run' if take.kind == 'run' else 'flight'}",
+                x + wide,
+                y,
+                1.0,
+            )
+            sizes = [ui.wide(view, 14, "Bold") + 26 for view in VIEWS]
+            chosen = VIEWS.index(self.point.view)
+            _, clicked = ui.choices(x + wide - sum(sizes) - 14, y + high - 48, list(VIEWS), chosen)
+            if clicked is not None and self.shown is None:
+                self.point.go(VIEWS[clicked])
 
-    def _tag(self, words: str, x: float, y: float, which: int, align: float) -> None:
-        ui, colours = self.panels, ((MAGENTA, INK), (YELLOW, BLACK))
-        wide = ui.text_width(words, 15) + 14
-        ui.fill(x - align * wide, y, wide, 21, colours[which][0])
-        ui.text(words, x - align * wide + 7, y + 3, 15, colours[which][1])
+    def _edges(self, places: np.ndarray) -> list[np.ndarray]:
+        """A line through these places as it is in the window, in as many parts as are in front."""
+        x, y, wide, high = self._stage_area()
+        shares, straight = self.look.see(places * (1, 1, -1) @ np.eye(3)[[0, 2, 1]])
+        spots = shares * (wide, high) + (x, y)
+        there = np.flatnonzero(straight > (-0.25 if self.look.bends else 0.05))
+        parts = np.split(there, np.flatnonzero(np.diff(there) > 1) + 1)
+        return [spots[part] for part in parts if len(part) > 1]
 
-    def _button(
-        self, x: float, y: float, wide: float, high: float, words: str, chosen: bool = False
-    ) -> bool:
-        """A flat one, as on the dashboard. Whether it was clicked."""
-        ui = self.panels
-        over = ui.over(x, y, wide, high)
-        ui.fill(x, y, wide, high, INK if chosen else LINE if over else OFF)
-        ui.text(words, x + wide / 2, y + high / 2 - 9, 17, BLACK if chosen else INK, 0.5)
-        return ui.clicked(x, y, wide, high)
-
-    def _head(self, take: Take | None) -> None:
-        ui = self.panels
-        ui.fill(0, 0, ui.width, HEAD, PANEL)
-        ui.fill(0, HEAD - 1, ui.width, 1, INK)
-        if self._button(0, 0, 130, HEAD - 1, "Flights  L", self.shown is not None):
-            self.show_list()
-        if not take:
+    def _name_gate(self, name: str, edges: list[np.ndarray]) -> None:
+        """At the highest place of its edge that is in the picture."""
+        ui, (x, y, wide, high) = self.sheet, self._stage_area()
+        if not edges:
             return
-        x = 150.0
-        for words, value in (("Playing", take.title), (KINDS[take.kind], take.below)):
-            ui.text(words, x, 11, 14, QUIET)
-            x += max(ui.text(value, x, 29, 18), ui.text_width(words, 14)) + 30
-        wide = 118
-        left = ui.width - len(VIEWS) * wide
-        for i, view in enumerate(VIEWS):
-            words = f"{view}  {i + 1}"
-            if self._button(left + i * wide, 0, wide - 1, HEAD - 1, words, view == self.point.view):
-                self.point.go(view)
+        spots = np.concatenate(edges)
+        inside = spots[((spots > (x, y)) & (spots < (x + wide, y + high))).all(1)]
+        if len(inside):
+            across, down = inside[inside[:, 1].argmin()]
+            size = ui.wide(name, 15, "Bold") + 20
+            left = min(max(across - size / 2, x + 8), x + wide - size - 8)
+            self._name(name, left, min(max(down - 32, y + 38), y + high - 36), 1, 0.0)
 
-    def _panel(self, y: float, high: float, title: str, more: str = "") -> tuple[float, float]:
-        """One on the right. Returns the left and the right edge of what is in it."""
-        ui = self.panels
-        x = ui.width - SIDE - GAP
-        ui.fill(x, y, SIDE, high, PANEL)
-        ui.text(title, x + 16, y + 13, 18)
-        ui.text(more, x + SIDE - 16, y + 15, 14, QUIET, 1.0)
-        return x + 16, x + SIDE - 16
+    def _name(self, words: str, x: float, y: float, which: int, align: float) -> None:
+        ui, (back, ink) = self.sheet, ((MAGENTA, INK), (YELLOW, BLACK))[which]
+        wide = ui.wide(words, 15, "Bold") + 20
+        ui.fill(x - align * wide, y, wide, 28, back)
+        ui.say(words, x - align * wide + 10, y + 4, 15, ink, 0.0, "Bold")
 
-    def _side(self, take: Take) -> None:
-        ui, rows, i = self.panels, take.rows, take.row(self.at)
-        ui.fill(ui.width - SIDE - 2 * GAP, HEAD, SIDE + 2 * GAP, ui.height - HEAD - FOOT, PAGE)
-        y = HEAD + GAP
-        worked_out = "worked out" if take.kind == "blackbox" else ""
-        left, right = self._panel(y, 214, "Speed and sticks", worked_out)
-        for x, words, value in (
-            (left, "Speed, m/s", f"{take.speed[i]:.1f}"),
-            (left + 112, "Height, m", f"{max(-take.flyers[0].place[i, 2], 0.0):.1f}"),
-        ):
-            ui.text(words, x, y + 46, 14, QUIET)
-            ui.text(value, x, y + 62, 40)
-        if "volts" in rows:
-            volts = rows["volts"][i]
-            low = volts / take.cells < 3.3
-            ui.text("Battery, V", left + 224, y + 46, 14, QUIET)
-            ui.text(f"{volts:.1f}", left + 224, y + 62, 40, RED if low else INK)
-        self._sticks(left, right, y + 118, rows["sticks"][i])
-        y += 214 + GAP
-        y = self._rates(take, y) if "sim_rate" in rows else self._laps(take, y)
-        if "motors" in rows:
-            self._motors(take, i, y)
+    def _head(self) -> None:
+        ui, take = self.sheet, self.take
+        ui.fill(0, 0, ui.width, TOP, PANEL)
+        ui.fill(0, TOP - 2, ui.width, 2, INK)
+        ui.say(NAMES[take.kind] if take else "Flights", 16, 19, 20, weight="Black")
+        listing = self.shown is not None
+        for i, (words, chosen) in enumerate((("Replay", not listing), ("Runs", listing))):
+            x = 150 + 96 * i
+            over = ui.over(x, 0, 96, TOP - 2)
+            if chosen:
+                ui.fill(x, 0, 96, TOP - 2, INK)
+            colour = PANEL if chosen else INK if over else QUIET
+            ui.say(words, x + 48, 21, 16, colour, 0.5, "Bold")
+            if ui.clicked(x, 0, 96, TOP - 2) and not chosen and (take or not listing):
+                self.show_list()
+                return
+        if take and self.board:
+            self.board.head(342, self.at)
 
-    def _sticks(self, left: float, right: float, y: float, sticks: np.ndarray) -> None:
-        """As on a radio: throttle and yaw on the left, pitch and roll on the right."""
-        ui, (roll, pitch, yaw, throttle), size = self.panels, sticks, 80
-        for x, across, up in ((left, yaw, 2 * throttle - 1), (left + size + 14, roll, pitch)):
-            ui.fill(x, y, size, size, OFF)
-            ui.fill(x + size / 2, y, 1, size, LINE)
-            ui.fill(x, y + size / 2, size, 1, LINE)
-            ui.dot((x + size / 2 * (1 + 0.86 * across), y + size / 2 * (1 - 0.86 * up)), 6, MAGENTA)
-        x = left + 2 * size + 36
-        ui.text("Throttle", x, y + 4, 14, QUIET)
-        ui.text(f"{100 * throttle:.0f} %", x, y + 20, 26)
-        ui.fill(x, y + 58, right - x, 8, OFF)
-        ui.fill(x, y + 58, (right - x) * min(max(throttle, 0.0), 1.0), 8, INK)
-
-    def _rates(self, take: Take, y: float) -> float:
-        """How fast the drone turns, and the simulated one with the same sticks."""
-        ui, high = self.panels, 312
-        left, right = self._panel(y, high, "Turning", "degrees a second")
-        x = left
-        for words, colour in (("Drone", INK), ("Simulator, same sticks", YELLOW)):
-            ui.fill(x, y + 48, 16, 3, colour)
-            x += 22 + ui.text(words, x + 22, y + 41, 14, QUIET) + 18
-        rows = round(CURVES_S / take.dt)
-        now = self.at / take.dt
-        begin, end = max(int(now) - rows, 0), min(int(now) + rows + 1, len(take.speed))
-        across = left + (right - left) * (np.arange(begin, end) - now + rows) / (2 * rows)
-        for axis, name in enumerate(AXES):
-            middle, tall = y + 104 + 82 * axis, 30
-            real, sim = take.rows["rate"][:, axis], take.rows["sim_rate"][:, axis]
-            most = max(float(np.abs(real).max()), float(np.abs(sim).max()), 60.0)
-            ui.fill(left, middle, right - left, 1, LINE)
-            for values, colour in ((sim, YELLOW), (real, INK)):
-                spots = np.column_stack((across, middle - tall * values[begin:end] / most))
-                if len(spots) > 1:
-                    ui.curve(spots, 1.6, colour)
-            ui.text(name, left, middle - 42, 14)
-            if axis < len(take.apart):
-                off = f"{take.apart[axis]['dps']:.0f} apart, typically"
-                ui.text(off, right, middle - 42, 14, QUIET, 1.0)
-        ui.fill((left + right) / 2, y + 70, 1, high - 80, MAGENTA)
-        return y + high + GAP
-
-    def _laps(self, take: Take, y: float) -> float:
-        ui = self.panels
-        fit = max(int((ui.height - FOOT - GAP - y - 120) / 24), 1)  # so many laps are listed
-        first = min(max(take.lap(self.at) - fit // 2, 0), max(len(take.laps) - fit, 0))
-        shown = take.laps[first : first + fit]
-        high = 120 + 24 * max(len(shown), 1)
-        left, right = self._panel(y, high, "Laps", "seconds")
-        lap = take.lap(self.at)
-        words = f"Lap {lap}" if 0 < lap <= len(take.laps) else "Before lap 1" if not lap else "Over"
-        ui.fill(left, y + 44, right - left, 54, YELLOW)
-        ui.text(words, left + 12, y + 59, 24, BLACK)
-        if 0 < lap <= len(take.laps):
-            running = self.at - take.crossings[lap - 1]
-            ui.text(f"{running:.2f}", right - 12, y + 59, 24, BLACK, 1.0)
-        if not take.laps:
-            ui.text("No lap was finished", left, y + 116, 16, QUIET)
-            return y + high + GAP
-        most, best = max(take.laps), min(take.laps)
-        for i, seconds in enumerate(shown, first + 1):
-            at = y + 112 + 24 * (i - first - 1)
-            done = i < lap
-            ui.text(str(i), left, at, 15, QUIET)
-            wide = (right - left - 90) * seconds / most
-            colour = YELLOW if seconds == best else INK
-            ui.fill(left + 26, at + 4, wide, 9, colour if done else OFF)
-            ui.text(f"{seconds:.2f}", right, at, 15, INK if done else QUIET, 1.0)
-        return y + high + GAP
-
-    def _motors(self, take: Take, i: int, y: float) -> None:
-        ui = self.panels
-        high = ui.height - FOOT - GAP - y
-        if high < 130:
-            return
-        heavy = f"{100 * take.weight:.0f} % of the simulator's weight" if take.weight else ""
-        left, right = self._panel(y, high, "Motors, %", heavy)
-        names, step = ("Rear right", "Front right", "Rear left", "Front left"), (high - 48) / 4
-        for k, name in enumerate(names):
-            at = y + 46 + step * k
-            ui.text(name, left, at, 14, QUIET)
-            for j, (rows, colour) in enumerate((("motors", INK), ("sim_motors", YELLOW))):
-                share = float(take.rows[rows][i, k])
-                ui.fill(left + 88, at + 1 + 9 * j, right - left - 132, 6, OFF)
-                ui.fill(left + 88, at + 1 + 9 * j, (right - left - 132) * share, 6, colour)
-            ui.text(f"{100 * take.rows['motors'][i, k]:.0f}", right, at, 14, INK, 1.0)
-
-    def _foot(self, take: Take) -> None:
-        ui = self.panels
-        top = ui.height - FOOT
-        ui.fill(0, top, ui.width, FOOT, PANEL)
-        ui.fill(0, top, ui.width, 1, INK)
-        y, high = top + 22, 40
-        if self._button(24, y, 76, high, "Play" if self.paused else "Pause", chosen=self.paused):
-            self.pause()
-        for i, speed in enumerate(SPEEDS):
-            chosen = speed == self.speed
-            if self._button(108 + 52 * i, y, 51, high, f"{speed:g}x", chosen):
-                self.speed = speed
-        ui.text(f"{self.at:.2f}", 440, y + 2, 20, INK, 1.0)
-        ui.text(f"of {take.seconds:.1f} s", 440, y + 24, 14, QUIET, 1.0)
-        left, base, wide, tall = self._film_area()
-        ui.fill(left, base, wide, tall, OFF)
-        every = max(len(take.speed) // 800, 1)
-        speeds = take.speed[::every]
-        across = left + wide * np.arange(len(speeds)) * every / max(len(take.speed) - 1, 1)
-        heights = base + tall - 4 - (tall - 10) * speeds / max(float(take.speed.max()), 0.5)
-        if len(speeds) > 1:
-            ui.curve(np.column_stack((across, heights)), 1.4, QUIET)
-        for t in take.crossings:
-            ui.fill(self._across(t), base, 1, tall, LINE)
-        for t, _ in take.events:
-            ui.fill(self._across(t) - 1, base, 2, tall, YELLOW)
-        now = self._across(self.at)
-        ui.fill(now - 1, base - 6, 2, tall + 12, MAGENTA)
-        ui.dot((now, base - 6), 5, MAGENTA)
-
-    def _across(self, t: float) -> float:
-        left, _, wide, _ = self._film_area()
-        return left + wide * t / max(self.seconds, 1e-6)
+    def _controls(self) -> None:
+        """The strip below: one lap back or on, pause, how fast, and where."""
+        ui = self.sheet
+        y = ui.height - EDGE - PLAY
+        ui.panel(EDGE, y, ui.width - 2 * EDGE, PLAY)
+        left, top = EDGE + 17.0, y + 20.0
+        wide, clicked = ui.choices(left, top, ["", "", ""], 1, 42)
+        if clicked is not None:
+            (lambda: self.next_lap(-1), self.pause, lambda: self.next_lap(1))[clicked]()
+        for middle, way in ((left + 22, -1), (left + 106, 1)):
+            ui.fill(middle + 6 * way - 1.5, top + 11, 3, 14, INK)
+            tip = np.array([(5 * way, 0), (-6 * way, -7), (-6 * way, 7)])
+            ui.shape(np.add(tip, (middle, top + 18)), INK)
+        if self.paused:
+            ui.shape(np.add([(-5, -8), (8, 0), (-5, 8)], (left + 64, top + 18)), PANEL)
+        else:
+            for aside in (-6, 2):
+                ui.fill(left + 64 + aside, top + 12, 4, 13, PANEL)
+        speeds = list(SPEEDS)
+        words, chosen = list(SPEEDS.values()), speeds.index(self.speed)
+        _, clicked = ui.choices(left + wide + 14, top, words, chosen, 42)
+        if clicked is not None:
+            self.speed = speeds[clicked]
+        if self.board:
+            self.board.line(self.at)
 
     def _list(self, runs: list[Playable]) -> None:
         """Every flight there is. A click plays one."""
-        ui = self.panels
-        bottom = ui.height - FOOT if self.take else ui.height
-        ui.fill(0, HEAD, ui.width, bottom - HEAD, PAGE)
-        step, y = 46, HEAD + 24.0
-        room = int((bottom - y) // step)
+        ui = self.sheet
+        ui.fill(0, TOP, ui.width, ui.height - TOP, PAGE)
+        x, y, wide, step = EDGE, TOP + GAP, ui.width - 2 * EDGE, 52
+        ui.panel(x, y, wide, ui.height - y - EDGE, "Runs and flights", "choose one to play it")
+        columns = ((0.01, "Kind"), (0.13, "What"), (0.6, "More"), (0.86, "When"))
+        for share, words in columns:
+            ui.say(words, x + share * wide + 8, y + 48, 13, QUIET)
+        y += 74
+        room = int((ui.height - EDGE - 10 - y) // step)
         self.first -= round(rl.get_mouse_wheel_move())
         self.first = min(max(self.first, 0), max(len(runs) - room, 0))
         if not runs:
             words = (
                 "No flight is there yet. Copy a log into the folder logs, or start with its name."
             )
-            ui.text(words, 24, y + 8, 20, QUIET)
+            ui.say(words, x + 24, y + 14, 18, QUIET)
         for run in runs[self.first : self.first + room]:
             what, more, when = listed(run)
-            over = ui.over(24, y, ui.width - 48, step - 4)
-            ui.fill(24, y, ui.width - 48, step - 4, LINE if over else PANEL)
-            ui.text(KINDS[run.kind], 40, y + 12, 17, QUIET)
-            ui.text(what, 190, y + 12, 18)
-            ui.text(more, 0.62 * ui.width, y + 12, 17, QUIET)
-            ui.text(when, ui.width - 40, y + 12, 17, QUIET, 1.0)
-            if ui.clicked(24, y, ui.width - 48, step - 4):
+            over = ui.over(x + 9, y, wide - 18, step)
+            ui.fill(x + 9, y, wide - 18, 1, LINE)
+            if over:
+                ui.fill(x + 9, y, wide - 18, step, INK)
+            ink, quiet = (PANEL, GREY) if over else (INK, QUIET)
+            for (share, _), words, colour, weight in zip(
+                columns,
+                (KINDS[run.kind], what, more, when),
+                (quiet, ink, ink, quiet),
+                ("Medium", "Bold", "Medium", "Medium"),
+                strict=True,
+            ):
+                ui.say(words, x + share * wide + 8, y + 16, 15, colour, 0.0, weight)
+            if ui.clicked(x + 9, y, wide - 18, step):
                 self.play(run)
             y += step
 
     def _words(self, dt: float) -> None:
         """What has happened, or what it is doing."""
-        ui, words = self.panels, ""
+        ui, words = self.sheet, ""
         self.says_s -= dt
         if self.coming:
             words = (
@@ -629,9 +573,9 @@ class Playback(Scene):
         x, y, wide, high = self._stage_area()
         if self.shown is not None:  # below the list and not over it
             y += high - 80
-        size = ui.text_width(words, 19) + 36
-        ui.fill(x + (wide - size) / 2, y + 18, size, 44, INK)
-        ui.text(words, x + wide / 2, y + 30, 19, BLACK, 0.5)
+        size = ui.wide(words, 17, "Bold") + 40
+        ui.fill(x + (wide - size) / 2, y + 44, size, 48, INK)
+        ui.say(words, x + wide / 2, y + 57, 17, PANEL, 0.5, "Bold")
 
     def run(self) -> None:
         while not rl.window_should_close():
@@ -660,6 +604,7 @@ def main() -> None:
     except (OSError, ValueError) as error:
         parser.exit(1, f"{args.flight} can't be played: {error}\n")
     open_window("Playback")
+    rl.maximize_window()  # there is much to read in it
     window = Playback(shelf)
     if run:
         window.play(run)

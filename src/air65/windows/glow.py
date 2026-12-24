@@ -102,6 +102,7 @@ FINISH_FS = """#version 330
 in vec2 at;
 uniform sampler2D texture0, glow;
 uniform int finer;
+uniform float halo_light;
 out vec4 colour;
 
 vec3 on_screen(vec3 light) {
@@ -111,7 +112,7 @@ vec3 on_screen(vec3 light) {
 }
 
 void main() {
-    vec3 halo = 0.07 * texture(glow, at).rgb, sum = vec3(0.0);
+    vec3 halo = halo_light * texture(glow, at).rgb, sum = vec3(0.0);
     ivec2 corner = finer * ivec2(at * vec2(textureSize(texture0, 0) / finer));
     // Squeezed first and averaged after, or edges against something bright would be jagged.
     for (int i = 0; i < finer * finer; i++) {
@@ -197,12 +198,12 @@ class Glow:
             rl.end_shader_mode()
             goal.end()
 
-    def show(self) -> None:
-        """Puts the finished picture in the window."""
+    def show(self, halo: float = 0.07) -> None:
+        """Puts the finished picture in the window, with so much light round what shines."""
         full, glow, _ = self.canvases
         shader = self.finish.shader
         rl.begin_shader_mode(shader)
-        self.finish.set(finer=self.finer)
+        self.finish.set(finer=self.finer, halo_light=halo)
         place = rl.get_shader_location(shader, "glow")
         rl.set_shader_value_texture(shader, place, glow.texture)
         full.draw(rl.get_screen_width(), rl.get_screen_height())

@@ -4,11 +4,17 @@ import math
 
 import numpy as np
 import pytest
+import torch
+
+from air65.physics import quat
+from air65.vision import camera
 
 playback = pytest.importorskip(
     "air65.windows.playback", reason="needs the live group", exc_type=ImportError
 )
 hall = pytest.importorskip("air65.windows.hall", reason="needs the live group")
+look = pytest.importorskip("air65.windows.look", reason="needs the live group")
+solid = pytest.importorskip("air65.windows.solid", reason="needs the live group")
 
 LEVEL = np.array([1.0, 0.0, 0.0, 0.0])
 CAME_FROM = np.array([-1.0, 0.0])  # it flies north
@@ -20,6 +26,7 @@ def at(vector):
 
 def test_it_chases_from_behind_and_above_and_never_loses_the_drone():
     point = playback.Viewpoint()
+    point.go("Chase")
     place = np.array([3.0, 2.0, -1.0])
     camera = point.camera(place, LEVEL, CAME_FROM, 0.02)
     assert at(camera.target) == pytest.approx([3.0, 1.0, 2.0])
@@ -62,3 +69,36 @@ def test_the_skin_of_a_round_room_is_as_far_away_everywhere():
     # The middle of the panorama is where its own north is, turned by 0.3 in the room.
     ahead = corners[(corners[:, 3] == 0.5) & (corners[:, 4] == 0.5)][0, :3]
     assert ahead == pytest.approx([1 + 2 * math.cos(0.3), 1.5, 2 + 2 * math.sin(0.3)], abs=1e-5)
+
+
+def test_the_lens_puts_things_where_the_simulated_camera_does():
+    told = {"diagonal_deg": 155.0, "bend": 0.05, "middle_x": 163.0, "middle_y": 118.0}
+    attitude = np.array([0.9, 0.2, -0.3, 0.1])
+    attitude /= np.linalg.norm(attitude)
+    ahead, over = (playback.in_raylib(way) for way in playback.looking(attitude))
+    here = np.array([0.3, -0.2, -1.0])
+    seen = look.Look.aboard(playback.in_raylib(here), ahead, over, 4 / 3, told)
+    ways = np.random.default_rng(0).normal(size=(200, 3))
+    w, x, y, z = torch.tensor(attitude, dtype=torch.float64)
+    turned = quat.rotate(torch.stack((w, x, y, z)).expand(200, 4), torch.tensor(ways))
+    shares, straight = seen.see((here + turned.numpy()) * (1, 1, -1) @ np.eye(3)[[0, 2, 1]])
+    pixels, _ = camera.Lens(**told).pixels(torch.tensor(ways)[None])
+    # 180 of its 240 lines are shown, and with this shape as large a share of the columns.
+    wanted = (pixels[0].numpy() - (40, 30)) / (240, 180)
+    front = straight > -0.9  # right behind it, every way is one
+    assert front.sum() > 150
+    assert shares[front] == pytest.approx(wanted[front], abs=1e-3)
+
+
+def test_a_plain_camera_sees_the_middle_in_the_middle():
+    seen = look.Look.plain(np.array([0.0, 1.0, 0.0]), np.array([2.0, 1.0, 0.0]), 90.0, 2.0)
+    shares, straight = seen.see(np.array([[2.0, 1.0, 0.0], [1.0, 2.0, 0.0], [1.0, 1.0, 2.0]]))
+    assert shares == pytest.approx(np.array([[0.5, 0.5], [0.5, 0.0], [1.0, 0.5]]))
+    assert straight[0] == pytest.approx(1.0)
+
+
+def test_a_joint_holds_the_ends_of_its_pipes():
+    corners = solid.pipework(np.array([[[0, 0, 0], [0, 0, -1.0]]]), np.array([[0, 0, -1.0]]))
+    pink = corners[corners[:, 6] != corners[:, 7]]
+    assert corners[:, 1].min() == pytest.approx(0.0) and corners[:, 1].max() > 1.0
+    assert pink[:, 1].min() == pytest.approx(0.95)
