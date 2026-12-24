@@ -342,9 +342,11 @@ class Renderer:
     def __init__(self, samples: int = 4, compiled: bool = True) -> None:
         self.samples = samples
         self._colours, self._board_gates = _colours, _board_gates
+        self._real_colours = RealScene.colours
         if compiled:
             self._colours = torch.compile(_colours)
             self._board_gates = torch.compile(_board_gates)
+            self._real_colours = torch.compile(RealScene.colours)
 
     def _light(
         self, scene: Scene | RealScene, gates: Tracks | Pipework, start: Tensor, way: Tensor
@@ -352,7 +354,7 @@ class Renderer:
         if isinstance(scene, RealScene):
             if isinstance(gates, Tracks):
                 raise ValueError("only pipes can stand in a real room, not gates")
-            return scene.colours(gates.meet(start, way), start, way).clamp(max=4.0)
+            return self._real_colours(scene, gates.meet(start, way), start, way).clamp(max=4.0)
         if isinstance(gates, Tracks):
             met = self._board_gates(scene, gates, start, way)
         else:
