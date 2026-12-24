@@ -681,9 +681,7 @@ can't even hover in a room with neither.
   ExpressLRS module on a serial port, in its own language, CRSF, and reads the drone's telemetry.
 - **A stand-in** (`stand_in.py`), which is a simulated drone with everything in between: late pictures,
   sticks rounded to CRSF's steps, Betaflight's rules for arming, and BETAFPV's own tune. With `--draw`
-  it draws each picture for the detector to look at. Give it the `--tune` and `--camera-deg` that the
-  policy learned with. One that learned to race an Air65 II Racing by camera landed after three laps
-  among pipes in 80 of 80 flights with them, and in 38 of 80 as a plain Air65 with its camera lower.
+  it draws each picture for the detector to look at. `--tune` and `--camera-deg` make it another drone.
 
 One drone flies on the processor, where it takes 2.4 to 4 ms for each 10 ms of flight, of which 2 to 2.4 are the
 pilot's. A graphics card is about 20 times slower at this, and only worth it for the detector, which
@@ -704,6 +702,19 @@ The motors stop, and don't start again, when
 
 **Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a
 mattress under it.
+
+The pilot has to know the drone. A policy that learned to race an Air65 II Racing by camera, with the camera
+at 35°, flew the stand-in three laps round `track1` and `track2`, 40 times each:
+
+| The drone, and what the pilot was told | Flew every gate and landed |
+|---|---|
+| The one it learned on | 80 of 80 |
+| BETAFPV's other tune and the camera at 32°, and told so | 78 |
+| Its camera 1° lower than told | 76 |
+| 2° lower, 2° higher | 66, 68 |
+| Told BETAFPV's other tune | 74 |
+| Told the simulator's tune, which is much softer | 44 |
+| Video 60 ms late, or 80 ms, and the sticks 10 or 20 ms later than usual | 73, 66 |
 
 What is still missing or unknown:
 
