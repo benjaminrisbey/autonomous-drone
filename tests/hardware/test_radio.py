@@ -223,6 +223,23 @@ def test_a_pilot_that_hangs_loses_the_motors(module):
         assert link.heard().phase is Phase.STOPPED
 
 
+def test_a_second_program_cant_have_the_port(module):
+    line = module()
+    with Radio(line.port, 400000) as link:
+        link.open()
+        link.start()
+        began = time.monotonic()
+        with Radio(line.port, 400000) as second:
+            while second.heard().phase is Phase.STARTING and time.monotonic() < began + 5:
+                link.send(STICKS)
+                time.sleep(0.01)
+            assert second.heard().phase is Phase.BROKEN
+            for _ in range(20):
+                link.send(STICKS)
+                time.sleep(0.01)
+            assert all(armed for at, armed, _ in list(line.frames) if at > began)
+
+
 def ended(pid: int, within_s: float) -> bool:
     """Whether a process that isn't ours to wait for is over within this time."""
     end = time.monotonic() + within_s
@@ -239,7 +256,12 @@ def ended(pid: int, within_s: float) -> bool:
     return False
 
 
-@pytest.mark.parametrize("end", ["killed", "terminated", "forgets to close it", "radio told to go"])
+TYPED = {"Ctrl-Z": "SIGTSTP", "Ctrl-\\": "SIGQUIT"}
+
+
+@pytest.mark.parametrize(
+    "end", ["killed", "terminated", "forgets to close it", "radio told to go", *TYPED]
+)
 def test_a_pilot_that_ends_loses_the_motors(module, end):
     line = module()
     program = (
@@ -256,20 +278,26 @@ def test_a_pilot_that_ends_loses_the_motors(module, end):
     )
     # This pilot is killed, and Python would remark on the two locks it then has to clear away.
     quietly = [sys.executable, "-W", "ignore:resource_tracker:UserWarning", "-c", program]
-    with subprocess.Popen(quietly, stdout=subprocess.PIPE) as pilot:
-        assert pilot.stdout is not None
-        sender = int(pilot.stdout.readline())
-        time.sleep(0.1)
-        assert line.drone.armed
-        began = time.monotonic()
-        if end == "killed":
+    # What is typed in a terminal goes to every process of the pilot's group.
+    with subprocess.Popen(quietly, stdout=subprocess.PIPE, process_group=0) as pilot:
+        try:
+            assert pilot.stdout is not None
+            sender = int(pilot.stdout.readline())
+            time.sleep(0.1)
+            assert line.drone.armed
+            began = time.monotonic()
+            if end == "killed":
+                pilot.kill()
+            elif end == "terminated":
+                pilot.terminate()
+            elif end == "radio told to go":
+                os.kill(sender, signal.SIGTERM)
+            elif end in TYPED:
+                os.killpg(pilot.pid, getattr(signal, TYPED[end]))
+            assert line.off_after(began) < STALE_S + (0.45 if "forgets" in end else 0.15)
+        finally:
             pilot.kill()
-        elif end == "terminated":
-            pilot.terminate()
-        elif end == "radio told to go":
-            os.kill(sender, signal.SIGTERM)
-        assert line.off_after(began) < STALE_S + (0.45 if "forgets" in end else 0.15)
-        pilot.kill()
+            os.killpg(pilot.pid, signal.SIGCONT)  # whatever Ctrl-Z has left standing
     # The radio goes on saying "motors off" for GOODBYE_S, then hangs up and is over. Only after
     # that is the module unplugged: a radio whose port breaks says so loudly on its way out.
     assert ended(sender, GOODBYE_S + 2.0)

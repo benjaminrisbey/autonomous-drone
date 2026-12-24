@@ -29,6 +29,7 @@ import platform
 import queue
 import re
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -1718,9 +1719,13 @@ def main() -> None:
     card = "cuda" if torch.cuda.is_available() and not args.simulate else "cpu"
     stand_in = (tuned(args.tune), args.camera_deg)
     station = Station(choice, args.logs, setup, args.simulate, card, stand_in=stand_in)
-    atexit.register(station.close)
-    station.start()
-    with server(station, args.port) as answering:
+    try:  # before anything of the drone's is opened, which another station may be flying
+        page = server(station, args.port)
+    except OSError as error:
+        sys.exit(f"port {args.port}: {error.strerror}. Does another ground station run already?")
+    with page as answering:
+        atexit.register(station.close)
+        station.start()
         print(
             f"The ground station is at http://localhost:{args.port}  (Ctrl+C ends it)", flush=True
         )
