@@ -47,6 +47,8 @@ ALIKE = 20
 SETTLED = 150  # frames until the pilot knows how strong its drone is
 THROWS, COPIES, KEPT, PARABOLAS = 10, 128, 20, 2  # rounds, copies in each, and the best of them
 WIDEST, NARROWEST = 0.4, 0.02  # how far apart the copies are, in what each number may be off by
+# And round the top, to see how steep it is. From closer up there would only be small bumps.
+ROUND_TOP = 0.1
 
 
 @dataclass(frozen=True)
@@ -244,6 +246,25 @@ class Answer:
     unsure: Tensor  # (NUMBERS,), the typical error of that; 1 is no better than before
 
 
+def _parabola(points: Tensor, height: Tensor) -> tuple[Tensor, Tensor]:
+    """The top of the parabola that fits the heights of these points (n, size) best, the highest
+    ones above all, and its covariance if the heights are logarithms of a likelihood."""
+    size = points.shape[1]
+    i, j = torch.triu_indices(size, size)
+    middle, apart = points.mean(0), points.std(0)
+    x = (points - middle) / apart
+    terms = torch.cat((torch.ones(len(x), 1), x, x[:, i] * x[:, j]), 1).double()
+    weight = ((height - height.max()) / 2).exp().double()
+    found = torch.linalg.lstsq(terms * weight[:, None], height * weight).solution
+    slope, bend = found[1 : size + 1], torch.zeros(size, size).double()
+    bend[i, j] = found[size + 1 :]
+    slope, bend = slope / apart, (bend + bend.T) / (apart[:, None] * apart)
+    # Where it isn't a hill, it is taken to be one as wide as what we knew before.
+    steep, axes = torch.linalg.eigh(-bend)
+    cov = axes @ torch.diag(1 / steep.clamp(min=1.0)) @ axes.T
+    return (middle + cov @ slope).to(points), cov.to(points)
+
+
 def best(
     score: Callable[[Tensor], Tensor], start: Tensor, say: Callable[[str], None], seed: int = 0
 ) -> tuple[Tensor, Tensor]:
@@ -266,20 +287,13 @@ def best(
         middle, apart = points[order].mean(0), points[order].std(0).clamp(min=NARROWEST)
         say(f"{turn + 1} of {THROWS + PARABOLAS}: {highest:.1f}")
 
-    i, j = torch.triu_indices(size, size, 1)
-    each = torch.eye(size)
-    ways = torch.cat((torch.zeros(1, size), each, -each, each[i] + each[j]))
+    enough = max(COPIES, 3 * (size + 1) * (size + 2) // 2)  # three for each term of a parabola
     for turn in range(PARABOLAS):
-        points = top + apart * ways
+        points = top + ROUND_TOP * torch.randn(enough, size, generator=random)
+        points[0] = top
         height = score(points)
-        up, down = height[1 : size + 1], height[size + 1 : 2 * size + 1]
-        slope, bend = (up - down) / 2, torch.diag(up + down - 2 * height[0])
-        bend[i, j] = bend[j, i] = height[2 * size + 1 :] - up[i] - up[j] + height[0]
-        slope, bend = slope / apart, bend / (apart[:, None] * apart)
-        # Where it isn't a hill, it is taken to be one as wide as what we knew before.
-        steep, axes = torch.linalg.eigh(-bend)
-        cov = axes @ torch.diag(1 / steep.clamp(min=1.0)) @ axes.T
-        step = torch.maximum(torch.minimum(cov @ slope, 2 * apart), -2 * apart)
+        there, cov = _parabola(points, height)
+        step = (there - top).clamp(-2 * ROUND_TOP, 2 * ROUND_TOP)
         parts = torch.tensor([1.0, 0.5, 0.25])[:, None]
         tries = torch.cat((top + parts * step, points[height.argmax()][None]))
         heights = score(tries)
