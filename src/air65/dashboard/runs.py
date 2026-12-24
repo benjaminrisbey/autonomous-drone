@@ -136,10 +136,11 @@ class Run:
 
     def left_s(self) -> float | None:
         """Seconds of training still to go at the pace of its last lines."""
-        steps, last = self.log.steps[-LEVEL_LINES:], self.last
+        steps = self.log.steps[-LEVEL_LINES:]
         if len(steps) < 2 or steps[-1].elapsed_s <= steps[0].elapsed_s:
             return None
-        pace = (steps[-1].update - steps[0].update) / (steps[-1].elapsed_s - steps[0].elapsed_s)
+        first, last = steps[0], steps[-1]
+        pace = (last.update - first.update) / (last.elapsed_s - first.elapsed_s)
         told, left = self.settings, []
         if told.get("updates") and pace > 0:
             left.append((told["updates"] - last.update) / pace)

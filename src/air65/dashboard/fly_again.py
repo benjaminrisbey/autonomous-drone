@@ -42,7 +42,7 @@ LAPS, REPLAY_S = 10, 25.0
 def like_its_test(settings: dict[str, Any]) -> dict[str, Any]:
     """What Racers needs to fly a pilot as train_circuit.py tests it, from the settings its
     training saved, each by its name as lessons.flat() gives them."""
-    given = {
+    given: dict[str, Any] = {  # as they were saved: Conditions says if it knows no such name
         name.removeprefix("conditions."): tuple(value) if isinstance(value, list) else value
         for name, value in settings.items()
         if name.startswith("conditions.")
@@ -70,7 +70,9 @@ def flight_of(pilot: Path) -> dict[str, Any]:
         raise NotFlown(f"the settings of {pilot.stem} cannot be flown here: {error}") from error
 
 
-def places(pilot: Path, circuit: str, drones: int = PLACES_DRONES, laps: int = LAPS) -> dict:
+def places(
+    pilot: Path, circuit: str, drones: int = PLACES_DRONES, laps: int = LAPS
+) -> dict[str, Any]:
     """The pilot's test flown again, with how many drones crashed on the way to each gate."""
     began = time.monotonic()
     racers = Racers(pilot, load([circuit]), drones, device="cpu", **flight_of(pilot))

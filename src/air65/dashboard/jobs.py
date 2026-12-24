@@ -46,7 +46,7 @@ class Jobs:
         self._making: Job | None = None
         self._failed: dict[Path, Job] = {}
         self._turn = threading.Condition()
-        self._program: subprocess.Popen | None = None
+        self._program: subprocess.Popen[str] | None = None
         self._worker: threading.Thread | None = None
         self._closed = False
 
@@ -145,7 +145,7 @@ class Jobs:
         return "" if program.returncode == 0 else "\n".join(said) or "it ended without a word"
 
     @staticmethod
-    def _follow(job: Job, program: subprocess.Popen) -> list[str]:
+    def _follow(job: Job, program: subprocess.Popen[str]) -> list[str]:
         """Keeps job.share up to date. What else the program printed, its last lines."""
         said: list[str] = []
         for line in program.stdout or ():

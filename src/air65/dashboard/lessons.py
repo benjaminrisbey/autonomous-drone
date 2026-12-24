@@ -87,7 +87,7 @@ def flat(settings: Any) -> dict[str, Any]:
     return found | ({UNNAMED: unnamed} if unnamed else {})
 
 
-def _fields(told: dict, before: str) -> dict[str, Any]:
+def _fields(told: dict[str, Any], before: str) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for name, value in told.items():
         if name == "is" or value == math.inf:  # no limit is nothing to tell
