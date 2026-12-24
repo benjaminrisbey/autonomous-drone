@@ -49,7 +49,9 @@ async function ask(address, fresh) {
 const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
 
 async function look() {
-  const state = await ask("/state", 0);
+  // The page is read anew whenever it is opened, its program only when that starts. A program from
+  // before it could say where the page is open answers to its own computer alone.
+  const state = {here: true, ...await ask("/state", 0)};
   const known = key => state.runs.some(r => r.key === key) ? key : "";
   const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run) || watch;
   // All there is of a run. It is asked for again at once when the state says something newer of
