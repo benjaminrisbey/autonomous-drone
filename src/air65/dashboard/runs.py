@@ -2,19 +2,26 @@
 out from the files it writes. Nothing is written here, and nothing is asked of a training.
 
 A run NAME is what `air65 train-circuit --out runs/NAME.pt ... >> runs/NAME.log` leaves in its
-folder: NAME.log, NAME.pt and NAME.progress, and NAME.journal if its training keeps one.
+folder: NAME.log, NAME.pt and NAME.progress, and NAME.journal if its training keeps one. Those of
+another machine are in a folder of its own in runs/machines, as fetched.py has it.
 """
 
+import re
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
+from air65.clusters.fetch import MACHINES, STATE
+from air65.clusters.record import FAILED, FINISHED, RUNNING, WAITING
 from air65.training import journal as journals
 from air65.training.ppo import Crashes
 
 from . import lessons, saved
+from .fetched import Fetched, Job, fetched
 from .logs import Log, Reader, Step, Tested
 
 # A training prints every 10 or 20 s. Silent for this long, it has stalled.
@@ -26,6 +33,7 @@ LEVEL_LINES = 60  # ten minutes of a pilot's lines, to tell whether it still get
 LEVEL = 0.01  # a best that is no more than this share above the one before is no news
 RECENT_LINES = 6  # a minute of lines: how it is doing now
 SISTERS_DIFFER_IN = 2  # settings at most
+PAIRS = 100_000  # of trainings, for which it is kept what they were told differently
 # A training adds to its journal seconds before it saves its pilot. A journal that is further
 # behind the pilot than this was left there by an earlier training of the same name.
 JOURNAL_BEHIND_S = 120.0
@@ -34,6 +42,7 @@ JOURNAL_BEHIND_S = 120.0
 # b blue, g green, w a panel's own colour with a border, r red. Yellow and blue are the ones that
 # have the card.
 STATES = {
+    "waiting": ("Waiting", "n"),
     "starting": ("Starting", "n"),
     "learning": ("Learning", "y"),
     "levelling off": ("Levelling off", "b"),
@@ -43,6 +52,7 @@ STATES = {
     "ended": ("Ended", "w"),
     "stalled": ("Stalled", "r"),
     "failed": ("Failed", "r"),
+    "out of touch": ("Out of touch", "w"),
 }
 LEARNING = ("learning", "levelling off")
 
@@ -56,11 +66,14 @@ class Run:
     log: Log = field(default_factory=Log)
     journal: journals.Told = field(default_factory=journals.Told)  # empty if it keeps none
     progress: saved.Progress | None = None  # what it last saved to go on from, if it was read
-    written: float = 0.0  # when its log last grew
+    written: float = 0.0  # when its log last grew, or without one when it was sent
     saved_at: float | None = None  # when its pilot was last saved
     alive: bool = False  # a program is writing it now
     began: float | None = None  # when that program began
+    far: Fetched | None = None  # the machine that it is on, if that is another than this one
+    job: Job | None = None  # and what the queue there knew of it
     key: str = ""  # what the page asks for it by: its name, with its place if two share one
+    sisters: list["Run"] = field(default_factory=list, repr=False, compare=False)  # see families()
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -112,22 +125,58 @@ class Run:
         spent = self.spent(last.update, last.elapsed_s) if last else None
         return None if spent is None else min(spent, 1.0)
 
+    @property
+    def queued(self) -> str | None:
+        """What the queue of another machine last said of it, as in clusters/record.py."""
+        return self.job.state if self.job else None
+
+    def seen(self, now: float) -> float:
+        """The moment that its files speak of: now, or when they were fetched."""
+        return self.far.at if self.far else now
+
+    def quiet_s(self, now: float) -> float:
+        """How long it has printed nothing, at most since its program began."""
+        return self.seen(now) - max(self.written, self.began or 0.0)
+
+    @property
+    def behind_s(self) -> float:
+        """How much longer it may seem silent than it is: what is fetched may be a fetch old."""
+        return self.far.every_s or 0.0 if self.far else 0.0
+
+    @property
+    def warming_up(self) -> bool:
+        """Whether its program has yet to print its first numbers, for the first time or since it
+        went on after a stop."""
+        last, resumed = self.last, self.log.resumed
+        if last is None or (self.began is not None and self.written < self.began):
+            return True
+        return bool(resumed) and last.update <= resumed[-1] and not self.trained
+
     def state(self, now: float) -> str:
         """One of STATES."""
-        quiet = now - self.written
+        if self.far and self.queued in (RUNNING, WAITING) and self.far.lost(now):
+            return "out of touch"
+        if self.queued == WAITING:
+            return "waiting"
         if not self.alive:
-            if self.log.broke:
-                return "failed"
-            if self.trained or (self.share is None and self.log.tests):
-                return "finished"
-            return "ended" if self.share is None else "stopped"
-        if not self.log.steps:
+            return self._over()
+        quiet = self.quiet_s(now) - self.behind_s
+        if self.warming_up:
             return "starting" if quiet < QUIET_STARTING_S else "stalled"
         if self.trained:
             return "testing" if quiet < QUIET_TESTING_S else "stalled"
         if quiet > QUIET_S:
             return "stalled"
         return "levelling off" if self.level() else "learning"
+
+    def _over(self) -> str:
+        """Its state now that no program is at it. What another machine's queue says of its
+        program counts too: that one may have been ended before it could print why."""
+        if self.log.broke or self.queued == FAILED:
+            return "failed"
+        if self.trained or self.queued == FINISHED or (self.share is None and self.log.tests):
+            return "finished"
+        return "ended" if self.share is None and not self.job else "stopped"
 
     def level(self) -> bool:
         """Whether it has stopped getting better. From scratch a crash costs more with every
@@ -215,7 +264,9 @@ class Runs:
         self._readers: dict[Path, Reader[Log]] = {}
         self._journals: dict[Path, Reader[journals.Told]] = {}
         self._progress: dict[Path, tuple[int, saved.Progress | None]] = {}
+        self._fetched: dict[Path, tuple[int, Fetched | None]] = {}
         self.elsewhere: dict[str, list[Tested]] = {}  # tests in logs that are no training's
+        self.machines: list[Fetched] = []  # the others whose trainings are fetched
 
     def add(self, folder: Path) -> None:
         """Looks in this folder too from now on."""
@@ -223,26 +274,26 @@ class Runs:
             self.folders.append(folder.resolve())
 
     def look(self, now: float, alive: Mapping[Path, float] | None = None) -> list[Run]:
-        """Every run as it is now: those being written first, then the newest. `alive` are the
-        logs and the pilot files that a program is writing, with when each program began."""
+        """Every run as it is now, each with its sisters: those being written first, then those on
+        a machine that is out of touch and those that wait their turn, each by their names, and
+        then the newest. `alive` are the logs and the pilot files that a program is writing, with
+        when each program began."""
         writing = {path.resolve(): began for path, began in (alive or {}).items()}
         runs: list[Run] = []
         elsewhere: dict[str, list[Tested]] = {}
+        machines = self._machines()
         for folder in self.folders:
+            if any(far.folder == folder for far in machines):
+                continue
             for path in sorted(folder.glob("*.log")):
-                pilot = path.with_suffix(".pt")
-                log = self._readers.setdefault(path, Reader(path, Log)).read()
-                began = writing.get(path, writing.get(pilot))
-                run = Run(path.stem, folder, log, alive=began is not None, began=began)
-                if not log.steps and not run.alive:
-                    if log.tests:
-                        elsewhere[path.stem] = log.tests
-                    continue
-                run.written = _changed(path) or 0.0
-                run.saved_at = _changed(pilot)
-                run.journal = self._journal(pilot, run.saved_at)
-                run.progress = self._saved(run, now)
-                runs.append(run)
+                began = writing.get(path, writing.get(path.with_suffix(".pt")))
+                run = Run(path.stem, folder, self._log(path), alive=began is not None, began=began)
+                if run.log.steps or run.alive:
+                    runs.append(self._read(run, now))
+                elif run.log.tests:
+                    elsewhere[run.name] = run.log.tests
+        for far in machines:
+            runs += [self._read(run, now) for run in self._there(far)]
         named: dict[str, list[Run]] = {}
         for run in runs:
             named.setdefault(run.name, []).append(run)
@@ -250,15 +301,61 @@ class Runs:
             places = apart([run.folder for run in same])
             for run, place in zip(same, places, strict=True):
                 run.key = f"{name} ({place})" if len(same) > 1 else name
-        self.elsewhere = elsewhere  # whole, for whoever reads it while the next look is under way
-        return sorted(runs, key=lambda run: (not run.alive, -run.written))
+        # Both whole, for whoever reads them while the next look is under way.
+        self.elsewhere, self.machines = elsewhere, machines
+        runs.sort(key=lambda run: _place(run, now))
+        families(runs)
+        return runs
 
-    def _journal(self, pilot: Path, saved_at: float | None) -> journals.Told:
+    def _machines(self) -> list[Fetched]:
+        """The other machines whose trainings are fetched into these folders."""
+        places = [(folder, *sorted(folder.glob(f"{MACHINES.name}/*"))) for folder in self.folders]
+        found = []
+        for folder in dict.fromkeys(place for some in places for place in some):
+            try:
+                changed = (folder / STATE).stat().st_mtime_ns
+            except OSError:
+                continue  # as for every folder of this machine's own runs
+            at, far = self._fetched.get(folder, (None, None))
+            if at != changed:
+                far = fetched(folder)
+                self._fetched[folder] = (changed, far)
+            if far:
+                found.append(far)
+        return found
+
+    def _there(self, far: Fetched) -> list[Run]:
+        """The runs of another machine: every one that its queue knew, also before it has printed
+        a line, and every other one that has a log here."""
+        found = []
+        for name in {path.stem for path in far.folder.glob("*.log")} | far.jobs.keys():
+            job = far.jobs.get(name)
+            began = job.began if job and job.state == RUNNING else None
+            log = self._log(far.folder / f"{name}.log")
+            run = Run(name, far.folder, log, began=began, far=far, job=job)
+            run.alive = run.queued == RUNNING
+            if log.steps or job:
+                found.append(run)
+        return found
+
+    def _log(self, path: Path) -> Log:
+        return self._readers.setdefault(path, Reader(path, Log)).read()
+
+    def _read(self, run: Run, now: float) -> Run:
+        """The run, with what its other files say of it."""
+        pilot, job = run.folder / f"{run.name}.pt", run.job or Job("")
+        run.written = _changed(run.folder / f"{run.name}.log", run.far) or job.asked or 0.0
+        run.saved_at = job.saved or _changed(pilot, run.far)
+        run.journal = self._journal(pilot, run)
+        run.progress = self._saved(run, now)
+        return run
+
+    def _journal(self, pilot: Path, run: Run) -> journals.Told:
         """What the journal beside a pilot says, if it is this training's own. One that is far
         behind the pilot says nothing of the training that saved it: an earlier training of the
         same name left it there."""
-        kept = journals.beside(pilot)
-        added = _changed(kept)
+        kept, saved_at = journals.beside(pilot), run.saved_at
+        added = _changed(kept, run.far)
         if added is None or (saved_at is not None and saved_at - added > JOURNAL_BEHIND_S):
             return journals.Told()
         return self._journals.setdefault(kept, Reader(kept, journals.Told)).read()
@@ -272,18 +369,36 @@ class Runs:
         except FileNotFoundError:
             return None
         at, kept = self._progress.get(path, (None, None))
-        learning = run.alive and now - run.written < SETTLED_S
+        learning = run.alive and run.quiet_s(now) < SETTLED_S
         if at is None or (changed != at and not (learning and kept)):
             kept = saved.progress(path)
             self._progress[path] = (changed, kept)
         return kept
 
 
-def _changed(path: Path) -> float | None:
+def _changed(path: Path, far: Fetched | None = None) -> float | None:
+    """When a file was last written to, by this computer's clock also if it is another machine's.
+    None if there is no such file."""
     try:
-        return path.stat().st_mtime
+        return path.stat().st_mtime + (far.ahead_s if far else 0.0)
     except FileNotFoundError:
         return None
+
+
+def _place(run: Run, now: float) -> tuple[int, float, tuple[int | str, ...]]:
+    """Where a run stands among the others: see Runs.look(). Those that run are heard from every
+    few seconds, and would change places each time if that counted."""
+    if run.alive:
+        return int(bool(run.far and run.far.lost(now))), 0.0, in_order(run.name)
+    if run.queued == WAITING:
+        return 2, 0.0, in_order(run.name)
+    return 3, -run.written, in_order(run.name)
+
+
+def in_order(name: str) -> tuple[int | str, ...]:
+    """A name as names are put in order: its numbers count as numbers, so that s2 is before s10."""
+    parts = re.split(r"(\d+)", name.lower())
+    return tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
 
 
 def parent(run: Run) -> str | None:
@@ -292,26 +407,36 @@ def parent(run: Run) -> str | None:
     return Path(start).stem if start else None
 
 
-def sisters(run: Run, runs: list[Run]) -> list[Run]:
-    """The trainings that are the same recipe with a setting or two varied: as long as this one,
-    and told the same but for those."""
-    mine = run.settings
-    if not mine or lessons.UNNAMED in mine:
-        return []
-    budget = ("updates", "minutes")
-    return [
-        other
-        for other in runs
-        if other is not run
-        and other.kind == run.kind
-        and other.settings
-        and all(other.settings.get(key) == mine.get(key) for key in budget)
-        and 0 < len(lessons.differing(mine, other.settings)) <= SISTERS_DIFFER_IN
-    ]
+@lru_cache(maxsize=PAIRS)
+def _unshared(one: saved.Progress, other: saved.Progress) -> tuple[str, ...]:
+    return tuple(lessons.differing(one.settings, other.settings))
 
 
-def tried(run: Run, runs: list[Run]) -> list[str]:
-    """The settings that set it apart from its sisters."""
-    mine = run.settings
-    keys = [key for other in sisters(run, runs) for key in lessons.differing(mine, other.settings)]
-    return [key for key in dict.fromkeys(keys) if key in mine]
+def unshared(one: Run, other: Run) -> tuple[str, ...]:
+    """The settings that two trainings do not share. Every look asks it of every two of them, and
+    what a training was told does not change, so it is worked out once."""
+    if not one.progress or not other.progress:
+        return ()
+    first, second = sorted((one.progress, other.progress), key=id)  # one pair, either way round
+    return _unshared(first, second)
+
+
+def families(runs: Sequence[Run]) -> None:
+    """Tells every run its sisters, in the order of `runs`: the trainings that are the same recipe
+    with a setting or two varied, which are as long as it and were told the same but for those."""
+    alike: dict[tuple[Any, ...], list[Run]] = {}
+    for run in runs:
+        told = run.settings
+        if told and lessons.UNNAMED not in told:
+            alike.setdefault((run.kind, told.get("updates"), told.get("minutes")), []).append(run)
+    for family in alike.values():
+        for one, other in combinations(family, 2):
+            if 0 < len(unshared(one, other)) <= SISTERS_DIFFER_IN:
+                one.sisters.append(other)
+                other.sisters.append(one)
+
+
+def tried(run: Run) -> list[str]:
+    """The settings that set it apart from its sisters, in the order that settings are shown."""
+    apart = {key for other in run.sisters for key in unshared(run, other)}
+    return lessons.ordered(key for key in apart if key in run.settings)

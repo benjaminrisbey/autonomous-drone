@@ -3,16 +3,19 @@
 import contextlib
 import errno
 import functools
+import gzip
 import http.client
 import json
 import math
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -21,9 +24,10 @@ from urllib.parse import quote
 
 import pytest
 
+from air65.clusters.record import RUNNING
 from air65.dashboard import machine
 from air65.dashboard.dashboard import FRESH_S, KINDS, MOST_COMPARED, PAGE, Server, kept, serve
-from air65.dashboard.machine import Seen, Training
+from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.words import NONE
 from air65.pilots.real import REAL
 from air65.training.ppo import Budget, Progress, save_progress
@@ -191,6 +195,24 @@ def test_the_page_and_every_file_of_it_are_served(ask):
         answer = ask(f"/page/{file.name}")
         assert (answer.status, answer.kind) == (200, KINDS[file.suffix]), file.name
         assert answer.body == file.read_bytes()
+
+
+def test_a_page_that_is_open_is_told_when_there_is_a_newer_one(ask, monkeypatch, tmp_path):
+    page = Path(shutil.copytree(PAGE, tmp_path / "page"))
+    monkeypatch.setattr("air65.dashboard.dashboard.PAGE", page)
+    before = ask("/state").json()["page"]
+    assert re.fullmatch(r"[0-9a-f]{16}", before)
+    (page / "notes.md").write_text("no file of the page", encoding="utf-8")
+    assert ask("/state").json()["page"] == before
+    script = page / "main.js"
+    script.write_text(script.read_text(encoding="utf-8") + "// newer\n", encoding="utf-8")
+    assert ask("/state").json()["page"] is None  # it was changed just now, and others may follow
+    then = time.time() - 60
+    os.utime(script, (then, then))
+    after = ask("/state").json()["page"]
+    assert after not in {None, before}
+    script.unlink()
+    assert ask("/state").json()["page"] not in {None, before, after}
 
 
 def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
@@ -392,6 +414,20 @@ def test_a_number_that_is_none_reaches_the_page_as_nothing(ask, left):
     assert ask("/state").json()["runs"][0]["now"]["reward"] is None
 
 
+def test_a_long_answer_is_packed_for_whoever_takes_it_so(ask, left):
+    left.run("p", LESSON)
+    takes = {"Accept-Encoding": "gzip, deflate, br"}
+    plain, packed = ask("/run?name=p"), ask("/run?name=p", **takes)
+    assert (plain.headers["Content-Encoding"], packed.headers["Content-Encoding"]) == (None, "gzip")
+    assert len(packed.body) < len(plain.body) / 2
+    assert json.loads(gzip.decompress(packed.body))["series"] == plain.json()["series"]
+    script = ask("/page/draw.js", **takes)
+    assert gzip.decompress(script.body) == (PAGE / "draw.js").read_bytes()
+    # A short one gains nothing by it, and a font is packed already.
+    for address in ("/nowhere", "/page/Archivo.woff2"):
+        assert ask(address, **takes).headers["Content-Encoding"] is None
+
+
 def test_the_pilots_that_were_tested_are_listed(ask, left):
     run_with_a_test(left)
     left.run("untested", LESSON)
@@ -533,6 +569,33 @@ def test_the_run_to_watch_is_the_running_one_that_began_last(board, left):
     state = board.state(now + FRESH_S)
     assert (state["lead"], state["card_in_use"]) == ("late-a", True)
     assert {run["key"] for run in state["runs"] if run["alive"]} == set(began)
+
+
+def test_a_training_on_another_machine_has_that_machines_card_and_not_this_ones(board, left):
+    left.run("over", LESSON, upto=20)
+    cluster = left.within("machines/cluster")
+    cluster.run("there", LESSON, upto=20)
+    (cluster.folder / "there.card").write_text("97, 40000, 40960, 61, 250.3, A Card\n")
+    now = cluster.fetched({"there": RUNNING})
+    card = Card("GeForce", busy=0.0, used_mb=1000, total_mb=8000, heat_c=40.0, watts=None)
+    board.machine.seen = Seen(at=now, card=card)
+    state = board.state(now)
+    assert (state["lead"], state["card_in_use"]) == ("there", False)
+    assert [machine["name"] for machine in state["machines"]] == ["Cluster"]
+    [chip, *_] = state["chips"]
+    assert (chip["look"], chip["more"]["rows"][1]["value"]) == ("n", "nothing")  # trains on it
+    checks = {check["name"]: check for check in there(board.run("there", now))["checks"]}
+    assert checks["Card has room"]["says"].startswith("98 % of the card's memory in use")
+
+    # One that runs here is watched first, although the other began later.
+    left.run("here", LESSON, upto=20)
+    seen = Seen(at=now, card=card, trainings=[training(left, "here", now - 9000.0)])
+    board.machine.seen = seen
+    state = board.state(now + FRESH_S)
+    assert (state["lead"], state["card_in_use"]) == ("here", True)
+    assert state["chips"][0]["more"]["rows"][1]["value"] == "here"
+    checks = {check["name"]: check for check in there(board.run("here", now))["checks"]}
+    assert checks["Card has room"]["says"].startswith("12 % of the card's memory in use")
 
 
 def test_a_training_that_runs_elsewhere_is_shown_without_being_told_where(board, left):

@@ -6,10 +6,11 @@ so that it can only be resumed with the same. Here that text is read without run
 
 import ast
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import PurePath
 from typing import Any
 
+from air65.clusters.batch import GIVEN
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
 from air65.training.ppo import LAST_SPREAD
@@ -266,13 +267,17 @@ def brief(key: str, value: Any) -> str:
         return f"{name.lower()}: {words}"
 
 
+def ordered(keys: Iterable[str]) -> list[str]:
+    """Settings in the order they are shown: that of SAID, then the ones that are not known here,
+    and last what was saved without names."""
+    places = {key: place for place, key in enumerate(SAID)}
+    return sorted(keys, key=lambda key: (key == UNNAMED, places.get(key, len(places)), key))
+
+
 def told(settings: dict[str, Any]) -> list[dict[str, str]]:
     """Every setting as a row for the screen: its key, its name and its value in words."""
-    order = [key for key in SAID if key in settings]
-    order += sorted(key for key in settings if key not in SAID and key != UNNAMED)
-    order += [UNNAMED] if UNNAMED in settings else []
     rows = []
-    for key in order:
+    for key in ordered(settings):
         name, value = said(key, settings[key])
         rows.append({"key": key, "name": name, "value": value})
     return rows
@@ -298,8 +303,18 @@ def briefly(settings: dict[str, Any], keys: list[str]) -> list[str]:
     return [brief(key, value) for key, value in values if value is not _UNKNOWN]
 
 
+def same(one: Any, other: Any) -> bool:
+    """Whether two settings are the same. A file that a cluster was given for a training is there
+    in a folder called after what is in it: it is the same as the one here by its name."""
+    if isinstance(one, str) and isinstance(other, str):
+        a, b = PurePath(one), PurePath(other)
+        if (a.parts[:1] == (GIVEN,)) != (b.parts[:1] == (GIVEN,)):
+            return a.name == b.name
+    return one == other
+
+
 def differing(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
-    """The settings that two trainings do not share, in the order of SAID. Where it is known
+    """The settings that two trainings do not share, in the order they are shown. Where it is known
     what an older training did without being told, that counts as what it was told. Any other
     setting that only one of them has counts only if it is switched on there: the older
     training was not asked."""
@@ -308,8 +323,6 @@ def differing(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
         a, b = had(one, key, _UNKNOWN), had(other, key, _UNKNOWN)
         if a is _UNKNOWN or b is _UNKNOWN:
             return bool(b if a is _UNKNOWN else a)
-        return a != b
+        return not same(a, b)
 
-    keys = [key for key in SAID if key in one or key in other]
-    keys += sorted(key for key in {*one, *other} if key not in SAID)
-    return [key for key in keys if differs(key)]
+    return ordered(key for key in {*one, *other} if differs(key))

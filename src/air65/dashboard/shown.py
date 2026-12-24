@@ -5,15 +5,18 @@ ready to send."""
 import math
 import statistics
 import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from air65.clusters.record import WAITING
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
 from air65.training import journal as journals
 from air65.training.ppo import CLIP, FADES_FROM, FRAMES, KL_TARGET, Crashes
 
 from . import lessons, pilots
+from .fetched import Fetched
 from .flights import Flights
 from .logs import Step
 from .runs import (
@@ -23,10 +26,11 @@ from .runs import (
     STATES,
     Run,
     best,
+    in_order,
     middle,
     parent,
-    sisters,
     tried,
+    unshared,
     watched,
 )
 from .words import NONE, big, clock, lasting, listed, many, percent, roughly, when
@@ -41,6 +45,9 @@ LURCH = 2 * KL_TARGET  # an update that moves the pilot's choices further makes 
 SAVED_LATELY_S = 120.0
 CARD_FULL = 0.95  # of its memory
 EVENTS = 9  # in What happened
+NEAREST = 12  # sisters at most that a run is shown with, one by one
+TOGETHER_S = 120.0  # trainings that begin no longer than this after one another are a batch
+FEW = 3  # trainings of a batch at most that are each an event of their own
 GLANCE = (  # the settings worth a look on the first screen
     "carry_on",
     "circuits",
@@ -290,21 +297,39 @@ def experience(run: Run) -> dict[str, Any] | None:
     }
 
 
+def _left_s(run: Run, state: str, now: float) -> float | None:
+    """Seconds of training still to go while it learns. One that was fetched from another machine
+    has gone on since then. If it should be through by now, that is known once it is fetched
+    again."""
+    left = run.left_s() if state in LEARNING else None
+    if left is None or not run.far:
+        return left
+    left -= now - run.seen(now)
+    return left if left > 0 else None
+
+
+def _heard(run: Run, state: str, now: float) -> str:
+    """When it was last heard from. One that has not begun yet was sent then."""
+    if run.far and state == "out of touch":
+        return when(run.far.came, now)
+    return ("" if run.last or state != "waiting" else "sent ") + when(run.written, now)
+
+
 def progress(run: Run, state: str, now: float) -> list[dict[str, str]]:
     """The rows under the bar of how far it is."""
     last = run.last
     if not last:
         return []
     rows = [("Training for", lasting(last.elapsed_s))]
-    left = run.left_s() if state in LEARNING else None
+    left = _left_s(run, state, now)
     if left is not None:
         day = "" if time.localtime(now + left)[:3] == time.localtime(now)[:3] else ", tomorrow"
         rows += [
             ("Time left", f"about {lasting(left)}"),
             ("Ends at about", clock(now + left) + day),
         ]
-    elif not run.alive:
-        rows.append(("Last heard from", when(run.written, now)))
+    elif not run.alive or state == "out of touch":
+        rows.append(("Last heard from", _heard(run, state, now)))
     if flown := experience(run):
         rows.append(("Flown so far", f"{flown['says']}, {flown['counted']} frames"))
     rows.append(("Speed", f"{last.speed:g} {last.counts.replace('M ', 'million ')} a second"))
@@ -326,9 +351,9 @@ def marks(run: Run) -> list[dict[str, Any]]:
     return sorted(found, key=lambda mark: mark["share"])
 
 
-def facts(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
+def facts(run: Run) -> list[dict[str, Any]]:
     """The settings worth a glance, and after them the ones that set it apart from its sisters."""
-    apart = tried(run, runs)
+    apart = tried(run)
     rows = []
     for key in dict.fromkeys((*GLANCE, *apart)):
         if key in run.settings:
@@ -337,9 +362,9 @@ def facts(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
     return rows
 
 
-def settings(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
+def settings(run: Run) -> list[dict[str, Any]]:
     """Every setting, with the ones marked that set it apart from its sisters."""
-    apart = tried(run, runs)
+    apart = tried(run)
     return [row | {"tried": row["key"] in apart} for row in lessons.told(run.settings)]
 
 
@@ -375,9 +400,11 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
     steps, last = run.log.steps, run.last
     if not last:
         return []
-    quiet, every = now - run.written, 20 if run.kind == "detector" else 10
-    ago, silent = f"last line {lasting(quiet)} ago", f"nothing for {lasting(quiet)}"
-    found = [_check("Still writing", quiet <= QUIET_S, ago, f"{silent}; it prints every {every} s")]
+    quiet, every = run.quiet_s(now), 20 if run.kind == "detector" else 10
+    ago = "before it was fetched" if run.far else "ago"
+    well, ill = f"last line {lasting(quiet)} {ago}", f"nothing for {lasting(quiet)}"
+    ill += f"; it prints every {every} s"
+    found = [_check("Still writing", quiet - run.behind_s <= QUIET_S, well, ill)]
     latest = (run.journal.now | last.values).items()
     odd = [measure(key, "").name for key, value in latest if not abs(value) < 1e30]
     sound = "no number has run away"
@@ -398,8 +425,9 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
         _check("Speed steady", lately >= STEADY * usual, pace, f"{pace}, usually {usual:g}")
     )
     if run.saved_at is not None:
-        age = f"pilot file written {lasting(now - run.saved_at)} ago"
-        found.append(_check("Saved lately", now - run.saved_at <= SAVED_LATELY_S, age, age))
+        age = run.seen(now) - run.saved_at
+        says = f"pilot file written {lasting(age)} {ago}"
+        found.append(_check("Saved lately", age <= SAVED_LATELY_S, says, says))
     if card_full is not None:
         room = f"{percent(card_full)} of the card's memory in use"
         found.append(
@@ -421,11 +449,62 @@ def files(run: Run, now: float) -> list[dict[str, str]]:
         del kinds[journals.ENDING]  # one that an earlier training of its name left is not its own
     found = []
     for ending, what in kinds.items():
-        path = run.folder / (run.name + ending)
+        path, ahead = run.folder / (run.name + ending), run.far.ahead_s if run.far else 0.0
         if path.exists():
-            size, written = path.stat().st_size, when(path.stat().st_mtime, now)
+            size, written = path.stat().st_size, when(path.stat().st_mtime + ahead, now)
             shown = f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} kB"
             found.append({"name": path.name, "what": what, "size": shown, "written": written})
+    return found
+
+
+def place(run: Run, now: float) -> dict[str, Any] | None:
+    """Where it is, for one that is on another machine: the card it has there, and what the queue
+    there knew of it, with the command it was sent with."""
+    far, job = run.far, run.job
+    if not far:
+        return None
+    rows = []
+    if run.alive and (card := far.card(run.name)):
+        rows.append(("Its card", f"{card.name}, {percent(card.busy)} busy, {card.heat_c:.0f} °C"))
+        used = f"{card.used_mb / 1024:.1f} of {card.total_mb / 1024:.1f} GB in use"
+        rows.append(("The card's memory", used))
+    if job:
+        if run.alive and job.node:
+            rows.append(("Runs on", job.node))
+        if job.until is not None:
+            rows.append(("May run until", f"{when(job.until, now)}, and then goes on later"))
+        if job.began is not None:
+            times = f"{many(job.tries, 'time')}, last " if job.tries > 1 else ""
+            rows.append(("Started", times + when(job.began, now)))
+        elif job.asked is not None:
+            rows.append(("Sent", when(job.asked, now)))
+    return {
+        "name": far.name,
+        "heard": _fetched(far, now),
+        "rows": [{"name": name, "value": value} for name, value in rows],
+        "command": job.command if job else "",
+    }
+
+
+def _fetched(far: Fetched, now: float) -> str:
+    """When something was last fetched from another machine."""
+    if far.lost(now):
+        return f"no word since {when(far.came, now)}"
+    ago = when(far.came, now) if far.every_s is None else f"{lasting(now - far.came)} ago"
+    return f"fetched {ago}"
+
+
+def machines(others: Sequence[Fetched], runs: Sequence[Run], now: float) -> list[dict[str, Any]]:
+    """The other machines, each with how many of its trainings run and wait there and when it was
+    last heard from."""
+    found = []
+    for far in others:
+        there = [run for run in runs if run.far is far]
+        said = [f"{sum(run.alive for run in there)} running"]
+        if waiting := sum(run.queued == WAITING for run in there):
+            said.append(f"{waiting} waiting")
+        said.append(_fetched(far, now))
+        found.append({"name": far.name, "value": ", ".join(said), "lost": far.lost(now)})
     return found
 
 
@@ -465,26 +544,53 @@ def origin(run: Run, now: float) -> dict[str, Any] | None:
     }
 
 
+def nearest(run: Run, sisters: list[Run]) -> list[Run]:
+    """The ones of its sisters that it is shown with: those that were told most like it, where
+    there are many."""
+    return sorted(sisters, key=lambda other: len(unshared(run, other)))[:NEAREST]
+
+
+# How the verdicts on a pilot against many others are counted up.
+COUNTED = {
+    "better": "better than",
+    "worse": "worse than",
+    "same": "as good as",
+    "mixed": "better in one thing and worse in another than",
+}
+
+
+def _counted(run: Run, others: list[Run]) -> str:
+    """How its pilot did against each of many, in a sentence."""
+    verdicts = [held["verdict"] for other in others if (held := pilots.held_against(run, other))]
+    counts = [(words, verdicts.count(key)) for key, words in COUNTED.items()]
+    told = [f"{words} {count}" for words, count in counts if count]
+    if unlike := len(others) - sum(count for _, count in counts):
+        told.append(f"not comparable with {unlike}")
+    return f"Of its {len(others)} sister runs that were tested it is {listed(told)}."
+
+
 def result(run: Run, runs: list[Run]) -> dict[str, Any] | None:
     """How its pilot did in its tests, against the records, against what it went on from and
-    against its sisters, each with what it was told differently."""
+    against its sisters, each with what it was told differently. Where it has many, that is told
+    of those most like it, and of all of them only how many it is better than."""
     mine = pilots.by_circuit(run.tests())
     if not mine:
         return None
     before = next((other for other in runs if other.name == parent(run) and other.tests()), None)
     others = [(before, "what it went on from")] if before else []
-    for sister in sisters(run, runs):
-        if sister.tests() and sister is not before:
-            theirs = sister.settings
-            differs = lessons.differing(run.settings, theirs)
-            others.append((sister, listed(lessons.briefly(theirs, differs)) or "its sister"))
+    tested = [sister for sister in run.sisters if sister.tests() and sister is not before]
+    for sister in nearest(run, tested):
+        theirs = sister.settings
+        differs = lessons.differing(run.settings, theirs)
+        others.append((sister, listed(lessons.briefly(theirs, differs)) or "its sister"))
     against = []
     for other, what in others:
         theirs = pilots.by_circuit(other.tests())
         row = {"name": other.name, "key": other.key, "what": what, "tracks": pilots.cells(theirs)}
         against.append(row | {"judged": pilots.held_against(run, other)})
     tracks = [pilots.track(circuit) | pilots.cell(test) for circuit, test in mine.items()]
-    return {"tracks": tracks, "against": against}
+    counted = _counted(run, tested) if len(tested) > NEAREST else ""
+    return {"tracks": tracks, "against": against, "counted": counted}
 
 
 def _at(run: Run) -> str:
@@ -496,20 +602,21 @@ def _at(run: Run) -> str:
 
 def _tag(run: Run, state: str, now: float) -> str:
     """The few words under the big one on the banner."""
-    target = run.settings.get("updates")
+    target, on = run.settings.get("updates"), f", on {run.far.name}" if run.far else ""
     match state:
-        case "starting":
-            return "No numbers yet"
         case "testing":
             tests = len(run.settings.get("circuits", [])) + bool(run.settings.get("made_up"))
-            return f"Test {min(len(run.tests()) + 1, tests)} of {tests}" if tests else "Testing"
+            test = f"Test {min(len(run.tests()) + 1, tests)} of {tests}" if tests else "Testing"
+            return test + on
         case "finished":
             done = f"{target:,} updates" if target else _at(run).capitalize()
-            return done + (", tested" if run.tests() else ", not tested")
+            return done + (", tested" if run.tests() else ", not tested") + on
         case "stalled":
-            return f"Silent for {lasting(now - run.written)}"
+            return f"Silent for {lasting(run.quiet_s(now))}{on}"
+        case "out of touch" if run.far:
+            return f"No word from {run.far.name} for {lasting(now - run.far.came)}"
         case _:
-            return _at(run).capitalize()
+            return _at(run).capitalize() + on
 
 
 WHY = {  # what a state means, where that is the same for every training
@@ -529,10 +636,35 @@ WHY = {  # what a state means, where that is the same for every training
 }
 
 
+def _there(run: Run, far: Fetched, now: float) -> str:
+    """What is to be said of one on a machine that is out of touch."""
+    did = "waited for its turn" if run.queued == WAITING else "was running"
+    return (
+        f"It {did} on {far.name} when last heard from, {when(far.came, now)}. The fetching here "
+        f"has stopped, or {far.name} can't be reached. The training goes on without either."
+    )
+
+
 def _why(run: Run, state: str, now: float) -> str:
     """A sentence or two on what it is doing, for someone who does not know the program."""
-    drones = run.settings.get("drones")
+    says = _doing(run, state, now)
+    if run.far and run.far.every_s is None and (run.alive or state == "waiting"):
+        says += f" That is how it was when it was last fetched, {when(run.far.came, now)}."
+    return says
+
+
+def _doing(run: Run, state: str, now: float) -> str:
+    drones, there = run.settings.get("drones"), run.job.why if run.job else ""
     match state:
+        case "waiting" if run.far:
+            why = f": {there}" if there else ""
+            on = " It goes on from where it saved." if run.last else ""
+            return f"It waits for its turn on {run.far.name}{why}.{on}"
+        case "out of touch" if run.far:
+            return _there(run, run.far, now)
+        case "stopped" if there:
+            again = "" if "batch again" in there else " Its batch, sent again, goes on with it."
+            return f"It ended before it was through: {there}.{again}"
         case "learning" | "levelling off" if run.kind == "pilot":
             fleet = f"{drones:,} simulated drones" if drones else "Simulated drones"
             every = f"After every {FRAMES / STICK_HZ:g} s of flying"
@@ -544,24 +676,35 @@ def _why(run: Run, state: str, now: float) -> str:
         case "finished":
             return "It did all it was asked to." + ("" if run.tests() else " Its log has no tests.")
         case "stalled":
-            silent, every = lasting(now - run.written), 20 if run.kind == "detector" else 10
+            silent, every = lasting(run.quiet_s(now)), 20 if run.kind == "detector" else 10
             still = f"Its program is still there but has printed nothing for {silent}."
             return f"{still} While it learns it prints every {every} s."
         case "failed":
-            return f"It ended with an error: {run.log.broke}"
+            return f"It ended with an error: {run.log.broke or there}"
         case _:
             return WHY[state]
 
 
 def _line(run: Run, state: str, now: float) -> str:
     """One line on it for a list."""
-    tests, heard = run.tests(), when(run.written, now)
+    says = _briefly(run, state, now)
+    if run.far and run.far.every_s is None and (run.alive or state == "waiting"):
+        says += f", as of {when(run.far.came, now)}"
+    return says
+
+
+def _briefly(run: Run, state: str, now: float) -> str:
+    tests, heard = run.tests(), _heard(run, state, now)
     match state:
         case "learning" | "levelling off":
-            left = run.left_s()
+            left = _left_s(run, state, now)
             return _at(run).capitalize() + (
                 f", about {lasting(left)} left" if left is not None else ""
             )
+        case "waiting" if run.job and run.job.why:
+            return f"Waiting, {_at(run)}: {run.job.why}"
+        case "out of touch":
+            return f"No word since {heard}, {_at(run)}"
         case "finished" if tests:
             finished = listed([str(test.finished) for test in tests])
             return f"Finished {heard}: {finished} of {tests[0].drones:,} flew clean"
@@ -570,19 +713,20 @@ def _line(run: Run, state: str, now: float) -> str:
         case "stopped" | "ended" | "failed":
             return f"{STATES[state][0]} {heard} at {_at(run)}"
         case "stalled":
-            return f"Silent for {lasting(now - run.written)}, at {_at(run)}"
+            return f"Silent for {lasting(run.quiet_s(now))}, at {_at(run)}"
         case _:
             return f"{STATES[state][0]}, {_at(run)}"
 
 
-def _tries(run: Run, runs: list[Run]) -> list[str]:
+def _tries(run: Run) -> list[str]:
     """What sets it apart from its sisters, each in a few words."""
-    return [lessons.brief(key, run.settings[key]) for key in tried(run, runs)]
+    return [lessons.brief(key, run.settings[key]) for key in tried(run)]
 
 
-def summary(run: Run, runs: list[Run], now: float) -> dict[str, Any]:
+def summary(run: Run, now: float) -> dict[str, Any]:
     """What the lists and the banner show of a run."""
     state, last, share = run.state(now), run.last, run.share
+    left = _left_s(run, state, now)
     word, look = STATES[state]
     tests = pilots.by_circuit(run.tests())
     return {
@@ -596,12 +740,17 @@ def summary(run: Run, runs: list[Run], now: float) -> dict[str, Any]:
         "why": _why(run, state, now),
         "line": _line(run, state, now),
         "alive": run.alive,
+        "waits": run.queued == WAITING,
+        "machine": run.far.name if run.far else None,
         "update": run.update,
         "of": run.settings.get("updates"),
         "share": share,
-        "heard": when(run.written, now),
+        "left": lasting(left) if left is not None else None,
+        "left_s": left,
+        "heard": _heard(run, state, now),
+        "heard_at": run.written,
         "now": (run.journal.now | last.values | {"speed": last.speed}) if last else {},
-        "tries": _tries(run, runs),
+        "tries": _tries(run),
         "parent": parent(run),
         "tests": [pilots.track(circuit) | pilots.cell(test) for circuit, test in tests.items()],
     }
@@ -616,22 +765,24 @@ def detail(
         {
             "key": other.key,
             "name": other.name,
-            "tries": _tries(other, runs),
+            "tries": _tries(other),
             "series": series(other.log.steps, BESIDE_POINTS, other.journal),
         }
-        for other in sisters(run, runs)
+        for other in nearest(run, run.sisters)
     ]
-    return summary(run, runs, now) | {
+    return summary(run, now) | {
         "series": series(run.log.steps, POINTS, run.journal),
         "measures": measures(run),
         "beside": beside,
+        "sisters": len(run.sisters),
         "marks": marks(run),
         "progress": progress(run, state, now),
         "cells": cells(run),
         "plain": plain(run),
-        "facts": facts(run, runs),
-        "settings": settings(run, runs),
+        "facts": facts(run),
+        "settings": settings(run),
         "origin": origin(run, now),
+        "place": place(run, now),
         "checks": checks(run, now, card_full) if state in (*LEARNING, "stalled") else [],
         "result": result(run, runs),
         "replays": flights.replays(run),
@@ -643,7 +794,7 @@ def detail(
     }
 
 
-def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
+def compared(chosen: list[Run], now: float) -> dict[str, Any]:
     """Some runs side by side: their curves, the settings they do not share, and how the later
     ones did in their tests against the first."""
     told = [run.settings for run in chosen]
@@ -654,7 +805,7 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
         differs.append({"name": lessons.named(key), "values": values})
     return {
         "runs": [
-            summary(run, runs, now)
+            summary(run, now)
             | {"series": series(run.log.steps, POINTS, run.journal), "measures": measures(run)}
             for run in chosen
         ],
@@ -664,19 +815,57 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
     }
 
 
-def events(runs: list[Run], now: float) -> list[dict[str, str]]:
-    """What happened lately, the newest first: trainings that began and trainings that ended."""
+def _on(run: Run) -> str:
+    return f" on {run.far.name}" if run.far else ""
+
+
+def _begun(runs: list[Run]) -> list[tuple[float, str, str]]:
+    """The running trainings that began, each with what it tries. A batch of more than a few that
+    began together on one machine is one event."""
+    began = [(run.began, run) for run in runs if run.alive and run.began]
+    batches: list[list[tuple[float, Run]]] = []
+    for at, run in sorted(began, key=lambda one: (_on(one[1]), one[0])):
+        then, before = batches[-1][-1] if batches else (0.0, run)
+        if batches and _on(before) == _on(run) and at - then <= TOGETHER_S:
+            batches[-1].append((at, run))
+        else:
+            batches.append([(at, run)])
     found = []
+    for batch in batches:
+        if len(batch) > FEW:
+            first, second, *more = sorted((run.name for _, run in batch), key=in_order)
+            names = f"{first}, {second} and {len(more)} more"
+            says = f"{len(batch)} trainings {_started(run for _, run in batch)}: {names}"
+            found.append((batch[-1][0], "y", says))
+            continue
+        for at, run in batch:
+            apart = listed(_tries(run))
+            says = f"{run.name} {_started([run])}" + (f": {apart}" if apart else "")
+            found.append((at, "y", says))
+    return found
+
+
+def _started(together: Iterable[Run]) -> str:
+    """That these began, on which machine, and whether it was for the first time."""
+    first, *_ = runs = list(together)
+    again = " again" if all(run.job and run.job.tries > 1 for run in runs) else ""
+    return f"began{again}{_on(first)}"
+
+
+def events(runs: list[Run], now: float) -> list[dict[str, str]]:
+    """What happened lately, the newest first: trainings that began and trainings that ended, and
+    machines that were last heard from."""
+    found = _begun(runs)
+    machines = {run.far.name: run.far for run in runs if run.far}
+    found += [(m.came, "n", f"Last word from {m.name}") for m in machines.values() if m.lost(now)]
     for run in runs:
         state = run.state(now)
-        if run.alive and run.began:
-            apart = listed([lessons.brief(key, run.settings[key]) for key in tried(run, runs)])
-            found.append((run.began, "y", f"{run.name} began" + (f": {apart}" if apart else "")))
-        if not run.alive:
+        if not run.alive and run.queued != WAITING:
             tests = run.tests()
             flew = listed([f"{test.finished} of {test.drones:,}" for test in tests])
             told = f": {flew} flew clean" if state == "finished" and tests else f" at {_at(run)}"
             look = {"finished": "g", "failed": "r"}.get(state, "n")
-            found.append((run.written, look, f"{run.name} {STATES[state][0].lower()}{told}"))
+            says = f"{run.name} {STATES[state][0].lower()}{_on(run)}{told}"
+            found.append((run.written, look, says))
     found.sort(key=lambda event: -event[0])
     return [{"at": when(at, now), "look": look, "says": says} for at, look, says in found[:EVENTS]]

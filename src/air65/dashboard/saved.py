@@ -23,7 +23,7 @@ UNREADABLE = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)  # each is only itself, so that what is known of it can be kept
 class Progress:
     """What a progress file says of its training."""
 

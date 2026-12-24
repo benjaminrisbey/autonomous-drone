@@ -89,7 +89,7 @@ class Pilot:
 def _same(one: Any, other: Any) -> bool:
     """Whether two settings are the same, one of which may have been read from JSON and the
     other from repr(): a tuple is the same as its list, and 35 the same as 35.0."""
-    return json.loads(json.dumps(one)) == json.loads(json.dumps(other))
+    return lessons.same(one, other) or json.loads(json.dumps(one)) == json.loads(json.dumps(other))
 
 
 def unlike(mine: dict[str, Any], theirs: dict[str, Any]) -> list[str]:
@@ -306,20 +306,22 @@ def held_against(run: Run, other: Run) -> dict[str, Any] | None:
     return {"verdict": kind, "word": word, "look": look, "than": than, "tracks": [], "why": lines}
 
 
-def row(
-    pilot: Pilot, runs: list[Run], now: float, race: Pilot | None, flights: Flights
-) -> dict[str, Any]:
+def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[str, Any]:
     """One pilot's line of the table. With the race window's pilot given, it says whether this
-    one is that pilot, and how it did against it if the two were tested alike."""
+    one is that pilot, and how it did against it if the two were tested alike. Which pilot it
+    went on from stands beside its name, so that is not said again with what it tries."""
     run, racing = pilot.run, _racing(pilot, race)
     against = race if race and not racing and pilot.comparable(race) else None
+    start = parent(run) if run else None
+    tries = [key for key in tried(run) if key != "carry_on" or not start] if run else []
     return {
         "name": pilot.name,
         "replays": flights.replays(run) if run else [],
         "key": run.key if run else None,
         "when": when(pilot.written, now) if pilot.written else None,
-        "parent": parent(run) if run else None,
-        "tries": [lessons.brief(key, run.settings[key]) for key in tried(run, runs)] if run else [],
+        "parent": start,
+        "machine": run.far.name if run and run.far else None,
+        "tries": [lessons.brief(key, run.settings[key]) for key in tries] if run else [],
         "racing": racing,
         "tracks": cells(pilot.tests),
         "against": judged(pilot.tests, against.tests) if against else None,
@@ -357,9 +359,9 @@ def table(
     circuits = dict.fromkeys(circuit for pilot in flown for circuit in pilot.tests)
     return {
         "tracks": [track(circuit) for circuit in circuits],
-        "race": race and row(race, runs, now, None, flights) | told_of(race, said[-1]),
+        "race": race and row(race, now, None, flights) | told_of(race, said[-1]),
         "groups": [
-            {"how": told, "rows": [row(pilot, runs, now, race, flights) for pilot in groups[told]]}
+            {"how": told, "rows": [row(pilot, now, race, flights) for pilot in groups[told]]}
             for told in sorted(groups, key=place)
         ],
         "others": other_tests(runs, elsewhere),

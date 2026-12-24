@@ -198,9 +198,11 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | --- | --- |
 | `dashboard.py`, `page/` | The program that answers the page, and the page itself |
 | `runs.py`, `logs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
+| `fetched.py` | The trainings of other machines, as `air65 cluster fetch` brings them here |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
 | `shown.py`, `pilots.py`, `guide.py` | What the screens show of a training, of the tested pilots, and of how the learning works |
-| `machine.py` | The graphics card, processor, memory and disk, and which trainings are running |
+| `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
+| `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
@@ -668,8 +670,25 @@ uv run air65 dashboard                        # then open http://localhost:8780
 uv run air65 dashboard --runs runs ../other/runs --port 8781
 ```
 
-The settings open from the name "Training" at the top left: the page is light or dark, or as the
-device is.
+The page fills the window it is open in. In a large window a whole screen is in sight, and a list
+that is longer than its panel scrolls inside it. In a smaller one the panels stand in two columns or
+in one, and on a phone the names of the screens are a bar along the bottom.
+
+There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
+first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
+are in the table on Runs. A press on the name of a column puts the runs in the order of that column, and
+a second press puts them back; the buttons show only those that are running, waiting, finished or cut
+short; and the field finds the runs of which all the words typed into it are said. The address of the
+page keeps what was asked for, so that a bookmark brings it back.
+
+The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
+page is light or dark, or as the device is. A page that is left open starts anew by itself once there
+is a newer version of it, and shows what it showed before.
+
+The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
+is on it, or once it is pressed: how it went through the last hour, the highest it was, what it means,
+and why its box is yellow or red. For the graphics card that takes in its fans, its power, and how
+many degrees are left before it slows itself down.
 
 It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a training leaves there
 under one name, its log and the files it saves:
@@ -680,6 +699,13 @@ uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/m
 
 A training that is running is found by itself, wherever it writes, and its folder is shown as well.
 
+**Trainings on other machines are on the same page.** What `air65 cluster fetch` brings back, in
+`runs/machines`, is shown beside what runs here: each run says which machine it is on, how long its job
+there may still go on, and why it waits or was ended, and Runs can show those of one machine only. They
+are shown as they were when they were last fetched, and the page says how long ago that was. If no word
+has come for longer than two fetches should take, a training is out of touch: whether it still runs
+can't be told from here. The boxes at the top stay with this machine.
+
 A training also keeps a journal beside its pilot, `runs/mine.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which
 its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
@@ -689,7 +715,7 @@ numbers mean. A run from before there was a journal is shown as it always was.
 | Screen | What it shows |
 | --- | --- |
 | Now | One run: its state, how far it is and when it will end, its curves with those of the runs most like it behind them, whether it is healthy, and what the machine is doing |
-| Runs | Every run, newest first. Of the chosen one: its tests, where its drones crash, a replay, everything it was told, and its files |
+| Runs | Every run in a table, to search and to put in order. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
 | Pilots | The tested pilots side by side, each held against the pilot in the race window and the times to beat |
 | Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
 | Guide | For someone new to all this: the pilot's network with its real sizes, what one update does, what earns points, and the words the other screens use |

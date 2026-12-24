@@ -14,9 +14,13 @@ from typing import Any, override
 
 import pytest
 
-from air65.dashboard.dashboard import PAGE
-from air65.dashboard.machine import Seen, Training
-from air65.dashboard.pilots import VERDICTS
+from air65.clusters.record import FINISHED, RUNNING, WAITING
+from air65.clusters.site import Site
+from air65.dashboard.dashboard import FRESH_S, PAGE
+from air65.dashboard.gauges import WHY
+from air65.dashboard.machine import Card, Seen, Training
+from air65.dashboard.past import Went
+from air65.dashboard.pilots import VERDICTS, records
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
@@ -30,6 +34,7 @@ TABS = ("now", "runs", "pilots", "compare", "guide")
 RADIO = Conditions(video_frames=(4, 8), stick_frames=(1, 3))
 LESSON = Lesson(("track1", "track2"), made_up=500, updates=100, conditions=RADIO, by_camera=True)
 TRACK1 = "RaceGOW 6, Track 1"
+LAPTOP = Site("Laptop", "somewhere", "/scratch/air65", {"time": "04:00:00"})
 # Asks the page's own code for the screen of each of some models, as main.js holds them.
 DRAWS = """
 import {readFileSync} from "node:fs";
@@ -41,10 +46,14 @@ const models = Object.entries(JSON.parse(readFileSync(given, "utf8")));
 const screens = models.map(([name, model]) => [name, screen(model)]);
 console.log(JSON.stringify(Object.fromEntries(screens)));
 """
+PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one screen into another
 SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in that code leaves
-# What an element of a screen can be marked with for main.js, which acts on a click or a choice.
-MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "keep"}
+# What an element of a screen can be marked with for main.js, which acts on a click or a choice,
+# and measures the room that a drawing has.
+MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
 MARKS |= {"menu", "choose"}  # of the settings
+MARKS |= {"show", "at", "sort"}  # of the list of runs
+KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the page's own code whether it shows the page dark: by its rule, with what a browser
 # keeps and with one that keeps nothing, and by what index.html does before anything is drawn.
 SHOWS = """
@@ -96,8 +105,26 @@ console.log(JSON.stringify({
 """
 
 
+# Asks it for charts of dots, narrow and wide, each with a line to beat somewhere in it.
+BEATS = """
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const {scatter} = await import(pathToFileURL(`${page}/draw.js`).href);
+const dots = [{x: 8, y: 50}, {x: 16, y: 100}], drawn = [];
+for (const w of [318, 348, 570, 900]) {
+  for (let x = 8; x <= 16; x += 0.25) {
+    const lines = [{x, says: "Best human 12.47"}];
+    drawn.push([w, scatter({w, h: 300, dots, lines, xName: "", yName: ""})]);
+  }
+}
+console.log(JSON.stringify(drawn));
+"""
+
+
 class Tags(HTMLParser):
-    """Follows a screen's tags: each one that opens is to be closed again, in its turn."""
+    """Follows a screen's tags: each one that opens is to be closed again, in its turn, but for
+    the field to type in, which holds nothing."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -107,7 +134,8 @@ class Tags(HTMLParser):
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.open.append(tag)
+        if tag != "input":
+            self.open.append(tag)
         self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
 
     @override
@@ -136,9 +164,12 @@ def model(
     """What main.js holds when it draws a screen: the state, what was chosen, and the answers
     that the screen needs, each as it reaches the page. With `here` false it is the page of
     another device than the dashboard's own."""
-    chosen = {"tab": tab, "watch": watch, "run": "", "measure": "", "track": "", "across": "update"}
+    picks: dict[str, Any] = {"tab": tab, "watch": watch, "across": "update", "compare": []}
+    picks |= dict.fromkeys(("run", "measure", "track", "show", "at", "find", "sort"), "")
+    if more.get("chosen"):
+        picks["run"] = more["chosen"]["key"]
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "still": False}
-    held |= {"picks": chosen | {"compare": []}, "menu": "", "display": "device"}
+    held |= {"picks": picks, "menu": "", "display": "device"}
     held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
 
@@ -224,15 +255,31 @@ def evening(board, left, stand_in, replay_page, until) -> float:
 
 
 @pytest.fixture
-def screens(board, evening, draw) -> dict[str, str]:
+def machines(left, evening) -> float:
+    """Leaves beside that evening's what was fetched of two other machines: a cluster, and a
+    laptop that has not been heard from for long. The time at which the runs are read again."""
+    cluster = left.within("machines/cluster")
+    cluster.run("far0", replace(LESSON, seed=1), upto=60)
+    cluster.run("far1", replace(LESSON, seed=2), then=flew(left, 880, 860))
+    (cluster.folder / "far0.card").write_text("97, 14000, 40960, 61, 250.3, A Card\n")
+    cluster.fetched({"far0": RUNNING, "far1": FINISHED, "far2": (WAITING, "no card is free")})
+    laptop = left.within("machines/laptop")
+    laptop.run("lost", replace(LESSON, seed=3), upto=60)
+    laptop.fetched({"lost": RUNNING}, LAPTOP, ago_s=3000.0)
+    return evening + FRESH_S
+
+
+@pytest.fixture
+def screens(board, machines, draw) -> dict[str, str]:
     """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
-    and Pilots and Compare. "pilots settings" is Pilots with the settings open."""
-    now = evening
+    and Pilots, Compare and all the runs. "pilots settings" is Pilots with the settings open."""
+    now = machines
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == set(STATES)
     models = {
         "pilots": model(board, now, "pilots", state["lead"], pilots=board.pilots(now)),
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
+        "runs": model(board, now, "runs", state["lead"]),
     }
     models["pilots settings"] = models["pilots"] | {"menu": "settings"}
     three = board.compare(["sure10", "sure0", "faster"], now)
@@ -246,19 +293,19 @@ def screens(board, evening, draw) -> dict[str, str]:
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 4 + 3 * 12
+    assert len(screens) == 5 + 3 * 16
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         tab = name.split()[0]
-        assert screen.startswith('<div class="top"><button class="brand'), name
-        assert f'<button class="tab on" data-tab="{tab}">' in screen, name
+        assert screen.startswith('<header class="top"><div class="t1"><button class="brand'), name
+        assert f'<button class="tab on" data-tab="{tab}" aria-current="page">' in screen, name
 
 
 def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     marks = set().union(*(read(screen).marks for screen in screens.values()))
-    assert marks == MARKS
+    assert marks == MARKS | {KEEPS}
     listens = (PAGE / "main.js").read_text(encoding="utf-8")
-    for mark in sorted(marks):
+    for mark in sorted(MARKS):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
     # The page itself is marked too: <html data-display="dark"> is the dark. A click looks
     # upwards from where it fell for a mark, so no element of a screen may carry that one.
@@ -269,12 +316,13 @@ def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
 def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board, draw):
     # The page's name opens them, at the left end of the bar. Nothing else of them is on a
     # screen, so the bar ends as it did without them: with the machine's numbers and the card.
-    name = '<div class="top"><button class="brand{}" data-menu="settings" aria-haspopup="dialog"'
+    bar = '<header class="top"><div class="t1">'
+    name = bar + '<button class="brand{}" data-menu="settings" aria-haspopup="dialog"'
     shut, opened = name.format("") + ' aria-expanded="false"', name.format(" on")
     for said, screen in screens.items():
-        bar = screen.split('<div class="main"')[0]
-        assert re.search(r">Card (in use|free)</div></div></div></div>$", bar), said
-        assert bar.count("data-menu") == 1, said
+        bar = screen.split('<div class="main ')[0]
+        assert re.search(r">Card (in use|free)</b></div></div></header>$", bar), said
+        assert bar.count('data-menu="settings"') == 1, said
         if said != "pilots settings":
             assert screen.startswith(shut), said
             assert 'class="menu"' not in screen and "data-choose" not in screen, said
@@ -295,8 +343,48 @@ def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board,
         ("dark", "on"),
     ]
     # A screen that is a picture has the name and no settings: nothing can be pressed in it.
-    assert drawn["picture"].startswith('<div class="top"><div class="brand">Training</div>')
+    named = '<header class="top"><div class="t1"><div class="brand"><span>Training</span></div>'
+    assert drawn["picture"].startswith(named)
     assert "data-menu" not in drawn["picture"] and "data-choose" not in drawn["picture"]
+
+
+def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_its_box(board, left, draw):
+    left.run("p", LESSON, upto=20)
+    now = left.look()[1]
+    card = Card("GeForce", busy=0.9, used_mb=7000, total_mb=8000, heat_c=61.0, watts=None)
+    heat = Went([50.0, 61.0, None, 60.0, 61.0], now - 240, 61.0, now, now - 240)
+    seen = Seen(at=now, card=card, memory_gb=(20.0, 48.0), disk_gb=(800.0, 1000.0))
+    board.machine.seen = replace(seen, went={"Card heat": heat})
+    told = model(board, now, "now", "p", run=board.run("p", now))
+    older = json.loads(json.dumps(told))  # what a program said that had no more to say
+    for chip in older["state"]["chips"]:
+        del chip["more"]
+    drawn = draw(
+        {
+            "shut": told,
+            "pressed": told | {"menu": "Card heat"},
+            "picture": told | {"still": True},
+            "older": older,
+        }
+    )
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    box = r'<div class="gauge( on)?"><button class="chip (\w)" data-menu="([\w ]+)" aria-expanded='
+    looks = {"Card": "n", "Card memory": "y", "Card heat": "g", "Memory": "g", "Disk": "g"}
+    assert re.findall(box, drawn["shut"]) == [("", look, name) for name, look in looks.items()]
+    assert [name for on, _, name in re.findall(box, drawn["pressed"]) if on] == ["Card heat"]
+    assert 'data-menu="Card heat" aria-expanded="true"' in drawn["pressed"]
+    assert 'aria-expanded="true"' not in drawn["shut"]
+    # Each has its panel, shown or not, and the yellow one says why it is.
+    panels = drawn["shut"].split('<div class="tip" role="group" aria-label="More about: ')[1:]
+    assert [panel.split('"')[0] for panel in panels] == list(looks)
+    assert [WHY["Card memory", "y"] in panel for panel in panels] == [False, True] + [False] * 3
+    # The curve of the heat has a gap where nothing was known of it.
+    curve = there(re.search(r'<path d="([^"]+)" fill="none" stroke="var\(--ink\)"', panels[2]))[1]
+    assert [part.count(" ") for part in curve.split("M")] == [0, 2, 2]
+    # In a picture nothing can be pressed, and an older program had the numbers alone.
+    for name in ("picture", "older"):
+        assert drawn[name].count('<div class="gauge"><div class="chip ') == len(looks), name
+        assert 'class="tip"' not in drawn[name], name
 
 
 def test_another_device_is_shown_every_flight_and_offered_none(board, evening, draw):
@@ -361,10 +449,13 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
         "old": "Ended",
         "silent": "Stalled",
         "broke": "Failed",
+        "far2": "Waiting",
+        "lost": "Out of touch",
     }
     for name, banner in banners.items():
         assert re.search(rf'<div class="st( m)?">{banner}</div>', screens[f"now {name}"]), name
-    assert "5 on the graphics card" in screens["now wild"]
+    tally = "1 stalled, 2 learning, 1 levelling off, 1 starting, 1 testing, 1 out of touch"
+    assert f"Training now<span>{tally}</span>" in screens["now wild"]
     assert "Card in use" in screens["now wild"]
     assert "Is it healthy?" in screens["now wild"]
     assert "It has printed no numbers yet." in screens["now fresh"]
@@ -390,7 +481,7 @@ def test_the_runs_screen_offers_follows_and_shows_a_pilots_flights(screens):
     assert "It is tested when its training is over." in screens["runs wild"]
     assert "Its log has no tests." in screens["runs early"]
     assert "It saved no settings." in screens["runs old"]
-    assert "12 found, newest first" in made  # the log that has tests alone is no run
+    assert "16 found, running first, then the newest" in screens["runs"]  # a log of tests is none
 
 
 def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
@@ -398,8 +489,11 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert '<div class="big">cam9</div>' in pilots
     assert "the pilot that the training sure10 made" in pilots
     assert ">Race window</div>" in pilots
-    assert pilots.count('role="link"') == 4  # sure0, sure3, sure10 and faster were tested
-    assert '<b style="font-weight:700">by hand</b>' in pilots
+    for record in records("track1"):  # an upright line in the chart, with its time beside it
+        who = record["who"].split(" (")[0]
+        assert f">{who} {record['s']:.2f}</div>" in pilots
+    assert pilots.count('role="link"') == 5  # sure0, sure3, sure10, faster and far1 were tested
+    assert "<b>by hand</b>" in pilots
 
     three = screens["compare three"]
     assert three.count('<select data-slot="') == 3
@@ -410,20 +504,19 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "as sure3 saved it" in screens["guide sure3"]
     assert "a second for each metre of doubt" in screens["guide sure3"]
     assert "a second for each metre of doubt" not in screens["guide sure0"]
-    assert "fresh has no saved pilot that races round pipes" in screens["guide fresh"]
+    assert "The network of fresh cannot be drawn." in screens["guide fresh"]
 
 
 def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
     learning, over = screens["now wild"], screens["runs sure10"]
     # Its buttons stand in two rows: what it prints, and the numbers of its learning.
-    flying = '<div class="k" style="width:56px">Flying</div><div class="seg">'
-    inner = '<div class="k" style="width:56px">Learning</div><div class="seg">'
+    flying = '<div class="k">Flying</div><div class="seg">'
+    inner = '<div class="k">Learning</div><div class="seg">'
     assert f'{flying}<button class="on" data-measure="reward">Reward</button>' in learning
     assert f'{inner}<button class="" data-measure="change">Change</button>' in learning
-    assert "width:786px;height:348px" in learning  # its chart makes room for the second row
-    assert learning.count('<div class="chk" style="height:36px">') == 7  # and closer together
+    assert learning.count('<div class="chk') == 7
     for check in ("Updates are gentle", "The judge foresees"):
-        assert f'<b style="width:160px;font-weight:700">{check}</b>' in learning
+        assert f"<b>{check}</b>" in learning
 
     # The curves of its learning stand under its tests and where its drones crash.
     assert over.index("Where they crash<span>") < over.index("How it learnt<span>from its journal")
@@ -435,14 +528,12 @@ def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
 
     three = screens["compare three"]  # of which the first, sure10, kept a journal
     assert flying in three
-    assert "width:1238px;height:484px" in three
     assert three.count(">Change<") == 1  # a button: the table holds what a training prints
 
     for name in ("now flat", "runs sure3", "compare"):  # runs that kept none
         for said in ("Flying</div>", "How it learnt", "Where it came from"):
             assert said not in screens[name], (name, said)
-    assert "width:786px;height:384px" in screens["now flat"]
-    assert screens["now flat"].count('<div class="chk" style="height:44px">') == 5
+    assert screens["now flat"].count('<div class="chk') == 5
     assert "Held back" in screens["guide wild"]
     assert "Held back" not in screens["guide flat"]
 
@@ -465,9 +556,7 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
             "compare": model(board, now, "compare", "sure10", compare=three),
         }
     )
-    said = (
-        r'border-width:0">([^<]+)</div><div style="overflow:hidden;text-overflow:ellipsis">(\w+) <b'
-    )
+    said = r'<div class="than"><div class="flag \w">([^<]+)</div><div>(\w+) <b'
     assert re.findall(said, drawn["now"]) == [
         ("Better", "than"),
         ("Worse", "than"),
@@ -547,20 +636,162 @@ def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
     tops = [line_of(says, drawn["scratch"]) for says in (grows, shrink, full)]
     assert tops == [16, 33, 16]
     said = f"Marks: {grows[0].lower()}{grows[1:]}; {shrink[0].lower()}{shrink[1:]}; a crash costs"
-    assert f'height:32px;overflow:hidden">{said} the full 5 points</div>' in drawn["scratch"]
-    assert '<div class="p" style="height:316px"><div class="h">How far it is' in drawn["scratch"]
-    # One that goes on from a pilot has the one mark, and its words the one line.
+    assert f'<div class="k">{said} the full 5 points</div>' in drawn["scratch"]
+    # One that goes on from a pilot has the one mark.
     assert line_of(shrink, drawn["on"]) == 16
-    assert 'height:16px;overflow:hidden">Marks: steps and trying out shrink' in drawn["on"]
-    assert '<div class="p" style="height:300px"><div class="h">How far it is' in drawn["on"]
+    assert '<div class="k">Marks: steps and trying out shrink from here</div>' in drawn["on"]
+
+
+def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(board, evening, draw):
+    asked: dict[str, dict[str, str]] = {
+        "all": {},
+        "running": {"show": "running"},
+        "cut short": {"show": "cut"},
+        "finished, by name": {"show": "finished", "sort": "name"},
+        "by what flew clean": {"show": "finished", "sort": "clean"},
+        "by the time left": {"sort": "time"},
+        "found": {"find": "finished SURE1"},
+        "not found": {"find": "sure10 stalled"},
+    }
+    every = model(board, evening, "runs")
+    drawn = draw({name: every | {"picks": every["picks"] | picks} for name, picks in asked.items()})
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    rows = {name: re.findall(r'class="pick" data-run="(\w+)"', drawn[name]) for name in drawn}
+    running = ["flat", "fresh", "silent", "through", "wild"]
+    assert (len(rows["all"]), rows["all"][:5]) == (12, running)
+    assert rows["running"] == running
+    assert set(rows["cut short"]) == {"early", "old", "broke"}
+    assert rows["finished, by name"] == ["faster", "sure0", "sure3", "sure10"]
+    assert rows["by what flew clean"] == ["sure3", "sure0", "sure10", "faster"]
+    assert set(rows["by the time left"][:2]) == {"flat", "wild"}  # the two that are learning
+    assert (rows["found"], rows["not found"]) == (["sure10"], [])
+    # Each button says how many runs it shows, and the heads which one the order is by.
+    button = r'<button class="(\w*)" data-show="(\w*)">([^<]+)<i> (\d+)<'
+    buttons = re.findall(button, drawn["running"])
+    assert buttons == [
+        ("", "", "All", "12"),
+        ("on", "running", "Running", "5"),
+        ("", "finished", "Finished", "4"),
+        ("", "cut", "Cut short", "3"),
+    ]
+    assert "Runs<span>5 of 12, running first, then the newest</span>" in drawn["running"]
+    assert "Runs<span>4 of 12</span>" in drawn["finished, by name"]
+    assert re.findall(r'on" data-sort="(\w+)"', drawn["finished, by name"]) == ["name"]
+    assert re.findall(r'on" data-sort="(\w+)"', drawn["all"]) == []
+    assert 'value="finished SURE1"' in drawn["found"]
+    assert "No run is like that." in drawn["not found"]
+
+
+def test_the_screens_say_which_machine_a_training_is_on(screens):
+    far, here = screens["now far0"], screens["now wild"]
+    panel = '<div class="p machine"><div class="h">{}<span>'
+    assert panel.format("Cluster") in far and panel.format("This machine") in here
+    assert "<span>Its card</span><b>A Card, 97 % busy, 61 °C</b>" in far
+    assert "Its card" not in here
+    for screen in (far, here):  # the others are counted under either
+        assert "<span>Cluster</span><b>1 running, 1 waiting, fetched " in screen
+        assert "<span>Laptop</span><b>1 running, no word since " in screen
+    assert re.search(r"Update 55 of 100, on Cluster</div>", far)
+    assert 'data-tab="runs" data-show="waiting">1 waits in a queue</button>' in here
+    assert "Its machine<span>Cluster, fetched " in screens["runs far0"]
+    assert "Sent there with</div>" in screens["runs far2"]
+    assert "Its machine" not in screens["runs wild"]
+    assert re.search(r"far1</b> &nbsp;on Cluster, [^<]+, seed 2<", screens["runs"])
+
+
+def test_the_list_of_runs_can_be_of_one_machine(board, machines, draw):
+    every = model(board, machines, "runs")
+    asked = {"": {}, "here": {"at": "here"}, "cluster": {"at": "on Cluster"}}
+    asked |= {"both": {"at": "on Cluster", "show": "waiting"}, "typed": {"find": "laptop"}}
+    drawn = draw({name: every | {"picks": every["picks"] | picks} for name, picks in asked.items()})
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    rows = {name: re.findall(r'class="pick" data-run="(\w+)"', drawn[name]) for name in drawn}
+    assert (len(rows[""]), len(rows["here"])) == (16, 12)
+    assert rows["cluster"] == ["far0", "far2", "far1"]
+    assert (rows["both"], rows["typed"]) == (["far2"], ["lost"])
+    # Each button counts what it would show of what the other row of them leaves.
+    button = r'<button class="(\w*)" data-(?:show|at)="([\w ]*)">([^<]+)<i> (\d+)<'
+    buttons = re.findall(button, drawn["both"])
+    assert buttons == [
+        ("", "", "All", "3"),
+        ("", "running", "Running", "1"),
+        ("on", "waiting", "Waiting", "1"),
+        ("", "finished", "Finished", "1"),
+        ("", "", "Everywhere", "1"),
+        ("", "here", "This machine", "0"),
+        ("on", "on Cluster", "Cluster", "1"),
+        ("", "on Laptop", "Laptop", "0"),
+    ]
+
+
+def test_without_other_machines_nothing_is_said_of_any(board, evening, draw):
+    now = evening
+    told = model(board, now, "now", "wild", run=board.run("wild", now))
+    older = json.loads(json.dumps(told))  # what a program said that knew of no other machine
+    del older["state"]["machines"], older["run"]["place"]
+    for run in older["state"]["runs"]:
+        del run["machine"], run["waits"]
+    lists = {name: one | {"tab": "runs"} for name, one in (("list", told), ("older list", older))}
+    drawn = draw({"now": told, "older": older} | lists)
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    assert (drawn["now"], drawn["list"]) == (drawn["older"], drawn["older list"])
+    assert "data-at" not in drawn["list"] and "Waiting" not in drawn["list"]
+
+
+def test_more_trainings_at_once_than_a_few_have_a_line_each_and_the_bad_ones_first(
+    board, left, draw
+):
+    names = [f"p{number}" for number in range(2, 6)]
+    for name in names:
+        left.run(name, LESSON, upto=20)
+    now = left.look()[1]
+    logs = [left.folder / f"{name}.log" for name in names]
+    os.utime(logs[2], (now - 900.0, now - 900.0))
+
+    def at_once(count: int) -> dict[str, Any]:
+        writing = [Training(1, now - 1e4, log, log.with_suffix(".pt")) for log in logs[-count:]]
+        board.machine.seen = Seen(trainings=writing)
+        return model(board, now + 2 * FRESH_S * count, "now", "p5", run=board.run("p5", now))
+
+    drawn = draw({"few": at_once(3), "many": at_once(4)})
+    rows = {name: re.findall(r'data-watch="(\w+)"', drawn[name]) for name in drawn}
+    assert rows == {"few": ["p4", "p3", "p5"], "many": ["p4", "p2", "p3", "p5"]}
+    assert '<div class="p training">' in drawn["few"]
+    assert "3 on the graphics card" in drawn["few"]
+    assert '<div class="p training many">' in drawn["many"]
+    assert "<span>1 stalled, 3 learning</span>" in drawn["many"]
+    # The button leads to all of them in the table.
+    table = 'data-tab="runs" data-show="running">All 4 in a table</button>'
+    assert [table in drawn[name] for name in ("few", "many")] == [False, True]
+
+
+def test_among_many_curves_only_the_watched_one_has_its_name_at_its_end(board, left, draw):
+    left.run("p", LESSON, upto=40)
+    left.run("q", replace(LESSON, hard=True), upto=60)
+    now = left.look()[1]
+    alone = board.run("p", now)
+    sister = alone["beside"][0]
+    beside = [sister | {"name": f"q{number}", "key": f"q{number}"} for number in range(9)]
+    few = model(board, now, "now", "p", run=alone | {"beside": beside[:4], "sisters": 4})
+    many = model(board, now, "now", "p", run=alone | {"beside": beside, "sisters": 40})
+    drawn = draw({"few": few, "many": many})
+    ends = {name: re.findall(r'<div class="lab e[^>]*>(\w+)</div>', drawn[name]) for name in drawn}
+    assert sorted(ends["few"]) == ["p", "q0", "q1", "q2", "q3"]
+    assert ends["many"] == ["p"]
+    # The watched one's stands at its dot, wherever the others have to go.
+    dot = float(there(re.search(r' cy="([\d.]+)" r="6"', drawn["few"]))[1])
+    stands = int(there(re.search(r'<div class="lab e s"[^>]*;top:(\d+)px', drawn["few"]))[1])
+    assert stands == pytest.approx(dot - 8, abs=0.6)
+    behind = "Behind it are the 9 of its 40 sister runs that were told most like it."
+    assert [behind in drawn[name] for name in ("few", "many")] == [False, True]
 
 
 def test_every_list_that_scrolls_keeps_its_place_when_its_screen_is_drawn_again(screens):
-    # The page draws a screen anew every two seconds, and puts each list back to where it was
-    # scrolled by the name the list is marked with.
+    # The page is changed every two seconds into what its screen says then. A list stays where it
+    # was scrolled because it is known again, by the name it is marked with.
     for name, screen in screens.items():
-        lists = re.findall(r'<div class="scroll"', screen)
-        kept = re.findall(r'<div class="scroll"[^>]* data-keep="([a-z]+)"', screen)
+        lists = re.findall(r'<div class="scroll[ "]', screen)
+        kept = re.findall(r'<div class="scroll[^"]*"[^>]* data-keep="([a-z]+)"', screen)
         assert len(kept) == len(lists), name
         assert len(set(kept)) == len(kept), (name, kept)
     assert re.findall(r'data-keep="([a-z]+)"', screens["guide wild"]) == [
@@ -582,7 +813,8 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     assert {tab: faults(screen) for tab, screen in drawn.items() if faults(screen)} == {}
     assert "No trainings found" in drawn["now"]
     assert f"Nothing has been written yet in {left.folder}." in drawn["now"]
-    assert "Runs<span>0 found, newest first</span>" in drawn["runs"]
+    assert "Runs<span>0 found, running first, then the newest</span>" in drawn["runs"]
+    assert "There are no runs yet." in drawn["runs"]
     assert "No pilot has been tested yet." in drawn["pilots"]
     assert "There are no runs to compare yet." in drawn["compare"]
     assert "No run has saved a pilot yet." in drawn["guide"]
@@ -597,7 +829,7 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     models["lost"]["state"]["lost"] = True
     drawn = draw(models)
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
-    assert "Choose a run on the left." in drawn["runs"]
+    assert 'data-run="p"' in drawn["runs"]  # all of them, until one is chosen
     assert "Reading the tests…" in drawn["pilots"]
     assert "Reading the runs…" in drawn["compare"]
     assert "Reading…" in drawn["guide"]
@@ -620,14 +852,108 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
     # Far fewer of its drones finished. It is not called worse for that: no verdict is drawn,
     # and under what stands in its place each pilot has a line that may run on to the next.
-    assert re.findall(r'<div class="tag s (\w)" style="border-width:0">([^<]+)<', drawn["now"]) == [
-        ("n", "Tested differently")
-    ]
+    verdict = r'<div class="than"><div class="flag (\w)">([^<]+)<'
+    assert re.findall(verdict, drawn["now"]) == [("n", "Tested differently")]
     assert "Tested differently</div><div>from sure</div>" in drawn["compare"]
     known = f"camera angle known to {RADIO.camera_off_deg:g}°"
     for screen in drawn.values():
-        line = '<div style="overflow:hidden;text-overflow:ellipsis;white-space:normal"><span'
-        assert re.findall(rf'{line} style="[^"]*">(\w+):</span> ([^<]+)</div>', screen) == [
-            ("wide", "camera angle known to 2°"),
-            ("sure", known),
-        ]
+        line = r'<div class="why"><span class="q">(\w+):</span> ([^<]+)</div>'
+        assert re.findall(line, screen) == [("wide", "camera angle known to 2°"), ("sure", known)]
+
+
+def test_a_drawing_and_a_table_are_made_to_the_room_they_have(board, evening, draw):
+    now = evening
+    curve = model(board, now, "now", "wild", run=board.run("wild", now))
+    pilots = model(board, now, "pilots", "wild", pilots=board.pilots(now))
+    drawn = draw(
+        {
+            "not measured": curve,
+            "wide": curve | {"sizes": {"curve": {"w": 900, "h": 400}}},
+            "narrow": curve | {"sizes": {"curve": {"w": 340, "h": 260}}},
+            "none": curve | {"sizes": {"curve": {"w": 20, "h": 0}}},
+        }
+        | {str(w): pilots | {"sizes": {"table": {"w": w, "h": 600}}} for w in (1240, 1000, 340)}
+    )
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    said = '<div class="chart" style="width:{}px;height:{}px">'
+    assert said.format(786, 348) in drawn["not measured"]
+    assert said.format(900, 400) in drawn["wide"]
+    assert said.format(340, 260) in drawn["narrow"]
+    assert said.format(786, 348) in drawn["none"]
+    # A narrow one keeps its room for the curves. What its marks say stands beside the bar, and
+    # whose curve is whose under the chart, so that nothing is lost with the words on it.
+    shrinks = "Steps and trying out shrink from here</div>"
+    assert shrinks in drawn["wide"]
+    assert shrinks not in drawn["narrow"]
+    assert "; steps and trying out shrink from here; " in drawn["narrow"]
+    assert '<i class="own"></i><b>wild</b>' in drawn["narrow"]
+    # The pilots are rows of a table, rows without what matters least, or a block for each.
+    for room, stand in (("1240", "rows"), ("1000", "rows tight"), ("340", "blocks")):
+        assert f'<div class="scroll {stand}" data-keep="pilots"' in drawn[room]
+
+
+def test_the_drawing_of_a_network_ends_where_its_room_does(board, evening, draw):
+    guide = model(board, evening, "guide", "sure3", guide=board.guide("sure3", evening))
+    rooms = (318, 333, 348, 452, 479, 480, 900)  # the first three on phones 360 to 390 wide
+    drawn = draw({str(w): guide | {"sizes": {"network": {"w": w, "h": 356}}} for w in rooms})
+    block = r'<div class="(?:told n|sums|stick y)" style="left:(\d+)px;top:\d+px;width:(\d+)px;'
+    for w in rooms:
+        ends = [int(left) + int(wide) for left, wide in re.findall(block, drawn[str(w)])]
+        assert len(ends) == 5 + 3 + 4, w
+        assert w - 2 <= max(ends) <= w + 1, w
+        # Where the words over it would run into each other, the shorter ones stand there.
+        assert (">3 layers</div>" in drawn[str(w)]) == (w < 340), w
+
+
+def test_the_words_of_a_line_to_beat_stay_between_the_edges_of_its_chart(tmp_path):
+    words = r'<div class="lab s over" style="(left|right):(\d+)px;[^>]*>([^<]+)<'
+    charts = answer(tmp_path, BEATS)
+    assert len(charts) == 4 * 33
+    for width, chart in charts:
+        ((side, at, says),) = re.findall(words, chart)
+        long = 7 * len(says)
+        start = int(at) if side == "left" else width - int(at) - long
+        assert 56 <= start <= width - 20 - long, (width, side, at)
+
+
+def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screens, tmp_path):
+    given = tmp_path / "screens.json"
+    given.write_text(json.dumps(screens), encoding="utf-8")
+    patched = answer(tmp_path, PATCHES.read_text(encoding="utf-8"), str(given))
+    # From any screen to the next, and back, the page ends up saying just what that screen says.
+    assert patched["tried"] == 2 * len(screens)
+    assert patched["wrong"] == []
+    # A screen with other numbers in it changes them, and makes nothing anew.
+    assert patched["numbers"] == {"says": True, "new": 0}
+    # Lines that change their order are moved: each is the element that it was.
+    assert patched["order"] == {"says": True, "new": 0, "same": True}
+    # A list to choose from that is open is left as it is. Any other says what is chosen now,
+    # also after someone chose from it.
+    assert patched["open"] == {"left": True, "rest": True}
+    assert patched["value"] == "flat"
+    # So is what is being typed, until it is done.
+    assert patched["typed"] == {"left": "cra", "rest": True, "cleared": ""}
+
+
+def test_the_mark_of_the_race_windows_pilot_shows_where_the_top_bar_has_no_room_for_it(screens):
+    sheet = (PAGE / "style.css").read_text(encoding="utf-8")
+    hidden = re.findall(r"([^{}]+)\{display:none\}", sheet)
+    # What the bar says of that pilot gives way at three widths. Both are of the class "race".
+    assert [head.strip() for head in hidden if ".race" in head] == [".meta.race"] * 3
+    assert '<div class="meta race">' in screens["pilots"]
+    assert '<div class="flag race">Race window</div>' in screens["pilots"]
+
+
+def test_the_style_sheet_has_rules_only_for_what_the_page_has():
+    sheet = (PAGE / "style.css").read_text(encoding="utf-8")
+    heads = re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", sheet, flags=re.DOTALL))
+    classes = {
+        name
+        for head in heads
+        if not head.strip().startswith("@")
+        for name in re.findall(r"\.([a-z]\w*)", head)
+    }
+    files = [PAGE / "index.html", *sorted(PAGE.glob("*.js"))]
+    code = "".join(path.read_text(encoding="utf-8") for path in files)
+    assert len(classes) > 100
+    assert classes - set(re.findall(r"\w+", code)) == set()

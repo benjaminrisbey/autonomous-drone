@@ -1,0 +1,51 @@
+// Changes a part of the page into what a screen says now, and leaves alone all that stays.
+//
+// A screen is drawn anew every two seconds. If its elements were thrown away and made again each
+// time, a press that began just before would be lost, a list would jump back to its top, and what
+// a pointer rests on or has opened would shut. So the elements are kept: only what differs from
+// what was drawn before is changed.
+
+const ELEMENT = 1, TEXT = 3;  // kinds of node, as the browser numbers them
+
+// What a node is known by among its neighbours: an element by its id, or by the first of its data-
+// marks and what that says, and any other node only by its kind. Of those that are known by the
+// same, the first is the first again.
+function known(node) {
+  if (node.nodeType !== ELEMENT) return node.nodeName;
+  const mark = [...node.attributes].find(a => a.name === "id" || a.name.startsWith("data-"));
+  return node.nodeName + (mark ? ` ${mark.name}=${mark.value}` : "");
+}
+
+function attributes(old, now) {
+  for (const {name} of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
+  for (const {name, value} of [...now.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
+}
+
+// Makes `old`, which is on the page, the same as `now`, which is not. The nodes of `now` that are
+// new are taken from it. A list to choose from that has the keyboard may be open, so it is left
+// as it is until it is let go, and so is what is being typed.
+export function patch(old, now) {
+  const waiting = new Map();
+  for (const node of now.childNodes) waiting.set(known(node), (waiting.get(known(node)) || 0) + 1);
+  const kept = new Map();
+  for (const node of [...old.childNodes]) {
+    const name = known(node), left = waiting.get(name) || 0;
+    if (!left) { old.removeChild(node); continue; }
+    waiting.set(name, left - 1);
+    kept.set(name, [...kept.get(name) || [], node]);
+  }
+  let next = old.firstChild;  // the first of the old nodes that has not had its turn
+  for (const node of [...now.childNodes]) {
+    const same = (kept.get(known(node)) || []).shift();
+    if (!same) { old.insertBefore(node, next); continue; }
+    if (same === next) next = next.nextSibling;
+    else old.insertBefore(same, next);
+    if (node.nodeType === TEXT) { if (same.data !== node.data) same.data = node.data; continue; }
+    if (node.nodeType !== ELEMENT) continue;
+    const chosen = node.nodeName === "SELECT" || node.nodeName === "INPUT";
+    if (chosen && same === same.ownerDocument.activeElement) continue;
+    attributes(same, node);
+    patch(same, node);
+    if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed
+  }
+}

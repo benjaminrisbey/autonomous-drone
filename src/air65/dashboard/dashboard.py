@@ -8,9 +8,10 @@ Now is what is running and how far it is, Runs every run with its settings, Pilo
 made with their tests, Compare some runs side by side, and Guide how the learning works.
 
 It only reads what trainings write and never uses the graphics card, so it can be opened and
-closed while they run. A training that is running is found by itself, wherever it writes. Asked
-to, it flies a finished pilot again on the processor, for a replay or to find where its drones
-crash, and keeps that in a folder of its own.
+closed while they run. A training that is running is found by itself, wherever it writes. Those of
+another machine are shown as `air65 cluster fetch` last brought them here. Asked to, it flies a
+finished pilot again on the processor, for a replay or to find where its drones crash, and keeps
+that in a folder of its own.
 
 It listens on this machine only. Another device sees it where a program on this machine hands the
 page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
@@ -18,6 +19,8 @@ such a device is shown everything, and can start nothing.
 """
 
 import argparse
+import gzip
+import hashlib
 import json
 import os
 import signal
@@ -30,13 +33,13 @@ from pathlib import Path
 from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
-from . import guide, lessons, pilots, saved, shown
+from . import gauges, guide, lessons, pilots, saved, shown
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
-from .machine import Machine, chips, rows
+from .machine import Machine, rows
 from .replays import keyed, replays
-from .runs import Run, Runs, sisters
+from .runs import Run, Runs, in_order
 from .words import clean, clock
 
 PAGE = Path(__file__).with_name("page")
@@ -49,6 +52,8 @@ KINDS = {
     ".txt": "text/plain; charset=utf-8",
 }
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
+SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
+WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
 MOST_COMPARED = 3
 # What a program adds to a request that it hands on from another device. A browser adds none.
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
@@ -57,6 +62,19 @@ HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 def kept() -> Path:
     """Where the dashboard keeps the flights it made, unless it is told another place."""
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "air65-dashboard"
+
+
+def version(now: float) -> str | None:
+    """A mark of the files that the page is made of, by which a page that is open notices that
+    there is a newer one. None while they are being changed, when some may still be old."""
+    try:
+        files = [(file, file.stat()) for file in sorted(PAGE.iterdir()) if file.suffix in KINDS]
+    except FileNotFoundError:
+        return None  # one of them is just being replaced
+    if any(now - stat.st_mtime < SETTLED_S for _, stat in files):
+        return None
+    marks = [(file.name, stat.st_size, stat.st_mtime_ns) for file, stat in files]
+    return hashlib.sha256(repr(marks).encode()).hexdigest()[:16]
 
 
 class Dashboard:
@@ -81,13 +99,19 @@ class Dashboard:
                 self._runs, self._at = self.book.look(now, alive), now
             return self._runs
 
-    def lead(self, runs: list[Run]) -> Run | None:
-        """The run to watch when none was chosen: the running one that began last, or else the
-        one heard from last."""
+    def lead(self, runs: list[Run], now: float) -> Run | None:
+        """The run to watch when none was chosen: the running one that began last, and one on this
+        machine rather than on another, or else the one heard from last."""
+
+        def last(run: Run) -> tuple[bool, bool, float, tuple[int | str, ...]]:
+            # Those that began in the same minute are one batch: the first of them by name.
+            batch = -((run.began or 0.0) // 60)
+            return run.state(now) == "out of touch", bool(run.far), batch, in_order(run.name)
+
         alive = [run for run in runs if run.alive]
-        if alive:  # those that began in the same minute are one batch: the first by name
-            return min(alive, key=lambda run: (-((run.began or 0.0) // 60), run.name))
-        return runs[0] if runs else None
+        if alive:
+            return min(alive, key=last)
+        return max(runs, key=lambda run: run.written, default=None)
 
     def flights(self, now: float) -> Flights:
         """The replays there are and the flights being made, as they are now."""
@@ -95,24 +119,27 @@ class Dashboard:
 
     def state(self, now: float, here: bool = True) -> dict[str, Any]:
         """What every screen shows: the machine, and each run in a line. `here` is whether the
-        page that asks is open on this machine itself, where a flight can be asked for."""
+        page that asks is open on this machine itself, where a flight can be asked for. `page`
+        is for that page alone: which one the program would serve now."""
         runs, seen = self.runs(now), self.machine.seen
-        lead, race = self.lead(runs), pilots.race_window(self.book.folders, runs)
-        machine = rows(seen)
+        lead, race = self.lead(runs, now), pilots.race_window(self.book.folders, runs)
+        machine, mine = rows(seen), [run.name for run in runs if run.alive and not run.far]
         if flying := self.jobs.making():
             where = f"{flying.pilot.stem} on {lessons.track(flying.circuit)}"
             machine.append({"name": "Flying for these screens", "value": where})
         return {
             "time": clock(now, seconds=True),
-            "chips": chips(seen),
-            "card_in_use": any(run.alive for run in runs),
+            "chips": gauges.told(seen, sorted(mine)),
+            "card_in_use": bool(mine),
             "machine": machine,
+            "machines": shown.machines(self.book.machines, runs, now),
             "race": race and pilots.told_of(race),
             "lead": lead and lead.key,
-            "runs": [shown.summary(run, runs, now) for run in runs],
+            "runs": [shown.summary(run, now) for run in runs],
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
+            "page": version(now),
         }
 
     def find(self, key: str, now: float) -> tuple[Run | None, list[Run]]:
@@ -124,7 +151,7 @@ class Dashboard:
         run, runs = self.find(key, now)
         if run is None:
             return None
-        card = self.machine.seen.card
+        card = run.far.card(run.name) if run.far else self.machine.seen.card
         return shown.detail(run, runs, now, self.flights(now), card.full if card else None)
 
     def pilots(self, now: float) -> dict[str, Any]:
@@ -152,14 +179,14 @@ class Dashboard:
         sisters."""
         runs = self.runs(now)
         chosen = [run for key in dict.fromkeys(keys) for run in runs if run.key == key]
-        if not chosen and (lead := self.lead(runs)):
-            chosen = [lead, *sisters(lead, runs)]
-        return shown.compared(chosen[:MOST_COMPARED], runs, now)
+        if not chosen and (lead := self.lead(runs, now)):
+            chosen = [lead, *lead.sisters]
+        return shown.compared(chosen[:MOST_COMPARED], now)
 
     def guide(self, key: str | None, now: float) -> dict[str, Any]:
         """What the Guide screen explains, about one run if it is named."""
         run, runs = self.find(key, now) if key else (None, self.runs(now))
-        run = run or self.lead(runs)
+        run = run or self.lead(runs, now)
         shapes = saved.shapes(pilot_of(run)) if run else None
         return guide.guide(run, shapes)
 
@@ -288,6 +315,11 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, body: bytes, kind: str) -> None:
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", kind)
+        # A look at many runs is long, and a phone may pay for each: packed it is a tenth.
+        taken = "gzip" in self.headers.get("Accept-Encoding", "")
+        if taken and len(body) >= WORTH_PACKING and kind != KINDS[".woff2"]:
+            body = gzip.compress(body, compresslevel=1)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

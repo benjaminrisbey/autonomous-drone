@@ -143,7 +143,7 @@ def test_how_a_training_goes_from_start_to_end(left):
 
 
 def test_the_states_off_that_way_are_named_as_everywhere_else():
-    off = ("levelling off", "stalled", "failed", "stopped")
+    off = ("levelling off", "stalled", "failed", "stopped", "waiting", "out of touch")
     told = guide.otherwise()
     assert [(row["name"], row["look"]) for row in told] == [STATES[key] for key in off]
     assert told[0]["says"].startswith("It has not beaten its best of 10 minutes ago.")
@@ -184,5 +184,5 @@ def test_everything_the_guide_shows(left):
         4,
         4,
         5,
-        4,
+        6,
     ]

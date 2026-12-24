@@ -143,6 +143,12 @@ def test_two_trainings_differ_in_what_they_were_told_differently():
 def test_a_setting_that_only_one_training_knows_counts_if_it_is_switched_on_there():
     older = {"circuits": ["track1"]}
     assert lessons.differing(older, older | {"look_ahead": False}) == []
+    # A file that was sent to a cluster is there in a folder called after what is in it.
+    here, sent = {"carry_on": "runs/a.pt"}, {"carry_on": "given/0123456789ab/a.pt"}
+    assert lessons.differing(here, sent) == lessons.differing(sent, here) == []
+    assert lessons.differing(here, {"carry_on": "given/0123456789ab/b.pt"}) == ["carry_on"]
+    assert lessons.differing(sent, {"carry_on": "given/ba9876543210/a.pt"}) == ["carry_on"]
+    assert lessons.differing(here, {"carry_on": "older/a.pt"}) == ["carry_on"]
     assert lessons.differing(older, older | {"look_ahead": True}) == ["look_ahead"]
     assert lessons.differing(older | {"wind": 2}, older) == ["wind"]
 

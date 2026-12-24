@@ -10,26 +10,47 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .past import Past, Went
 from .words import percent
 
 PROC = Path("/proc")
+WINDOWS = Path("/mnt/c")  # where a Linux that runs inside Windows finds the disk of Windows
 CARD_ASKED = "utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,name"
+# What a newer driver says besides, in the order that read_card() reads it.
+CARD_MORE = (
+    "enforced.power.limit",
+    "fan.speed",
+    "temperature.gpu.tlimit",
+    "clocks.sm",
+    "clocks.max.sm",
+    "clocks_throttle_reasons.sw_thermal_slowdown",
+    "clocks_throttle_reasons.hw_thermal_slowdown",
+    "clocks_throttle_reasons.sw_power_cap",
+    "clocks_throttle_reasons.hw_power_brake_slowdown",
+)
 EVERY_S = 5.0  # between two looks at the machine
 
 
 @dataclass(frozen=True)
 class Card:
-    """A graphics card's counters."""
+    """A graphics card's counters. What it draws, and all that follows that, not every card or
+    driver says."""
 
     name: str
     busy: float  # the share of the last second that it computed
     used_mb: float
     total_mb: float
     heat_c: float
-    watts: float | None  # not every card says
+    watts: float | None
+    most_watts: float | None = None  # that it may draw
+    fans: float | None = None  # the share of their full speed
+    to_spare_c: float | None = None  # how much hotter it may get before it slows itself down
+    mhz: float | None = None  # how fast it runs
+    most_mhz: float | None = None
+    held_by: str | None = None  # what slows it down: "heat", "power", or "" where nothing does
 
     @property
     def full(self) -> float:
@@ -37,25 +58,52 @@ class Card:
         return self.used_mb / self.total_mb if self.total_mb else 0.0
 
 
+def _counter(said: str) -> float | None:
+    """A counter, or None where the card has none to give: [N/A]."""
+    try:
+        return float(said)
+    except ValueError:
+        return None
+
+
 def read_card(line: str) -> Card | None:
-    """One line of nvidia-smi's answer to CARD_ASKED, or None if it is not one."""
+    """One line of nvidia-smi's answer to CARD_ASKED, with CARD_MORE after it or without, or None
+    if it is not one."""
     parts = [part.strip() for part in line.split(",")]
     try:
         busy, used, total, heat = (float(part) for part in parts[:4])
-        watts = float(parts[4]) if parts[4][:1].isdigit() else None
-        return Card(parts[5], busy / 100, used, total, heat, watts)
+        card = Card(parts[5], busy / 100, used, total, heat, _counter(parts[4]))
     except (ValueError, IndexError):
         return None
+    more = parts[6:]
+    if len(more) != len(CARD_MORE):
+        return card
+    most_watts, fans, to_spare, mhz, most_mhz = (_counter(said) for said in more[:5])
+    by_heat, by_power = more[5:7], more[7:9]  # each "Active" or "Not Active", or [N/A]
+    held_by = "heat" if "Active" in by_heat else "power" if "Active" in by_power else ""
+    return replace(
+        card,
+        most_watts=most_watts,
+        fans=None if fans is None else fans / 100,
+        to_spare_c=to_spare,
+        mhz=mhz,
+        most_mhz=most_mhz,
+        held_by=held_by if held_by or "Not Active" in more else None,
+    )
 
 
 def card() -> Card | None:
-    """The first graphics card, or None on a machine without nvidia-smi."""
-    asked = ["nvidia-smi", f"--query-gpu={CARD_ASKED}", "--format=csv,noheader,nounits"]
-    try:
-        answer = subprocess.run(asked, capture_output=True, text=True, timeout=10, check=True)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return read_card(answer.stdout.split("\n")[0])
+    """The first graphics card, or None on a machine without nvidia-smi. An older driver refuses
+    a question that holds a counter it does not know, so it is then asked for the few that every
+    driver knows."""
+    for asked in (",".join((CARD_ASKED, *CARD_MORE)), CARD_ASKED):
+        command = ["nvidia-smi", f"--query-gpu={asked}", "--format=csv,noheader,nounits"]
+        try:
+            answer = subprocess.run(command, capture_output=True, text=True, timeout=10, check=True)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        return read_card(answer.stdout.split("\n")[0])
+    return None
 
 
 @dataclass(frozen=True)
@@ -118,11 +166,24 @@ def _ticks() -> tuple[float, float]:
     return sum(counted) - idle, sum(counted)
 
 
-def memory() -> tuple[float, float]:
-    """The machine's memory in GB: in use, and in all."""
-    told = dict(line.split(":") for line in (PROC / "meminfo").read_text().splitlines())
-    total, free = (float(told[name].split()[0]) / 1e6 for name in ("MemTotal", "MemAvailable"))
-    return total - free, total
+def memory(proc: Path = PROC) -> tuple[tuple[float, float], tuple[float, float]]:
+    """The machine's memory in GB, in use and in all. And after it the same of its swap: the part
+    of the disk that takes what the memory has no room for."""
+    told = dict(line.split(":") for line in (proc / "meminfo").read_text().splitlines())
+    names = ("MemTotal", "MemAvailable", "SwapTotal", "SwapFree")
+    total, free, swap, swap_free = (float(told[name].split()[0]) / 1e6 for name in names)
+    return (total - free, total), (swap - swap_free, swap)
+
+
+def disk(folder: Path, windows: Path = WINDOWS, proc: Path = PROC) -> tuple[float, float]:
+    """The room on the disk of that folder in GB: free, and in all. The disk of a Linux that runs
+    inside Windows is a file on the disk of Windows, and says how large that file may grow. There
+    is no more room than Windows itself has left, so where that is less, it is what is told."""
+    room = shutil.disk_usage(folder)
+    kernel = (proc / "version").read_text().lower()
+    if "microsoft" in kernel and windows.is_dir():
+        room = min(room, shutil.disk_usage(windows), key=lambda usage: usage.free)
+    return room.free / 1e9, room.total / 1e9
 
 
 @dataclass
@@ -134,9 +195,21 @@ class Seen:
     processor: float | None = None  # the share of all its threads that were busy
     threads: int = 0
     memory_gb: tuple[float, float] = (0.0, 0.0)  # in use, and in all
+    swap_gb: tuple[float, float] = (0.0, 0.0)  # in use, and in all
     disk_gb: tuple[float, float] = (0.0, 0.0)  # free, and in all
     trainings: list[Training] = field(default_factory=list)
     own: float | None = None  # the share of one thread that this program used
+    went: dict[str, Went] = field(default_factory=dict)  # how its numbers went, by their chips
+
+    def numbers(self) -> dict[str, float]:
+        """The numbers whose past is kept, by the names of their chips: shares, GB and degrees."""
+        found = {"Memory": self.memory_gb[0]}
+        if self.processor is not None:
+            found["Processor"] = self.processor
+        if self.card:
+            found |= {"Card": self.card.busy, "Card heat": self.card.heat_c}
+            found["Card memory"] = self.card.used_mb / 1024
+        return found
 
 
 class Machine:
@@ -145,7 +218,7 @@ class Machine:
 
     def __init__(self, disk: Path, every_s: float = EVERY_S) -> None:
         self.disk, self.every_s = disk, every_s
-        self.seen = Seen()
+        self.seen, self.past = Seen(), Past()
         self._before: tuple[float, float, float, float] | None = None
         self._stop = threading.Event()
 
@@ -153,15 +226,15 @@ class Machine:
         """Looks once, and keeps what it saw."""
         now, mine = time.time(), time.process_time()
         busy, total = _ticks()
-        seen = Seen(at=now, card=card(), threads=os.cpu_count() or 1, memory_gb=memory())
+        seen = Seen(at=now, card=card(), threads=os.cpu_count() or 1, disk_gb=disk(self.disk))
+        seen.memory_gb, seen.swap_gb = memory()
         if self._before:
             then, mine_then, busy_then, total_then = self._before
             seen.processor = (busy - busy_then) / max(total - total_then, 1.0)
             seen.own = (mine - mine_then) / max(now - then, 1e-3)
         self._before = (now, mine, busy, total)
-        usage = shutil.disk_usage(self.disk)
-        seen.disk_gb = (usage.free / 1e9, usage.total / 1e9)
         seen.trainings = trainings()
+        seen.went = self.past.add(seen.numbers(), now)
         self.seen = seen
         return seen
 
@@ -215,7 +288,9 @@ def chips(seen: Seen) -> list[dict[str, str]]:
         held_up = "y" if card.busy < IDLE else "g"
         found.append(("Card", f"{percent(card.busy)} busy", held_up if seen.trainings else "n"))
         found.append(("Card memory", f"{percent(card.full)} full", _look(card.full, *FULL)))
-        found.append(("Card heat", f"{card.heat_c:.0f} °C", _look(card.heat_c, *HOT_C)))
+        hot = "y" if card.held_by == "heat" else "g"  # some cards are made to stay cooler
+        hot = max(hot, _look(card.heat_c, *HOT_C), key="gyr".index)
+        found.append(("Card heat", f"{card.heat_c:.0f} °C", hot))
     else:
         found.append(("Card", "not found", "n"))
     if seen.processor is not None:
