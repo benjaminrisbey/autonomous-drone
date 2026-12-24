@@ -14,6 +14,7 @@ from air65.vision.camera import HEIGHT, WIDTH
 
 from . import sheet
 from .above import Above, beside
+from .again import Again
 from .shaders import pointer
 from .sheet import (
     BLACK,
@@ -48,6 +49,8 @@ CURVES_S = 1.5  # shown before and after now
 NONE, MINUS = "\u2013", "\u2212"  # a dash where there is no number
 RGB = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8
 GOOD, FAIR, BAD, PLAIN = (GREEN, WHITE), (YELLOW, BLACK), (RED, WHITE), (OFF, INK)
+NOT_KEPT = "Its pictures were not kept.", "Choose a room to have them drawn"
+FAILED = "They can't be drawn in this room.", "The graphics card may be full"
 PHASES = {
     "look": "Looking",
     "slow lap": "Slow lap",
@@ -85,9 +88,10 @@ class Board:
         self.names: list[tuple[list[int], str, float]] = []  # of gates, with how wide each is
         self.middles = np.zeros((0, 3))  # of those gates
         self.pictures = np.load(take.seen, mmap_mode="r") if take.seen else None
-        self.on_card = -1  # the number of the picture that the graphics card has
+        self.again: Again | None = None  # draws them in another room instead
+        self.on_card: np.ndarray | None = None  # the picture that the graphics card has
         self.texture = None
-        if self.pictures is not None:
+        if take.track:
             number = rl.rl_load_texture(rl.ffi.NULL, WIDTH, HEIGHT, RGB, 1)
             self.texture = rl.Texture(number, WIDTH, HEIGHT, 1, RGB)
             rl.set_texture_filter(self.texture, rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
@@ -97,6 +101,15 @@ class Board:
     def close(self) -> None:
         if self.texture:
             rl.rl_unload_texture(self.texture.id)
+
+    def _seen(self, t: float) -> tuple[Picture | None, np.ndarray | None]:
+        """What the network got last, and its pixels if they are known."""
+        if self.again:
+            return self.again.at(t) or (None, None)
+        picture = self.take.picture(t)
+        if not picture or self.pictures is None:
+            return picture, None
+        return picture, self.pictures[picture.number]
 
     # Where things are. What a bigger window has more of goes to the picture in the middle.
 
@@ -138,10 +151,9 @@ class Board:
         gets = EDGE + SKY + GAP, below, ui.width - 2 * EDGE - SKY - GAP, BELOW
         self._sky((EDGE, below, SKY, BELOW), t, row, laps)
         if take.track:
-            picture = take.picture(t)
             self._laps(rest, laps)
             self._pipes(power, row)
-            self._gets(gets, row, picture, laps)
+            self._gets(gets, t, row, laps)
         else:
             self._against(rest)
             self._battery(power, row)
@@ -202,7 +214,7 @@ class Board:
             if "amps" in rows:
                 battery.append(("Current", f"{rows['amps'][row]:.1f} A", PLAIN))
             return [*battery, ("Throttle", f"{100 * rows['sticks'][row][3]:.0f} %", PLAIN)]
-        picture = take.picture(t)
+        picture, _ = self._seen(t)
         found = picture.count(FOUND) if picture else 0
         joints = f"{found} joint{'' if found == 1 else 's'}"
         out.append(("Joint finder", joints, graded(found, 2.5, 0.5)))
@@ -544,16 +556,19 @@ class Board:
 
     # Below on the right: what the network gets, or how the simulator compares.
 
-    def _gets(self, area: Area, row: int, picture: Picture | None, laps: Laps) -> None:
+    def _gets(self, area: Area, t: float, row: int, laps: Laps) -> None:
         ui, take, (x, y, wide, _) = self.ui, self.take, area
-        rows, logged = take.rows, take.kind == "log"
+        picture, pixels = self._seen(t)
+        rows, logged = take.rows, take.kind == "log" and not self.again
         age = f"its picture is {1000 * picture.age_s:.0f} ms old" if picture else "no picture yet"
+        if self.again:
+            age = "drawn again in the room you chose. The flight stays as it was"
         ui.panel(*area, "What the network gets", age)
         found = picture.count(FOUND) if picture else 0
         there = found + (picture.count(MISSED) if picture else 0)
         # Which joints there were to find, only a simulator knows.
         joints = str(found) if logged else f"{found} of {there}"
-        self._picture((x + 17, y + 43, 344, 258), picture, f"{joints} joints found")
+        self._picture((x + 17, y + 43, 344, 258), picture, pixels, f"{joints} joints found")
 
         middle, top = x + 17 + 344 + 20, y + 43
         self._belief(middle, top, row)
@@ -581,18 +596,25 @@ class Board:
         key = "Yellow: found." + ("" if logged else " Dashed: missed. Red cross: mistaken.")
         ui.say(key, left, top + 92 + 28 * len(told), 13, QUIET)
 
-    def _picture(self, area: Area, picture: Picture | None, words: str) -> None:
+    def _picture(
+        self, area: Area, picture: Picture | None, pixels: np.ndarray | None, words: str
+    ) -> None:
         ui, (x, y, wide, high) = self.ui, area
         ui.fill(*area, (0, 0, 0, 255))
-        if picture and self.pictures is not None and self.texture:
-            if picture.number != self.on_card:
-                pixels = np.ascontiguousarray(self.pictures[picture.number])
+        if pixels is not None and self.texture:
+            pixels = np.ascontiguousarray(pixels)
+            if self.on_card is None or pixels.ctypes.data != self.on_card.ctypes.data:
                 number = self.texture.id
                 rl.rl_update_texture(number, 0, 0, WIDTH, HEIGHT, RGB, pointer(pixels))
-                self.on_card = picture.number
+                self.on_card = pixels  # kept, so that no other can have its place in memory
             ui.picture(self.texture, *area)
+        elif self.again:
+            said = ("Being drawn in this room", "") if not self.again.failed else FAILED
+            for i, line in enumerate(said):
+                ui.say(line, x + wide / 2, y + 100 + 20 * i, 14, QUIET, 0.5)
         elif self.pictures is None:
-            ui.say("Its pictures were not kept.", x + wide / 2, y + 20, 14, QUIET, 0.5)
+            for i, line in enumerate(NOT_KEPT):
+                ui.say(line, x + wide / 2, y + 100 + 20 * i, 14, QUIET, 0.5)
         ui.inside(*area)
         size = 8.0
         for across, down, kind in picture.marks if picture else ():

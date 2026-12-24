@@ -14,6 +14,7 @@ import math
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import override
 
@@ -24,12 +25,13 @@ import torch
 from air65.dashboard.dashboard import kept
 from air65.trials.playable import Playable
 
+from .again import Again, Camera, best_device
 from .board import EDGE, GAP, PLAY, TOP, Board
 from .glow import Glow, Lines, route_lines
 from .hall import Hall
 from .look import Look
 from .pick import pick
-from .rooms import Room, rooms, scan, small
+from .rooms import Room, real, rooms, scan, small, stand
 from .shaders import pointer
 from .sheet import (
     BLACK,
@@ -90,6 +92,10 @@ def share_of(speed: float) -> float:
 def in_raylib(place: np.ndarray) -> np.ndarray:
     """North, east, down as x, y up, z."""
     return np.array([place[0], -place[2], place[1]])
+
+
+def _camera(take: Take, room: Room, spot: np.ndarray, size: float) -> Camera:
+    return Camera(take, real(room), spot, size, best_device())
 
 
 class Viewpoint:
@@ -218,6 +224,7 @@ class Playback(Scene):
         self.ways, self.trails = ([Lines(MOST_LINES) for _ in range(2)] for _ in range(2))
         self.hall: Hall | None = None
         self.in_hall = True
+        self.again: Again | None = None  # what the network gets in a chosen room
         self.places, self.rooms = places or [], None
         self.room: Room | None = None  # that was chosen, instead of the flight's own
         self.painter = ThreadPoolExecutor(2)
@@ -257,8 +264,8 @@ class Playback(Scene):
                 old.close()
         track = take.track
         self.pipes = Pipes(np.array(track["pipes"]), np.array(track["joints"])) if track else None
-        self.furnish()
         self.board = Board(self.sheet, take)
+        self.furnish()
         # A blackbox knows of no track, so there is more to see from behind.
         self.point.go("On board" if track else "Chase")
         if not self.greeted:
@@ -269,11 +276,17 @@ class Playback(Scene):
         """Puts the chosen room round the flight, or the one that it was flown in."""
         if self.hall:
             self.hall.close()
-        self.hall, take = None, self.take
+        if self.again:
+            self.again.close()
+        self.hall, self.again, take = None, None, self.take
         if take and self.room:
             flown = np.concatenate([flyer.place[::10] for flyer in take.flyers])
             track = np.array(take.track["pipes"]).reshape(-1, 3) if take.track else np.zeros((0, 3))
-            self.hall = Hall.round(scan(self.room), flown, track)
+            there = scan(self.room)
+            spot, size = stand(there, flown, track)
+            self.hall = Hall(there, spot, 0.0, size)
+            if take.track:
+                self.again = Again(take, partial(_camera, take, self.room, spot, size))
         elif take and take.room:
             self.hall = Hall.of(take.room)
 
@@ -468,6 +481,7 @@ class Playback(Scene):
                 self._margins()
             self._over_picture(take)
             if self.panelled:
+                self.board.again = self.again if self.in_hall else None
                 self.board.draw(self.at)
                 self._controls()
         if self.panelled:
@@ -705,7 +719,7 @@ class Playback(Scene):
         ui, own = self.sheet, bool(self.take and self.take.room)
         ui.fill(0, TOP, ui.width, ui.height - TOP, PAGE)
         x, y, wide = EDGE, TOP + GAP, ui.width - 2 * EDGE
-        said = f"{len(there)}, the wheel shows more. What the network got stays as it was"
+        said = f"{len(there)}, the wheel shows more. What the network gets is drawn again in yours"
         ui.panel(x, y, wide, ui.height - y - EDGE, "Rooms", said)
         across = int((wide - 34 + 12) // CARD)
         left, top = x + (wide + 12 - across * CARD) / 2, y + 50
@@ -779,6 +793,9 @@ class Playback(Scene):
             self.handle_mouse(dt)
             self.advance(dt)
             self.draw(dt)
+        if self.again:
+            self.again.close()
+            self.again.worker.join(10)  # torch must not be stopped in the middle of a picture
         for workers in (self.reader, self.painter):
             workers.shutdown(wait=False, cancel_futures=True)
 

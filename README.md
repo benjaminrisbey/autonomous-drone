@@ -232,7 +232,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `flown.py` | The Raylib window with a logged flight beside another |
 | `playback.py` | The Raylib window that plays any flight in 3D: a kept best run, a flight log or a blackbox file |
 | `take.py` | What it knows of a flight, whatever that comes from |
-| `hall.py` | The scanned room round a kept run |
+| `hall.py` | The scanned room round a flight |
+| `again.py` | What the network would have got in that room |
 | `window.py` | What the windows have in common |
 
 | Elsewhere | What |
@@ -852,7 +853,10 @@ wheel. A double click puts it back.
 
 **Open a log**, or O, asks for a file with the file window of Windows, from WSL too. **Rooms** puts any
 [scanned room](#teaching-the-joint-detector-in-real-rooms) in `runs/rooms` round any flight, made larger
-if the flight needs it. That only changes what is drawn here, and not what the drone saw.
+if the flight needs it. What the network gets is then drawn again in that room, with the simulator's
+camera, and the real detector looks for the joints in it. The flight itself stays as it was: the pilot
+doesn't fly again by those pictures. They are drawn as fast as they play on a graphics card, and slowly
+without one.
 
 **The best run** is looked for first:
 

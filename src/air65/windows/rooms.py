@@ -11,6 +11,8 @@ import numpy as np
 import torch
 from torch.nn import functional
 
+from air65.vision.real_rooms import RealRooms
+
 KEPT = "rooms"  # in a folder of runs: where the files of rooms are
 SMALL = 3  # pixels of a panorama, each way, become one of its small picture
 GAIN = 0.8  # of the light before it is developed, as best_film.py has it
@@ -59,6 +61,13 @@ def scan(room: Room) -> Scan:
     told = _file(room.path)
     light, near = (told[name][room.place].float().numpy() for name in ("light", "near"))
     return Scan(light, near, float(told["height_m"][room.place]))
+
+
+def real(room: Room) -> RealRooms:
+    """The same as the simulator's camera needs it."""
+    told, one = _file(room.path), slice(room.place, room.place + 1)
+    parts = ("light", "near", "height_m", "free_m", "shade")
+    return RealRooms((room.name,), *(told[part][one].clone() for part in parts))
 
 
 def small(room: Room) -> np.ndarray:

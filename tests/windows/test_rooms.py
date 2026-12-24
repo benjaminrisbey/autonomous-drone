@@ -4,8 +4,14 @@ import numpy as np
 import pytest
 import torch
 
+from air65.tracks.circuit import load
+from air65.trials.best_run import FOUND, track_of
+from air65.vision.camera import HEIGHT, WIDTH, Lens
+from air65.vision.real_rooms import RealRooms
 from air65.windows import pick
-from air65.windows.rooms import LARGEST, Scan, rooms, scan, small, stand
+from air65.windows.again import Again, Camera, Shot, turning
+from air65.windows.rooms import LARGEST, Scan, real, rooms, scan, small, stand
+from air65.windows.take import taken
 
 FAR_M = 3.0
 
@@ -62,3 +68,75 @@ def test_a_log_is_chosen_with_the_file_window_of_windows(tmp_path, monkeypatch):
     a_program(tmp_path / "powershell.exe", "exit 1")
     with pytest.raises(ValueError, match="did not open"):
         pick.pick()
+
+
+def a_flight(pictures):
+    """Hovering before the first gate, with a picture in every second row."""
+    track, k = track_of(load(["track1"]), "track1"), 2 * pictures
+    middle, across = (np.array(track[name][0]) for name in ("middle", "across"))
+    ahead = np.array([across[1], -across[0]]) / np.linalg.norm(across[:2])
+    place = [*(middle[:2] - 1.5 * ahead), middle[2]]
+    yaw = np.arctan2(ahead[1], ahead[0]) / 2
+    rows = {
+        "position": [place] * k,
+        "attitude": [[np.cos(yaw), 0.0, 0.0, np.sin(yaw)]] * k,
+        "velocity": [[0.0, 0.0, 0.0]] * k,
+        "picture": [i // 2 for i in range(k)],
+    }
+    told = {"kind": "log", "pilot": "", "source": "Real", "dt": 0.01, "track": track, "rows": rows}
+    many = [{"at": 2 * i, "marks": []} for i in range(pictures)]
+    return taken(told | {"pictures": many, "lens": vars(Lens())})
+
+
+def test_what_the_network_gets_is_drawn_in_the_chosen_room(tmp_path):
+    grey = torch.full((720, 1440, 3), 0.4)
+    (tmp_path / "rooms").mkdir()
+    RealRooms.of("grey", grey, torch.full((720, 1440), 6.0), 1.5).save(tmp_path / "rooms/some.pt")
+    take, (room,) = a_flight(2), rooms([tmp_path])
+    spot, size = stand(scan(room), take.flyers[0].place, np.array(take.track["joints"]))
+    (shot,) = Camera(take, real(room), spot, size, "cpu").shots([1])
+    assert shot.pixels.shape == (HEIGHT, WIDTH, 3) and shot.pixels.dtype == np.uint8
+    kinds = [kind for _, _, kind in shot.marks]
+    assert kinds.count(FOUND) >= 3  # the real detector looked at it
+
+
+class Slowly:
+    """A camera whose pictures are as bright as their number."""
+
+    at_once = 3
+
+    def __init__(self):
+        self.asked = []
+
+    def shots(self, which):
+        self.asked.append(which)
+        return [Shot(np.full((1, 1, 3), i, np.uint8), [[1.0, 2.0, FOUND]]) for i in which]
+
+
+def test_the_pictures_that_are_needed_next_are_drawn_first():
+    def full():
+        raise RuntimeError("out of memory\nmore of it")
+
+    again = Again(take := a_flight(8), full)
+    again.worker.join()
+    assert again.failed == "out of memory"
+    assert again.at(0.1) is None  # it is picture 5's turn
+    assert again.wanted(4) == [5, 6, 7, 0]
+    again.done[3] = Slowly().shots([3])[0]
+    seen = again.at(0.1)
+    assert seen  # an older one, until it is drawn
+    picture, pixels = seen
+    assert (picture.number, pixels.max(), picture.count(FOUND)) == (3, 3, 1)
+    assert picture.age_s == pytest.approx(0.04)
+
+    camera = Slowly()
+    again = Again(take, lambda: camera)
+    again.worker.join()
+    assert sorted(again.done) == list(range(8)) and camera.asked[-1] == [6, 7]
+
+
+def test_how_fast_it_turns_is_known_from_its_attitudes():
+    angle = 0.5 * np.arange(20) * 0.01 * 3.0  # half of it, at 3 rad/s of yaw
+    nothing = np.zeros(20)
+    attitude = np.column_stack((np.cos(angle), nothing, nothing, np.sin(angle)))
+    assert turning(attitude, 0.01)[1:-1] == pytest.approx(np.tile([0, 0, 3.0], (18, 1)), abs=1e-3)

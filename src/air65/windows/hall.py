@@ -13,7 +13,7 @@ import torch
 from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
 
 from .look import LOOK, SHOWN, Look
-from .rooms import GAIN, Scan, stand
+from .rooms import GAIN, Scan
 from .shaders import Numbers, Program, pointer, put_away
 
 HIGH, WIDE = 240, 480  # pieces of the skin, up and round
@@ -104,12 +104,6 @@ class Hall:
         scan = Scan(light, near, float(room["height_m"][which]))
         turn, size = float(scene["turn"][0]), float(scene["size"][0])
         return cls(scan, scene["spot"][0].numpy(), turn, size)
-
-    @classmethod
-    def round(cls, scan: Scan, flown: np.ndarray, track: np.ndarray) -> "Hall":
-        """Any room, put round a flight and its track."""
-        spot, size = stand(scan, flown, track)
-        return cls(scan, spot, 0.0, size)
 
     def __init__(self, scan: Scan, spot: np.ndarray, turn: float, size: float) -> None:
         mesh, light = skin(scan.near, spot, turn, size), scan.light
