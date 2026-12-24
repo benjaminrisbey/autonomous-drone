@@ -25,7 +25,7 @@ uniform mat4 mvp;
 uniform vec2 screen;
 out float across;  // -1 at one edge, 1 at the other
 noperspective out vec2 beyond;  // how far past each end, as a share of half the width
-flat out float thin;  // how much of the light is left for each of several that lie on each other
+out float thin;  // how much of the light is left where pieces lie on each other, or too near
 const vec2 CORNERS[6] = vec2[6](
     vec2(0, -1), vec2(1, -1), vec2(1, 1), vec2(0, -1), vec2(1, 1), vec2(0, 1));
 
@@ -95,8 +95,9 @@ void strip(vec3 before, vec3 a, vec3 b, vec3 after, bvec2 ends, float metres, fl
     if (o.w < NEAR) o = cut(o, p, NEAR);
     if (r.w < NEAR) r = cut(r, q, NEAR);
     vec2 wide = screen.y * clamp(metres / vec2(p.w, q.w), least / 900.0, 1.0 / 150.0);
-    wide *= smoothstep(NEAR, 2.5 * NEAR, vec2(p.w, q.w));  // or it would end in mid-air
     ribbon(o, p, q, r, ends, 2.0 * wide);
+    float away = CORNERS[gl_VertexID].x < 0.5 ? p.w : q.w;
+    thin *= smoothstep(NEAR, 4.0 * NEAR, away);  // or it would end in mid-air
 }
 """
 )
@@ -104,7 +105,7 @@ void strip(vec3 before, vec3 a, vec3 b, vec3 after, bvec2 ends, float metres, fl
 STRIP_FS = """#version 330
 in float across;
 noperspective in vec2 beyond;
-flat in float thin;
+in float thin;
 in vec4 tint;
 out vec4 colour;
 void main() {
