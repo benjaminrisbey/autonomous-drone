@@ -305,7 +305,7 @@ def test_where_a_training_came_from_is_told_from_its_journal(left):
     left.run("p", SHORT, upto=50, noted={})
     left.run("none", SHORT, upto=50)
     run, now = left.one("p")
-    told = shown.origin(run, now)
+    told = there(shown.origin(run, now))
     assert told["command"] == "air65 train-circuit --out runs/p.pt --updates 3000"
     assert told["rows"] == [
         {"name": "Its code", "value": "commit 0abc123"},
@@ -317,7 +317,7 @@ def test_where_a_training_came_from_is_told_from_its_journal(left):
     left.journal("p", [50, 55], start=45, code="1def456")
     left.journal("p", [60], start=55, code="1def456", changed=True)
     run, now = left.one("p")
-    rows = {row["name"]: row["value"] for row in shown.origin(run, now)["rows"]}
+    rows = {row["name"]: row["value"] for row in there(shown.origin(run, now))["rows"]}
     last = words.when(run.journal.starts[-1].at, now)
     assert list(rows) == ["Its code", "Began", "Went on 2 times, last", "Torch"]
     assert rows["Its code"] == (
@@ -330,7 +330,7 @@ def test_a_journal_that_begins_where_a_training_went_on_says_so(left):
     left.run("p", SHORT, upto=50)
     left.journal("p", [45], start=40)
     run, now = left.one("p")
-    rows = shown.origin(run, now)["rows"]
+    rows = there(shown.origin(run, now))["rows"]
     began = words.when(run.journal.starts[0].at, now)
     assert rows[1] == {"name": "Its journal begins", "value": f"at update 40, {began}"}
 

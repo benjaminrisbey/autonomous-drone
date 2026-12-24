@@ -83,15 +83,16 @@ class Left:
         start: int = 0,
         code: str = "0abc123",
         changed: bool = False,
-        **noted: Each,
+        noted: Mapping[str, Each] | None = None,
     ) -> Path:
         """What a training that starts from update `start` adds to its journal: where it came
         from, and at each of `updates` the numbers of its learning, which are those of one that
-        learns well unless given. The journal."""
+        learns well but for the ones that `noted` gives. The journal."""
         kept = Journal(self.folder / f"{name}.pt")
         kept.begin(start, command=STARTED_WITH, code=code, changed=changed, torch="2.9.1")
+        numbers: dict[str, Each] = {**LEARNS_WELL, **(noted or {})}
         for update in updates:
-            now = {k: v(update) if callable(v) else v for k, v in (LEARNS_WELL | noted).items()}
+            now = {k: v(update) if callable(v) else v for k, v in numbers.items()}
             kept.add("step", update=update, **now)
         assert kept.path
         return kept.path
@@ -119,7 +120,7 @@ class Left:
             lines.append(self.line(update, **now))
         self.log(name, [*lines, *then])
         if noted is not None:
-            self.journal(name, range(PRINTS_EVERY, upto, PRINTS_EVERY), **noted)
+            self.journal(name, range(PRINTS_EVERY, upto, PRINTS_EVERY), noted=noted)
         return self.saved(name, lesson, upto)
 
     def race_window(self, pilot: Path, **changed: object) -> None:

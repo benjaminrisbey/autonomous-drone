@@ -16,7 +16,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 ENDING = ".journal"
 # The numbers of a step, each the average over the updates since the step before. Of an update
@@ -145,7 +145,7 @@ class Told:
         return next(reversed(self.steps.values()), {})
 
 
-def _number(value: Any) -> bool:
+def _number(value: Any) -> TypeGuard[float]:
     return isinstance(value, int | float) and not isinstance(value, bool)
 
 

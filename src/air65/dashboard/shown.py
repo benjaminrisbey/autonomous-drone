@@ -185,9 +185,11 @@ def series(
     }
     for name in picked[-1].values if picked else ():
         curves[name] = [step.values.get(name, float("nan")) for step in picked]
-    for name in kept.now if kept and picked else ():
+    if kept is None or not picked:
+        return curves
+    noted = [kept.steps.get(step.update, {}) for step in picked]  # of its journal, line by line
+    for name in kept.now:
         if name not in curves:
-            noted = (kept.steps.get(step.update, {}) for step in picked)
             curves[name] = [numbers.get(name, float("nan")) for numbers in noted]
     return curves
 
