@@ -1,7 +1,7 @@
 // The Pilots screen: every pilot that was tested, grouped by how it was tested, with the times
 // to beat, and each one against the pilot that the race window flies.
 
-import {INK, BLU_TEXT, MAG, esc, fix, count, real, flag, kv, part, sized, scatter, play} from "./draw.js";
+import {INK, BLU_TEXT, MAG, esc, fix, count, real, apart, flag, kv, part, sized, scatter, play} from "./draw.js";
 import {switcher} from "./now.js";
 
 const SHORT = {better: "Better", worse: "Worse", mixed: "Mixed", same: "Same"};
@@ -18,7 +18,7 @@ function flown(track, t, replay) {
 function line(row, tracks) {
   const j = row.against;
   const verdict = row.racing ? flag("race", "Race window") : j ? flag(j.look, SHORT[j.verdict]) : "";
-  const tries = row.tries.join(", "), from = row.parent ? ` <span class="q">from ${esc(row.parent)}</span>` : "";
+  const tries = apart(row), from = row.parent ? ` <span class="q">from ${esc(row.parent)}</span>` : "";
   const name = `<b class="nm">${esc(row.name)}</b>${from}${tries ? " &nbsp;" + esc(tries) : ""}`;
   const cells = tracks.map(t => flown(t, row.tracks[t.circuit], row.replays.find(r => r.track === t.full))).join("");
   const opens = row.key ? ` data-run="${esc(row.key)}" tabindex="0" role="link"` : "";

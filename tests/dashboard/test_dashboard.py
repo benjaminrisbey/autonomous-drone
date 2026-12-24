@@ -22,9 +22,10 @@ from urllib.parse import quote
 
 import pytest
 
+from air65.clusters.record import RUNNING
 from air65.dashboard import machine
 from air65.dashboard.dashboard import FRESH_S, KINDS, MOST_COMPARED, PAGE, Server, kept, serve
-from air65.dashboard.machine import Seen, Training
+from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.words import NONE
 from air65.pilots.real import REAL
 from air65.training.ppo import Budget, Progress, save_progress
@@ -548,6 +549,33 @@ def test_the_run_to_watch_is_the_running_one_that_began_last(board, left):
     state = board.state(now + FRESH_S)
     assert (state["lead"], state["card_in_use"]) == ("late-a", True)
     assert {run["key"] for run in state["runs"] if run["alive"]} == set(began)
+
+
+def test_a_training_on_another_machine_has_that_machines_card_and_not_this_ones(board, left):
+    left.run("over", LESSON, upto=20)
+    cluster = left.within("machines/cluster")
+    cluster.run("there", LESSON, upto=20)
+    (cluster.folder / "there.card").write_text("97, 40000, 40960, 61, 250.3, A Card\n")
+    now = cluster.fetched({"there": RUNNING})
+    card = Card("GeForce", busy=0.0, used_mb=1000, total_mb=8000, heat_c=40.0, watts=None)
+    board.machine.seen = Seen(at=now, card=card)
+    state = board.state(now)
+    assert (state["lead"], state["card_in_use"]) == ("there", False)
+    assert [machine["name"] for machine in state["machines"]] == ["Cluster"]
+    [chip, *_] = state["chips"]
+    assert (chip["look"], chip["more"]["rows"][1]["value"]) == ("n", "nothing")  # trains on it
+    checks = {check["name"]: check for check in there(board.run("there", now))["checks"]}
+    assert checks["Card has room"]["says"].startswith("98 % of the card's memory in use")
+
+    # One that runs here is watched first, although the other began later.
+    left.run("here", LESSON, upto=20)
+    seen = Seen(at=now, card=card, trainings=[training(left, "here", now - 9000.0)])
+    board.machine.seen = seen
+    state = board.state(now + FRESH_S)
+    assert (state["lead"], state["card_in_use"]) == ("here", True)
+    assert state["chips"][0]["more"]["rows"][1]["value"] == "here"
+    checks = {check["name"]: check for check in there(board.run("here", now))["checks"]}
+    assert checks["Card has room"]["says"].startswith("12 % of the card's memory in use")
 
 
 def test_a_training_that_runs_elsewhere_is_shown_without_being_told_where(board, left):

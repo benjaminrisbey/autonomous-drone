@@ -49,13 +49,16 @@ export function asking(kind, circuit, told, says, here) {
   if (!here) return failed || `<span class="k">Not made yet</span>`;
   return `<div class="asked">${failed}<button class="mk" data-make="${kind}" data-circuit="${esc(circuit)}">${esc(failed ? "Try again" : says)}</button></div>`;
 }
-// A line of a list of runs, to choose that run by: the mark of its state, `name` with what the
-// run tries, what it last said, and at the right what it comes to, with `under` below that.
+// What tells a run from the others in a list: the machine it is on, if that is not this one, and
+// what it tries that its sister runs do not.
+export const apart = run => [run.machine ? "on " + run.machine : "", ...run.tries].filter(Boolean).join(", ");
+// A line of a list of runs, to choose that run by: the mark of its state, `name` with what tells
+// it apart, what it last said, and at the right what it comes to, with `under` below that.
 // `what` is what a click on it chooses: the run that is watched, or the run that is looked into.
 // `cells` are what else there is to show of it where its list has the room, or has none to spare.
 export function pick(run, on, what, name, comes, under = "", cells = "") {
-  const tries = run.tries.length ? " &nbsp;" + esc(run.tries.join(", ")) : "";
-  return `<button class="pick${on ? " on" : ""}" data-${what}="${esc(run.key)}">${dot(run.look)}<div class="who"><div class="cut"><b class="nm">${esc(name)}</b>${tries}</div><div class="cut last">${esc(run.line)}</div></div>${cells}`
+  const says = apart(run);
+  return `<button class="pick${on ? " on" : ""}" data-${what}="${esc(run.key)}">${dot(run.look)}<div class="who"><div class="cut"><b class="nm">${esc(name)}</b>${says ? " &nbsp;" + esc(says) : ""}</div><div class="cut last">${esc(run.line)}</div></div>${cells}`
     + `<div class="comes"><div class="mid">${comes}</div>${under ? `<div class="k">${under}</div>` : ""}</div></button>`;
 }
 // A share of a whole as a small bar, with what it is beside it.
@@ -169,7 +172,7 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     const at = places.find(p => free(p.from, p.y)) || places[0];
     said.push(at);
     const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`;
-    words += `<div class="lab" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
+    words += `<div class="lab over" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
   }
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
 }

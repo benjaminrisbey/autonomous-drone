@@ -198,6 +198,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | --- | --- |
 | `dashboard.py`, `page/` | The program that answers the page, and the page itself |
 | `runs.py`, `logs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
+| `fetched.py` | The trainings of other machines, as `air65 cluster fetch` brings them here |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
 | `shown.py`, `pilots.py`, `guide.py` | What the screens show of a training, of the tested pilots, and of how the learning works |
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
@@ -654,9 +655,9 @@ in one, and on a phone the names of the screens are a bar along the bottom.
 There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
 first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
 are in the table on Runs. A press on the name of a column puts the runs in the order of that column, and
-a second press puts them back; the buttons show only those that are running, finished or cut short;
-and the field finds the runs of which all the words typed into it are said. The address of the page
-keeps what was asked for, so that a bookmark brings it back.
+a second press puts them back; the buttons show only those that are running, waiting, finished or cut
+short; and the field finds the runs of which all the words typed into it are said. The address of the
+page keeps what was asked for, so that a bookmark brings it back.
 
 The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
 page is light or dark, or as the device is.
@@ -674,6 +675,13 @@ uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/m
 ```
 
 A training that is running is found by itself, wherever it writes, and its folder is shown as well.
+
+**Trainings on other machines are on the same page.** What `air65 cluster fetch` brings back, in
+`runs/machines`, is shown beside what runs here: each run says which machine it is on, how long its job
+there may still go on, and why it waits or was ended, and Runs can show those of one machine only. They
+are shown as they were when they were last fetched, and the page says how long ago that was. If no word
+has come for longer than two fetches should take, a training is out of touch: whether it still runs
+can't be told from here. The boxes at the top stay with this machine.
 
 A training also keeps a journal beside its pilot, `runs/mine.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which

@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable
 from pathlib import PurePath
 from typing import Any
 
+from air65.clusters.batch import GIVEN
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
 
@@ -293,6 +294,16 @@ def briefly(settings: dict[str, Any], keys: list[str]) -> list[str]:
     return [brief(key, value) for key, value in values if value is not _UNKNOWN]
 
 
+def same(one: Any, other: Any) -> bool:
+    """Whether two settings are the same. A file that a cluster was given for a training is there
+    in a folder called after what is in it: it is the same as the one here by its name."""
+    if isinstance(one, str) and isinstance(other, str):
+        a, b = PurePath(one), PurePath(other)
+        if (a.parts[:1] == (GIVEN,)) != (b.parts[:1] == (GIVEN,)):
+            return a.name == b.name
+    return one == other
+
+
 def differing(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
     """The settings that two trainings do not share, in the order they are shown. Where it is known
     what an older training did without being told, that counts as what it was told. Any other
@@ -303,6 +314,6 @@ def differing(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
         a, b = had(one, key, _UNKNOWN), had(other, key, _UNKNOWN)
         if a is _UNKNOWN or b is _UNKNOWN:
             return bool(b if a is _UNKNOWN else a)
-        return a != b
+        return not same(a, b)
 
     return ordered(key for key in {*one, *other} if differs(key))
