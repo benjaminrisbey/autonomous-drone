@@ -180,6 +180,11 @@ class Trouble(SimulatedAir65):
         }
         return replace(said, **changes.get(self.what, {}))
 
+    def send(self, sticks) -> None:
+        if self.what == "slow computer" and self.now() >= self.began + 1.5:
+            self.wait_until(self.now() + 0.1)  # its clock only runs on while the pilot waits
+        super().send(sticks)
+
 
 def ready(what: str = "", laps: int = 1, draw: bool = False) -> tuple[Trouble, RemotePilot]:
     race = put_down(practice_track(0, "cpu"), "cpu")
@@ -216,6 +221,7 @@ def test_a_flight_from_the_floor_and_back(tmp_path):
         ("failsafe", "switched its motors off", 0.1),
         ("disarmed", "switched its motors off", 0.1),
         ("upside down", "crashed", 0.6),
+        ("slow computer", "too slow", 0.2),
     ],
 )
 def test_what_ends_a_flight(what, why, within_s):
