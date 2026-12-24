@@ -940,8 +940,8 @@ everything is, so cut the pipes to length. It was tried on six simulated laps wi
 they came out within 0.3 to 0.4 cm, and the worst joint 1.2 cm off. The other two it now refuses, because it
 was clear where the camera was in fewer than half of the pictures. From one of those the joints would have
 come out up to 14 cm wrong. By the joints as those four laps measured them, 295 and 291 of 300 simulated
-drones landed after three slow laps of Tracks 1 and 2, and by the plans 78 and 20. No real video was tried
-yet.
+drones landed after three slow laps of Tracks 1 and 2, and by the plans 78 and 20. Of the steadiest racing
+pilot's, 298 and 295 of 300 finished ten laps, and by the plans 94 and 68. No real video was tried yet.
 
 `remote.py` flies anything that gives pictures and takes sticks. There are two such things:
 
