@@ -53,6 +53,9 @@ h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:
 .motors{display:grid;grid-template-columns:1fr 1fr;gap:18px 36px;margin-top:16px} .mhead{display:flex;justify-content:space-between;margin-bottom:8px} .mhead b{font-weight:800} .mhead span{color:var(--quiet);font-size:14px;font-variant-numeric:tabular-nums} .mline{display:flex;align-items:center;gap:10px;height:30px} .mline span{width:74px;color:var(--quiet);font-size:14px} .mline b{width:52px;text-align:right;font-variant-numeric:tabular-nums} .mbar{flex:1;height:16px;background:var(--off)} .mbar i{display:block;height:16px}
 .narrow .curves{aspect-ratio:auto;height:auto} .narrow .legend{gap:10px;font-size:12px;top:4px} .narrow .legend span{display:none} .narrow .motors{grid-template-columns:1fr}
 
+.open{width:128px;flex:none;background:var(--yellow);color:var(--black);font-weight:800;font-size:16px} .open:hover{background:var(--ink);color:var(--panel)}
+.says{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:30;max-width:min(720px,92vw);padding:14px 20px;background:var(--ink);color:var(--panel);font-weight:700;font-size:17px;line-height:24px} .drop main{outline:6px solid var(--yellow);outline-offset:-6px}
+
 /* With no run to play there is only the sentence that says so. */
 .empty .replay>:not(.eye),.empty .vt,.empty .gatename{visibility:hidden}
 
@@ -60,7 +63,7 @@ h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:
 .narrow{height:auto;overflow:auto} .narrow body{height:auto;overflow:visible}
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:124px}
 .narrow .top{height:auto;flex-wrap:wrap;padding-bottom:8px} .narrow .brand{width:auto;height:48px} .narrow .tabs{height:48px;margin-left:auto} .narrow .tab{width:auto;padding:0 11px;font-size:15px}
-.narrow .metas{flex:1 0 100%;flex-wrap:wrap;gap:6px 0} .narrow .chips{flex:1 0 100%;padding:8px 12px 0} .narrow .chip{flex:1;width:auto;padding:4px 7px} .narrow .made{display:none}
+.narrow .metas{flex:1 0 100%;flex-wrap:wrap;gap:6px 0} .narrow .chips{flex:1 0 100%;padding:8px 12px 0} .narrow .chip{flex:1;width:auto;padding:4px 7px} .narrow :is(.made,.open){display:none} .narrow .says{position:fixed}
 .narrow .replay{display:flex;flex-direction:column;padding:10px} .narrow .ban{order:-1} .narrow .ban .st{font-size:48px} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:2;order:-2;margin:0 -10px;flex:none} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
 .narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .above .strip{margin-top:12px} .narrow .above .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%}
 .narrow .parts{flex-wrap:wrap} .narrow .seen{width:100%;height:auto;aspect-ratio:4/3} .narrow .told{flex:1 0 180px}

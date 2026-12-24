@@ -9,6 +9,7 @@ frame only says what changed since the ones before it. Written after Betaflight'
 (src/main/blackbox) and checked against how its viewer reads.
 """
 
+import math
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -26,6 +27,7 @@ LONGEST_FRAME = 256  # bytes: a longer one is damaged
 LONGEST_JUMP_US = 10_000_000  # between two frames, unless the file says that it paused
 WHOLE = 1 << 32
 DSHOT_FROM, PWM_FULL = 48, 2000
+FULL_CELL_V = 4.45  # no cell has more, not even one for high voltage
 
 # How a number is packed, by the numbers that the file's own lines give for it...
 SIGNED_VB, UNSIGNED_VB, NEG_14BIT, TAG8_8SVB = 0, 1, 3, 6
@@ -247,17 +249,19 @@ class Blackbox:
     @property
     def asked(self) -> np.ndarray:
         """How fast it was asked to turn, in the same way."""
-        rows = self._rates("setpoint", 4)
+        rows = self._rates("setpoint")
         if rows is None:
             raise ValueError(f"{self} doesn't say how fast the drone was asked to turn")
         return rows
 
     @property
     def throttle(self) -> np.ndarray:
-        """0 to 1."""
-        if "setpoint[3]" not in self.columns:
-            raise ValueError(f"{self} has no throttle in it")
-        return np.clip(self.columns["setpoint[3]"] / 1000.0, 0.0, 1.0)
+        """0 to 1: what the motors were given of it, or in older files where the stick was."""
+        if (given := self.columns.get("setpoint[3]")) is not None:
+            return np.clip(given / 1000.0, 0.0, 1.0)
+        if (stick := self.columns.get("rcCommand[3]")) is not None:
+            return np.clip((stick - 1000.0) / 1000.0, 0.0, 1.0)
+        raise ValueError(f"{self} has no throttle in it")
 
     @property
     def motors(self) -> np.ndarray | None:
@@ -278,6 +282,13 @@ class Blackbox:
     def volts(self) -> np.ndarray | None:
         rows = self.columns.get("vbatLatest")
         return None if rows is None else rows / 100.0
+
+    @property
+    def cells(self) -> int:
+        """How many the battery has in a row, by its voltage."""
+        volts = self.volts
+        most = 0.0 if volts is None else float(np.percentile(volts, 95))
+        return max(1, math.ceil(most / FULL_CELL_V))
 
     @property
     def amps(self) -> np.ndarray | None:

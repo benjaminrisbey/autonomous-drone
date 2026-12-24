@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import threading
 from typing import Any
+from urllib.parse import quote
 
 import numpy as np
 import pytest
@@ -119,7 +120,6 @@ def test_the_quickest_run_comes_first_and_half_a_run_not_at_all(left, keep):
 
 def test_the_page_is_told_of_the_runs_and_not_where_they_are(ask, keep, left):
     assert json.loads(ask("/best/runs")[2]) == []
-    assert json.loads(ask("/state")[2])["best"] is False
     keep("one", a_run())
     status, _, body = ask("/best/runs")
     assert status == 200
@@ -388,3 +388,52 @@ def test_a_blackbox_file_with_nothing_in_it_can_be_listed_but_not_played(ask, le
     (logs / "LOG00002.BBL").write_bytes(headers())
     (listed,) = json.loads(ask("/best/runs")[2])
     assert ask(f"/best/run?run={listed['key']}")[0] == 404
+
+
+@pytest.fixture
+def send(board):
+    """Sends a log to a dashboard as its page does."""
+    server = Server(0, board)
+    answering = threading.Thread(target=server.serve_forever, daemon=True)
+    answering.start()
+
+    def sent(name: str, data: bytes, **headers: str):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=60)
+        try:
+            connection.request("POST", f"/best/open?name={quote(name)}", data, headers)
+            reply = connection.getresponse()
+            return reply.status, reply.read()
+        finally:
+            connection.close()
+
+    yield sent
+    server.shutdown()
+    server.server_close()
+    answering.join()
+
+
+def test_a_log_opened_on_the_page_plays_and_is_kept_apart_from_the_runs(send, ask, log, left):
+    ours = log().read_bytes()
+    before = sorted(left.folder.parent.rglob("*"))
+    rows = np.zeros((600, len(FIELDS)), dtype=int)
+    rows[:, NAMES.index("time")] = np.arange(600) * 2000
+    short, long = (headers() + b"".join(packed(rows[:n])) + OVER for n in (90, 600))
+    status, body = send("../../my flight.TXT", short + long)
+    assert status == 200
+    box = json.loads(ask(f"/best/run?run={json.loads(body)['key']}")[2])
+    assert (box["kind"], box["number"], box["file"]) == ("blackbox", 2, "my flight.bbl")
+    again = json.loads(send("again.jsonl", ours)[1])["key"]
+    assert json.loads(ask(f"/best/run?run={again}")[2])["kind"] == "log"
+    assert sorted(left.folder.parent.rglob("*")) == before
+
+
+def test_what_is_no_log_is_told_and_not_kept(send, ask):
+    assert "neither" in json.loads(send("photo.jpg", b"\xff\xd8 nothing of ours")[1])["why"]
+    assert "no flight" in json.loads(send("LOG1.BBL", headers())[1])["why"]
+    assert "MB" in json.loads(send("empty.bbl", b"")[1])["why"]
+    assert json.loads(ask("/best/runs")[2]) == []
+
+
+def test_only_a_page_on_this_machine_opens_logs(send):
+    assert send("one.bbl", headers(), **{"X-Forwarded-For": "somewhere"})[0] == 403
+    assert send("one.bbl", headers(), Origin="http://elsewhere.example")[0] == 403

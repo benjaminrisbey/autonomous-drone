@@ -127,7 +127,7 @@ def path(log: Blackbox, drone: Drone[float], times: np.ndarray) -> tuple[np.ndar
     if motors is None:
         raise ValueError(f"{log} doesn't say what the motors were told")
     told, turned = _tensor(_at(log.times, motors, times)), _tensor(_turned(log, times))
-    volts = None if log.volts is None else _tensor(_at(log.times, log.volts, times))
+    volts = None if log.volts is None else _tensor(_at(log.times, log.volts / log.cells, times))
     rate = torch.deg2rad(_tensor(_at(log.times, log.rates, times)))
     sim = Sim(drone, 1, stick_hz=1 / DT, substeps=2)
     here = torch.zeros(1, 3)
@@ -219,6 +219,7 @@ def told(log: Blackbox) -> dict[str, Any]:
         "apart": apart,
         "own_attitude": log.attitude is not None,
         "damaged": log.damaged,
+        "cells": log.cells,
         "frames": len(log.times),
         "events": [[round(t, 2), what] for t, what in log.events if what != "end"],
         "full_rpm": drone.quad.full_rotor_speed_rpm,

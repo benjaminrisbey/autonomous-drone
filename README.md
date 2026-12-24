@@ -807,7 +807,7 @@ uv run air65 best-run --pilot runs/swift1 --name swift1 --rooms runs/rooms/teste
 uv run air65 best-run --draw runs/best/swift1 --wide 1920 --hz 120    # draws a kept run again
 ```
 
-Where a run is kept, the dashboard has "Best run" in its top bar. The page plays it at a quarter of
+The dashboard has "Flights" in its top bar. The page plays it at a quarter of
 its speed up to twice it. A click in the bar at the bottom jumps there. The space bar plays and
 pauses, the arrows go a second back or on, a lap with Shift, and a comma and a full stop go one step
 of the simulation's back and on.
@@ -831,8 +831,8 @@ kept, it plays in the large view as it came. A browser can't play that file as i
 makes a film of it the first time it is asked for on its own machine, and keeps that beside its replays.
 
 **So do the blackbox files of Betaflight.** The drone's own flight controller can write down how fast
-it turned and what its motors did, hundreds of times a second. Copy such a file (`.bbl` or `.bfl`) into
-`logs`, and the page plays each flight in it beside the simulator: the same sticks, flown with the
+it turned and what its motors did, hundreds of times a second. Open such a file with the page's button
+"Open a log", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`, and the page plays each flight in it beside the simulator: the same sticks, flown with the
 drone's own tune from the file. The curves lie over each other, and the page says how far apart they are
 and which of the two turns later. The file doesn't know where the drone was. The path on the page is
 worked out from tilt and motors, and drifts. `blackbox.py` is written after Betaflight's own writer

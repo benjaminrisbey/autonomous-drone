@@ -4,6 +4,7 @@ blackbox files of the drone's own flight controller."""
 
 import hashlib
 import json
+import re
 import threading
 import time
 from collections.abc import Iterable, Sequence
@@ -94,6 +95,7 @@ def best_runs(folders: Sequence[Path]) -> list[Playable]:
 
 
 def _logs(folders: Sequence[Path], *endings: str) -> Iterable[Path]:
+    """The logs beside these folders of runs."""
     places = dict.fromkeys(folder.resolve().parent / LOGS for folder in folders)
     files = (path for place in places if place.is_dir() for path in place.iterdir())
     return (path for path in files if path.suffix.lower() in endings)
@@ -112,9 +114,13 @@ def boxes(folders: Sequence[Path]) -> list[Playable]:
     return sorted(found, key=lambda run: (-run.listed["written"], run.listed["number"]))
 
 
-def any_to_play(folders: Sequence[Path]) -> bool:
-    """Whether the page has anything to show, without reading the logs."""
-    return bool(best_runs(folders)) or any(True for _ in _logs(folders, OURS, *blackbox.ENDINGS))
+def _whole(logs: list[blackbox.Blackbox]) -> None:
+    """Whether the longest flight of a file has all that is needed. ValueError if not."""
+    longest = max(logs, key=lambda log: len(log.packed))
+    if min(len(rows) for rows in (longest.rates, longest.asked, longest.throttle)) < 2:
+        raise ValueError("there is no flight in it")
+    if longest.motors is None:
+        raise ValueError("it doesn't tell of four motors")
 
 
 class Made:
@@ -127,6 +133,43 @@ class Made:
 
     def _made(self, run: Playable, ending: str = ".mp4") -> Path:
         return self._kept / f"flight-{run.key}-{_mark(run.path)}{ending}"
+
+    @property
+    def opened(self) -> Path:
+        """Beside this folder are the logs that were opened from the page."""
+        return self._kept / "opened" / "runs"
+
+    def open(self, name: str, data: bytes) -> str:
+        """Keeps a log that was sent from the page, and says by which key it plays. ValueError
+        with the reason if it can't be played."""
+        stem = re.sub(r"[^\w. -]", "_", Path(name.replace("\\", "/")).stem)[:80].strip(" .")
+        box = blackbox.FIRST_LINE in data
+        place = self.opened.parent / LOGS
+        place.mkdir(parents=True, exist_ok=True)
+        path = place / f"{stem or 'log'}{blackbox.ENDINGS[0] if box else OURS}"
+        with self._making:
+            coming = path.with_suffix(".coming")
+            coming.write_bytes(data)
+            try:
+                if box:
+                    _whole(blackbox.read(coming))
+                else:
+                    logged_run.told(coming)
+            except (ValueError, KeyError, TypeError, IndexError) as error:
+                coming.unlink()
+                why = (
+                    str(error)
+                    if box
+                    else "it is neither a blackbox file of Betaflight nor a flight log of ours round pipes"
+                )
+                raise ValueError(why.replace(coming.name, "it")) from error
+            coming.replace(path)
+        found = boxes([self.opened]) if box else flights([self.opened])
+        mine = [run for run in found if run.path == path]
+        if box:  # of several flights, the longest is the one to look at first
+            logs = blackbox.read(path)
+            return max(mine, key=lambda run: len(logs[run.listed["number"] - 1].packed)).key
+        return mine[0].key
 
     def told(self, run: Playable) -> bytes:
         """All that the page is told of a blackbox flight. ValueError if it can't be read."""

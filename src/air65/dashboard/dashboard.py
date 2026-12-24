@@ -39,7 +39,7 @@ from urllib.parse import parse_qs, urlsplit
 from air65.trials import logged_run
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
-from .best_runs import RUN, Made, Playable, any_to_play, best_runs, boxes, flights
+from .best_runs import RUN, Made, Playable, best_runs, boxes, flights
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
@@ -63,6 +63,7 @@ WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
 MOST_COMPARED = 3
 AT_ONCE = 1 << 18  # bytes of a film that are read at a time
 # What a program adds to a request that it hands on from another device. A browser adds none.
+MOST_LOG = 64 << 20  # bytes: the drone's memory for logs has 16 MB
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 
 
@@ -158,7 +159,7 @@ class Dashboard:
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
             "flown": airtime.together(runs, now),
-            "best": any_to_play(self.book.folders),
+            "best": True,
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -191,7 +192,8 @@ class Dashboard:
         """What the page of the best run can play: the kept runs, the logged flights and
         those from blackbox files."""
         folders = self.book.folders
-        return best_runs(folders) + flights(folders) + boxes(folders)
+        logs = [*folders, self.made.opened]
+        return best_runs(folders) + flights(logs) + boxes(logs)
 
     def to_play(self, key: str) -> Playable | None:
         return next((run for run in self.playable() if run.key == key), None)
@@ -300,16 +302,30 @@ class Handler(BaseHTTPRequestHandler):
         if not self._here():
             self.send_error(  # which ends what it is given to explain with a full stop itself
                 HTTPStatus.FORBIDDEN,
-                explain="Only a page that is open on the dashboard's own machine has flights made",
+                explain="Only a page that is open on the dashboard's own machine can ask for that",
             )
             return
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         wanted = (asked.get(name, "") for name in ("kind", "run", "circuit"))
-        if url.path == "/make" and self.serving.dashboard.make(*wanted, time.time()):
+        if url.path == "/best/open":
+            self._open(asked.get("name", ""))
+        elif url.path == "/make" and self.serving.dashboard.make(*wanted, time.time()):
             self._json({"asked": True})
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _open(self, name: str) -> None:
+        """Takes a log that was chosen on the page, or says why it can't be played."""
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 < size <= MOST_LOG:
+            self.close_connection = True  # what it sends is not read
+            self._json({"why": f"a log can have {MOST_LOG >> 20} MB at the most, and not nothing"})
+            return
+        try:
+            self._json({"key": self.serving.dashboard.made.open(name, self.rfile.read(size))})
+        except ValueError as error:
+            self._json({"why": str(error)})
 
     def _ours(self) -> bool:
         """Whether the request came to the dashboard under a name of its own and, if a page sent

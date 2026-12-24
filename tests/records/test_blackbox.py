@@ -110,3 +110,14 @@ def test_what_is_no_flight_says_so(tmp_path):
     with pytest.raises(ValueError, match="no flight"):
         _ = empty.columns
     assert kept(tmp_path, b"something else") == []
+
+
+def test_a_bigger_battery_and_an_older_version_are_understood(tmp_path):
+    rows = a_flight(20)
+    rows[:, NAMES.index("vbatLatest")] = 2450
+    rows[:, NAMES.index("rcCommand[3]")] = 1600
+    (log,) = kept(tmp_path, headers() + b"".join(packed(rows)))
+    assert log.cells == 6
+    del log.columns["setpoint[3]"]  # which older versions don't write
+    assert log.throttle[0] == pytest.approx(0.6)
+    assert log.asked.shape == (20, 3)

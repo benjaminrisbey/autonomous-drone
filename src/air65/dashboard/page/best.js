@@ -114,7 +114,7 @@ function paintBox() {
   say("b-lap", `Flight ${told.number} of the file`);
   say("b-says", event ? `${event[1][0].toUpperCase()}${event[1].slice(1)}.` : `Turning at ${run.turning[i].toFixed(0)}° a second.`);
   const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`, volts = rows.volts ? rows.volts[i] : null;
-  fill("chips", (volts === null ? "" : chip("Battery", `${volts.toFixed(2)} V`, volts > 3.3 ? "g" : volts > 3 ? "y" : "r")) + (rows.amps ? chip("Current", `${rows.amps[i].toFixed(1)} A`, "n") : "") + chip("Throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`, "n"));
+  fill("chips", (volts === null ? "" : chip("Battery", `${volts.toFixed(2)} V`, volts / told.cells > 3.3 ? "g" : volts / told.cells > 3 ? "y" : "r")) + (rows.amps ? chip("Current", `${rows.amps[i].toFixed(1)} A`, "n") : "") + chip("Throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`, "n"));
   // On a phone fewer units across make the words larger.
   const [across, down] = NARROW.matches ? [600, 340] : [1152, 576];
   $("curves").setAttribute("viewBox", `0 0 ${across} ${down}`);
@@ -455,6 +455,38 @@ async function open(chosenKey) {
   fit();
 }
 
+// A log from this computer: chosen, or dropped on the page.
+let quiet = 0;
+function tell(words, stays) {
+  $("says").hidden = !words;
+  say("says", words);
+  clearTimeout(quiet);
+  if (words && !stays) quiet = setTimeout(() => tell(""), 9000);
+}
+
+async function take(file) {
+  if (!file) return;
+  if (run) play(false);
+  tell(`Reading ${file.name} and flying its sticks in the simulator. A long flight takes a while.`, true);
+  try {
+    const answer = await fetch(`/best/open?name=${encodeURIComponent(file.name)}`, {method: "POST", body: file});
+    if (answer.status === 403) return tell("A log can only be opened on the computer that the dashboard runs on.");
+    if (!answer.ok) throw new Error(`${answer.status}`);
+    const {key: taken, why} = await answer.json();
+    if (!taken) return tell(`${file.name} can't be played: ${why}.`);
+    await open(taken);
+    runs = await ask("/best/runs");
+    tab("replay");
+    tell("");
+    play(true);
+  } catch (error) { tell(`${file.name} could not be opened (${error.message}).`); }
+}
+$("open").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
+addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });
+addEventListener("dragleave", event => { if (!event.relatedTarget) $("scr").classList.remove("drop"); });
+addEventListener("drop", event => { event.preventDefault(); $("scr").classList.remove("drop"); take(event.dataTransfer.files[0]); });
+
 function settings(on) {
   $("menu").hidden = !on;
   $("brand").setAttribute("aria-expanded", String(on));
@@ -527,6 +559,6 @@ async function start() {
   fit();
   if (first) return open(first.key);
   $("none").hidden = false;
-  say("none", "There is no run to play yet. The command air65 best-run finds the best one of a pilot, and every logged flight shows up here too.");
+  say("none", "Open a log to play it: a blackbox file of Betaflight, or a flight log of ours. Every flight that the drone logs shows up here by itself.");
 }
 start().catch(trouble);
