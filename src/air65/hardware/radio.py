@@ -12,6 +12,7 @@ import atexit
 import contextlib
 import math
 import multiprocessing
+import os
 import signal
 import struct
 import sys
@@ -172,7 +173,8 @@ def _open(name: str, baud: int) -> "serial.Serial":
     glibc 2.42 or later, so there it is done by hand."""
     import serial  # only needed with a real port
 
-    settings = {"timeout": 0, "write_timeout": 0.05}
+    # The port is ours alone: a second program would say "motors off" in between.
+    settings = {"timeout": 0, "write_timeout": 0.05, "exclusive": True}
     if sys.platform != "linux" or baud in serial.Serial.BAUDRATES:
         return serial.Serial(name, baud, **settings)
     import fcntl
@@ -190,10 +192,13 @@ def _run(port_name: str, baud: int, rate_hz: float, orders: Shared, answers: Sha
     """The sending process."""
     import serial
 
-    # Ctrl-C is for the pilot, which then stops us. Being asked to go means: first the motors.
+    # What is typed in the terminal is for the pilot: Ctrl-Z would halt this process as well, with
+    # the motors on. Being asked to go means: first the motors.
+    if hasattr(os, "setsid"):
+        os.setsid()
     leave: list[int] = []
     signal.signal(signal.SIGINT, signal.SIG_IGN)
-    for name in ("SIGTERM", "SIGHUP"):
+    for name in ("SIGTERM", "SIGHUP", "SIGQUIT", "SIGBREAK"):
         if number := getattr(signal, name, None):
             signal.signal(number, lambda got, _: leave.append(got))
     heard, reader, order = Heard(), crsf.Reader(), Order()

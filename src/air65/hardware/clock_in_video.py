@@ -62,7 +62,6 @@ class Link:
 def measured(receiver: Receiver, seconds: float, patience_s: float = 20.0) -> Link:
     late, unread, began, gives_up = [], 0, None, time.monotonic() + patience_s
     while began is None or time.monotonic() < began + FIRST_S + seconds:
-        # On the receiver's clock, a picture's `taken` is when it was here.
         to_day = time.time() - time.monotonic()
         for picture in receiver.new():
             began = began or time.monotonic()
@@ -72,7 +71,7 @@ def measured(receiver: Receiver, seconds: float, patience_s: float = 20.0) -> Li
             if sent is None:
                 unread += 1
                 continue
-            apart = (10_000 * (picture.taken + to_day) - sent) % AROUND
+            apart = (10_000 * (picture.here + to_day) - sent) % AROUND
             late.append((apart - AROUND if apart > AROUND / 2 else apart) / 10_000)
         if receiver.over or (began is None and time.monotonic() > gives_up):
             raise ValueError(receiver.trouble or "no video comes in")

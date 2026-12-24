@@ -261,6 +261,8 @@ class Learner:
         keep()
 
     def save(self) -> None:
+        if not all(weights.isfinite().all() for weights in self.policy.parameters()):
+            raise FloatingPointError(f"the training broke down; {self.out} is from before that")
         save_policy(self.policy, self.out)
         state = self.policy.state_dict(), self.adam.state_dict()
         progress = Progress(self.settings, *state, self.rate, self.updates, self.elapsed_s)

@@ -166,7 +166,6 @@ def numbers(flight: Flight) -> dict[str, float | str]:
     seconds = (t[-1] - t[0]).item()
     speed = column(frames, "velocity").norm(dim=-1)
     laps = _laps(flight)
-    arrived = [p["t"] for p in pictures]
     corners = sum(len(p["corners"]) for p in pictures)
     # The filter takes a second or so to learn these two.
     late = frames[len(frames) // 4 :]
@@ -182,9 +181,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
         "Battery at the end, V": frames[-1]["volts"],
         "Longest gap between sticks, ms": t.diff().max().item() * 1000 if len(t) > 1 else math.nan,
         "Pictures a second": len(pictures) / seconds if seconds else math.nan,
-        "Longest gap between pictures, ms": max(
-            ((b - a) * 1000 for a, b in pairwise(arrived)), default=math.nan
-        ),
+        "Longest gap between pictures, ms": flight.longest_wait * 1000,
         "Times the video was lost": events.count("video lost"),
         "Times it saw no gates": events.count("no gates seen"),
         "Corners in a picture": corners / len(pictures) if pictures else math.nan,

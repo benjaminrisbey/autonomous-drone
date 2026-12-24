@@ -292,8 +292,8 @@ Not in there yet: figures of eight, gates above each other, and the gates' legs.
 has changed a little since, so this trains one like it, not the same one:
 
 ```bash
-uv run air65 train --exact --minutes 5 --out runs/mine.pt
-uv run air65 evaluate --exact runs/mine.pt
+uv run air65 train --exact --minutes 5 --out runs/exact.pt
+uv run air65 evaluate --exact runs/exact.pt
 ```
 
 From a standstill on the floor, on random tracks it never trained on, it has to fly ten laps
@@ -328,11 +328,12 @@ way. Each drone draws its own values and keeps them for a flight:
   15 % and drag by up to 40 %, for example. The ranges are at the top of `real.py`.
 
 ```bash
-uv run air65 train --minutes 8 --out runs/mine.pt
-uv run air65 evaluate runs/mine.pt
+uv run air65 train --minutes 8 --out runs/real.pt
+uv run air65 evaluate runs/real.pt
 ```
 
-If training is interrupted, run it again with `--resume`.
+If training is interrupted, run it again with `--resume`. Without it, a training doesn't start under a name
+that an earlier one has, as it would write over what that learned.
 
 | 1,000 different drones, ten laps each | First policy | This one | Its typical lap |
 | --- | ---: | ---: | ---: |
@@ -399,7 +400,7 @@ same settings. The graphics card was shared at the time, so it got through 521 u
 minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tracks. To make another:
 
 ```bash
-uv run air65 train --minutes 8 --out runs/mine.pt --keep-history runs/history.pt
+uv run air65 train --minutes 8 --out runs/learning.pt --keep-history runs/history.pt
 uv run air65 history runs/history.pt        # measures each copy, for the chart
 uv run --group live air65 live --track gates --history runs/history.pt
 ```
@@ -646,12 +647,16 @@ Ten laps from a standstill, by 2,000 different drones on each track, in the simu
 | | Track 1 | Track 2 |
 | --- | ---: | ---: |
 | The steadiest policy: flew ten clean laps | 94.0 % | 95.5 % |
-| Three laps in a row, typically | 9.37 s | 10.85 s |
+| The best three laps in a row of its middle drone | 9.37 s | 10.85 s |
 | The quickest, which knows its own drone: ten clean laps | 90.9 % | 83.2 % |
-| Three laps in a row, typically | 8.76 s | 9.96 s |
+| The best three laps in a row of its middle drone | 8.76 s | 9.96 s |
 | The same training without `--know-itself`: ten clean laps | 91.8 % | 91.2 % |
-| Three laps in a row, typically | 9.45 s | 10.96 s |
+| The best three laps in a row of its middle drone | 9.45 s | 10.96 s |
 | The best a person has flown, with a real drone | 10.667 s | 12.467 s |
+
+Of its ten laps each drone's quickest three in a row count, and the time in the table is that of the middle
+one of the drones that finished. So it says how quick a drone is when it goes well, not how long any three
+laps take. The person's time is a best as well.
 
 Looking ahead matters most. An early policy that didn't flew ten clean laps with only a third of its
 drones, in 10.40 s and 13.70 s.
@@ -708,7 +713,7 @@ It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a 
 under one name, its log and the files it saves:
 
 ```bash
-uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/mine.log 2>&1
+uv run air65 train-circuit --circuits track1 track2 --out runs/both.pt >> runs/both.log 2>&1
 ```
 
 A training that is running is found by itself, wherever it writes, and its folder is shown as well. A
@@ -721,7 +726,7 @@ are shown as they were when they were last fetched, and the page says how long a
 has come for longer than two fetches should take, a training is out of touch: whether it still runs
 can't be told from here. The boxes at the top stay with this machine.
 
-A training also keeps a journal beside its pilot, `runs/mine.journal`: the commit of the code it was
+A training also keeps a journal beside its pilot, `runs/both.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which
 its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
 more things for its health, and Runs says where the run came from. The Guide says what the five
@@ -963,7 +968,7 @@ In those seconds the careful pilot also plans its line, and just before the moto
 its memory. In the middle of a flight either would hold the sticks up for 0.1 to 0.2 s, and the pilot
 may fall no more than 0.08 s behind.
 
-The motors stop, and don't start again, when
+The motors don't start with less than 20 pictures a second. They stop, and don't start again, when
 
 - the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within
   0.1 s. Without it the radio module would repeat the last sticks for a second.
@@ -974,6 +979,10 @@ The motors stop, and don't start again, when
 - the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes.
+- it still stands on the floor after 2 s, because its pictures don't agree with where it was put down. It
+  takes off once 20 things in them were where they should be, and 65 % of all it saw, less those that its
+  detector usually makes up. It waits up to a second for a picture of four things or more, to place itself
+  by.
 - someone presses Enter.
 
 **Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a

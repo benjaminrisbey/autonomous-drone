@@ -6,6 +6,7 @@ air65 train-detector --test policies/detector.pt
 
 import argparse
 import math
+import sys
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
@@ -33,7 +34,7 @@ from air65.vision.render import Corners, Renderer, Scene, find_corners, random_s
 from air65.vision.video import analog
 
 from .labels import RealPictures, picked, together
-from .saving import write_whole
+from .saving import new_name, write_whole
 
 PILOT = SAVED / "real.pt"
 REAL_SHARE = 0.25  # of every batch, if there are real pictures
@@ -396,9 +397,12 @@ def train(
     real: Sequence[Path] = (),
     rooms: Path | None = None,
 ) -> Detector:
-    """Saves to `out` every 20 seconds. `carry_on` starts from a saved detector. `real` are files
-    of marked pictures from real videos (marking.py), to learn from as well. `rooms` is a folder of
-    real rooms, that half of the made-up pictures are then taken in."""
+    """Saves to `out` every 20 seconds. `resume` picks up a training that was interrupted, if there
+    is one, and without it there may be none of that name. `carry_on` starts from a saved detector.
+    `real` are files of marked pictures from real videos (marking.py), to learn from as well.
+    `rooms` is a folder of real rooms, that half of the made-up pictures are then taken in."""
+    if not resume:
+        new_name(out)
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
@@ -474,7 +478,10 @@ def run(about: str, kind: type[AnyPictures], out: Path) -> None:
         report(Detector.load(args.test).cuda(), kind, args.real, args.rooms)
         return
     how = args.minutes, args.batch, args.seed, args.out, args.resume, kind, args.carry_on
-    detector = train(*how, args.real, args.rooms)
+    try:
+        detector = train(*how, args.real, args.rooms)
+    except FileExistsError as error:
+        sys.exit(str(error))
     report(detector, kind, args.real, args.rooms)
 
 
