@@ -229,6 +229,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
 | `policies/detector.pt` | The trained detector |
 | `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for Tracks 1 and 2, and one for made-up ones |
+| `policies/joints-made-up.pt` | The joint detector before it saw real rooms |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
@@ -1093,16 +1094,29 @@ buildings that were measured with depth cameras or a laser: 16 from
 [ToF-360](https://huggingface.co/datasets/COLE-Ricoh/ToF-360) (Ricoh and DFKI, CC BY-NC-SA 4.0) and 4 from
 Indoor3Dmapping (Gexcel and CRS4, CC BY 4.0). Nothing learns from those, and `air65 rooms` doesn't fetch them.
 
-What `joints.pt` finds, with a usual radio link:
+`joints.pt` was taught like this for 40 minutes, going on from `joints-made-up.pt`, which had only seen made-up
+rooms. Both looked at the same 2,048 new pictures of each kind, with a usual radio link:
 
-| Rooms | Joints found | False finds in a picture | Of those, away from any joint |
-|---|---|---|---|
-| Made-up | 67 % | 0.9 | 0.3 |
-| Real, from photos | 62 % | 1.9 | 1.3 |
-| Real, measured | 49 % | 2.0 | 1.6 |
+| Rooms | Detector | Joints found | False finds in a picture | Of those, away from any joint |
+|---|---|---|---|---|
+| Real, from photos | `joints-made-up.pt` | 58 % | 1.9 | 1.4 |
+| | `joints.pt` | 70 % | 0.9 | 0.4 |
+| Real, measured | `joints-made-up.pt` | 50 % | 2.0 | 1.6 |
+| | `joints.pt` | 59 % | 0.7 | 0.4 |
+| Made-up | `joints-made-up.pt` | 71 % | 0.9 | 0.3 |
+| | `joints.pt` | 77 % | 0.9 | 0.3 |
 
-These are from 144 pictures each, so a few points either way mean nothing. What it takes for a joint in a real
-room are mostly small dark spots, lamps, and the corners of things on the ceiling.
+False finds away from any joint matter most, because they can put the drone in the wrong place. In real rooms
+they were mostly small dark spots, lamps, and the corners of things on the ceiling. Some of what it gained in
+made-up rooms may only be from the longer training.
+
+Then `policies/any-pipes.pt` flew three laps by camera with each detector, every picture drawn, with 128 drones on
+Track 1 and 128 on Track 2. So many flew them without touching anything:
+
+| Rooms | `joints-made-up.pt` | `joints.pt` |
+|---|---|---|
+| Real, from photos | 106 of 256 | 174 of 256 |
+| Made-up | 179 of 256 | 183 of 256 |
 
 ### Teaching the detector with real video
 
@@ -1137,7 +1151,7 @@ looked like nothing the detector knew. It trained for 4 minutes, and was tested 
 
 | Joints found | In that video | In drawn pictures |
 |---|---|---|
-| `joints.pt` as it is | 45.7 % | 63.6 % |
+| `joints-made-up.pt` as it is | 45.7 % | 63.6 % |
 | After 4 minutes without the video | 43.9 % | 63.0 % |
 | After 4 minutes with it | 84.5 % | 61.7 % |
 
