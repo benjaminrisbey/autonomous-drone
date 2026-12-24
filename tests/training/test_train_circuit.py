@@ -97,10 +97,12 @@ def test_a_training_goes_on_where_it_was_interrupted(tmp_path):
     assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
 
     progress = load_progress(out, repr(lesson))
+    assert progress is not None
     progress.updates = 2
     save_progress(out, progress)
     train(lesson, out, resume=True, keep_history=kept)
-    assert load_progress(out, repr(lesson)).updates == 3
+    again = load_progress(out, repr(lesson))
+    assert again is not None and again.updates == 3
     assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
     assert Policy.load(out, CIRCUIT_LOOK).history == 12 != HISTORY
 

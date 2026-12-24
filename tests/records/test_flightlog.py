@@ -133,7 +133,7 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
             sticks = pilot.sticks()
             if recorder:
                 recorder.frame()
-            before = tuple(x.clone() for x in (sim.position, sim.velocity, sim.attitude))
+            before = sim.position.clone(), sim.velocity.clone(), sim.attitude.clone()
             out = race.step(sticks)
             if recorder:
                 recorder.outcome(out, before)
@@ -168,7 +168,7 @@ def test_a_flight_is_logged_from_take_off_to_landing(flown):
         assert t.diff().sub(0.01).abs().max() < 1e-4
         assert len(flight.pictures) == pytest.approx(0.6 * len(frames), abs=3)
         said = numbers(flight)
-        assert said["Error of its position, cm"] < 20
+        assert float(said["Error of its position, cm"]) < 20
         assert said["Times the video was lost"] == 0
         # It believes it has passed about as many gates as it has.
         assert abs(whats(flight).count("gate") - int(race.gates_passed[i])) <= 1
@@ -214,7 +214,7 @@ def test_the_debrief_shows_how_a_drone_differs(tmp_path):
         said[kind] = numbers(fly(tmp_path / kind, 400, n=1, drone=drone)[1][0])
     slower = "Slows down more than it, m/s²"
     assert said["strong"]["Stronger than a typical Air65, %"] == pytest.approx(12, abs=4)
-    assert abs(said["strong"][slower]) < 0.5 < said["draggy"][slower]
+    assert abs(float(said["strong"][slower])) < 0.5 < float(said["draggy"][slower])
 
 
 @one_worker

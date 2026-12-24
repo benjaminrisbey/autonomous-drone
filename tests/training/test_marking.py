@@ -29,7 +29,7 @@ from air65.training.marking import FOUND, MISSED, known_nearby, mark, page
 from air65.training.tracing import Poses, Scenery, Tracer, calibrated, clear, joined, slopes
 from air65.training.train_detector import with_real
 from air65.vision.camera import HEIGHT, WIDTH, Lens
-from air65.vision.detector import Found, loss
+from air65.vision.detector import Detector, Found, loss
 from air65.vision.render import Corners
 from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
 
@@ -168,10 +168,10 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     assert video.close() is None
     log.close()
     flight = read(log.path)
-    monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))
+    monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))  # so no detector is asked
     setup = Setup.read(EXAMPLE_SETUP)
     setup = replace(setup, place=None)
-    _, _, traces, marks = mark(flight, setup, Scenery.of(load(["track1"])), None, "cpu")
+    _, _, traces, marks = mark(flight, setup, Scenery.of(load(["track1"])), Detector(), "cpu")
 
     labels, states = marks.labels, [s for row in marks.state for s in row]
     assert len(labels) > 0.7 * SECONDS / marking.EVERY_S * 0.9
@@ -190,7 +190,9 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     marking.drop([str(file), str(labels.numbers[2].item())])
     assert labels.numbers[2] not in Labels.load(file).numbers
     html = page(flight, times, marks, file)
-    told = json.loads(re.search(r"const told = (.*);\n", html)[1])
+    in_page = re.search(r"const told = (.*);\n", html)
+    assert in_page
+    told = json.loads(in_page[1])
     assert len(told["pictures"]) == len(labels)
     assert told["pictures"][0][2].startswith("data:image/jpeg;base64,/9j/")
 

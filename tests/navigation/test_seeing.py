@@ -134,7 +134,8 @@ def test_late_pictures_and_sticks_and_a_steeper_camera():
     race.start_on_floor(everyone, torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "real.pt")
     sight = SeeingPilot(race, policy, late, 5, on_truth=True).sight
-    assert (sight.eyes.lens.tilt_deg - 45).abs().max() <= 0.5
+    tilts = sight.eyes.lens.tilt_deg  # each drone's camera sits a little differently
+    assert isinstance(tilts, torch.Tensor) and (tilts - 45).abs().max() <= 0.5
     assert sight.filter.lens.tilt_deg == 45
 
     truth = LearnedPilot(race, policy, EXACT)  # nobody can fly on pictures as old as these

@@ -144,7 +144,7 @@ def test_the_example_setup_can_be_read():
     assert setup.source.pictures_hz == pytest.approx(59.94)
     assert setup.place == (0.0, -2.0, 0.0)
     assert setup.lens.diagonal_deg == 160.0
-    assert setup.settings.name == "my-drone.txt"
+    assert setup.settings and setup.settings.name == "my-drone.txt"
 
 
 def snow(picture: Picture | Sighting) -> Sighting:
@@ -193,6 +193,7 @@ class Trouble(SimulatedAir65):
         }
         return replace(said, **changes.get(self.what, {}))
 
+    @override
     def send(self, sticks) -> None:
         if self.what == "slow computer" and self.now() >= self.began + 1.5:
             self.wait_until(self.now() + 0.1)  # its clock only runs on while the pilot waits
@@ -359,9 +360,10 @@ def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
     aircraft = SimulatedAir65(race)
     pilot = RemotePilot(race, tmp_path / "ahead.pt", 2, aircraft.late_s)
     sight, off = pilot.sight, []
+    foreseen = sight.ahead or pytest.fail("this policy is to be told where it will be")
 
     def stop() -> bool:
-        true, now, ahead = aircraft.race.sim.position, sight.filter.position, sight.ahead.position
+        true, now, ahead = aircraft.race.sim.position, sight.filter.position, foreseen.position
         off.append([(place - true).norm().item() for place in (now, ahead)])
         return aircraft.now() > 2.5
 
@@ -423,6 +425,7 @@ class Remembered(nn.Module):
             light = torch.from_numpy(picture.seen).permute(2, 0, 1)[None].float() / 255
             self.said = detector(light)
 
+    @override
     def forward(self, _pictures: Tensor) -> Tensor:
         return self.said
 

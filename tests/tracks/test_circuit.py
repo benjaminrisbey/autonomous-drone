@@ -120,7 +120,7 @@ def test_a_gate_counts_only_forwards_and_only_when_due():
 
     def cross(gate: int, way: int) -> bool:
         race.sim.position = (middle[gate] + 0.02 * way * front[gate])[None]
-        return race.judge((middle[gate] - 0.02 * way * front[gate])[None]).passed.item()
+        return bool(race.judge((middle[gate] - 0.02 * way * front[gate])[None]).passed.item())
 
     assert not cross(0, -1)
     assert not cross(3, 1)

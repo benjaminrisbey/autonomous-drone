@@ -69,9 +69,9 @@ def test_delays_and_gate_errors_have_the_size_they_should():
 
 def test_assorted_drones_differ_within_their_ranges():
     drone = assorted(AIR65, 5000, seed=1)
-    thrust = drone.quad.max_thrust_n / AIR65.quad.max_thrust_n
+    thrust = torch.as_tensor(drone.quad.max_thrust_n) / AIR65.quad.max_thrust_n
     assert 0.85 <= thrust.min() < 0.86 and 1.14 < thrust.max() <= 1.15
-    lag = drone.quad.motor_tau_s / AIR65.quad.motor_tau_s
+    lag = torch.as_tensor(drone.quad.motor_tau_s) / AIR65.quad.motor_tau_s
     assert abs(torch.corrcoef(torch.stack((thrust, lag)))[0, 1]) < 0.05
     assert drone.quad.arm_length_m == AIR65.quad.arm_length_m
     Sim(drone, 5000).step(torch.full((5000, 4), 0.3))
