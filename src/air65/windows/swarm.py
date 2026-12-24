@@ -6,10 +6,12 @@ whose pixels are numbers, and the shaders look up there where each drone is and 
 The simulator's axes are north, east, down. Raylib's are x, y up, z: north, up, east.
 """
 
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import numpy as np
 import pyray as rl
+from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
 
 from air65.paths import SMALL_MODEL
 
@@ -246,7 +248,7 @@ class Program:
         rl.rl_disable_backface_culling()
 
     @contextmanager
-    def adding_light(self, mesh: int):
+    def adding_light(self, mesh: int) -> Generator[None]:
         """What is drawn meanwhile hides nothing, and adds its light to what is there."""
         rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)  # first, because it ends any shader
         self.use(mesh)
@@ -311,7 +313,7 @@ class Swarm:
         rl.rl_enable_vertex_array(self.mesh)
         rl.rl_load_vertex_buffer(_pointer(mesh), mesh.nbytes, False)
         for place in range(3):
-            rl.rl_set_vertex_attribute(place, 3, rl.RL_FLOAT, False, mesh.strides[0], 12 * place)
+            rl.rl_set_vertex_attribute(place, 3, RL_FLOAT, False, mesh.strides[0], 12 * place)
             rl.rl_enable_vertex_attribute(place)
         rl.rl_disable_vertex_array()
         self.no_mesh = no_corners()

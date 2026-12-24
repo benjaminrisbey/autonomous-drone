@@ -10,6 +10,14 @@ from collections.abc import Sequence
 import numpy as np
 import pyray as rl
 
+# pyray has these four too, but its list of names puts them in classes that aren't there.
+from raylib import (
+    RL_ATTACHMENT_COLOR_CHANNEL0,
+    RL_ATTACHMENT_DEPTH,
+    RL_ATTACHMENT_RENDERBUFFER,
+    RL_ATTACHMENT_TEXTURE2D,
+)
+
 from .swarm import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
 
 MAX_LINES = 512
@@ -87,8 +95,8 @@ class Canvas:
         colour = rl.rl_load_texture(rl.ffi.NULL, width, height, HALF_FLOATS, 1)
         depth = rl.rl_load_texture_depth(width, height, True)
         for picture, part, kind in (
-            (colour, rl.RL_ATTACHMENT_COLOR_CHANNEL0, rl.RL_ATTACHMENT_TEXTURE2D),
-            (depth, rl.RL_ATTACHMENT_DEPTH, rl.RL_ATTACHMENT_RENDERBUFFER),
+            (colour, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D),
+            (depth, RL_ATTACHMENT_DEPTH, RL_ATTACHMENT_RENDERBUFFER),
         ):
             rl.rl_framebuffer_attach(self.id, picture, part, kind, 0)
         if not rl.rl_framebuffer_complete(self.id):
