@@ -62,7 +62,7 @@ def kept() -> Path:
 class Dashboard:
     """Everything the page can ask for."""
 
-    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs):
+    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs) -> None:
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
         self._lock = threading.Lock()
         self._runs: list[Run] = []

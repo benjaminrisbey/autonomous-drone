@@ -39,9 +39,9 @@ from .glow import MAX_LINES, Glow, Lines, route_lines
 from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds, Place
 from .insight import FASTEST, MARGIN
 from .panels import BAD, FAINT, GOOD, HALL, INK, QUIET, SLOW
-from .swarm import MAGENTA, PIPE_WHITE, Swarm
+from .swarm import BLUE, MAGENTA, PIPE_WHITE, Swarm
 from .tally import DRONE, DUE, GATE, NUMBER, PLACE, Tally
-from .window import BEHIND_S, HINT_S, NUMBERS_EVERY_S, Scene, open_window
+from .window import BEHIND_S, HINT_S, NUMBERS_EVERY_S, SKIP_S, Scene, open_window
 
 LEARNING = SAVED / "learning.pt"
 STAGE_S = 10.0  # each stage is shown this long, while they play by themselves
@@ -53,11 +53,9 @@ FILM_S = 30.0  # how far it can be wound back
 AHEAD_S, SHORT_S = 0.4, 0.15
 MARKS_LAST_S = 0.7
 AMONG_PIPES = 0.3  # how bright the routes are there, where they lie close together
-FASTEST_LIGHT = (0.1, 0.62, 1.0)  # of the quickest drone's lap
 
 # A crash is replayed from so long before it to so long after, at this speed.
 BEFORE_S, AFTER_S, REPLAY_SPEED = 1.6, 0.5, 0.25
-SKIP_S = 0.5  # what the arrow keys wind
 NEAR, NEAR_FLYING = 14.0, 40.0  # how close to something a click has to be
 CLICK = 6.0  # if the mouse moves further before the button is let go, it was no click
 ENOUGH_CRASHES = 50  # before the worst gates are pointed out
@@ -113,7 +111,9 @@ class Found:
 class Show(Scene):
     """The window: what is flying, what it looks like, and what the keys do."""
 
-    def __init__(self, grounds: Grounds, choice: str, history: History, stage: int, plays: bool):
+    def __init__(
+        self, grounds: Grounds, choice: str, history: History, stage: int, plays: bool
+    ) -> None:
         self.grounds, self.history = grounds, history
         # The drones fly in a thread of their own, because the GPU keeps whoever asks it something
         # waiting while it is busy. Everything that changes the crowd has to happen there.
@@ -532,7 +532,7 @@ class Show(Scene):
             self.swarm.draw_crash_map()
         self.lines.draw(MAGENTA if self.learns else PIPE_WHITE)
         if self.maps:
-            self.fastest_lap.draw(FASTEST_LIGHT, joined=True)
+            self.fastest_lap.draw(BLUE, joined=True)
         rl.end_mode_3d()
         self.glow.end()
 

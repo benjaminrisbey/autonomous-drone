@@ -18,7 +18,6 @@ from air65.pilots.real import REAL
 from air65.tracks.circuit import load
 from air65.tracks.course import Room
 from air65.training.train_circuit import _lesson, _parser
-from air65.trials.racers import Raced
 from air65.vision.camera import Lens
 from shared import LISTED, READY
 
@@ -84,7 +83,7 @@ def test_a_new_one_is_told_what_is_missing():
 
 
 @pytest.mark.parametrize(
-    "old, new, says",
+    ("old", "new", "says"),
     [
         ("4.5.3", "2025.12.1", "2025.12.1"),
         ("aux 0 0 0 1700 2100", "aux 0 0 0 900 1300", "AUX1"),
@@ -191,6 +190,3 @@ def test_a_setup_file_describes_the_very_drone(tmp_path):
     path.write_text("[drone]\nwings = 2\n")
     with pytest.raises(ValueError, match="no wings"):
         tuned(str(path))
-
-
-RACED = Raced("track1", 60, 3, 0, 0.0, 0.0, 0.0, 0.0)

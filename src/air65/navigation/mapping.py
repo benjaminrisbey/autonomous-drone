@@ -36,7 +36,9 @@ def _level(heading: Tensor) -> Tensor:
     return torch.stack((heading.cos(), heading.sin(), torch.zeros_like(heading)), -1)
 
 
-def next_gate(place: Tensor, way: Tensor, middles: Tensor, headings: Tensor, allowed: Tensor):
+def next_gate(
+    place: Tensor, way: Tensor, middles: Tensor, headings: Tensor, allowed: Tensor
+) -> tuple[Tensor, Tensor, Tensor]:
     """The gate (n,) that is easiest to fly to from `place` in direction `way`, 1 or -1 for which
     way through, and whether there is one."""
     n, g = headings.shape
@@ -88,10 +90,10 @@ class Explorer:
     """With `loop` it doesn't look round on the spot, but on a loop just inside the walls. For that
     it has to be told how large the room is and where in it it stands."""
 
-    def __init__(self, n: int, like: Tensor, loop: bool = False):
+    def __init__(self, n: int, like: Tensor, loop: bool = False) -> None:
         self.loop = loop
 
-        def zeros(*shape, dtype=like.dtype):
+        def zeros(*shape: int, dtype: torch.dtype = like.dtype) -> Tensor:
             return torch.zeros(n, *shape, device=like.device, dtype=dtype)
 
         self.time, self.u, self.pace, self.sign = (zeros() for _ in range(4))

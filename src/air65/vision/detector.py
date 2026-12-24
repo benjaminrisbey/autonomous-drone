@@ -32,7 +32,7 @@ class Detector(nn.Module):
     """Pictures (b, 3, HEIGHT, WIDTH), 0 to 1, in; (b, 5, HEIGHT / 2, WIDTH / 2) out: how likely
     a corner is, as a logit, where in the cell it is, and the way to its gate's middle."""
 
-    def __init__(self, widths: tuple[int, ...] = (24, 48, 96, 160, 192)):
+    def __init__(self, widths: tuple[int, ...] = (24, 48, 96, 160, 192)) -> None:
         super().__init__()
         self.first = _block(3, widths[0], 2)
         self.down = nn.ModuleList(
@@ -136,4 +136,5 @@ def corners_in(answer: Tensor, most: int = 32) -> Found:
     return Found(spot, spot + said[..., 2:] * TO_MIDDLE, best)
 
 
-assert HEIGHT % CELL == 0 and WIDTH % CELL == 0
+if HEIGHT % CELL or WIDTH % CELL:
+    raise ValueError(f"a picture of {WIDTH} by {HEIGHT} is not a whole number of cells of {CELL}")

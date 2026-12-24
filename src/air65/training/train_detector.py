@@ -51,7 +51,7 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
     # began with, and the dashboard shows it, so it stays as it is when a class gets another name.
     known_as: ClassVar[str]
 
-    def __init__(self, b: int, seed: int, testing: bool = False, flying: int = 2048):
+    def __init__(self, b: int, seed: int, testing: bool = False, flying: int = 2048) -> None:
         self.b, self.testing = b, testing
         self.random = torch.Generator(device="cuda").manual_seed(seed)
         self.race, self.pilot = self._race(flying, seed)
@@ -92,10 +92,10 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
     def _fly(self) -> None:
         self._put_back(self.race.step(self.pilot.sticks()).done)
 
-    def _rand(self, *shape, low=0.0, high=1.0) -> Tensor:
+    def _rand(self, *shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
         return low + (high - low) * torch.rand(self.b, *shape, generator=self.random, device="cuda")
 
-    def _randn(self, *shape) -> Tensor:
+    def _randn(self, *shape: int) -> Tensor:
         return torch.randn(self.b, *shape, generator=self.random, device="cuda")
 
     @torch.no_grad()
@@ -237,7 +237,8 @@ def test(
     hits, misses, misses_far, real, named, right = [], [], [], 0, 0, 0
     for _ in range(batches):
         x, c = pictures.next(badness)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        # Half as many bits, which only the graphics card is quicker with.
+        with torch.autocast(x.device.type, dtype=torch.bfloat16, enabled=x.is_cuda):
             answer = detector(x.to(memory_format=torch.channels_last))
         found = corners_in(answer)
         sure = found.sure > SURE
@@ -266,12 +267,14 @@ def test(
     off, got, far = torch.cat(hits), torch.cat(misses).float(), torch.cat(misses_far)
     ranges = {"0-2": (0, 2), "2-4": (2, 4), "4-6": (4, 6), "6+": (6, 99)}
     detector.train()
+    # A detector that has hardly been taught finds nothing, and then nothing is any distance off.
+    found_some = len(off) > 0
     return Score(
         batches * pictures.b,
         got.mean().item(),
         real / max(named, 1),
-        off.median().item(),
-        off.quantile(0.95).item() if len(off) < 1e7 else math.nan,
+        off.median().item() if found_some else math.nan,
+        off.quantile(0.95).item() if found_some else math.nan,
         right / max(len(off), 1),
         {k: got[(far >= a) & (far < z)].mean().item() for k, (a, z) in ranges.items()},
     )
@@ -292,7 +295,7 @@ def report(
 class Student:
     """A detector that learns, and `steady`, a running average of it that does better."""
 
-    def __init__(self, start: Path | None):
+    def __init__(self, start: Path | None) -> None:
         detector = Detector.load(start).train() if start else Detector()
         self.detector = detector.cuda().to(memory_format=torch.channels_last)
         self.steady = Detector().cuda()
@@ -413,7 +416,7 @@ def train(
 
 def run(about: str, kind: type[AnyPictures], out: Path) -> None:
     """The command line, for training on this kind of pictures."""
-    parser = argparse.ArgumentParser(description=about.split("\n")[0])
+    parser = argparse.ArgumentParser(description=about.split("\n", maxsplit=1)[0])
     parser.add_argument("--minutes", type=float, default=15.0)
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)

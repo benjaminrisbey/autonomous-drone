@@ -41,15 +41,15 @@ def move(gate: int, across: float, above: float, start: float, end: float, due: 
 
 
 @pytest.mark.parametrize("gate", [0, 1, 2, 3])
-@pytest.mark.parametrize("across, above", [(0, 0), (0.14, 0), (-0.14, 0.14), (0, -0.14)])
+@pytest.mark.parametrize(("across", "above"), [(0, 0), (0.14, 0), (-0.14, 0.14), (0, -0.14)])
 def test_through_the_hole_counts(gate, across, above):
     race, out = move(gate, across, above, -0.2, 0.1)
     assert out.passed.item() and not out.crashed.item()
     assert race.gates_passed.item() == 1 and race.next_gate.item() == (gate + 1) % 4
 
 
-@pytest.mark.parametrize("across, above", [(0.16, 0), (-0.25, 0), (0, 0.3), (0.34, -0.34)])
-@pytest.mark.parametrize("start, end", [(-0.2, 0.1), (0.1, -0.2), (-0.2, -0.04)])
+@pytest.mark.parametrize(("across", "above"), [(0.16, 0), (-0.25, 0), (0, 0.3), (0.34, -0.34)])
+@pytest.mark.parametrize(("start", "end"), [(-0.2, 0.1), (0.1, -0.2), (-0.2, -0.04)])
 def test_touching_the_board_is_a_crash(across, above, start, end):
     race, out = move(1, across, above, start, end)
     assert out.crashed.item() and not out.passed.item()
@@ -71,7 +71,7 @@ def test_other_moves_neither_count_nor_crash(case):
 
 
 @pytest.mark.parametrize(
-    "position, crash",
+    ("position", "crash"),
     [
         ((4.9, 0, -1), False),
         ((4.96, 0, -1), True),
@@ -132,7 +132,7 @@ def test_is_fair_refuses_a_bad_track():
 
 
 def test_a_room_too_small_says_so():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="too narrow"):
         Room(3.0, 2.0, 2.5)
     with pytest.raises(ValueError, match="opening"):
         Room(gate_opening_m=0.6, gate_board_m=0.6)

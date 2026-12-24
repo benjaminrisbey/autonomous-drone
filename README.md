@@ -31,6 +31,10 @@ uv run pytest -n 12
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
+`uv run ruff check` holds the code to the rules that `pyproject.toml` lists, which says beside each
+one it leaves out why. One of them asks every function in the package to say what it takes and what
+it gives back. The tests and the Blender scripts in `model/` need not.
+
 `uv run --group live ty check` checks the types, as `pyproject.toml` tells it to. It needs the
 windows' library installed to read their code, hence the group.
 

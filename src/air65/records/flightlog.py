@@ -19,13 +19,14 @@ import json
 import math
 import sys
 import threading
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import count
 from pathlib import Path
 from queue import Empty, SimpleQueue
-from typing import Any
+from typing import Any, Self
 
 FORMAT = 1
 LOST_VIDEO_S = 0.1  # six pictures in a row
@@ -51,7 +52,7 @@ class FlightLog:
     """Writes one flight. The disk has a thread of its own, so a slow one can't hold up the drone.
     If writing fails, the flight goes on, and close() raises what went wrong."""
 
-    def __init__(self, path: Path, **start: Any):
+    def __init__(self, path: Path, **start: Any) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._file = path.open("x", encoding="utf-8")  # never over an older flight
@@ -74,10 +75,10 @@ class FlightLog:
         self._put("start", format=FORMAT, written=now, **start)
 
     @classmethod
-    def new(cls, folder: Path, label: str, filmed: bool = False, **start: Any) -> "FlightLog":
+    def new(cls, folder: Path, label: str, filmed: bool = False, **start: Any) -> Self:
         """One with a name of its own, even if several flights start at the same moment. If it is
         to have a video, the log says what that is called."""
-        written = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
+        written = datetime.now().astimezone().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
         for i in count(1):
             path = folder / f"{written}_{label}{f'_{i}' if i > 1 else ''}.jsonl"
             film = {"film": path.with_suffix(FILM_ENDING).name} if filmed else {}
@@ -85,7 +86,7 @@ class FlightLog:
                 return cls(path, **start, **film)
         raise AssertionError  # there is no last number
 
-    def __enter__(self) -> "FlightLog":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -110,11 +111,11 @@ class FlightLog:
     def _write_line(self, record: Record) -> None:
         self._file.write(json.dumps(_tidy(record), separators=(",", ":")) + "\n")
 
-    def _try(self, do, *args: Any) -> None:
+    def _try[**P](self, do: Callable[P, object], *args: P.args, **more: P.kwargs) -> None:
         if self._failed:
             return
         try:
-            do(*args)
+            do(*args, **more)
         except OSError as error:
             self._failed = error
             print(f"The flight log {self.path} has stopped: {error}", file=sys.stderr, flush=True)

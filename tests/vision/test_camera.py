@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 import torch
 
+from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.tracks.course import Room, random_tracks
@@ -159,6 +160,25 @@ def test_the_saved_detector_finds_gates_in_rooms_it_never_saw():
     )
     print(f"\n{score}")
     assert score.found > 0.8 and score.real > 0.9 and score.middle_px < 1.0
+
+
+@pytest.mark.xdist_group("gpu")
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
+def test_the_saved_detector_finds_joints_among_pipes_it_never_saw():
+    from air65.training.train_detector import test
+    from air65.training.train_joints import JointPictures
+    from air65.trials.evaluate import UNSEEN
+    from air65.vision.detector import Detector
+
+    score = test(
+        Detector.load(JOINT_DETECTOR).cuda(),
+        JointPictures(64, UNSEEN, testing=True),
+        8,
+        badness=0.05,
+    )
+    print(f"\n{score}")
+    # A joint is smaller in a picture than a gate's corner, and more of what it names is none.
+    assert score.found > 0.78 and score.real > 0.8 and score.middle_px < 1.0
 
 
 def test_a_flight_keeps_its_camera():

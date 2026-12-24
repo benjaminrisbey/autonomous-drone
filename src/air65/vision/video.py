@@ -1,6 +1,7 @@
 """What the camera and an analog radio link do to a picture before the computer gets it."""
 
 from dataclasses import dataclass, fields
+from typing import Protocol
 
 import torch
 import torch.nn.functional as F
@@ -21,10 +22,14 @@ def _smear(x: Tensor, width: Tensor) -> Tensor:
     return F.conv2d(padded, kernel, groups=b * c).view(b, c, h, w)
 
 
-def _uniform(b: int, random: torch.Generator):
+class Uniform(Protocol):
     """A function for random numbers (b, *shape) from low to high."""
 
-    def rand(*shape, low=0.0, high=1.0) -> Tensor:
+    def __call__(self, *shape: int, low: float = 0.0, high: float = 1.0) -> Tensor: ...
+
+
+def _uniform(b: int, random: torch.Generator) -> Uniform:
+    def rand(*shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
         return low + (high - low) * torch.rand(b, *shape, generator=random, device=random.device)
 
     return rand
@@ -92,7 +97,7 @@ def analog(
     b, device = len(light), light.device
     rand = _uniform(b, random)
 
-    def randn(*shape) -> Tensor:
+    def randn(*shape: int) -> Tensor:
         return torch.randn(b, *shape, generator=random, device=device)
 
     bad = rand() ** 3 if badness is None else torch.full((b,), badness, device=device)

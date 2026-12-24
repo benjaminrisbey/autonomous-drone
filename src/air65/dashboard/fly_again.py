@@ -54,21 +54,23 @@ def like_its_test(settings: dict[str, Any]) -> Given:
     return flight
 
 
-class NotFlown(ValueError):
+class NotFlownError(ValueError):
     """Why a saved pilot cannot be flown again as its own test flew it."""
 
 
 def flight_of(pilot: Path) -> Given:
-    """How to fly a saved pilot as its own test did, but on the processor. Raises NotFlown if its
-    training's settings are not beside it, or name something this version of the simulator does
-    not know."""
+    """How to fly a saved pilot as its own test did, but on the processor. Raises NotFlownError if
+    its training's settings are not beside it, or name something this version of the simulator
+    does not know."""
     progress = saved.progress(pilot.with_suffix(".progress"))
     if progress is None or "circuits" not in progress.settings:
-        raise NotFlown(f"{pilot.stem} has no saved settings of a race round pipes beside it")
+        raise NotFlownError(f"{pilot.stem} has no saved settings of a race round pipes beside it")
     try:
         return replace(like_its_test(progress.settings), device="cpu")
     except (TypeError, ValueError, OSError) as error:
-        raise NotFlown(f"the settings of {pilot.stem} cannot be flown here: {error}") from error
+        raise NotFlownError(
+            f"the settings of {pilot.stem} cannot be flown here: {error}"
+        ) from error
 
 
 def places(
@@ -118,7 +120,7 @@ def main() -> None:
             made = json.dumps(places(args.pilot, args.circuit, args.drones or PLACES_DRONES))
         else:
             made = replayed(args.pilot, args.circuit, args.drones or REPLAY_DRONES)
-    except NotFlown as error:
+    except NotFlownError as error:
         sys.exit(str(error))  # in one line: a screen shows it as why the flight failed
     # Written beside it first, so that the file is never there half made.
     part = args.out.with_name(args.out.name + ".part")

@@ -23,6 +23,8 @@ FONT_SIZE = 64  # drawn smaller, so that it stays sharp
 THIN_SIZE = 144
 LETTERS = list(range(ord(" "), ord("z") + 1))
 
+type Colour = tuple[int, int, int, int]  # red, green, blue and how solid it is, each up to 255
+
 INK, FAINT = (245, 245, 245, 255), (173, 173, 173, 255)
 DOCK, RAISED, LINE = (0, 0, 0, 255), (28, 28, 28, 255), (56, 56, 56, 255)
 GOOD, BAD, SLOW = (236, 64, 178, 255), (255, 150, 84, 255), (245, 196, 81, 255)
@@ -34,7 +36,7 @@ class Panels:
     """Call begin() before drawing panels, and end() after. In between, places and sizes are for a
     window that is `width` by `height`."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.font = self._font(FONTS, FONT_SIZE)
         self.thin = self._font(THIN_FONTS, THIN_SIZE)
         self.measure()
@@ -74,7 +76,9 @@ class Panels:
     def text_width(self, text: str, size: float) -> float:
         return rl.measure_text_ex(self.font, text, size, 0).x
 
-    def text(self, text: str, x: float, y: float, size: float, colour=INK, align=0.0) -> float:
+    def text(
+        self, text: str, x: float, y: float, size: float, colour: Colour = INK, align: float = 0.0
+    ) -> float:
         """`align` is the share of the text that is left of x: 0.5 centres it. Returns its width."""
         wide = self.text_width(text, size)
         # On whole pixels of the real window, or the letters blur.
@@ -82,7 +86,16 @@ class Panels:
         rl.draw_text_ex(self.font, text, place, size, 0, colour)
         return wide
 
-    def words(self, text: str, x: float, y: float, size: float, colour=INK, align=0.0, gap=0.0):
+    def words(
+        self,
+        text: str,
+        x: float,
+        y: float,
+        size: float,
+        colour: Colour = INK,
+        align: float = 0.0,
+        gap: float = 0.0,
+    ) -> float:
         """Like text(), in thin letters with a gap between them, and y is the line they stand on.
         Returns the width."""
         wide = rl.measure_text_ex(self.thin, text, size, gap).x
@@ -90,14 +103,16 @@ class Panels:
         rl.draw_text_ex(self.thin, text, place, size, gap, colour)
         return wide
 
-    def note(self, text: str, x: float, y: float, size: float, colour=INK, align=0.0) -> None:
+    def note(
+        self, text: str, x: float, y: float, size: float, colour: Colour = INK, align: float = 0.0
+    ) -> None:
         """Like words(), but dark behind the letters, so that they can be read on the track."""
         wide = rl.measure_text_ex(self.thin, text, size, 0).x
         box = (x - align * wide - 5, y - 0.8 * size - 2, wide + 10, size + 5)
         rl.draw_rectangle_rounded(box, 0.3, 6, SHADE)
         self.words(text, x, y, size, colour, align)
 
-    def fill(self, x: float, y: float, wide: float, high: float, colour) -> None:
+    def fill(self, x: float, y: float, wide: float, high: float, colour: Colour) -> None:
         rl.draw_rectangle_rec((x, y, wide, high), colour)
 
     def button(

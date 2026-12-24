@@ -61,7 +61,7 @@ class Sim:
         substeps: int = 10,
         device: str | torch.device = "cpu",
         dtype: torch.dtype = torch.float32,
-    ):
+    ) -> None:
         self.n, self.substeps = n, substeps
         self.device, self.dtype = torch.device(device), dtype
         self.stick_dt = 1.0 / stick_hz

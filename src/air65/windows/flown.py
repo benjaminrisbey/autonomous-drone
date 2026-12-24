@@ -18,7 +18,7 @@ import torch
 
 from air65.records import debrief
 from air65.records.flightlog import read
-from air65.records.pair import Pair, alike, newest
+from air65.records.pair import Pair, Side, alike, newest
 from air65.tracks.circuit import load, names
 from air65.vision.camera import HEIGHT, WIDTH
 
@@ -27,14 +27,14 @@ from .crowd import FASTEST_MPS
 from .glow import Glow, Lines, gate_lines, pipe_lines, route_lines
 from .insight import AXIS, COLUMN, FASTEST, MARGIN
 from .panels import BAD, FAINT, GOOD, HALL, INK, LINE, QUIET, SLOW
-from .swarm import MAGENTA, PIPE_WHITE, Swarm
-from .window import BEHIND_S, HINT_S, Scene, open_window
+from .swarm import BLUE, MAGENTA, PIPE_WHITE, Swarm
+from .window import BEHIND_S, HINT_S, SKIP_S, Scene, open_window
 
 LOGS = Path("logs")
 COLOURS = (GOOD, FASTEST)  # of the first flight and the second
-LIGHTS = (MAGENTA, (0.1, 0.62, 1.0))
+LIGHTS = (MAGENTA, BLUE)
 SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0)
-TRAIL_S, STEP_S, SKIP_S = 0.9, 0.01, 0.5
+TRAIL_S, STEP_S = 0.9, 0.01
 MOST_LINES = 8192  # of a whole flight
 SMALL = 2.5  # drones are drawn this much bigger than they are, or they could hardly be seen
 TOLD_S = 1.5  # how long an event is written there
@@ -77,7 +77,7 @@ def built_from_pipes(gates: list[list[float]]) -> np.ndarray | None:
 class Flown(Scene):
     """The window."""
 
-    def __init__(self, pair: Pair):
+    def __init__(self, pair: Pair) -> None:
         super().__init__()
         self.pair, self.sides = pair, pair.sides
         self.numbers = [debrief.numbers(side.flight) for side in self.sides]
@@ -108,7 +108,7 @@ class Flown(Scene):
         self.gates.place(gate_lines(gates, room["gate_opening_m"], room["gate_board_m"]))
 
     @property
-    def side(self):
+    def side(self) -> Side:
         """The followed one."""
         return self.sides[self.followed]
 

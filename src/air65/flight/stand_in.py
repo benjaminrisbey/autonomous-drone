@@ -17,7 +17,7 @@ from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture, Sighting
-from air65.navigation.eyes import Draw, GateEyes
+from air65.navigation.eyes import PICTURES_HZ, Draw, GateEyes, filmed
 from air65.navigation.joint_sight import JointEyes
 from air65.physics import quat
 from air65.physics.params import AIR65, FACTORY_TUNE, Drone
@@ -26,9 +26,7 @@ from air65.pilots.real import REAL, assorted
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, Tracks, random_tracks
 from air65.tracks.race import Race
-from air65.vision.detector import Found
 
-PICTURES_HZ = 60
 SAYS_EVERY = 20  # frames between two words from the drone
 USUAL = replace(AIR65, controller=FACTORY_TUNE)
 
@@ -56,7 +54,7 @@ class SimulatedAir65:
         has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
         drone: Drone[float] = USUAL,  # and it is a little unlike this one
         camera_deg: float = REAL.camera_deg,
-    ):
+    ) -> None:
         told = race.sim
         random = torch.Generator().manual_seed(seed)
         off = torch.randn(3, generator=random).to(told.position)
@@ -144,7 +142,7 @@ class SimulatedAir65:
         sim = self.race.sim
         sticks = self.board.sticks if self.board.armed else CENTRED
         sticks = as_flown(sticks, self.board.rate_profile if self.has_computers_rates else 0)
-        if 3 * self.frames % 5 < 3:  # 60 pictures for 100 frames
+        if filmed(self.frames):
             self.arriving.append((self.frames + self.video_late, self._picture()))
         self.crashed_into_something |= bool(
             self.race.step(torch.tensor([sticks]).to(sim.position)).crashed
@@ -156,7 +154,7 @@ class SimulatedAir65:
     def _picture(self) -> Picture | Sighting:
         sim = self.race.sim
         state = sim.position.clone(), sim.attitude.clone(), sim.velocity.clone(), sim.rate.clone()
-        found: Found = self.eyes.picture(state, self.everyone)
+        found = self.eyes.picture(state, self.everyone)
         if self.draw and self.eyes.latest:
             pixels = self.eyes.latest[0]  # (3, HEIGHT, WIDTH), 0 to 1
             whole = (pixels * 255).round().byte().permute(1, 2, 0)

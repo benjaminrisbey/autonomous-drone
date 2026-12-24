@@ -34,7 +34,9 @@ class Pose(Protocol):
 
 
 class ScriptedPilot:
-    def __init__(self, sim: Sim, tracks: Tracks, start_phase: Tensor, speed_mps: float = 3.5):
+    def __init__(
+        self, sim: Sim, tracks: Tracks, start_phase: Tensor, speed_mps: float = 3.5
+    ) -> None:
         """`tracks` has one track for each drone, and `start_phase` where on it to take off."""
         self.sim, self.tracks, self.speed = sim, tracks, speed_mps
         self.start = start_phase.to(sim.position)

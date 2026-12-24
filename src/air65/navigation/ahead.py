@@ -29,7 +29,7 @@ def between(newer: Tensor, middle: Tensor, older: Tensor, off: Tensor) -> Tensor
 class Ahead:
     """What it works out can be read like a simulator's state."""
 
-    def __init__(self, filter_: Filter, frames: int, substeps: int = SUBSTEPS):
+    def __init__(self, filter_: Filter, frames: int, substeps: int = SUBSTEPS) -> None:
         """`frames` is the longest delay it can look past, in radio frames."""
         own = filter_.model
         self.filter, self.frames = filter_, frames
