@@ -264,13 +264,14 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
     now = evening
     detail = board.run("sure10", now)
     row = detail["result"]["against"][0]
-    verdicts = [
-        dict(zip(("word", "look", "than"), told, strict=True)) for told in VERDICTS.values()
-    ]
-    rows = [row | {"judged": row["judged"] | verdict} for verdict in verdicts]
+    verdicts = {
+        kind: dict(zip(("word", "look", "than"), told, strict=True))
+        for kind, told in VERDICTS.items()
+    }
+    rows = [row | {"judged": row["judged"] | verdict} for verdict in verdicts.values()]
     detail["result"]["against"] = [*rows, row | {"judged": None}]  # the last flew no track of its
     three = board.compare(["sure10", "sure0", "faster"], now)
-    three["judged"] = [three["judged"][0] | verdicts[-1], None]
+    three["judged"] = [three["judged"][0] | verdicts["unlike"], None]
     drawn = draw(
         {
             "now": model(board, now, "now", "sure10", run=detail),
@@ -285,9 +286,11 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
         ("Worse", "than"),
         ("Mixed", "against"),
         ("No real difference", "from"),
+        ("Tested differently", "from"),
+        ("Cannot be told", "against"),
         ("Not comparable", "with"),
     ]
-    assert "No real difference</div><div>from sure10</div>" in drawn["compare"]
+    assert "Tested differently</div><div>from sure10</div>" in drawn["compare"]
     assert "Cannot be told</div><div>against sure10</div>" in drawn["compare"]
 
 
@@ -407,3 +410,31 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     assert "Reading…" in drawn["guide"]
     assert "No answer since " in drawn["lost"]
     assert "No answer since " not in drawn["now"]
+
+
+def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(board, left, draw):
+    wide = replace(LESSON, conditions=replace(RADIO, camera_off_deg=2.0))
+    sure = left.run("sure", LESSON, then=flew(left, 863, 874))
+    left.run("wide", replace(wide, carry_on=sure, updates=50), then=flew(left, 700, 690))
+    now = left.look()[1]
+    two = board.compare(["sure", "wide"], now)
+    drawn = draw(
+        {
+            "now": model(board, now, "now", "wide", run=board.run("wide", now)),
+            "compare": model(board, now, "compare", "wide", compare=two),
+        }
+    )
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    # Far fewer of its drones finished. It is not called worse for that: no verdict is drawn,
+    # and under what stands in its place each pilot has a line that may run on to the next.
+    assert re.findall(r'<div class="tag s (\w)" style="border-width:0">([^<]+)<', drawn["now"]) == [
+        ("n", "Tested differently")
+    ]
+    assert "Tested differently</div><div>from sure</div>" in drawn["compare"]
+    known = f"camera angle known to {RADIO.camera_off_deg:g}°"
+    for screen in drawn.values():
+        line = '<div style="overflow:hidden;text-overflow:ellipsis;white-space:normal"><span'
+        assert re.findall(rf'{line} style="[^"]*">(\w+):</span> ([^<]+)</div>', screen) == [
+            ("wide", "camera angle known to 2°"),
+            ("sure", known),
+        ]

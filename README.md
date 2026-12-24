@@ -656,6 +656,13 @@ on the processor, at low priority and one flight at a time. Beside a training it
 find the crash places and three to make a replay. What it makes is kept in `~/.cache/air65-dashboard`,
 or where `--kept` says, under the fingerprint of the pilot's file, so that each is made once.
 
+**It holds a pilot only against one that was tested alike.** A training tests its pilot in the
+conditions it trained it in: how late its video and sticks are, how well the angle of its camera is
+known, and whether it flies by its camera at all. In harder conditions fewer drones get round, which
+says nothing against the pilot. So the Pilots screen groups the pilots by how they were tested, and
+where two runs were tested differently, Now and Compare say so, and in what, in place of better or
+worse.
+
 ## Flight logs
 
 ```bash

@@ -21,6 +21,15 @@ UNSEEN = "unseen"  # what train_circuit.py calls its test on made-up tracks it n
 _PATHS = ("PosixPath", "WindowsPath", "Path")
 # What train_detector.py saves, in its order. After these come its files of real pictures.
 _DETECTOR = ("minutes", "batch", "seed", "pictures", "carry_on")
+# What every training of a pilot did until it could be told otherwise, and so what one did that
+# does not say. These are what was, and do not follow what a training does today if not told.
+BEFORE: dict[str, Any] = {
+    "standing": 0.1,
+    "conditions.camera_deg": 32.0,
+    "conditions.camera_off_deg": 0.5,
+    "conditions.measured_to": None,
+}
+_UNKNOWN = object()
 
 
 def read(text: str) -> Any:
@@ -165,18 +174,37 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
     "discount": ("A reward one frame later counts", lambda v: f"{v:g} as much"),
     "seed": ("Seed for its chances", str),
 }
+# In SAID the name of each of these leans on the setting above it. This is what it is called
+# where that one may not stand above it.
+ALONE = {
+    "conditions.video_jitter": "Video is a frame later still",
+    "conditions.gate_turned_deg": "Pipe directions are measured wrong by",
+    "conditions.camera_off_deg": "Camera angle is known to",
+}
+
+
+def _known(key: str) -> tuple[str, Callable[[Any], str]]:
+    """What a setting is called, and how its value is said. One that is not known here keeps its
+    own name and is shown as it was saved."""
+    if key == UNNAMED:
+        return "Saved without names", lambda v: ", ".join(map(str, v))
+    return SAID.get(key, (key.replace("_", " ").replace(".", ": ").capitalize(), str))
 
 
 def said(key: str, value: Any) -> tuple[str, str]:
     """What a setting is called, and its value in words. One that is not known here keeps its own
     name and is shown as it was saved."""
-    if key == UNNAMED:
-        return "Saved without names", ", ".join(map(str, value))
-    name, words = SAID.get(key, (key.replace("_", " ").replace(".", ": ").capitalize(), str))
+    name, words = _known(key)
     try:
         return name, words(value)
     except (TypeError, ValueError, AttributeError, KeyError):  # saved as something unexpected
         return name, str(value)
+
+
+def named(key: str) -> str:
+    """What a setting is called where it may stand without the one above it in SAID, as among
+    the few that two trainings differ in."""
+    return ALONE.get(key) or _known(key)[0]
 
 
 # A setting in a few words, for where several trainings are told apart by one of them.
@@ -195,6 +223,22 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "conditions.video_frames": lambda v: f"video {_frames(v)} late" if max(v) else "video on time",
     "conditions.stick_frames": lambda v: (
         f"sticks {_frames(v)} late" if max(v) else "sticks on time"
+    ),
+    "conditions.video_jitter": lambda v: (
+        f"video a frame later still {percent(v)} of the time" if v else "video never later still"
+    ),
+    "conditions.gate_off_m": lambda v: (
+        f"pipes measured wrong by {100 * v:g} cm" if v else "pipes measured exactly"
+    ),
+    "conditions.gate_turned_deg": lambda v: (
+        f"pipe directions measured wrong by {v:g}°" if v else "pipe directions measured exactly"
+    ),
+    "conditions.camera_deg": lambda v: f"camera looks up by {v:g}°",
+    "conditions.camera_off_deg": lambda v: (
+        f"camera angle known to {v:g}°" if v else "camera angle known exactly"
+    ),
+    "conditions.measured_to": lambda v: (
+        "its delay not measured" if v is None else f"its delay known to {v * FRAME_MS:g} ms"
     ),
     "last_crash": lambda v: f"a crash costs {_points(-v)}",
     "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
@@ -225,15 +269,36 @@ def told(settings: dict[str, Any]) -> list[dict[str, str]]:
     return rows
 
 
+def had(settings: dict[str, Any], key: str, unknown: Any = None) -> Any:
+    """A setting as a training had it: as it saved it, or else as every training did before one
+    could be told otherwise. `unknown` if neither says."""
+    return settings.get(key, BEFORE.get(key, unknown))
+
+
+def words(settings: dict[str, Any], key: str) -> str | None:
+    """The value of a setting in words, as a training had it. None if it had none that is
+    known."""
+    value = had(settings, key, _UNKNOWN)
+    return None if value is _UNKNOWN else said(key, value)[1]
+
+
+def briefly(settings: dict[str, Any], keys: list[str]) -> list[str]:
+    """Some settings of a training in a few words each, as it had them. One that it is not
+    known to have had is left out."""
+    values = ((key, had(settings, key, _UNKNOWN)) for key in keys)
+    return [brief(key, value) for key, value in values if value is not _UNKNOWN]
+
+
 def differing(one: dict[str, Any], other: dict[str, Any]) -> list[str]:
-    """The settings that two trainings do not share, in the order of SAID. A setting that only
-    one of them has counts only if it is switched on there: an older training was not asked."""
-    absent = object()
+    """The settings that two trainings do not share, in the order of SAID. Where it is known
+    what an older training did without being told, that counts as what it was told. Any other
+    setting that only one of them has counts only if it is switched on there: the older
+    training was not asked."""
 
     def differs(key: str) -> bool:
-        a, b = one.get(key, absent), other.get(key, absent)
-        if a is absent or b is absent:
-            return bool(b if a is absent else a)
+        a, b = had(one, key, _UNKNOWN), had(other, key, _UNKNOWN)
+        if a is _UNKNOWN or b is _UNKNOWN:
+            return bool(b if a is _UNKNOWN else a)
         return a != b
 
     keys = [key for key in SAID if key in one or key in other]

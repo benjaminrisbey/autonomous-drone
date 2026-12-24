@@ -54,7 +54,8 @@ function verdicts(told) {
   const first = told.runs[0];
   const rows = told.judged.map((j, i) => {
     const run = told.runs[i + 1];
-    const lines = j ? j.tracks.map(t => `<div style="overflow:hidden;text-overflow:ellipsis"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">${run.tests.length && first.tests.length ? "They flew no track in common." : "Both must have been tested."}</div>`;
+    // Under a verdict stands what each track says; where the two cannot be judged, why not, which may take more than a line.
+    const lines = j ? (j.why || j.tracks).map(t => `<div style="overflow:hidden;text-overflow:ellipsis${j.why ? ";white-space:normal" : ""}"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">${run.tests.length && first.tests.length ? "They flew no track in common." : "Both must have been tested."}</div>`;
     return `<div style="border-top:1px solid #E1E4E8;padding:10px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px">${swatch(i + 1)}<b style="font-weight:800">${esc(run.name)}</b><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Cannot be told")}</div><div>${esc(j ? j.than : "against")} ${esc(first.name)}</div></div>${lines}</div>`;
   }).join("");
   const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Choose a second run to hold against ${esc(first.name)}.</div>`;
