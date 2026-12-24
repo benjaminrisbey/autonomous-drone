@@ -15,11 +15,13 @@ radio, and stand_in.py has a simulated one. Everything else here is the same for
 """
 
 import argparse
+import gc
 import math
 import sys
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -418,6 +420,24 @@ class Guard:
         return "crashed, by its tilt" if self.odd_tilts >= 2 else None
 
 
+@contextmanager
+def tidied() -> Iterator[None]:
+    """Keeps Python from looking through its whole memory in the meantime.
+
+    It does that whenever enough new objects have lasted. A warmed-up pilot has made half a million,
+    which take 0.2 s to look through: more than `Limits.slow_s`, and than the radio waits for
+    sticks. The warm-up also makes it due, so it came in the first frames of a flight. Here it is
+    done at once, and all that is alive is then set aside. Until this is over Python only looks
+    through what has been made since, which takes a millisecond.
+    """
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 @torch.no_grad()
 def fly(
     aircraft: Aircraft,
@@ -436,36 +456,37 @@ def fly(
             file=sys.stderr,
         )
     recorder = None
-    try:
-        aircraft.start(asked_to_stop)
-        aircraft.pictures()  # those from before the start are of no use
-        began = pilot.sight.start = aircraft.now()
-        guard, frame, why = Guard(limits or Limits(), began), 0, None
-        if logs:
-            film_hz = aircraft.pictures_hz
-            about |= {"source": aircraft.kind, "late_s": aircraft.stamped_late_s}
-            recorder = Recorder(pilot, logs, [0], film_hz=film_hz, **about)
-        while not why:
-            due = began + frame * DT
-            aircraft.wait_until(due)
-            heard = aircraft.heard()
-            pictures = aircraft.pictures()
-            pilot.tell(due, pictures, heard.volts)
-            sticks = tuple(pilot.sticks()[0].tolist())
-            aircraft.send(sticks)
-            if recorder:
-                recorder.frame()
-                recorder.show(pictures, began)
-            frame += 1
-            why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
-            if asked_to_stop():
-                why = "stopped by hand"
-    except StoppedByHandError:
-        why = "stopped by hand"
-    finally:
-        aircraft.stop()
-        if recorder and sys.exc_info()[0]:
-            recorder.end("the program failed")
+    with tidied():  # before the motors start: from then on the sticks can't wait
+        try:
+            aircraft.start(asked_to_stop)
+            aircraft.pictures()  # those from before the start are of no use
+            began = pilot.sight.start = aircraft.now()
+            guard, frame, why = Guard(limits or Limits(), began), 0, None
+            if logs:
+                film_hz = aircraft.pictures_hz
+                about |= {"source": aircraft.kind, "late_s": aircraft.stamped_late_s}
+                recorder = Recorder(pilot, logs, [0], film_hz=film_hz, **about)
+            while not why:
+                due = began + frame * DT
+                aircraft.wait_until(due)
+                heard = aircraft.heard()
+                pictures = aircraft.pictures()
+                pilot.tell(due, pictures, heard.volts)
+                sticks = tuple(pilot.sticks()[0].tolist())
+                aircraft.send(sticks)
+                if recorder:
+                    recorder.frame()
+                    recorder.show(pictures, began)
+                frame += 1
+                why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
+                if asked_to_stop():
+                    why = "stopped by hand"
+        except StoppedByHandError:
+            why = "stopped by hand"
+        finally:
+            aircraft.stop()
+            if recorder and sys.exc_info()[0]:
+                recorder.end("the program failed")
     if recorder:
         recorder.end(why)
     return why

@@ -1,6 +1,7 @@
 """Video from a capture device, and whole flights of a stand-in for the real drone."""
 
 import contextlib
+import gc
 import math
 import shutil
 import socket
@@ -258,6 +259,21 @@ def test_a_pilot_that_fails_leaves_the_motors_off_and_its_log_closed(tmp_path, m
     assert not aircraft.board.armed
     [path] = tmp_path.glob("*.jsonl")
     assert read(path).events[-1]["what"] == "the program failed"
+
+
+def test_python_tidies_its_memory_before_a_flight_and_not_in_it():
+    """Looking through everything takes it 0.2 s once a pilot is warmed up, and the sticks can't
+    wait that long. In a flight it is left with what the flight itself has made."""
+    aircraft, pilot = ready()
+    before, in_flight = len(gc.get_objects()), []
+
+    def look() -> bool:
+        in_flight.append(len(gc.get_objects()))
+        return len(in_flight) == 20
+
+    assert fly(aircraft, pilot, asked_to_stop=look) == "stopped by hand"
+    assert max(in_flight) < before / 4
+    assert len(gc.get_objects()) > before / 2  # and afterwards with all of it again
 
 
 @pytest.mark.parametrize("pipes", [True, False])
