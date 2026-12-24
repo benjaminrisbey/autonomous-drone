@@ -75,6 +75,7 @@ def test_real_trainings_with_all_that_they_need(real, tmp_path):
         assert seen.records[name].state == FINISHED, log
         assert "of 1000 flew 10 clean laps" in log
         assert (here / f"{name}.progress").stat().st_size > 1e6
+        assert '"kind": "start"' in (here / f"{name}.journal").read_text(encoding="utf-8")
 
 
 def test_a_training_can_be_ended(real, code, tmp_path, capsys):
