@@ -134,6 +134,7 @@ class Recorder[S: AnySight]:
                     "sent": sight.sent.shape[1],
                     "readout_s": READOUT_S,
                     "own_map": f.own_map,
+                    "map_m": f.map_m,
                 },
                 **truths[i],
             )
