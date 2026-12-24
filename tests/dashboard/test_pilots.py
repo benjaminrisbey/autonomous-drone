@@ -5,6 +5,7 @@ import os
 import shutil
 import time
 from dataclasses import fields, replace
+from typing import Any
 
 import pytest
 import torch
@@ -111,7 +112,7 @@ def test_every_condition_a_training_can_be_told_is_one_its_tests_are_held_to():
     assert set(pilots.TESTED_WITH) <= set(lessons.BRIEF)  # each has its words for a heading
 
 
-def saved_by(lesson: Lesson, without: str = "") -> dict:
+def saved_by(lesson: Lesson, without: str = "") -> dict[str, Any]:
     """What a training saved, read back; `without` a setting, as before one could be told it."""
     told = lessons.flat(lessons.read(repr(lesson)))
     return {key: value for key, value in told.items() if key != without}
@@ -192,8 +193,8 @@ def test_two_trainings_whose_pilots_were_tested_differently_get_no_verdict(left)
     left.run("lone", harder, then=[left.test("track2", 800)])
     runs = {run.name: run for run in left.look()[0]}
 
-    assert pilots.held_against(runs["sure3"], runs["sure10"])["verdict"] == "worse"
-    told = pilots.held_against(runs["wide1"], runs["sure10"])
+    assert there(pilots.held_against(runs["sure3"], runs["sure10"]))["verdict"] == "worse"
+    told = there(pilots.held_against(runs["wide1"], runs["sure10"]))
     assert (told["verdict"], told["word"], told["look"], told["than"]) == (
         "unlike",
         *pilots.VERDICTS["unlike"],
@@ -220,20 +221,20 @@ def test_it_cannot_be_told_of_pilots_whose_trainings_saved_no_condition_in_commo
     assert set(pilots.conditions(runs["tuned"].settings)) == {"tune"}
 
     # Far fewer of the old one's drones finished. Whether in harder conditions, nobody knows.
-    told = pilots.held_against(runs["old"], runs["sure10"])
+    told = there(pilots.held_against(runs["old"], runs["sure10"]))
     assert (told["verdict"], told["word"], told["look"], told["than"]) == (
         "unknown",
         *pilots.VERDICTS["unknown"],
     )
     assert told["tracks"] == []
     assert told["why"] == [{"title": "old", "says": pilots.UNSAVED}]
-    assert pilots.held_against(runs["sure10"], runs["old"])["why"] == told["why"]
-    assert pilots.held_against(runs["tuned"], runs["late"])["why"] == [
+    assert there(pilots.held_against(runs["sure10"], runs["old"]))["why"] == told["why"]
+    assert there(pilots.held_against(runs["tuned"], runs["late"]))["why"] == [
         {"title": "tuned", "says": pilots.NONE_SHARED},
         {"title": "late", "says": pilots.NONE_SHARED},
     ]
     # One that saved its delays, and they are the same, is judged by them: as far as both say.
-    assert pilots.held_against(runs["late"], runs["sure10"])["verdict"] == "worse"
+    assert there(pilots.held_against(runs["late"], runs["sure10"]))["verdict"] == "worse"
 
 
 def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there(left):

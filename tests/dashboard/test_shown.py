@@ -238,7 +238,7 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_not_called_better_or_wor
     left.run("late", late, then=[left.test("track1", 600, run_s=11.0)])
     runs, now = left.look()
     by = {run.name: run for run in runs}
-    result = shown.result(by["late"], runs)
+    result = there(shown.result(by["late"], runs))
     assert [(row["name"], row["what"]) for row in result["against"]] == [
         ("base", "what it went on from"),
         ("a", "video 20 to 40 ms late"),
@@ -249,7 +249,7 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_not_called_better_or_wor
         {"title": "late", "says": "video 40 to 80 ms late"},
         {"title": "a", "says": "video 20 to 40 ms late"},
     ]
-    assert shown.result(by["a"], runs)["against"][0]["judged"]["verdict"] == "better"
+    assert there(shown.result(by["a"], runs))["against"][0]["judged"]["verdict"] == "better"
 
     told = shown.compared([by["a"], by["late"]], runs, now)
     assert told["differs"] == [
