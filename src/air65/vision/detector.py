@@ -136,4 +136,5 @@ def corners_in(answer: Tensor, most: int = 32) -> Found:
     return Found(spot, spot + said[..., 2:] * TO_MIDDLE, best)
 
 
-assert HEIGHT % CELL == 0 and WIDTH % CELL == 0
+if HEIGHT % CELL or WIDTH % CELL:
+    raise ValueError(f"a picture of {WIDTH} by {HEIGHT} is not a whole number of cells of {CELL}")

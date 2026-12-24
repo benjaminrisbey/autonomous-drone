@@ -125,7 +125,7 @@ def test_a_new_one_is_told_what_is_missing():
 
 
 @pytest.mark.parametrize(
-    "old, new, says",
+    ("old", "new", "says"),
     [
         ("4.5.3", "2025.12.1", "2025.12.1"),
         ("aux 0 0 0 1700 2100", "aux 0 0 0 900 1300", "AUX1"),

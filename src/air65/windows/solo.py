@@ -9,7 +9,6 @@ live.py.
 import argparse
 import threading
 import time
-import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -126,9 +125,9 @@ class Pilots(threading.Thread):
     def run(self) -> None:
         try:
             self._fly()
-        except Exception:  # without this the picture would just stand still
-            traceback.print_exc()
-            self.failed = True
+        except Exception:
+            self.failed = True  # the window says so, or its picture would just stand still
+            raise  # and Python prints why in the terminal
 
     def _fly(self) -> None:
         torch.set_grad_enabled(False)

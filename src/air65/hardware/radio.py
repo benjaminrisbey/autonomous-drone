@@ -22,7 +22,7 @@ from ctypes import c_double
 from dataclasses import dataclass, replace
 from enum import IntEnum
 from multiprocessing.sharedctypes import SynchronizedArray
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 from . import betaflight, crsf
 from .betaflight import CENTRED, Sticks
@@ -271,7 +271,7 @@ class Radio:
         self.port = port
         atexit.register(self.close)  # a program that ends would take the process along
 
-    def __enter__(self) -> "Radio":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:

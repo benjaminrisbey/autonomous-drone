@@ -26,7 +26,7 @@ from datetime import datetime
 from itertools import count
 from pathlib import Path
 from queue import Empty, SimpleQueue
-from typing import Any
+from typing import Any, Self
 
 FORMAT = 1
 LOST_VIDEO_S = 0.1  # six pictures in a row
@@ -75,10 +75,10 @@ class FlightLog:
         self._put("start", format=FORMAT, written=now, **start)
 
     @classmethod
-    def new(cls, folder: Path, label: str, filmed: bool = False, **start: Any) -> "FlightLog":
+    def new(cls, folder: Path, label: str, filmed: bool = False, **start: Any) -> Self:
         """One with a name of its own, even if several flights start at the same moment. If it is
         to have a video, the log says what that is called."""
-        written = datetime.now().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
+        written = datetime.now().astimezone().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
         for i in count(1):
             path = folder / f"{written}_{label}{f'_{i}' if i > 1 else ''}.jsonl"
             film = {"film": path.with_suffix(FILM_ENDING).name} if filmed else {}
@@ -86,7 +86,7 @@ class FlightLog:
                 return cls(path, **start, **film)
         raise AssertionError  # there is no last number
 
-    def __enter__(self) -> "FlightLog":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:

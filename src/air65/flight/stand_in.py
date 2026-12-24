@@ -26,7 +26,6 @@ from air65.pilots.real import REAL, assorted
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, Tracks, random_tracks
 from air65.tracks.race import Race
-from air65.vision.detector import Found
 
 PICTURES_HZ = 60
 SAYS_EVERY = 20  # frames between two words from the drone
@@ -156,7 +155,7 @@ class SimulatedAir65:
     def _picture(self) -> Picture | Sighting:
         sim = self.race.sim
         state = sim.position.clone(), sim.attitude.clone(), sim.velocity.clone(), sim.rate.clone()
-        found: Found = self.eyes.picture(state, self.everyone)
+        found = self.eyes.picture(state, self.everyone)
         if self.draw and self.eyes.latest:
             pixels = self.eyes.latest[0]  # (3, HEIGHT, WIDTH), 0 to 1
             whole = (pixels * 255).round().byte().permute(1, 2, 0)

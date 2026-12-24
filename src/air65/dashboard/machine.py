@@ -102,8 +102,8 @@ def trainings(proc: Path = PROC) -> list[Training]:
                 continue
             ticks = float((folder / "stat").read_text().rpartition(")")[2].split()[19])
             began = _boot(proc) + ticks / os.sysconf("SC_CLK_TCK")
-            pilot = Path(os.readlink(folder / "cwd")) / command[command.index("--out") + 1]
-            printed = Path(os.readlink(folder / "fd" / "1"))
+            pilot = (folder / "cwd").readlink() / command[command.index("--out") + 1]
+            printed = (folder / "fd" / "1").readlink()
         except (OSError, ValueError, IndexError):
             continue
         log = printed if printed.is_file() else None  # not a terminal or a pipe

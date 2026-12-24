@@ -67,5 +67,5 @@ def check(n: int, substeps: int, gain: float) -> None:
 
 
 def test_refuses_to_run_without_a_gpu():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="needs an NVIDIA GPU"):
         FastSim(AIR65, 1, device="cpu")

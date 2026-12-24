@@ -416,7 +416,7 @@ def train(
 
 def run(about: str, kind: type[AnyPictures], out: Path) -> None:
     """The command line, for training on this kind of pictures."""
-    parser = argparse.ArgumentParser(description=about.split("\n")[0])
+    parser = argparse.ArgumentParser(description=about.split("\n", maxsplit=1)[0])
     parser.add_argument("--minutes", type=float, default=15.0)
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
