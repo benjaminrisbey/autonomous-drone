@@ -180,7 +180,7 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
     ),
     "it can't see where it stands": (
         STOPPED,
-        "Its motors ran, but it stayed on the floor: no picture agreed with its start place.",
+        "Its motors ran, but it stayed on the floor: its pictures don't fit its start place.",
         (
             "Put it where the setup file says it starts, facing the track, with several joints in "
             "view. If it stands right, look at the camera's angle and the light."

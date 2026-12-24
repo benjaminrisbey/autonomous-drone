@@ -976,8 +976,9 @@ The motors don't start with less than 20 pictures a second. They stop, and don't
 - the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes.
-- it still stands on the floor after 1.5 s, because no picture agrees with where it was put down. It takes
-  off when one has shown at least four things to place it by, or after a second when one agrees at all.
+- it still stands on the floor after 2 s, because its pictures don't agree with where it was put down. It
+  takes off once 20 things in them were where they should be, and 6 in 10 of all it saw. It waits up to
+  a second for a picture of four things or more, to place itself by.
 - someone presses Enter.
 
 **Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a
