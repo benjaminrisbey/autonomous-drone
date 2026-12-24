@@ -14,11 +14,12 @@ from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
 from air65.physics.sim import STICK_HZ, Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
-from air65.pilots.policy import ITSELF, Policy, Wants
+from air65.pilots.policy import ITSELF, Policy, Wants, to_action
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.course import Room, random_tracks
+from air65.tracks.ground import stand
 from air65.tracks.race import Race
 from air65.trials.seeing import fly
 from air65.vision.camera import Lens, View
@@ -406,3 +407,18 @@ def test_joints_are_as_far_off_the_plan_as_it_is_told():
                 sight.forget(torch.ones(500, dtype=torch.bool))
             assert (sight.joints - race.mine.joints).std().item() == pytest.approx(off, rel=0.05)
         assert sight.filter.map_m == off
+
+
+def test_it_never_thinks_that_a_standing_drone_leans_or_has_left_the_floor():
+    n = 64
+    race = stand(load(["track1"]), Sim(AIR65, n), None, 3)
+    sight = JointSight(race, Wants(1), replace(REAL, joint_off_m=0.03), 3, look_first=True)
+    idle = to_action(torch.zeros(n, 4))
+    for _ in range(30):
+        sight.see()
+        race.step(sight.send(idle))
+    f = sight.filter
+    down = quat.rotate(f.attitude, torch.tensor([0.0, 0.0, 1.0]).expand(n, 3))[:, 2]
+    leans = torch.rad2deg(torch.arccos(down.clamp(max=1.0)))
+    assert f.model.on_ground.all()
+    assert leans.quantile(0.9) < 3.5

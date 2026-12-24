@@ -299,7 +299,8 @@ def test_a_pilot_that_ends_loses_the_motors(module, end):
             assert line.off_after(began) < STALE_S + (0.45 if "forgets" in end else 0.15)
         finally:
             pilot.kill()
-            os.killpg(pilot.pid, signal.SIGCONT)  # whatever Ctrl-Z has left standing
+            with contextlib.suppress(ProcessLookupError):  # all of them may be gone
+                os.killpg(pilot.pid, signal.SIGCONT)  # whatever Ctrl-Z has left standing
     # The radio goes on saying "motors off" for GOODBYE_S, then hangs up and is over. Only after
     # that is the module unplugged: a radio whose port breaks says so loudly on its way out.
     assert ended(sender, GOODBYE_S + 2.0)
