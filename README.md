@@ -140,7 +140,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `navigation/` | What |
 | --- | --- |
-| `estimator.py` | The filter that works out position, speed and tilt |
+| `estimator.py` | The filter that works out position, speed and tilt, and where a track's joints really stand |
+| `matching.py`, `kalman.py` | Its two steps with each picture: which answer is which joint, and what follows from that |
 | `eyes.py` | Each drone's camera, and a quick stand-in for the detector |
 | `sight.py` | Flying by camera: from what was found in the pictures to the sticks |
 | `joint_sight.py` | Flying round pipes by camera |
@@ -297,8 +298,8 @@ Not in there yet: figures of eight, gates above each other, and the gates' legs.
 has changed a little since, so this trains one like it, not the same one:
 
 ```bash
-uv run air65 train --exact --minutes 5 --out runs/mine.pt
-uv run air65 evaluate --exact runs/mine.pt
+uv run air65 train --exact --minutes 5 --out runs/exact.pt
+uv run air65 evaluate --exact runs/exact.pt
 ```
 
 From a standstill on the floor, on random tracks it never trained on, it has to fly ten laps
@@ -333,11 +334,12 @@ way. Each drone draws its own values and keeps them for a flight:
   15 % and drag by up to 40 %, for example. The ranges are at the top of `real.py`.
 
 ```bash
-uv run air65 train --minutes 8 --out runs/mine.pt
-uv run air65 evaluate runs/mine.pt
+uv run air65 train --minutes 8 --out runs/real.pt
+uv run air65 evaluate runs/real.pt
 ```
 
-If training is interrupted, run it again with `--resume`.
+If training is interrupted, run it again with `--resume`. Without it, a training doesn't start under a name
+that an earlier one has, as it would write over what that learned.
 
 | 1,000 different drones, ten laps each | First policy | This one | Its typical lap |
 | --- | ---: | ---: | ---: |
@@ -432,7 +434,7 @@ same settings. The graphics card was shared at the time, so it got through 521 u
 minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tracks. To make another:
 
 ```bash
-uv run air65 train --minutes 8 --out runs/mine.pt --keep-history runs/history.pt
+uv run air65 train --minutes 8 --out runs/learning.pt --keep-history runs/history.pt
 uv run air65 history runs/history.pt        # measures each copy, for the chart
 uv run --group live air65 live --track gates --history runs/history.pt
 ```
@@ -639,8 +641,15 @@ track would tell it. As before, a stand-in for the detector makes the same mista
 draws every picture and uses the real one.
 
 In a hard turn it may see no joint for a fifth of a second, and by then it can be out by as much as
-two joints are apart. So it doesn't take each joint for the nearest one on the plan. It supposes in
-turn that each likely pair is right, and keeps the one under which the whole picture fits best.
+two joints are apart. All joints look alike, and one mistaken for its neighbour puts the drone a pipe's
+length away. So `matching.py` follows up the eight likeliest explanations of everything in the picture:
+if this spot is that joint, the drone is there, and the other spots have to be those joints. It uses a
+spot only if it is the same joint in explanations that together are 99 % likely. Now and then that is
+none, and it waits for the next picture.
+
+**It works out where each joint really stands** as it flies. Pipes are never put up exactly by the plan,
+so the place of every joint is one of the things the filter keeps track of, and each picture improves
+it, along with the drone's own. It only has to be told how far off they typically are.
 
 **It looks ahead.** The last picture is 50 to 90 ms old when it arrives, and the sticks take another
 10 to 30 ms. By then a racing drone is 40 cm further. `ahead.py` flies the filter's model on with
@@ -674,17 +683,30 @@ new name after `--out`, and some of these:
 | `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
 | `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |
 
-Ten laps from a standstill, by 2,000 different drones on each track, in the simulator:
+Ten laps from a standstill, by 2,000 different drones on each track, in the simulator.
+The quickest policy practised with `--know-itself`, the steadiest without:
 
 | | Track 1 | Track 2 |
 | --- | ---: | ---: |
-| The steadiest policy: flew ten clean laps | 94.0 % | 95.5 % |
-| Three laps in a row, typically | 9.37 s | 10.85 s |
-| The quickest, which knows its own drone: ten clean laps | 90.9 % | 83.2 % |
-| Three laps in a row, typically | 8.76 s | 9.96 s |
-| The same training without `--know-itself`: ten clean laps | 91.8 % | 91.2 % |
-| Three laps in a row, typically | 9.45 s | 10.96 s |
+| The steadiest policy: flew ten clean laps | 97.8 % | 97.7 % |
+| The best three laps in a row of its middle drone | 9.32 s | 10.86 s |
+| Ten clean laps with a weak motor and video that freezes | 92.5 % | 90.4 % |
+| Ten clean laps with joints, pipes and gates 3 cm off the plan | 91.3 % | 87.3 % |
+| The quickest policy: flew ten clean laps | 97.4 % | 96.7 % |
+| The best three laps in a row of its middle drone | 8.62 s | 9.84 s |
+| Ten clean laps with a weak motor and video that freezes | 90.8 % | 84.9 % |
+| Ten clean laps with joints, pipes and gates 3 cm off the plan | 88.4 % | 80.4 % |
 | The best a person has flown, with a real drone | 10.667 s | 12.467 s |
+
+Where nothing is said about them, joints are 1 cm off. Off means typically, in each direction. Of its ten laps
+each drone's quickest three in a row count, and the time in the table is that of the middle one of the drones
+that finished. So it says how quick a drone is when it goes well, not how long any three laps take. The
+person's time is a best as well. The stand-in for the joint detector still made the mistakes of one that had
+only seen made-up rooms: a little fewer than now.
+
+With an older filter the same training was tried with and without `--know-itself`. With it the middle drone's
+three laps took 8.76 s and 9.96 s instead of 9.45 s and 10.96 s, but fewer drones flew ten clean laps: 90.9 %
+and 83.2 % instead of 91.8 % and 91.2 %.
 
 Looking ahead matters most. An early policy that didn't flew ten clean laps with only a third of its
 drones, in 10.40 s and 13.70 s.
@@ -741,7 +763,7 @@ It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a 
 under one name, its log and the files it saves:
 
 ```bash
-uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/mine.log 2>&1
+uv run air65 train-circuit --circuits track1 track2 --out runs/both.pt >> runs/both.log 2>&1
 ```
 
 A training that is running is found by itself, wherever it writes, and its folder is shown as well. A
@@ -754,7 +776,7 @@ are shown as they were when they were last fetched, and the page says how long a
 has come for longer than two fetches should take, a training is out of touch: whether it still runs
 can't be told from here. The boxes at the top stay with this machine.
 
-A training also keeps a journal beside its pilot, `runs/mine.journal`: the commit of the code it was
+A training also keeps a journal beside its pilot, `runs/both.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which
 its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
 more things for its health, and Runs says where the run came from. The Guide says what the five
@@ -957,13 +979,18 @@ can say where two or more home-made gates stand: the drone finds its place by wh
 can't even hover in a room with neither.
 
 Build the pipes as exactly as you can, measure how far some joints are from the plan, and say so in the
-setup file, as `joint_off_m`. In the simulator, with joints typically 3 cm off in each direction, 110 of
-300 racing drones finished ten laps of Track 1 instead of 290, and only 13 if the program still took them
-to be 1 cm off.
+setup file, as `joint_off_m`. A few centimetres are no longer the end of a race, as the filter works out in
+flight where each joint really stands, and the pilot goes by that. In the simulator 95 of 100 racing drones
+landed after three laps of Track 1, and 97 after three of Track 2, with every joint typically 3 cm off in
+each direction and the pipes and gates with them. With 1 cm it was 98 and 99. On Track 1 as many landed if
+the program took them to be 1 cm off when it was 3.
 
-Better, let the camera measure them. Take the propellers off, put the drone on the floor, start the
-recording, and carry the drone once round the track. Walk slowly, a metre or so outside the pipes, with the
-camera towards them:
+After a flight among pipes that landed, a file beside its log, `..._drone0.joints.toml`, says where it found
+the joints. Name it in the setup file as `measured`, as below, and the next flight starts from there.
+
+The camera can also measure them before the first flight. Take the propellers off, put the drone on the
+floor, start the recording, and carry the drone once round the track. Walk slowly, a metre or so outside the
+pipes, with the camera towards them:
 
 ```bash
 uv run air65 footage --setup my-drone.toml --log logs
@@ -977,8 +1004,8 @@ everything is, so cut the pipes to length. It was tried on six simulated laps wi
 they came out within 0.3 to 0.4 cm, and the worst joint 1.2 cm off. The other two it now refuses, because it
 was clear where the camera was in fewer than half of the pictures. From one of those the joints would have
 come out up to 14 cm wrong. By the joints as those four laps measured them, 291 and 290 of 300 simulated
-drones landed after three slow laps of Tracks 1 and 2, and by the plans 32 and 108. Of the steadiest racing
-pilot's, 294 and 297 of 300 finished ten laps, and by the plans 132 and 65. No real video was tried yet.
+drones landed after three slow laps of Tracks 1 and 2, and of the steadiest racing pilot's, 294 and 297 of
+300 finished ten laps. That was before the filter worked out the joints itself. No real video was tried yet.
 
 `remote.py` flies anything that gives pictures and takes sticks. There are two such things:
 
@@ -996,7 +1023,7 @@ In those seconds the careful pilot also plans its line, and just before the moto
 its memory. In the middle of a flight either would hold the sticks up for 0.1 to 0.2 s, and the pilot
 may fall no more than 0.08 s behind.
 
-The motors stop, and don't start again, when
+The motors don't start with less than 20 pictures a second. They stop, and don't start again, when
 
 - the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within
   0.1 s. Without it the radio module would repeat the last sticks for a second.
@@ -1007,6 +1034,10 @@ The motors stop, and don't start again, when
 - the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes.
+- it still stands on the floor after 2 s, because its pictures don't agree with where it was put down. It
+  takes off once 20 things in them were where they should be, and 70 % of all it saw, less those that its
+  detector usually makes up. It waits up to a second for a picture of four things or more, to place itself
+  by.
 - someone presses Enter.
 
 **Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a
@@ -1053,16 +1084,16 @@ It steers by where the drone will be once the sticks already on their way have t
 `rehearsal.py` flies whole flights like that, from the floor and back, with many simulated drones that
 all differ a little. With an Air65 II Racing's settings:
 
-| 200 drones | Usual delays, camera at 32° | Video 50 to 70 ms and sticks 10 to 30 ms late, camera at 35° |
-|---|---|---|
-| Hover for 5 s and land | 200 | 200 |
-| Two slow laps of `track1` and land | 183 | 176 |
-| Two slow laps of `track2` and land | 193 | 180 |
+| 80 drones, one slow lap and land | Joints 1 cm off the plan | Late video and sticks too | Joints 3 cm off |
+|---|---|---|---|
+| `track1` | 80 | 80 | 75 |
+| `track2` | 80 | 80 | 78 |
+| `track3` | 78 | 78 | 79 |
+| `track4` | 79 | 77 | 78 |
+| `track5` | 80 | 80 | 80 |
 
-Here each pipe joint is typically 1 cm from where the plan has it, in each direction. That matters: with 3 cm,
-61 of 300 landed after three slow laps of `track1`, and 263 with 1 cm. Close past only a few joints the drone's
-idea of its place then jumps by 10 to 25 cm, and its line keeps 30 cm from the pipes. (Until 24 December 2026
-rehearsals had every joint exactly on the plan, so older figures are too good.)
+Off means typically, in each direction, and the pipes and gates are off with their joints. The camera is at
+35°. Late is a video 50 to 70 ms old and sticks that take 10 to 30 ms.
 
 `remote.py` does the same with the real drone's settings before each flight, and doesn't start the motors
 if fewer than 80 % land.

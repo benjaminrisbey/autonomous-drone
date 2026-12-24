@@ -33,13 +33,15 @@ import torch
 from torch import Tensor
 
 from air65.hardware.betaflight import CENTRED, Sticks
+from air65.hardware.pipes import Measured
 from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_pressed, never
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
+from air65.navigation.estimator import SIZE
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.navigation.joint_sight import OfJoints
-from air65.navigation.sight import OfGates, SeeingPilot, Sight, wanted_by
+from air65.navigation.sight import GIVES_UP_S, OfGates, SeeingPilot, Sight, wanted_by
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
@@ -64,6 +66,9 @@ DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
+ENOUGH_HZ = 20  # pictures a second, at the least
+LANDED = "landed"  # why a flight is over that went as it should
+JOINTS = ".joints.toml"  # what the file is called that says where they stand
 
 
 class Aircraft(Protocol):
@@ -352,6 +357,7 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
         if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
             sight.ahead.compile()
         super().warm_up()
+        self.looking = torch.zeros_like(self.looking)  # or it would wait on the floor
         for frame in range(WARM_UP):
             now = frame * DT
             black = Picture(now - self.sight.wait * DT, _black())
@@ -381,6 +387,7 @@ class Limits:
     # little to see: in 236 good simulated laps up to 0.82 s.
     unsure_slowly_s: float = 1.2
     fit: float = 0.35
+    look_s: float = GIVES_UP_S  # on the floor, without finding out where it stands
     # Without getting through a gate, while a policy flies. A drone that hangs still in a pipe
     # sees just what it expects there. Good flights took up to 0.6 s from gate to gate among
     # pipes, and 1.1 s round larger gates.
@@ -440,6 +447,10 @@ class Guard:
             self.picture_at = now
             if used >= max(2, limits.fit * seen):
                 self.known_at = now
+        if pilot.looking.any():
+            self.known_at = self.passed_at = now
+            if now - self.began > limits.look_s:
+                return "it can't see where it stands"
         if passed != self.passed or not races:
             self.passed, self.passed_at = passed, now
         if not all(math.isfinite(v) for v in (north, east, down, cosine)):
@@ -448,7 +459,7 @@ class Guard:
 
         if off:
             self.off_at = self.off_at or now
-            return "landed" if now - self.off_at > 0.3 else None
+            return LANDED if now - self.off_at > 0.3 else None
         if heard.phase is not Phase.FLYING:
             return "the radio has stopped"
         if heard.failsafe or (heard.mode_at > self.began and not heard.armed):
@@ -507,16 +518,24 @@ def tidied() -> Generator[None]:
 
 
 @torch.no_grad()
+def keep_joints(sight: OfJoints, circuit: str, path: Path) -> None:
+    """Writes down where the joints of the pipes stand, as well as the filter knows by now."""
+    f = sight.filter
+    off_m = f.cov[0].diagonal()[SIZE:].mean().sqrt().item()
+    Measured(circuit, (sight.joints + f.astray)[0].cpu(), off_m).save(path)
+
+
 def fly(
     aircraft: Aircraft,
     pilot: RemotePilot,
     logs: Path | None = None,
     limits: Limits | None = None,
     asked_to_stop: Callable[[], bool] = never,
+    circuit: str | None = None,  # which pipes these are, if any
     **about: object,  # for the log
 ) -> str:
     """One flight, from the floor until it says why it is over. The motors are off after it, however
-    it ends."""
+    it ends. If it lands among pipes, a file beside its log says where it found their joints."""
     if pilot.sight.wait > LONGEST_WAIT:
         print(
             f"The video is {aircraft.late_s * 1000:.0f} ms late. The policies learned with at most "
@@ -533,7 +552,14 @@ def fly(
             if logs:
                 source, late = aircraft.kind, aircraft.stamped_late_s
                 recorder = Recorder(
-                    pilot, logs, [0], source, aircraft.pictures_hz, **about, late_s=late
+                    pilot,
+                    logs,
+                    [0],
+                    source,
+                    aircraft.pictures_hz,
+                    circuit=circuit,
+                    **about,
+                    late_s=late,
                 )
             while not why:
                 due = began + frame * DT
@@ -558,7 +584,26 @@ def fly(
                 recorder.end("the program failed")
     if recorder:
         recorder.end(why)
+        if why == LANDED and circuit and isinstance(pilot.sight, OfJoints):
+            kept = recorder.paths[0].with_suffix(JOINTS)
+            keep_joints(pilot.sight, circuit, kept)
+            print(f"Where it found the joints is in {kept}.")
     return why
+
+
+@dataclass(frozen=True)
+class Seen:
+    """What came of looking at the video without flying."""
+
+    rate: float  # pictures a second
+    things: float  # found in each, on average
+    trouble: str  # what ffmpeg says
+
+    @override
+    def __str__(self) -> str:
+        if not self.rate:
+            return f"No video. {self.trouble}"
+        return f"{self.rate:.1f} pictures a second, and {self.things:.1f} things found in each."
 
 
 def watch(
@@ -566,7 +611,7 @@ def watch(
     detector: Callable[[Tensor], Tensor],
     device: torch.device | str,  # where that looks at its pictures
     seconds: float = 5.0,
-) -> str:
+) -> Seen:
     """Looks at the video without flying: how often pictures come, and what is found in them."""
     pictures, sure, end = 0, 0, time.monotonic() + seconds
     times = []
@@ -579,9 +624,9 @@ def watch(
             times.append(picture.taken)
         time.sleep(0.002)
     if len(times) < 2:
-        return f"No video. {receiver.trouble}"
+        return Seen(0.0, 0.0, receiver.trouble)
     rate = (len(times) - 1) / (times[-1] - times[0])
-    return f"{rate:.1f} pictures a second, and {sure / pictures:.1f} things found in each."
+    return Seen(rate, sure / pictures, receiver.trouble)
 
 
 def check_fit(
@@ -676,6 +721,8 @@ def main() -> None:
             radio.open()
             video = watch(receiver, pilot.sight.detector, pilot.sight.looks_on)
             print(f"Battery: {radio.heard().volts:.1f} V. {video}")
+            if video.rate <= ENOUGH_HZ:
+                sys.exit("That is too little video to fly by, so the motors stay off.")
             input("Keep clear. Enter starts the motors, and Enter again stops them. ")
             radio.send(CENTRED)
             stop = enter_pressed()

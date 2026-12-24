@@ -83,7 +83,7 @@ export function tested(run) {
     const cell = (k, v, look = "") => `<div class="cell${look}"><div class="k">${k}</div><div class="big">${v}</div></div>`;
     const flight = (run.flights || {})[t.circuit], replay = flight && flight.replay.state === "made" ? play({page: flight.replay.page, track: t.full}, "Replay") : "";
     return `<div class="track"><div><b>${esc(t.full)}</b>${t.gates ? `<span class="k">${t.gates} gates a lap</span>` : ""}${replay}</div>
-<div class="cells">${cell(`Flew ${t.laps} clean laps`, `${count(t.finished)} <small>of ${count(t.drones)}</small>`)}${cell("Three laps in a row", `${fix(t.run_s, 2)} <small>s</small>`, t.beats.length ? " g" : "")}${cell("The best three", `${fix(t.best_run_s, 2)} <small>s</small>`)}${cell("Best lap", `${fix(t.best_lap_s, 2)} <small>s</small>`)}</div>
+<div class="cells">${cell(`Flew ${t.laps} clean laps`, `${count(t.finished)} <small>of ${count(t.drones)}</small>`)}${cell("Middle drone's best 3", `${fix(t.run_s, 2)} <small>s</small>`, t.beats.length ? " g" : "")}${cell("Fastest drone's best 3", `${fix(t.best_run_s, 2)} <small>s</small>`)}${cell("Best lap", `${fix(t.best_lap_s, 2)} <small>s</small>`)}</div>
 <div class="k">${records}</div></div>`;
   }).join("");
   return `<div class="p tested"><div class="h">How its pilot did<span>${count(run.result.tracks[0].drones)} drones it never trained with; green: faster than a time to beat</span></div><div class="scroll" data-keep="tested">${tracks}</div></div>`;

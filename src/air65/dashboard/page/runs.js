@@ -121,7 +121,7 @@ const in100 = (some, all) => Math.round(100 * some / all);
 function tests(run, here) {
   if (!run.result) return `<div class="h">Tested</div><div class="note">${run.alive ? "It is tested when its training is over." : "Its log has no tests."}</div>`;
   const flights = run.flights || {};
-  const columns = ["Track", "Flew clean", "Three laps", "The best three", "Best lap", "Top speed", "Replay"];
+  const columns = ["Track", "Flew clean", "Best 3, middle", "Best 3, fastest", "Best lap", "Top speed", "Replay"];
   const rows = run.result.tracks.map(t => {
     const told = flights[t.circuit] && flights[t.circuit].replay;
     const replay = !told ? "" : told.state === "made" ? play({page: told.page, track: t.full}, "Play") : asking("replay", t.circuit, told, "Make one", here);

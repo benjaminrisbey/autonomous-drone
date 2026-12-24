@@ -51,11 +51,12 @@ heading_deg = 0.0      # 0 is along the room's length, 90 to the right of that
 
 [pipes]
 # How far a pipe joint typically is from where the plan of the track has it, north, east and up, once
-# they are built: 0.01 is 1 cm. Measure some with a tape and don't make it look better than it is. If
-# they are 3 cm off and this says 1, a racing pilot loses its way.
+# they are built: 0.01 is 1 cm. Measure some with a tape. It needn't be exact, as the program works out
+# in flight where each of them stands.
 joint_off_m = 0.01
-# Better, have them measured: `air65 measuring` works out where they really stand from a video of
-# the drone being carried once round the track, and writes this file. Pilots go by it then.
+# Better, name a file that says where they really stand, and pilots start from that. `air65 measuring`
+# makes one from a video of the drone being carried once round the track, and a flight that has landed
+# leaves one beside its log.
 # measured = "track1.joints.toml"
 
 # Gates that stand in the room, 2 to 6 of them in the order they are flown, for flights without

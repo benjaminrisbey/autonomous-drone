@@ -145,6 +145,17 @@ def test_it_can_stand_anywhere():
     assert flown.landed >= 15
 
 
+def test_a_single_joint_in_view_is_enough_to_take_off():
+    """From where the example setup file puts it. A few, that lean away, don't see even that one."""
+    flown = rehearse(Plan(None, 0), load(["track1"]), AIR65, 32, place=(0.0, -2.0, 0.0))
+    assert flown.landed >= 27
+
+
+def test_it_stays_on_the_floor_where_it_sees_nothing():
+    away = (0.0, -2.0, 270.0)  # it looks at the wall
+    assert rehearse(Plan(None, 0), load(["track1"]), AIR65, 16, place=away).flown == 0
+
+
 def test_it_flies_a_slow_lap_with_late_video():
     flown = rehearse(Plan(None, 1, 0.5), load(["track1"]), AIR65, 16, LATE)
     assert flown.flown >= 14

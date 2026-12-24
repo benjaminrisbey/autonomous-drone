@@ -127,11 +127,12 @@ class Judge(Filter):
         self.likely = torch.zeros(n)
 
     @override
-    def _suppose(
-        self, found: Found, spot: Tensor, inside: Tensor, h: Tensor, noise: Tensor
+    def whose(
+        self, found: Found, spot: Tensor, usable: Tensor, h: Tensor, noise: Tensor
     ) -> tuple[Tensor, Tensor]:
-        """Where it foresaw the points: to suppose anything else would excuse a bad guess."""
-        return spot, self._spread(h, noise)
+        """By where it foresaw the points: to suppose anything else would excuse a bad guess."""
+        inside = ((spot >= 0) & (spot < spot.new_tensor([WIDTH, HEIGHT]))).all(-1)
+        return self.pair(found, spot, spot, inside & usable, self._spread(h, noise))
 
     @override
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
@@ -168,6 +169,17 @@ def _useful(flight: Flight) -> float:
     return ends[0]["t"] if ends else end - CUT_S
 
 
+def _takes_off(flight: Flight) -> float:
+    """When its pilot stopped looking where it stands, s: before, nothing shows how it flies."""
+    phases = [e for e in flight.events if e["what"] == "phase" and e["to"] != "look"]
+    return phases[0]["t"] if phases else 0.0
+
+
+def _newest_first(action: Sequence[float], before: Tensor) -> Tensor:
+    """What each of n copies was sent lately, (n, k, 4), once this was sent too."""
+    return torch.cat((torch.tensor(action).expand(len(before), 1, 4), before[:, :-1]), 1)
+
+
 @torch.no_grad()
 def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     """How likely each of n copies found this flight, as a logarithm (n,)."""
@@ -185,7 +197,8 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     map_m = start.get("map_m", JOINT_OFF_M if pipes else MAP_M)
     judge = Judge(n, room, guess, start["readout_s"], map_m)
 
-    first = flight.frames[0]
+    began = _takes_off(flight)
+    first = next(frame for frame in flight.frames if frame["t"] >= began)
     place, attitude = (torch.tensor(first[k]).expand(n, -1) for k in ("position", "attitude"))
     charge = torch.full((n,), _full(first["volts"]))
     judge.reset(everyone, place, torch.zeros_like(place), attitude, charge)
@@ -193,6 +206,10 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     judge.delay = late.expand(n).clone()
     sent, picture, k = torch.zeros(n, start["sent"], 4), None, 0
     for record in flight.records:
+        if record.get("t", 0.0) < began:
+            if record["kind"] == "frame":  # the last of these are in force after it was let go
+                sent = _newest_first(record["action"], sent)
+            continue
         if record.get("t", 0.0) > end:
             break
         if record["kind"] == "picture":
@@ -215,7 +232,7 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
         if k % VOLTS_EVERY == 0 and judge.model.battery is not None:
             off = (judge.model.voltage - record["volts"]) / VOLTS_OFF
             judge.likely = judge.likely - 0.5 * off.square()
-        sent = torch.cat((torch.tensor(record["action"]).expand(n, 1, 4), sent[:, :-1]), 1)
+        sent = _newest_first(record["action"], sent)
         k += 1
     return judge.likely
 

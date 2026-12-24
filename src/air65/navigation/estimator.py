@@ -6,7 +6,8 @@ was seen. It is not told how strong its drone is, how much the air slows it, nor
 sticks arrive: it works those out on the way. Nothing here is learned.
 
 Given no map, it makes one: gates it finds join what it keeps track of, with their own errors, and
-every picture improves both the drone's place and theirs.
+every picture improves both the drone's place and theirs. Told where some points are, such as the
+joints of pipes, it also works out how far each one really is from there.
 """
 
 import math
@@ -24,9 +25,13 @@ from air65.tracks.course import FAR_BELOW_M, Room, Tracks
 from air65.vision.camera import Lens, View
 from air65.vision.detector import SURE, Found
 
+from .kalman import by_beliefs, by_points
+from .matching import tell_apart
+
 # The errors it keeps track of, by their place in the covariance: position (m, world), velocity
 # (m/s, world), attitude (rad, body), rate (rad/s, body), log of the strength, stick delay (radio
-# frames), and log of the drag.
+# frames), and log of the drag. From SIZE on come those of its map: the gates it has found, or the
+# points it was told of.
 PLACE, SPEED, TILT, RATE = slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12)
 STRENGTH, DELAY, DRAG, SIZE = 12, 13, 14, 15
 
@@ -36,10 +41,13 @@ HELD = ("position", "velocity", "attitude", "rate", "rotor", "on_ground")
 RATE_LAG_S = 0.03  # roughly how long the flight controller takes to reach a new rate
 # How far the model may be out after each radio frame.
 SLOWLY = {STRENGTH: 0.002, DELAY: 0.01, DRAG: 0.001}
-DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25} | SLOWLY
+DRIFT = {PLACE: 0.001, SPEED: 0.01, TILT: 0.002, RATE: 0.12} | SLOWLY
 MOST_LATE = 4.0  # radio frames that the delay may be from the expected one, either way
 OF_THE_DRONE = {STRENGTH: 0.12, DELAY: 0.9, DRAG: 0.2}
 START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1} | OF_THE_DRONE
+# But a drone on the floor is as high as that, and stands about level.
+HEIGHT, LEAN = slice(2, 3), slice(6, 8)
+STANDING = {HEIGHT: 0.0, LEAN: 0.02}
 
 # The first moments off the floor are the hardest to foresee.
 TAKE_OFF_FRAMES, TAKE_OFF_SPEED, TAKE_OFF_TILT, TAKE_OFF_RATE = 60, 0.05, 0.02, 0.8
@@ -50,13 +58,12 @@ LOST_M, LOST_MPS, LOST_RAD = 0.08, 0.3, 0.05
 
 CORNER_PX = 0.8  # typical error of the detector
 MAP_M = 0.03  # typical error of the gate positions it is given
+# And what stays unknown about a point whose place it works out: the lens isn't quite as it thinks,
+# and a joint has a size.
+POINT_M = 0.003
 TRUST_PX = 5.0  # how far off an answer may be without cause, before it is taken for something else
 AIM_PX, AIM_SHARE = 2.5, 0.35  # and the same for the way to its gate's middle
 AIM_WEIGHT = 1.0
-# Telling the joints of pipes apart, see _suppose(): how many pairs it tries, what an answer costs
-# that fits nothing (as much as one that is 3 standard errors off), and how far off a joint may be
-# from having been moved in a straight line.
-TRIES, STRAY, SLACK_PX, SLACK = 16, 4.5, 1.0, 0.1
 NEAREST_M = 0.2  # anything nearer than this is too close to be of use
 
 # Making the map. Its zero is where the drone stands at the start, so that is known.
@@ -87,17 +94,6 @@ def _rotation(q: Tensor) -> Tensor:
 def _turn(q: Tensor, by: Tensor) -> Tensor:
     """q turned by a small rotation given in body axes."""
     return quat.integrate(q, by, 1.0)
-
-
-def _inverse(a: Tensor) -> Tensor:
-    """Of symmetric 2 by 2 matrices."""
-    x, y, z = a[..., 0, 0], a[..., 0, 1], a[..., 1, 1]
-    turned = torch.stack((z, -y, -y, x), -1).unflatten(-1, (2, 2))
-    return turned / (x * z - y * y)[..., None, None]
-
-
-def _solve(a: Tensor, b: Tensor) -> Tensor:
-    return torch.linalg.solve_ex(a, b)[0]
 
 
 class _Beliefs(NamedTuple):
@@ -146,6 +142,7 @@ class Filter:
         drone: Drone[Value] = AIR65,
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
         map_m: float = MAP_M,  # typical error of the places it is given
+        points: int = 0,  # how many single points it is told of, to work out where they really are
     ) -> None:
         self.n, self._room, self.lens, self.drone = n, room, lens, drone
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
@@ -157,7 +154,7 @@ class Filter:
         self.strength = torch.zeros_like(self.mass)  # log of how much stronger than typical
         self.delay = torch.zeros_like(self.mass)  # frames more than expected
         self.drag = torch.zeros_like(self.mass)  # log of how much more than typical
-        size = SIZE + 4 * own_map  # each gate has a place and a heading
+        size = SIZE + 4 * own_map + 3 * points  # each gate has a place and a heading
         self.cov = torch.zeros(n, size, size).to(like)
         self.eye = torch.eye(size).to(like)
         self.own_map, self.map_m = own_map, map_m
@@ -168,6 +165,8 @@ class Filter:
         self.firm = torch.zeros_like(self.known)  # surely a gate
         self.needed = torch.zeros_like(self.known)  # not to be dropped, as it was flown through
         self.mirror = torch.zeros(n, own_map).to(like)  # how much speaks for its mirror image
+        self.points = points
+        self.astray = torch.zeros(n, points, 3).to(like)  # how far they are from where it was told
         self.whole = torch.zeros(n, dtype=torch.bool, device=like.device)  # has every gate
         self.used = torch.zeros(n, dtype=torch.long, device=like.device)  # corners, last picture
         self.voltage = self.model.voltage.clone()  # as the drone last reported it
@@ -178,6 +177,9 @@ class Filter:
             self.drift[part] = v**2
         for part, v in (FIRST if own_map else START).items():
             self.start[part] = v**2
+        self.standing = torch.full_like(self.start, math.inf)  # the most, on the floor
+        for part, v in STANDING.items():
+            self.standing[part] = v**2
 
         if self.model.position.is_cuda:
             # A GPU that has other work to do as well makes every single sum wait its turn.
@@ -227,7 +229,12 @@ class Filter:
         self.drag = self.drag.masked_fill(mask, 0.0)
         self.unfit = self.unfit.masked_fill(mask, 0.0)
         self.flown = self.flown.masked_fill(mask, 0.0)
-        self.cov = torch.where(mask[:, None, None], torch.diag(self.start), self.cov)
+        floor = self.start.minimum(self.standing)
+        start = torch.where(self.model.on_ground[:, None], floor, self.start)
+        if self.points:
+            start[:, SIZE:] = self.map_m**2
+        self.cov = torch.where(mask[:, None, None], torch.diag_embed(start), self.cov)
+        self.astray = self.astray.masked_fill(mask[:, None, None], 0.0)
         far = self.middles.new_tensor([0.0, 0.0, FAR_BELOW_M])
         self.middles = torch.where(mask[:, None, None], far, self.middles)
         self.headings = self.headings.masked_fill(mask[:, None], 0.0)
@@ -304,7 +311,7 @@ class Filter:
         push = (m.velocity - before) / dt - m.gravity
         push = torch.where(held, 0.0, push)  # what an accelerometer would feel, world axes
 
-        f = self.eye.expand(self.n, -1, -1).clone()
+        f = self.eye[:SIZE, :SIZE].expand(self.n, -1, -1).clone()
         keep = math.exp(-dt / RATE_LAG_S)
         steps = torch.eye(3).to(rate) * dt
         f[:, PLACE, SPEED] = steps
@@ -318,13 +325,19 @@ class Filter:
         load = (-(back @ push[..., None])[:, 2, 0] / GRAVITY).clamp(min=0)
         slowed = turned @ m.drag((back @ before[..., None])[..., 0], load)[..., None]
         f[:, SPEED, DRAG] = torch.where(held, 0.0, slowed[..., 0] / m.quad.mass_kg[:, None] * dt)
-        drift = torch.where(held, 0.01 * self.drift, self.drift)
+        drift = self.drift[:SIZE]
+        drift = torch.where(held, 0.01 * drift, drift)
         flown = torch.where(m.on_ground, 0.0, self.flown + 1)
         rising = (flown > 0) & (flown < TAKE_OFF_FRAMES)
         drift[:, SPEED] += rising[:, None] * TAKE_OFF_SPEED**2
         drift[:, TILT] += rising[:, None] * TAKE_OFF_TILT**2
         drift[:, RATE] += rising[:, None] * TAKE_OFF_RATE**2
-        return f @ self.cov @ f.transpose(1, 2) + torch.diag_embed(drift), flown
+        # What is on its map stays where it is.
+        own, shared = self.cov[:, :SIZE, :SIZE], f @ self.cov[:, :SIZE, SIZE:]
+        own = f @ own @ f.transpose(1, 2) + torch.diag_embed(drift)
+        above = torch.cat((own, shared), 2)
+        below = torch.cat((shared.transpose(1, 2), self.cov[:, SIZE:, SIZE:]), 2)
+        return torch.cat((above, below), 1), flown
 
     def _in_picture(self, places: Tensor) -> tuple[Tensor, Tensor]:
         """Where these should be in the picture, and whether inside it."""
@@ -365,8 +378,10 @@ class Filter:
 
     @torch.no_grad()
     def correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> None:
-        """Takes in a picture of single points (n, k, 3), such as the joints of pipes."""
-        self._believe(self._correct_by_points(found, points, mask))
+        """Takes in a picture of single points (n, k, 3), such as the joints of pipes, which are
+        roughly where it is told."""
+        beliefs, self.astray = self._correct_by_points(found, points, mask)
+        self._believe(beliefs)
 
     def _believe(self, b: _Beliefs) -> None:
         m = self.model
@@ -440,16 +455,14 @@ class Filter:
         lost = (telling & (unfit > LOST))[:, None]
         doubts = torch.zeros_like(self.cov[:, 0])
         doubts[:, PLACE], doubts[:, SPEED], doubts[:, TILT] = LOST_M**2, LOST_MPS**2, LOST_RAD**2
+        for part in STANDING:
+            doubts[:, part] *= ~self.model.on_ground[:, None]
         return unfit, self.cov + torch.diag_embed(doubts * lost)
 
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
         """The Kalman update: how far to move each belief, and the covariance after it."""
-        hw = h * weight[..., None, None]
-        info = torch.einsum("nkpi,nkpj->nij", hw, h)
-        pull = torch.einsum("nkpi,nkp->ni", hw, off)
-        # (P^-1 + info)^-1, without inverting P.
-        new = _solve(self.eye + cov @ info, cov)
-        move = (new @ pull[..., None])[..., 0]
+        few = 2 * h.shape[1] < cov.shape[1]
+        move, new = (by_points if few else by_beliefs)(h, off, weight, cov)
         # Skip an update that makes no sense, rather than be lost for good.
         fine = (move.isfinite() & (move.abs() < 5.0)).all(-1)[:, None]
         fine = fine & new.isfinite().all(-1).all(-1)[:, None]
@@ -498,54 +511,34 @@ class Filter:
         shown, clear = self._in_view(spot, inside, taken.paired, mask)
         return _Correction(taken.beliefs, middles, headings, spare, shown, clear)
 
-    def _correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> _Beliefs:
-        spot, inside = self._in_picture(points)
-        h, _, far, blur = self._slopes(points)
+    def _correct_by_points(
+        self, found: Found, points: Tensor, mask: Tensor
+    ) -> tuple[_Beliefs, Tensor]:
+        if self.points:
+            points = points + self.astray
+        spot, _ = self._in_picture(points)
+        h, by_world, far, blur = self._slopes(points)
         noise = CORNER_PX**2 + self.map_m**2 * blur
-        likely, spread = self._suppose(found, spot, inside & (far > NEAREST_M), h, noise)
-        pairs = self.pair(found, likely, likely, inside, spread)
-        return self._take_in(found, spot, pairs, far, h, noise, mask, mask).beliefs
+        if self.points:
+            each = torch.eye(self.points).to(h)[None, :, None, :, None]
+            h[..., SIZE:] = (by_world[..., None, :] * each).flatten(-2)
+            noise = CORNER_PX**2 + POINT_M**2 * blur
+        pairs = self.whose(found, spot, far > NEAREST_M, h, noise)
+        taken = self._take_in(found, spot, pairs, far, h, noise, mask, mask)
+        return taken.beliefs, self.astray + taken.move[:, SIZE:].unflatten(-1, (self.points, 3))
+
+    def whose(
+        self, found: Found, spot: Tensor, usable: Tensor, h: Tensor, noise: Tensor
+    ) -> tuple[Tensor, Tensor]:
+        """Which answer (n, k) belongs to which point, and whether any surely does."""
+        slopes = h.flatten(1, 2)
+        return tell_apart(found, spot, slopes @ self.cov @ slopes.mT, noise, usable)
 
     def _spread(self, h: Tensor, noise: Tensor) -> Tensor:
         """How far off in the picture each point may be, in pixels: by the errors of the beliefs
         and by `noise`, the squared error to expect in the picture itself."""
-        return torch.sqrt(noise + ((h @ self.cov[:, None]) * h).sum(-1).amax(-1))
-
-    def _suppose(
-        self, found: Found, spot: Tensor, inside: Tensor, h: Tensor, noise: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        """Where the points most likely are in the picture, and how far off they may be then.
-
-        After a hard turn with nothing in view the beliefs can be out by as much as two points are
-        apart, and the answer nearest to a point is then its neighbour's. So it supposes that an
-        answer and a point belong together, which says how far out the beliefs would be and where
-        all the other points then are. It tries the likeliest such pairs, and keeps the one under
-        which everything it sees fits best."""
-        n, k = spot.shape[:2]
-        shared = torch.einsum("nij,nkpj->nkip", self.cov, h)
-        spread = torch.einsum("nkpi,nkiq->nkpq", h, shared) + torch.diag_embed(
-            noise[..., None].expand(-1, -1, 2)
-        )
-        sure = _inverse(spread)
-        off = found.spot[:, :, None] - spot[:, None]  # (n, answers, k, 2)
-        real = found.sure > SURE
-        odds = 0.5 * torch.einsum("nakp,nkpq,nakq->nak", off, sure, off)
-        odds = odds.masked_fill(~real[..., None] | ~inside[:, None], 1e6).flatten(1)
-        cost, pair = odds.topk(min(TRIES, odds.shape[1]), largest=False)
-        row, answer, point = torch.arange(n, device=pair.device)[:, None], pair // k, pair % k
-        pull = torch.einsum("nmpq,nmq->nmp", sure[row, point], off[row, answer, point])
-        move = torch.einsum("nmip,nmp->nmi", shared[row, point], pull)
-        # Or the beliefs are right as they are.
-        cost, move = (torch.cat((torch.zeros_like(x[:, :1]), x), 1) for x in (cost, move))
-
-        shift = torch.einsum("nkpi,nmi->nmkp", h, move)
-        there = spot[:, None] + shift
-        gap = (found.spot[:, None, :, None] - there[:, :, None]).square().sum(-1)
-        slack = noise[:, None] + (SLACK_PX + SLACK * shift.norm(dim=-1)).square()  # (n, tries, k)
-        misfit = (0.5 * gap / slack[:, :, None]).masked_fill(~inside[:, None, None], STRAY)
-        misfit = misfit.amin(-1).clamp(max=STRAY) * real[:, None]
-        best = (cost + misfit.sum(-1)).argmin(1)
-        return there[row[:, 0], best], slack[row[:, 0], best].sqrt()
+        own = (h.flatten(1, 2) @ self.cov * h.flatten(1, 2)).sum(-1).unflatten(-1, (-1, 2))
+        return torch.sqrt(noise + own.amax(-1))
 
     def _take_in(
         self,
@@ -571,8 +564,9 @@ class Filter:
 
         m = self.model
         place, held = m.position + move[:, PLACE], m.on_ground[:, None]
+        height = torch.where(held, m.position[:, 2:], place[:, 2:].clamp(max=-1e-6))
         beliefs = _Beliefs(
-            position=torch.cat((place[:, :2], place[:, 2:].clamp(max=-1e-6)), -1),
+            position=torch.cat((place[:, :2], height), -1),
             velocity=torch.where(held, m.velocity, m.velocity + move[:, SPEED]),
             attitude=_turn(m.attitude, move[:, TILT]),
             rate=torch.where(held, m.rate, m.rate + move[:, RATE]),

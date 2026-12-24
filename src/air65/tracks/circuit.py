@@ -20,6 +20,7 @@ from typing import Any
 
 import torch
 from torch import Tensor
+from torch.nn import functional
 
 from .course import FAR_BELOW_M, Room
 
@@ -75,6 +76,8 @@ class Circuits:
     upright: Tensor  # (c, g, 3), and to the edge at the top
     pipes: Tensor  # (c, p, 2, 3), both ends
     joints: Tensor  # (c, j, 3)
+    holds: Tensor  # (c, p, 2), which joint each end of a pipe moves with
+    around: Tensor  # (c, g, j), the share that each joint has in where the middle of a gate is
     guide: Tensor  # (c, GUIDE_POINTS, 3), evenly spaced round a lap, starting before gate 0
     lap_m: Tensor  # (c,), the length of the guide
     gate_at: Tensor  # (c, g), how far along the guide each gate is, m
@@ -110,30 +113,17 @@ class Circuits:
         return start + (end - start) * (place - whole)[..., None]
 
     def standing(self, joints: Tensor) -> "Circuits":
-        """This one circuit as it really stands, with its joints (j, 3) where they were measured.
-        The ends of its pipes and the middles of its gates move with the joints there."""
-        if len(self) != 1 or joints.shape != self.joints[0].shape:
-            raise ValueError(f"{len(joints)} joints don't belong to this circuit")
-        moved = joints - self.joints[0]
-        apart, nearest = torch.cdist(self.pipes[0], self.joints[0][None]).min(-1)  # (p, 2)
-        held = (apart < AT_JOINT_M)[..., None]
-        ends = torch.where(held, moved[nearest], 0.0)
-        ends = torch.where(held, ends, ends.flip(1))  # a loose end moves with the other one
-        # The joints round a gate: in its plane, and on one of its sides.
-        off = self.joints - self.middle[0][:, None]  # (g, j, 3)
-        ahead = torch.einsum("gjx,gx->gj", off, self.front[0]).abs()
-        beside = []
-        for half in (self.across[0], self.upright[0]):
-            size = half.norm(dim=-1, keepdim=True)
-            beside.append(torch.einsum("gjx,gx->gj", off, half / size).abs() - size)
-        outside = torch.stack(beside).amax(0).abs()
-        around = ((ahead < AT_JOINT_M) & (outside < AT_JOINT_M)).to(moved)
-        by = around @ moved / around.sum(-1, keepdim=True).clamp(min=1.0)
+        """The same circuits as they really stand, with their joints (c, j, 3) here. The ends of
+        the pipes and the middles of the gates move with the joints there."""
+        if joints.shape != self.joints.shape:
+            raise ValueError(f"{joints.shape[-2]} joints don't belong to this circuit")
+        moved = joints - self.joints
+        ends = self.holds.flatten(1)[..., None].expand(-1, -1, 3)
         return replace(
             self,
-            joints=joints[None],
-            pipes=self.pipes + ends[None],
-            middle=self.middle + by[None],
+            joints=joints,
+            pipes=self.pipes + moved.gather(1, ends).view_as(self.pipes),
+            middle=self.middle + self.around @ moved,
         )
 
     # For these, circuit i is the one that drone i flies.
@@ -235,6 +225,26 @@ def crossings(line: Tensor, middle: Tensor, axes: Tensor) -> tuple[Tensor, Tenso
     return i[inside], share[inside], torch.where(ahead[i] < 0, 1.0, -1.0)[inside]
 
 
+def _held(pipes: Tensor, joints: Tensor) -> Tensor:
+    """Which of the joints (j, 3) each end of the pipes (p, 2, 3) moves with: the one that is there,
+    and at a loose end the one at the other end."""
+    apart, nearest = torch.cdist(pipes, joints[None]).min(-1)
+    held = apart < AT_JOINT_M
+    if not held.any(-1).all():
+        raise ValueError("a pipe has no joint at either end")
+    return torch.where(held, nearest, nearest.flip(1))
+
+
+def _around(middle: Tensor, axes: Tensor, joints: Tensor) -> Tensor:
+    """The share (g, j) that each joint has in where the middle (g, 3) of a gate is. Those round it
+    are in its plane and on one of its sides, and share alike."""
+    size = axes.norm(dim=-1, keepdim=True)
+    off = torch.einsum("gjx,gax->gja", joints - middle[:, None], axes / size).abs()
+    outside = (off[..., :2] - size[:, None, :2, 0]).amax(-1).abs()
+    around = ((off[..., 2] < AT_JOINT_M) & (outside < AT_JOINT_M)).to(off)
+    return around / around.sum(-1, keepdim=True).clamp(min=1.0)
+
+
 def build(name: str, layout: Layout) -> dict[str, Tensor]:
     pipes, joints = world(layout["pipes"]), world(layout["joints"])
     middle = world([gate["middle"] for gate in layout["gates"]])
@@ -280,6 +290,8 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
         "upright": axes[:, 1],
         "pipes": pipes,
         "joints": joints,
+        "holds": _held(pipes, joints),
+        "around": _around(middle, axes, joints),
         "guide": resample(line, GUIDE_POINTS + 1)[0][:-1],
         "lap_m": along[-1],
         "gate_at": at,
@@ -293,16 +305,21 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
 def together(built: list[dict[str, Tensor]]) -> Circuits:
     """Puts circuits of different sizes in the same tensors, with spares at the end of the lists."""
 
+    most_joints = max(len(one["joints"]) for one in built)
+
     def stack(name: str) -> Tensor:
         parts = [one[name] for one in built]
         if name == "gates":
             return torch.stack(parts)
+        if name == "around":
+            parts = [functional.pad(part, (0, most_joints - part.shape[1])) for part in parts]
         if parts[0].dim() and name not in ("guide", "low", "high"):
             most = max(len(part) for part in parts)
             below = FAR_BELOW_M if name in ("pipes", "joints") else 0.0
-            down = torch.tensor([0.0, 0.0, below]).to(parts[0]) if below else 0.0
+            down = torch.tensor([0.0, 0.0, below]).to(parts[0]) if below else 0
             spares = [(p[-1:] + down).expand(most - len(p), *p.shape[1:]) for p in parts]
             parts = [torch.cat(both) for both in zip(parts, spares, strict=True)]
-        return torch.stack(parts).float()
+        together = torch.stack(parts)
+        return together if name == "holds" else together.float()
 
     return Circuits(**{f.name: stack(f.name) for f in fields(Circuits)})

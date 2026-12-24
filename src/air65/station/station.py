@@ -29,6 +29,7 @@ import platform
 import queue
 import re
 import shutil
+import sys
 import threading
 import time
 import traceback
@@ -50,6 +51,7 @@ from air65.flight import preflight
 from air65.flight.rehearsal import Plan, rehearse
 from air65.flight.remote import (
     DT,
+    ENOUGH_HZ,
     Aircraft,
     Limits,
     RealAir65,
@@ -93,7 +95,6 @@ SURE_ENOUGH = 0.7
 PAGE_GONE_S = 1.5  # a flight ends if the page hasn't asked for this long
 THINGS_TO_SEE = 2  # joints or corners it has to find before it may start: what the guard asks for
 FRESH_S = 1.0  # how old the drone's last word may be on the ground
-ENOUGH_HZ = 20  # pictures a second, at the least
 TRAIL = 400  # places behind the drone on the map
 SERIES = 600  # points in each curve of a flight that is looked at afterwards
 EVENTS = 40
@@ -175,6 +176,14 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
         (
             "Look at the receiver, its channel and its cable. If pictures were dropped (below), "
             "the computer was behind instead."
+        ),
+    ),
+    "it can't see where it stands": (
+        STOPPED,
+        "Its motors ran, but it stayed on the floor: its pictures don't fit its start place.",
+        (
+            "Put it where the setup file says it starts, facing the track, with several joints in "
+            "view. If it stands right, look at the camera's angle and the light."
         ),
     ),
     "lost: its pictures aren't what it expects": (
@@ -435,9 +444,7 @@ def diagnosis(flight: Flight, limits: Limits | None = None) -> dict[str, Any]:
     _, happened, look_at = ending(why)
     end = frames[-1]["t"] if frames else 0.0
     last = [p for p in pictures if p["t"] > end - LAST_S]
-    times = [p["t"] for p in pictures]
-    gaps = [b - a for a, b in pairwise(times)]
-    longest = max(gaps, default=0.0)
+    longest = flight.longest_wait
     seen = [len(p["corners"]) for p in last]
     fitted = [p["fitted"] for p in last]
     blind = len([n for n in fitted if n < 2])
@@ -1358,16 +1365,23 @@ class Station:
         starting = {"state": TAKING_OFF, "why": "Starting the motors.", "motors": True}
         self.show(**before | starting | {"can": ["stop"], "checks": None})
         flown.send(CENTRED)
+        track = self.scene.get("choice", {}).get("track", "")
         about = {
             "policy": bench.plan.policy.name if bench.plan.policy else "none",
-            "track": self.scene.get("choice", {}).get("track", ""),
+            "track": track,
+            "circuit": track if isinstance(bench.course, Circuits) else None,
             "plan": choice.plan,
             "setup": self._about_setup(),
         }
         before = {path.name for path in self.logs.glob("*.jsonl")}
         try:
             why = fly(
-                aircraft, bench.pilot, self.logs, choice.limits, telling.asked_to_stop, **about
+                aircraft,
+                bench.pilot,
+                self.logs,
+                choice.limits,
+                telling.asked_to_stop,
+                **about,
             )
         except (ConnectionError, TimeoutError) as error:  # it didn't start its motors
             why = str(error)
@@ -1491,6 +1505,8 @@ class Telling:
     def phase(self) -> str:
         """What the pilot is doing, by the recorder's names."""
         pilot = self.pilot
+        if bool(pilot.looking[0]):
+            return "look"
         lander, explorer = pilot.lander, pilot.sight.explorer
         if isinstance(lander, Careful) and (pilot.policy is None or bool(lander.down[0])):
             name = PHASES[CAREFUL[int(lander.phase[0])]]
@@ -1531,7 +1547,8 @@ class Telling:
         clock.note(passed, t)
         state = STATES[self.phase()]
         down = state == LANDING
-        if station.land_now.is_set() and not self.landing_asked and not down:
+        up = not down and not bool(pilot.looking[0])
+        if station.land_now.is_set() and not self.landing_asked and up:
             self.landing_asked = True
             self.land()
             station.note("Landing asked for", "live")
@@ -1729,9 +1746,13 @@ def main() -> None:
     card = "cuda" if torch.cuda.is_available() and not args.simulate else "cpu"
     stand_in = (tuned(args.tune), args.camera_deg)
     station = Station(choice, args.logs, setup, args.simulate, card, stand_in=stand_in)
-    atexit.register(station.close)
-    station.start()
-    with server(station, args.port) as answering:
+    try:  # before anything of the drone's is opened, which another station may be flying
+        page = server(station, args.port)
+    except OSError as error:
+        sys.exit(f"port {args.port}: {error.strerror}. Does another ground station run already?")
+    with page as answering:
+        atexit.register(station.close)
+        station.start()
         print(
             f"The ground station is at http://localhost:{args.port}  (Ctrl+C ends it)", flush=True
         )

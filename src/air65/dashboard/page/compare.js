@@ -69,7 +69,7 @@ function tests(told) {
   const cell = f => f ? `<b>${count(f.finished)}</b> clean, ${fix(f.run_s, 2)} s` : `<span class="q">not flown</span>`;
   const rows = told.runs.map((run, i) => `<div class="tr">${named(run, i)}${tracks.map(t => `<div>${cell(run.tests.find(x => x.circuit === t.circuit))}</div>`).join("")}</div>`).join("");
   const records = tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)}`).join(", ")).join(" &nbsp;·&nbsp; ");
-  return `<div class="p theirs" style="--tracks:${tracks.length}"><div class="h">Their tests<span>of 1,000 drones, and three laps in a row</span></div>${tracks.length ? `${head}${rows}${records ? `<div class="k beat">Times to beat, s. ${records}</div>` : ""}` : `<div class="note">None of them has been tested.</div>`}</div>`;
+  return `<div class="p theirs" style="--tracks:${tracks.length}"><div class="h">Their tests<span>of 1,000 drones, and the middle one's best three laps</span></div>${tracks.length ? `${head}${rows}${records ? `<div class="k beat">Times to beat, s. ${records}</div>` : ""}` : `<div class="note">None of them has been tested.</div>`}</div>`;
 }
 
 export function compare(model) {
