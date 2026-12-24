@@ -1,8 +1,15 @@
 // The colours and the small drawings that every screen uses, as in the ground station.
 // Everything here makes text: no part of it needs a browser, so a test can run it.
 
-export const INK = "#15181C", YEL = "#F7BE00", RED = "#CF1322", GRN = "#0E8F63", BLU = "#1677D2", MAG = "#C2187A";
-export const LINE = "#C6CBD2", SOFT = "#5A626C", FAINT = "#E1E4E8", GREY = "#8A929C", GROUND = "#F3F5F7", OFF = "#DCE0E5";
+// Each colour is named here by its name in style.css, which has its value in the light and in the
+// dark. A block of ink has text of PANEL on it; a block of red, green or blue has WHITE, and
+// yellow has BLACK, in the dark as in the light.
+export const INK = "var(--ink)", PANEL = "var(--panel)", YEL = "var(--yellow)", RED = "var(--red)", GRN = "var(--green)", BLU = "var(--blue)", MAG = "var(--magenta)";
+export const LINE = "var(--line)", SOFT = "var(--quiet)", FAINT = "var(--line-faint)", GREY = "var(--grey)", GROUND = "var(--ground)", OFF = "var(--off)";
+export const WHITE = "var(--white)", BLACK = "var(--black)";
+// A state's colour where it is text or a thin line on a panel: in the dark it is lighter than
+// the block of that state, which would not stand out there.
+export const RED_TEXT = "var(--red-text)", GRN_TEXT = "var(--green-text)", BLU_TEXT = "var(--blue-text)";
 // A state's colour where it is a small mark and not a block. White and grey would not show.
 export const MARK = {g: GRN, y: YEL, r: RED, b: BLU, n: GREY, w: INK};
 // The width of the bar of a list that scrolls, as style.css has it. What is laid out by widths
@@ -16,9 +23,9 @@ export const count = v => real(v) ? Math.round(v).toLocaleString("en-GB") : "–
 // A number as its training prints it: with its digits, or like 1e-05 where it has none.
 export const shown = (v, digits) => !real(v) ? "–" : digits == null ? v.toExponential(0) : v.toFixed(digits);
 
-export const TICK = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7.5L5.5 11L12 3.5" stroke="#fff" stroke-width="2.6" fill="none"/></svg>';
-export const CROSS = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3L11 11M11 3L3 11" stroke="#fff" stroke-width="2.6" fill="none"/></svg>';
-export const PLAY = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 1L11 6L2.5 11Z" fill="#fff"/></svg>';
+export const TICK = `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7.5L5.5 11L12 3.5" stroke="${WHITE}" stroke-width="2.6" fill="none"/></svg>`;
+export const CROSS = `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3L11 11M11 3L3 11" stroke="${WHITE}" stroke-width="2.6" fill="none"/></svg>`;
+export const PLAY = `<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 1L11 6L2.5 11Z" fill="${PANEL}"/></svg>`;
 export const box = ok => `<div class="box" style="background:${ok ? GRN : RED}">${ok ? TICK : CROSS}</div>`;
 // A link that opens a replay in a tab of its own: a black square, with `says` beside it if given.
 export function play(replay, says = "") {
@@ -37,14 +44,14 @@ export const dot = look => `<div class="dot" style="background:${MARK[look] || G
 
 export function hazard(w, h) {
   let s = "";
-  for (let x = -h; x < w; x += 28) s += `<path d="M${x} ${h}L${x + h} 0L${x + h + 14} 0L${x + 14} ${h}Z" fill="${INK}"/>`;
+  for (let x = -h; x < w; x += 28) s += `<path d="M${x} ${h}L${x + h} 0L${x + h + 14} 0L${x + 14} ${h}Z" fill="${BLACK}"/>`;
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${YEL}"/>${s}</svg>`;
 }
 
 // Which way a number is going: a triangle up or down, or a bar for level. Green where that is
 // good, red where it is bad, grey where neither.
 export function trend(way, good) {
-  const colour = good == null ? GREY : good ? GRN : RED;
+  const colour = good == null ? GREY : good ? GRN_TEXT : RED_TEXT;
   const shape = way === "up" ? "M7 2L13 12H1Z" : way === "down" ? "M7 12L13 2H1Z" : "M1 5H13V9H1Z";
   return `<svg width="14" height="14" viewBox="0 0 14 14"><path d="${shape}" fill="${colour}"/></svg>`;
 }
@@ -106,7 +113,7 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     const end = last(l.xs, l.ys);
     if (end) ends.push({x: px(end[0]), y: py(end[1]), name: l.name, first: i === 0, colour: l.colour, value: end[1]});
   }
-  for (const e of ends) if (equals || e.first) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? "#fff" : INK}" stroke-width="2"/>`;
+  for (const e of ends) if (equals || e.first) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? PANEL : INK}" stroke-width="2"/>`;
   // The names at the ends of the curves, moved apart where they would cover each other.
   ends.sort((a, b) => a.y - b.y);
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 17) ends[i].y = ends[i - 1].y + 17;
@@ -183,7 +190,7 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     words += `<div class="lab s" style="${toLeft ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${top + ph - 20}px">${esc(l.says)}</div>`;
   }
   const marks = dots.filter(d => real(d.x) && real(d.y)).map(d => ({...d, cx: px(d.x), cy: py(d.y)}));
-  for (const m of marks) svg += `<circle cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.ring ? 8 : 6}" fill="${m.colour}" stroke="${m.ring ? MAG : "#fff"}" stroke-width="${m.ring ? 4 : 1.5}"/>`;
+  for (const m of marks) svg += `<circle cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.ring ? 8 : 6}" fill="${m.colour}" stroke="${m.ring ? MAG : PANEL}" stroke-width="${m.ring ? 4 : 1.5}"/>`;
   // A name goes where it covers no dot and no other words: right of its dot, left of it, above
   // it, below it, or off one of its corners, whichever is free first. If none is, where it
   // covers least.

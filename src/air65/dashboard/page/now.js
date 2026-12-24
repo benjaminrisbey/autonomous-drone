@@ -1,7 +1,7 @@
 // The Now screen: one training, watched. What state it is in and why, how far it is, its curve
 // beside those of its sister runs, its numbers of this moment, and whether it is healthy.
 
-import {INK, YEL, GRN, MAG, GREY, SOFT, esc, fix, count, real, shown, box, dot, trend, chart, spark, play} from "./draw.js";
+import {INK, YEL, GRN_TEXT, MAG, GREY, SOFT, FAINT, esc, fix, count, real, shown, box, dot, trend, chart, spark, play} from "./draw.js";
 
 const COLUMN = 988, GAP = 12;  // the height of a column of panels, and the space between two
 
@@ -31,9 +31,19 @@ function about(run) {
 <div class="grow"></div><div class="note" style="padding-top:6px">This page only reads what the training writes.</div></div>`;
 }
 
-// The names of what can be drawn, as buttons. The one chosen is black.
+// The names of what can be drawn, as buttons. The one chosen is a block of ink.
 export function switcher(measures, chosen, what = "measure") {
   return `<div class="seg">${measures.map(m => `<button class="${m.key === chosen ? "on" : ""}" data-${what}="${esc(m.key)}">${esc(m.name)}</button>`).join("")}</div>`;
+}
+// The numbers of a training as buttons. Those of the learning itself, which only a training that
+// keeps a journal has, stand in a second row, and then each row says what it is of. What is
+// drawn under two rows is SECOND_ROW less high.
+export const SECOND_ROW = 36;
+export const rows = measures => measures.some(m => m.inner) ? 2 : 1;
+export function switchers(measures, chosen) {
+  if (rows(measures) === 1) return `<div class="row" style="margin:10px 0">${switcher(measures, chosen)}</div>`;
+  const row = (says, some) => `<div class="row" style="gap:10px;align-items:center"><div class="k" style="width:56px">${says}</div>${switcher(some, chosen)}</div>`;
+  return `<div class="col" style="margin:10px 0;gap:${SECOND_ROW - 30}px">${row("Flying", measures.filter(m => !m.inner))}${row("Learning", measures.filter(m => m.inner))}</div>`;
 }
 export const better = m => [m.unit, m.better ? m.better + " is better" : ""].filter(Boolean).join(", ");
 
@@ -46,7 +56,7 @@ function curve(run, picks) {
   const marks = run.of ? run.marks.map(k => ({x: k.share * run.of, says: k.says})) : [];
   const others = run.beside.map(o => `<div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:3px;background:${GREY}"></i><span><b style="font-weight:700">${esc(o.name)}</b>${o.tries.length ? ": " + esc(o.tries.join(", ")) : ""}</span></div>`).join("");
   return `<div class="p" style="height:560px"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
-<div class="row" style="margin:10px 0">${switcher(run.measures, m.key)}</div>${chart({w: 786, h: 384, lines, xMax, marks, whole: m.whole})}
+${switchers(run.measures, m.key)}${chart({w: 786, h: 384 - SECOND_ROW * (rows(run.measures) - 1), lines, xMax, marks, whole: m.whole})}
 <div class="row" style="gap:22px;margin-top:8px;height:20px;overflow:hidden;white-space:nowrap"><div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:4px;background:${INK}"></i><b style="font-weight:700">${esc(run.name)}</b></div>${others}</div>
 <div class="note" style="margin-top:6px;height:40px;overflow:hidden">${esc(m.says)}</div></div>`;
 }
@@ -64,7 +74,7 @@ function numbers(run) {
   };
   return `<div class="p grow"><div class="h">${live ? "Right now" : "Its last numbers"}<span>${live ? "its last line, and where each number went in the last five minutes" : "the last line it printed, and where each number was going"}</span></div>
 <div class="row" style="margin-top:10px;gap:6px">${blocks}</div><div class="say" style="margin-top:12px;height:23px;overflow:hidden">${esc(run.plain)}</div>
-${run.kind === "pilot" ? strip("gates", INK) + strip("crashes", MAG) + strip("spread", GRN) : strip("loss", INK) + strip("speed", GRN)}</div>`;
+${run.kind === "pilot" ? strip("gates", INK) + strip("crashes", MAG) + strip("spread", GRN_TEXT) : strip("loss", INK) + strip("speed", GRN_TEXT)}</div>`;
 }
 
 // How its pilot did in the tests that ended its training, track by track. Green: faster than a
@@ -84,14 +94,18 @@ export function tested(run) {
 function training(state, run, high) {
   const alive = state.runs.filter(r => r.alive);
   const rows = alive.map(r => `<button class="pick ${r.key === run.key ? "on" : ""}" data-watch="${esc(r.key)}">${dot(r.look)}<div class="col grow" style="overflow:hidden"><div style="overflow:hidden;text-overflow:ellipsis"><b style="font-weight:800">${esc(r.name)}</b>${r.tries.length ? " &nbsp;" + esc(r.tries.join(", ")) : ""}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(r.line)}</div></div><div class="mid" style="margin-left:12px">${percent(r.share)}</div></button>`).join("");
-  const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px;height:64px">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>`;
+  const none = `<div class="note" style="border-top:1px solid ${FAINT};padding-top:12px;height:64px">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>`;
   return `<div class="p" style="padding:14px 0 0;height:${high}px"><div class="h" style="padding:0 16px 12px">Training now<span>${alive.length ? alive.length + " on the graphics card" : "nothing"}</span></div><div class="scroll" data-keep="training">${alive.length ? rows : `<div style="padding:0 16px">${none}</div>`}</div></div>`;
 }
 
+// The height of a line of Is it healthy? A training that keeps a journal has more of them than
+// leave room for what happened, so they stand closer.
+const check = checks => checks.length > 6 ? 36 : 44;
+
 function healthy(run, high) {
-  const bad = run.checks.filter(c => !c.ok).length;
+  const bad = run.checks.filter(c => !c.ok).length, each = check(run.checks);
   return `<div class="p" style="height:${high}px"><div class="h" style="margin-bottom:8px">Is it healthy?<span>${bad ? bad + " to look at" : "all well"}</span></div>`
-    + run.checks.map(c => `<div class="chk">${box(c.ok)}<b style="width:160px;font-weight:700">${esc(c.name)}</b><div style="color:${c.ok ? SOFT : INK};font-weight:${c.ok ? 500 : 700};overflow:hidden;text-overflow:ellipsis">${esc(c.says)}</div></div>`).join("") + "</div>";
+    + run.checks.map(c => `<div class="chk" style="height:${each}px">${box(c.ok)}<b style="width:160px;font-weight:700">${esc(c.name)}</b><div style="color:${c.ok ? SOFT : INK};font-weight:${c.ok ? 500 : 700};overflow:hidden;text-overflow:ellipsis">${esc(c.says)}</div></div>`).join("") + "</div>";
 }
 
 // How a finished run did against what it went on from and against its sister runs.
@@ -100,9 +114,9 @@ export function against(run, height) {
     const j = a.judged;
     // Under a verdict stands what each track says; where the two cannot be judged, why not, which may take more than a line.
     const lines = j ? (j.why || j.tracks).map(t => `<div style="overflow:hidden;text-overflow:ellipsis${j.why ? ";white-space:normal" : ""}"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">They flew no track in common.</div>`;
-    return `<div style="border-top:1px solid #E1E4E8;padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(j ? j.than : "with")} <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
+    return `<div style="border-top:1px solid ${FAINT};padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(j ? j.than : "with")} <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
   }).join("");
-  const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
+  const none = `<div class="note" style="border-top:1px solid ${FAINT};padding-top:12px">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
   return `<div class="p" style="height:${height}px"><div class="h" style="margin-bottom:8px">Is it better?<span>against its sister runs</span></div><div class="scroll" data-keep="against">${rows || none}</div></div>`;
 }
 
@@ -127,7 +141,7 @@ export function now(model) {
   if (!run) return `<div class="main"><div class="p grow"><div class="h">No trainings found</div><div class="note" style="margin-top:12px">Nothing has been written yet in ${esc((state.folders || []).join(" or "))}. A training shows up here by itself as soon as it starts.</div></div></div>`;
   const alive = state.runs.filter(r => r.alive).length;
   // Each as high as what it holds: its heading, its rows, and the panel's own edges.
-  const high = {training: 60 + 64 * Math.max(1, Math.min(alive, 3)), third: run.checks.length ? 58 + 44 * run.checks.length : 320, machine: 58 + 28 * state.machine.length};
+  const high = {training: 60 + 64 * Math.max(1, Math.min(alive, 3)), third: run.checks.length ? 58 + check(run.checks) * run.checks.length : 320, machine: 58 + 28 * state.machine.length};
   const left = COLUMN - 3 * GAP - high.training - high.third - high.machine;
   const third = run.checks.length ? healthy(run, high.third) : run.result ? against(run, high.third) : waiting(run, high.third);
   const under = run.result && !run.checks.length ? tested(run) : numbers(run);

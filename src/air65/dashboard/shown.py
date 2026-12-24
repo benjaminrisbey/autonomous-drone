@@ -1,13 +1,17 @@
-"""What the screens show of a training: its state in words, how far it is, its curves, its health
-and how its pilot did. Everything made here is plain lists, numbers and words, ready to send."""
+"""What the screens show of a training: its state in words, how far it is, its curves, its health,
+where it came from and how its pilot did. Everything made here is plain lists, numbers and words,
+ready to send."""
 
+import math
+import statistics
 import time
 from dataclasses import dataclass
 from typing import Any
 
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
-from air65.training.ppo import FADES_FROM, FRAMES, Crashes
+from air65.training import journal as journals
+from air65.training.ppo import CLIP, FADES_FROM, FRAMES, KL_TARGET, Crashes
 
 from . import lessons, pilots
 from .flights import Flights
@@ -25,7 +29,7 @@ from .runs import (
     tried,
     watched,
 )
-from .words import NONE, big, clock, lasting, listed, percent, roughly, when
+from .words import NONE, big, clock, lasting, listed, many, percent, roughly, when
 
 POINTS = 500  # in a curve on the screen
 BESIDE_POINTS = 200  # in the curve of another run drawn behind it
@@ -33,6 +37,7 @@ TREND_LINES = 30  # five minutes of a pilot's lines, against which its last minu
 TREND = 0.02  # a change smaller than this share is level
 HOLDING = 0.1  # the share below its best at which a training has slipped
 STEADY = 0.6  # the share of its usual speed below which a training has slowed
+LURCH = 2 * KL_TARGET  # an update that moves the pilot's choices further makes ppo.py step down
 SAVED_LATELY_S = 120.0
 CARD_FULL = 0.95  # of its memory
 EVENTS = 9  # in What happened
@@ -101,6 +106,46 @@ MEASURES = {
     "loss": Measure(
         "Loss", "", "lower", 3, "How wrong the detector is about the pictures it is shown."
     ),
+    # The ones below are of the learning itself. A training writes them into its journal.
+    journals.CHANGE: Measure(
+        "Change",
+        "",
+        "",
+        3,
+        f"How far an update moved the pilot's choices. The training aims at {KL_TARGET:g}: above "
+        f"{LURCH:g} it takes smaller steps, below {KL_TARGET / 2:g} larger ones.",
+    ),
+    journals.FORESEEN: Measure(
+        "Foreseen",
+        "",
+        "higher",
+        2,
+        "The share of the swings in what its drones went on to earn that the judge had expected. "
+        "At 1 it foresaw them all, at 0 no more than their average.",
+    ),
+    journals.HELD: Measure(
+        "Held back",
+        "",
+        "",
+        2,
+        f"The share of actions whose chance an update moved by more than {percent(CLIP)}. Moving "
+        "those further earns it nothing, which keeps an update from going too far.",
+    ),
+    journals.MISS: Measure(
+        "Judge's error",
+        "",
+        "lower",
+        3,
+        "How far the judge's guess of the points to come was from what came, squared.",
+    ),
+    journals.PULL: Measure(
+        "Pull",
+        "",
+        "",
+        2,
+        "How hard a batch of frames pulls on the pilot's numbers, before that is cut to a safe "
+        "size. One that keeps growing says the learning is coming apart.",
+    ),
 }
 SPEED_SAYS = "How fast the training runs. A drop means that something else is using the machine."
 
@@ -127,8 +172,11 @@ def thinned[T](items: list[T], most: int) -> list[T]:
     return items[(len(items) - 1) % every :: every]
 
 
-def series(steps: list[Step], most: int = POINTS) -> dict[str, list[float]]:
-    """The numbers of a training as curves: one list for each, all as long as "update"."""
+def series(
+    steps: list[Step], most: int = POINTS, kept: journals.Told | None = None
+) -> dict[str, list[float]]:
+    """The numbers of a training as curves: one list for each, all as long as "update". With its
+    journal, the numbers of that too, each at the line it was written with."""
     picked = thinned(steps, most)
     curves: dict[str, list[float]] = {
         "update": [step.update for step in picked],
@@ -137,19 +185,35 @@ def series(steps: list[Step], most: int = POINTS) -> dict[str, list[float]]:
     }
     for name in picked[-1].values if picked else ():
         curves[name] = [step.values.get(name, float("nan")) for step in picked]
+    if kept is None or not picked:
+        return curves
+    noted = [kept.steps.get(step.update, {}) for step in picked]  # of its journal, line by line
+    for name in kept.now:
+        if name not in curves:
+            curves[name] = [numbers.get(name, float("nan")) for numbers in noted]
     return curves
 
 
+def inner(run: Run) -> list[str]:
+    """The numbers of the learning itself that its journal has and its lines have not, in the
+    order it writes them."""
+    printed = series(run.log.steps[-1:])
+    return [name for name in run.journal.now if name not in printed]
+
+
 def measures(run: Run) -> list[dict[str, Any]]:
-    """What each of its curves is called and means, in the order it prints them."""
+    """What each of its curves is called and means: the ones it prints in their order, then
+    those of its journal, marked as the inner ones."""
     last = run.last
     if not last:
         return []
     found: list[dict[str, Any]] = []
-    for key in (*last.values, "speed"):
+    noted = inner(run)
+    for key in (*last.values, "speed", *noted):
         told = measure(key, last.counts)
         found.append({"key": key, "name": told.name, "unit": told.unit, "better": told.better})
         found[-1] |= {"digits": told.digits, "says": told.says, "whole": told.whole}
+        found[-1] |= {"inner": key in noted}
     return found
 
 
@@ -283,6 +347,29 @@ def _check(name: str, ok: bool, well: str, ill: str) -> dict[str, Any]:
     return {"name": name, "ok": ok, "says": well if ok else ill}
 
 
+def _learning(kept: journals.Told) -> list[dict[str, Any]]:
+    """What a journal says of a training's health, once it holds a minute of it: whether its
+    updates stay small, and whether its judge knows what is coming."""
+    lately = list(kept.steps.values())[-RECENT_LINES:]
+    if len(lately) < RECENT_LINES:
+        return []
+
+    def middle_of(name: str) -> float | None:
+        said = [numbers[name] for numbers in lately if math.isfinite(numbers.get(name, math.nan))]
+        return statistics.median(said) if said else None
+
+    found = []
+    if (change := middle_of(journals.CHANGE)) is not None:
+        moved = f"its choices moved {change:.3f}"
+        well, ill = f"{moved}; up to {LURCH:g} is fine", f"{moved}; over {LURCH:g} is a lurch"
+        found.append(_check("Updates are gentle", change <= LURCH, well, ill))
+    if (foreseen := middle_of(journals.FORESEEN)) is not None:
+        well = f"it foresees {percent(foreseen)} of the swings in points to come"
+        ill = "its guesses are no better than an average"
+        found.append(_check("The judge foresees", foreseen > 0, well, ill))
+    return found
+
+
 def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[str, Any]]:
     """What can be told of a training's health from outside, each with whether it is well."""
     steps, last = run.log.steps, run.last
@@ -291,7 +378,8 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
     quiet, every = now - run.written, 20 if run.kind == "detector" else 10
     ago, silent = f"last line {lasting(quiet)} ago", f"nothing for {lasting(quiet)}"
     found = [_check("Still writing", quiet <= QUIET_S, ago, f"{silent}; it prints every {every} s")]
-    odd = [measure(key, "").name for key, value in last.values.items() if not abs(value) < 1e30]
+    latest = (run.journal.now | last.values).items()
+    odd = [measure(key, "").name for key, value in latest if not abs(value) < 1e30]
     sound = "no number has run away"
     found.append(_check("Numbers are sound", not odd, sound, f"{listed(odd)} is not a number"))
     recent = steps[-RECENT_LINES:]
@@ -303,6 +391,7 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
         found.append(
             _check(f"{name} holding", held, well, f"{lately:.2f} now, but {top:.2f} at its best")
         )
+    found += _learning(run.journal)
     usual, lately = _middle(steps, "speed"), _middle(recent, "speed")
     pace = f"{lately:g} {last.counts} a second"
     found.append(
@@ -325,8 +414,11 @@ def files(run: Run, now: float) -> list[dict[str, str]]:
         ".pt": "The pilot" if run.kind == "pilot" else "The detector",
         ".progress": "To go on from after a stop",
         ".log": "What it printed",
+        journals.ENDING: "Its journal of the learning",
         ".history": "Earlier copies of the pilot",
     }
+    if not run.journal.starts and not run.journal.steps:
+        del kinds[journals.ENDING]  # one that an earlier training of its name left is not its own
     found = []
     for ending, what in kinds.items():
         path = run.folder / (run.name + ending)
@@ -335,6 +427,42 @@ def files(run: Run, now: float) -> list[dict[str, str]]:
             shown = f"{size / 1e6:.1f} MB" if size >= 1e5 else f"{size / 1e3:.0f} kB"
             found.append({"name": path.name, "what": what, "size": shown, "written": written})
     return found
+
+
+def _code(start: journals.Start) -> str:
+    """The version of the code that a training started with, in a few words."""
+    if not start.code:
+        return "not known"
+    return f"commit {start.code}" + (", with changes" if start.changed else "")
+
+
+def origin(run: Run, now: float) -> dict[str, Any] | None:
+    """Where it came from, as its journal says: the version of its code, when it began and when
+    it last went on after a stop, and the command it was last started with."""
+    starts = run.journal.starts
+    if not starts:
+        return None
+    first, last = starts[0], starts[-1]
+
+    def at(start: journals.Start) -> str:
+        return when(start.at, now) if start.at is not None else NONE
+
+    rows = [("Its code", ", then ".join(dict.fromkeys(_code(start) for start in starts)))]
+    if first.update == 0:
+        rows.append(("Began", at(first)))
+    else:
+        rows.append(("Its journal begins", f"at update {first.update:,}, {at(first)}"))
+    if len(starts) > 1:
+        again = len(starts) - 1
+        name = "Went on after a stop" if again == 1 else f"Went on {many(again, 'time')}, last"
+        rows.append((name, f"from update {last.update:,}, {at(last)}"))
+    for name, value in last.more.items():
+        if isinstance(value, str | int | float):
+            rows.append((name.replace("_", " ").capitalize(), str(value)))
+    return {
+        "rows": [{"name": name, "value": value} for name, value in rows],
+        "command": last.said,
+    }
 
 
 def result(run: Run, runs: list[Run]) -> dict[str, Any] | None:
@@ -472,7 +600,7 @@ def summary(run: Run, runs: list[Run], now: float) -> dict[str, Any]:
         "of": run.settings.get("updates"),
         "share": share,
         "heard": when(run.written, now),
-        "now": (last.values | {"speed": last.speed}) if last else {},
+        "now": (run.journal.now | last.values | {"speed": last.speed}) if last else {},
         "tries": _tries(run, runs),
         "parent": parent(run),
         "tests": [pilots.track(circuit) | pilots.cell(test) for circuit, test in tests.items()],
@@ -489,12 +617,12 @@ def detail(
             "key": other.key,
             "name": other.name,
             "tries": _tries(other, runs),
-            "series": series(other.log.steps, BESIDE_POINTS),
+            "series": series(other.log.steps, BESIDE_POINTS, other.journal),
         }
         for other in sisters(run, runs)
     ]
     return summary(run, runs, now) | {
-        "series": series(run.log.steps),
+        "series": series(run.log.steps, POINTS, run.journal),
         "measures": measures(run),
         "beside": beside,
         "marks": marks(run),
@@ -503,6 +631,7 @@ def detail(
         "plain": plain(run),
         "facts": facts(run, runs),
         "settings": settings(run, runs),
+        "origin": origin(run, now),
         "checks": checks(run, now, card_full) if state in (*LEARNING, "stalled") else [],
         "result": result(run, runs),
         "replays": flights.replays(run),
@@ -525,7 +654,8 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
         differs.append({"name": lessons.named(key), "values": values})
     return {
         "runs": [
-            summary(run, runs, now) | {"series": series(run.log.steps), "measures": measures(run)}
+            summary(run, runs, now)
+            | {"series": series(run.log.steps, POINTS, run.journal), "measures": measures(run)}
             for run in chosen
         ],
         "differs": differs,
