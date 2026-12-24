@@ -35,8 +35,8 @@ HELD = ("position", "velocity", "attitude", "rate", "rotor", "on_ground")
 
 RATE_LAG_S = 0.03  # roughly how long the flight controller takes to reach a new rate
 # How far the model may be out after each radio frame.
-DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25}
-DRIFT |= {STRENGTH: 0.002, DELAY: 0.01, DRAG: 0.001}
+SLOWLY = {STRENGTH: 0.002, DELAY: 0.01, DRAG: 0.001}
+DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25} | SLOWLY
 MOST_LATE = 4.0  # radio frames that the delay may be from the expected one, either way
 OF_THE_DRONE = {STRENGTH: 0.12, DELAY: 0.9, DRAG: 0.2}
 START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1} | OF_THE_DRONE
