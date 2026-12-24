@@ -2,22 +2,27 @@
 
 import math
 import os
+import shutil
 import time
-from dataclasses import replace
+from dataclasses import fields, replace
 
 import pytest
+import torch
 
-from air65.dashboard import logs, pilots
+from air65.dashboard import lessons, logs, pilots
 from air65.dashboard.flights import Flights
+from air65.dashboard.fly_again import places
 from air65.dashboard.runs import Runs
 from air65.pilots.real import Conditions
 from air65.tracks.circuit import about
+from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
 
 RADIO = Conditions(video_frames=(4, 8), stick_frames=(1, 3))
 BY_CAMERA = Lesson(("track1", "track2"), updates=100, conditions=RADIO, by_camera=True)
 TOLD = replace(BY_CAMERA, by_camera=False)
 SEEN_LATE = "Flies by its camera, video 40 to 80 ms late, sticks 10 to 30 ms late"
+DRONES = 16  # as many as every flight on the processor: see test_fly_again.py
 
 
 def flew(
@@ -98,6 +103,138 @@ def test_pilots_compare_only_if_they_were_tested_alike():
     assert unknown.how == "Conditions not saved"
 
 
+def test_every_condition_a_training_can_be_told_is_one_its_tests_are_held_to():
+    told = {f"conditions.{field.name}" for field in fields(Conditions)}
+    assert told <= set(pilots.TESTED_WITH)
+    assert len(set(pilots.TESTED_WITH)) == len(pilots.TESTED_WITH)
+    assert set(pilots.TESTED_WITH) <= set(lessons.BRIEF)  # each has its words for a heading
+
+
+def saved_by(lesson: Lesson, without: str = "") -> dict:
+    """What a training saved, read back; `without` a setting, as before one could be told it."""
+    told = lessons.flat(lessons.read(repr(lesson)))
+    return {key: value for key, value in told.items() if key != without}
+
+
+def test_a_pilot_tested_with_a_camera_known_less_well_does_not_compare():
+    off = "conditions.camera_off_deg"
+    at_half = replace(BY_CAMERA, conditions=replace(RADIO, camera_off_deg=0.5))
+    at_two = replace(BY_CAMERA, conditions=replace(RADIO, camera_off_deg=2.0))
+    usual = pilots.Pilot("usual", {}, pilots.conditions(saved_by(at_half)))
+    older = pilots.Pilot("older", {}, pilots.conditions(saved_by(at_half, without=off)))
+    harder = pilots.Pilot("harder", {}, pilots.conditions(saved_by(at_two)))
+    assert older.conditions[off] == 0.5  # what every training did before it could be told
+    assert usual.comparable(older) and older.comparable(usual)
+    assert not harder.comparable(usual) and not older.comparable(harder)
+    assert pilots.unlike(harder.conditions, older.conditions) == [off]
+
+    assert usual.how == harder.how == f"{SEEN_LATE}, simulator settings"
+    assert pilots.hows([usual, older]) == [usual.how, usual.how]  # nothing to tell them apart by
+    assert pilots.hows([usual, older, harder]) == [
+        f"{usual.how}, camera angle known to 0.5°",
+        f"{usual.how}, camera angle known to 0.5°",
+        f"{usual.how}, camera angle known to 2°",
+    ]
+    told = replace(usual, conditions=usual.conditions | {"by_camera": False})
+    assert pilots.hows([told, harder]) == [told.how, harder.how]  # they are told apart already
+
+
+def test_the_conditions_of_a_pilot_that_saved_none_are_not_made_up():
+    assert pilots.conditions({"circuits": ["track1"], "updates": 100}) == {}
+    assert pilots.Pilot("old", {}, pilots.conditions({})).how == "Conditions not saved"
+
+
+def test_a_setting_is_the_same_however_it_was_written_down():
+    from_json = {"conditions.video_frames": [4, 8], "conditions.camera_deg": 35}
+    from_repr = {"conditions.video_frames": (4, 8), "conditions.camera_deg": 35.0}
+    assert pilots.unlike(from_json, from_repr) == []
+    assert pilots.unlike(from_json, from_repr | {"conditions.camera_deg": 35.5}) == [
+        "conditions.camera_deg"
+    ]
+
+
+# What is said of the camera of a pilot that is told where it is, as far from the usual as can be.
+ODD_CAMERA = replace(RADIO, camera_deg=20.0, camera_off_deg=5.0, measured_to=1.0)
+
+
+def test_what_is_said_of_its_camera_is_no_condition_of_a_pilot_that_is_told_where_it_is():
+    usual = pilots.conditions(saved_by(TOLD))
+    assert pilots.conditions(saved_by(replace(TOLD, conditions=ODD_CAMERA))) == usual
+    assert not set(usual) & set(pilots.ONLY_BY_CAMERA)
+    assert set(usual) == set(pilots.TESTED_WITH) - set(pilots.ONLY_BY_CAMERA)
+    by_camera = pilots.conditions(saved_by(replace(BY_CAMERA, conditions=ODD_CAMERA)))
+    assert [by_camera[key] for key in pilots.ONLY_BY_CAMERA] == [20.0, 5.0, 1.0]
+
+
+@pytest.mark.xdist_group("cpu")  # with the other flights on the processor: see test_fly_again.py
+def test_a_pilot_that_is_told_where_it_is_flies_the_same_whatever_is_said_of_its_camera(left):
+    # This is why ONLY_BY_CAMERA are none of the conditions of its tests. The pilot has learnt
+    # nothing, so no flight is long, and every drone ends at a place of its own.
+    torch.manual_seed(0)  # the same pilot whenever this is run
+    untrained = left.saved("untrained", TOLD, updates=5)
+    sooner = replace(RADIO, video_frames=(2, 4))
+    ended = {}
+    for name, told in (("usual", RADIO), ("camera", ODD_CAMERA), ("sooner", sooner)):
+        pilot = left.saved(name, replace(TOLD, conditions=told), updates=5)
+        shutil.copyfile(untrained, pilot)  # the same pilot, with other settings beside it
+        ended[name] = places(pilot, "track1", drones=DRONES, laps=2)["endings"]
+    assert len(ended["usual"]) == DRONES
+    assert ended["camera"] == ended["usual"]
+    assert ended["sooner"] != ended["usual"]  # as it does not when its video comes sooner
+
+
+def test_two_trainings_whose_pilots_were_tested_differently_get_no_verdict(left):
+    harder = replace(BY_CAMERA, conditions=replace(RADIO, camera_off_deg=2.0, measured_to=1.0))
+    left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
+    left.run("sure3", BY_CAMERA, then=[left.test("track1", 800, run_s=9.5)])
+    left.run("wide1", harder, then=[left.test("track1", 800, run_s=9.5)])
+    left.run("lone", harder, then=[left.test("track2", 800)])
+    runs = {run.name: run for run in left.look()[0]}
+
+    assert pilots.held_against(runs["sure3"], runs["sure10"])["verdict"] == "worse"
+    told = pilots.held_against(runs["wide1"], runs["sure10"])
+    assert (told["verdict"], told["word"], told["look"], told["than"]) == (
+        "unlike",
+        *pilots.VERDICTS["unlike"],
+    )
+    assert told["tracks"] == []
+    known = f"camera angle known to {RADIO.camera_off_deg:g}°"
+    assert told["why"] == [
+        {"title": "wide1", "says": "camera angle known to 2°, its delay known to 10 ms"},
+        {"title": "sure10", "says": f"{known}, its delay not measured"},
+    ]
+    assert pilots.held_against(runs["lone"], runs["sure10"]) is None  # no track in common
+
+
+def test_it_cannot_be_told_of_pilots_whose_trainings_saved_no_condition_in_common(left):
+    flown = [*(left.line(update) for update in range(5, 100, 5)), left.test("track1", 700)]
+    left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
+    left.log("old", flown)  # it saved nothing beside its log
+    some = {"tuned": "Lesson(tune='air65')", "late": f"Lesson(conditions={RADIO!r})"}
+    for name, saved in some.items():  # these saved some of them, and nothing in common
+        left.log(name, flown)
+        save_progress(left.folder / f"{name}.pt", Progress(saved, {}, {}, 1e-4, 100, 200.0))
+    runs = {run.name: run for run in left.look()[0]}
+    assert pilots.conditions(runs["old"].settings) == {}
+    assert set(pilots.conditions(runs["tuned"].settings)) == {"tune"}
+
+    # Far fewer of the old one's drones finished. Whether in harder conditions, nobody knows.
+    told = pilots.held_against(runs["old"], runs["sure10"])
+    assert (told["verdict"], told["word"], told["look"], told["than"]) == (
+        "unknown",
+        *pilots.VERDICTS["unknown"],
+    )
+    assert told["tracks"] == []
+    assert told["why"] == [{"title": "old", "says": pilots.UNSAVED}]
+    assert pilots.held_against(runs["sure10"], runs["old"])["why"] == told["why"]
+    assert pilots.held_against(runs["tuned"], runs["late"])["why"] == [
+        {"title": "tuned", "says": pilots.NONE_SHARED},
+        {"title": "late", "says": pilots.NONE_SHARED},
+    ]
+    # One that saved its delays, and they are the same, is judged by them: as far as both say.
+    assert pilots.held_against(runs["late"], runs["sure10"])["verdict"] == "worse"
+
+
 def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
     left.run("sure3", BY_CAMERA, then=[left.test("track1", 800)])
@@ -165,3 +302,23 @@ def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_
         ("stand-in", "sure3"),
     ]
     assert table["rule"] == pilots.RULE
+
+
+def test_the_table_sets_apart_a_pilot_that_was_tested_with_a_camera_known_less_well(left, jobs):
+    harder = replace(BY_CAMERA, conditions=replace(RADIO, camera_off_deg=2.0))
+    pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
+    left.run("wide1", harder, then=[left.test("track1", 900, run_s=9.0)])
+    left.race_window(pilot)
+
+    book, now = Runs([left.folder]), time.time()
+    runs = book.look(now)
+    race = pilots.race_window(book.folders, runs)
+    table = pilots.table(runs, book.elsewhere, race, now, Flights(jobs, [], now))
+
+    like_the_race, other = table["groups"]
+    known = f"camera angle known to {RADIO.camera_off_deg:g}°"
+    assert like_the_race["how"] == f"{SEEN_LATE}, simulator settings, {known}"
+    assert other["how"] == f"{SEEN_LATE}, simulator settings, camera angle known to 2°"
+    assert [row["name"] for row in like_the_race["rows"]] == ["sure10"]
+    assert [(row["name"], row["against"]) for row in other["rows"]] == [("wide1", None)]
+    assert table["race"]["how"] == f"{SEEN_LATE}, {known}"
