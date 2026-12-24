@@ -701,7 +701,10 @@ class Show(Scene):
                 ui.note(f"thought it was {words}", at[0] + 23, at[1] + 30, 18, facts.BELIEF)
                 return
             thinks = "thought it was" if moment.down[drone] else "thinks it is"
-            aside = -60 if pipe and pipe[1] > spot[1] else 76  # away from what is written there
+            _, top, _, high = self._stage_area()
+            # Below it, unless the pipe is there or the panels begin.
+            above = (pipe and pipe[1] > spot[1]) or spot[1] + 90 > top + high
+            aside = -60 if above else 76
             facts.ringed(ui, spot, f"where it {thinks}, {words}", facts.BELIEF, aside)
 
     def _tell(self) -> None:
