@@ -1,9 +1,14 @@
-"""What several tests use: files of the checkout, a drone's own listing, a small room, and a way to
-say that something is there."""
+"""What several tests use: files of the checkout, a drone's own listing, a small room, pictures with
+their marks, and a way to say that something is there."""
 
 from pathlib import Path
 
+import torch
+
 from air65.tracks.course import Room
+from air65.training.labels import Labels
+from air65.vision.camera import HEIGHT, WIDTH
+from air65.vision.render import Corners
 
 # The checkout, for what is in it besides the package.
 ROOT = Path(__file__).parents[1]
@@ -66,6 +71,25 @@ save
 # Two gates, and a room they only just fit in.
 TWO_GATES = (0.0, -1.0, 0.8, 0.0), (0.0, 1.0, 0.8, 180.0)
 SMALL_ROOM = Room(5.0, 4.0, 2.5, clearance_m=1.0)
+
+
+def some_labels(n: int, joints: int) -> Labels:
+    """So many black pictures as from a real video, each with so many joints marked in it."""
+    random = torch.Generator().manual_seed(joints)
+    spot = torch.rand(n, joints, 1, 2, generator=random) * 200 + 20
+    corners = Corners(
+        spot,
+        torch.ones(n, joints, 1, dtype=torch.bool),
+        spot[:, :, 0],
+        torch.full((n, joints), 5.0),
+        torch.full((n, joints), 2.0),
+        torch.ones(n, joints, dtype=torch.bool),
+    )
+    pictures = torch.zeros(n, 3, HEIGHT, WIDTH, dtype=torch.uint8)
+    for i in range(n):  # a bright pixel where the first joint is
+        x, y = spot[i, 0, 0].long().tolist()
+        pictures[i, :, y, x] = 255
+    return Labels(pictures, corners, torch.arange(n) * 6)
 
 
 def there[T](value: T | None) -> T:
