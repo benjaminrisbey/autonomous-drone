@@ -62,13 +62,14 @@ def clock(at: float, seconds: bool = False) -> str:
 
 def when(at: float, now: float) -> str:
     """The day and time, the day in words while it is near: today 22:14, yesterday 09:30,
-    21 Dec 18:02."""
+    tomorrow 03:10, 21 Dec 18:02."""
     then, today = time.localtime(at), time.localtime(now)
     days = (
         time.mktime((*today[:3], 0, 0, 0, 0, 0, -1)) - time.mktime((*then[:3], 0, 0, 0, 0, 0, -1))
     ) / DAY
     date = f"{then.tm_mday} {time.strftime('%b', then)}"
-    return f"{ {0: 'today', 1: 'yesterday'}.get(round(days), date) } {clock(at)}"
+    near = {-1: "tomorrow", 0: "today", 1: "yesterday"}
+    return f"{near.get(round(days), date)} {clock(at)}"
 
 
 def listed(things: list[str]) -> str:

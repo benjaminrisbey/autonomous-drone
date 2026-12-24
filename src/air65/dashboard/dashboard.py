@@ -8,9 +8,10 @@ Now is what is running and how far it is, Runs every run with its settings, Pilo
 made with their tests, Compare some runs side by side, and Guide how the learning works.
 
 It only reads what trainings write and never uses the graphics card, so it can be opened and
-closed while they run. A training that is running is found by itself, wherever it writes. Asked
-to, it flies a finished pilot again on the processor, for a replay or to find where its drones
-crash, and keeps that in a folder of its own.
+closed while they run. A training that is running is found by itself, wherever it writes. Those of
+another machine are shown as `air65 cluster fetch` last brought them here. Asked to, it flies a
+finished pilot again on the processor, for a replay or to find where its drones crash, and keeps
+that in a folder of its own.
 
 It listens on this machine only. Another device sees it where a program on this machine hands the
 page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
@@ -83,13 +84,19 @@ class Dashboard:
                 self._runs, self._at = self.book.look(now, alive), now
             return self._runs
 
-    def lead(self, runs: list[Run]) -> Run | None:
-        """The run to watch when none was chosen: the running one that began last, or else the
-        one heard from last."""
+    def lead(self, runs: list[Run], now: float) -> Run | None:
+        """The run to watch when none was chosen: the running one that began last, and one on this
+        machine rather than on another, or else the one heard from last."""
+
+        def last(run: Run) -> tuple[bool, bool, float, tuple[int | str, ...]]:
+            # Those that began in the same minute are one batch: the first of them by name.
+            batch = -((run.began or 0.0) // 60)
+            return run.state(now) == "out of touch", bool(run.far), batch, in_order(run.name)
+
         alive = [run for run in runs if run.alive]
-        if alive:  # those that began in the same minute are one batch: the first by name
-            return min(alive, key=lambda run: (-((run.began or 0.0) // 60), in_order(run.name)))
-        return runs[0] if runs else None
+        if alive:
+            return min(alive, key=last)
+        return max(runs, key=lambda run: run.written, default=None)
 
     def flights(self, now: float) -> Flights:
         """The replays there are and the flights being made, as they are now."""
@@ -99,16 +106,17 @@ class Dashboard:
         """What every screen shows: the machine, and each run in a line. `here` is whether the
         page that asks is open on this machine itself, where a flight can be asked for."""
         runs, seen = self.runs(now), self.machine.seen
-        lead, race = self.lead(runs), pilots.race_window(self.book.folders, runs)
-        machine = rows(seen)
+        lead, race = self.lead(runs, now), pilots.race_window(self.book.folders, runs)
+        machine, mine = rows(seen), [run.name for run in runs if run.alive and not run.far]
         if flying := self.jobs.making():
             where = f"{flying.pilot.stem} on {lessons.track(flying.circuit)}"
             machine.append({"name": "Flying for these screens", "value": where})
         return {
             "time": clock(now, seconds=True),
-            "chips": gauges.told(seen, sorted(run.name for run in runs if run.alive)),
-            "card_in_use": any(run.alive for run in runs),
+            "chips": gauges.told(seen, sorted(mine)),
+            "card_in_use": bool(mine),
             "machine": machine,
+            "machines": shown.machines(self.book.machines, runs, now),
             "race": race and pilots.told_of(race),
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
@@ -126,7 +134,7 @@ class Dashboard:
         run, runs = self.find(key, now)
         if run is None:
             return None
-        card = self.machine.seen.card
+        card = run.far.card(run.name) if run.far else self.machine.seen.card
         return shown.detail(run, runs, now, self.flights(now), card.full if card else None)
 
     def pilots(self, now: float) -> dict[str, Any]:
@@ -154,14 +162,14 @@ class Dashboard:
         sisters."""
         runs = self.runs(now)
         chosen = [run for key in dict.fromkeys(keys) for run in runs if run.key == key]
-        if not chosen and (lead := self.lead(runs)):
+        if not chosen and (lead := self.lead(runs, now)):
             chosen = [lead, *lead.sisters]
         return shown.compared(chosen[:MOST_COMPARED], now)
 
     def guide(self, key: str | None, now: float) -> dict[str, Any]:
         """What the Guide screen explains, about one run if it is named."""
         run, runs = self.find(key, now) if key else (None, self.runs(now))
-        run = run or self.lead(runs)
+        run = run or self.lead(runs, now)
         shapes = saved.shapes(pilot_of(run)) if run else None
         return guide.guide(run, shapes)
 
