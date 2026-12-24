@@ -1,7 +1,7 @@
 // The Pilots screen: every pilot that was tested, grouped by how it was tested, with the times
 // to beat, and each one against the pilot that the race window flies.
 
-import {INK, BLU, GRN, MAG, OFF, SOFT, BAR, esc, fix, count, real, scatter, play} from "./draw.js";
+import {INK, BLU_TEXT, GRN_TEXT, MAG, OFF, SOFT, FAINT, BAR, esc, fix, count, real, scatter, play} from "./draw.js";
 import {switcher} from "./now.js";
 
 const SHORT = {better: "Better", worse: "Worse", mixed: "Mixed", same: "Same"};
@@ -19,7 +19,7 @@ function flown(t, replay, wide) {
   if (!t) return `${shows}<div style="width:${wide.clean + wide.laps + wide.best}px;color:${SOFT}">not flown</div>`;
   const bar = `<div style="width:44px;height:8px;background:${OFF};margin-right:8px;position:relative;flex-shrink:0"><i style="position:absolute;left:0;top:0;height:8px;width:${(44 * t.share).toFixed(0)}px;background:${INK}"></i></div>`;
   return `${shows}<div class="row" style="width:${wide.clean}px;align-items:center">${bar}<b style="font-weight:700">${count(t.finished)}</b>${t.drones === 1000 ? "" : `&nbsp;of ${count(t.drones)}`}</div>
-<div style="width:${wide.laps}px"><b style="font-weight:700;color:${t.beats.length ? GRN : INK}">${fix(t.run_s, 2)}</b></div><div style="width:${wide.best}px;color:${SOFT}">${fix(t.best_run_s, 2)}</div>`;
+<div style="width:${wide.laps}px"><b style="font-weight:700;color:${t.beats.length ? GRN_TEXT : INK}">${fix(t.run_s, 2)}</b></div><div style="width:${wide.best}px;color:${SOFT}">${fix(t.best_run_s, 2)}</div>`;
 }
 
 function line(row, tracks, wide) {
@@ -37,8 +37,8 @@ function table(told) {
   const groups = told.groups.map(g => `<div class="tr gr">${esc(g.how)}</div>${g.rows.map(r => line(r, tracks, wide)).join("")}`).join("");
   const beat = tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} <b style="font-weight:700;color:${INK}">${fix(r.s, 2)}</b>`).join(", ")).join(" &nbsp;·&nbsp; ");
   return `<div class="p grow"><div class="h">Pilots that were tested<span>each with 1,000 drones it never trained with, unless it says otherwise</span></div>
-<div class="k" style="margin:8px 0 6px;flex-shrink:0">Times to beat for three laps in a row, in seconds. ${beat} &nbsp;·&nbsp; Green: faster than one of them. &nbsp;·&nbsp; A black square plays a replay.</div>${titles}${heads}<div class="scroll" data-keep="pilots">${groups}</div>
-<div class="note" style="margin-top:8px;padding-top:8px;border-top:1px solid #E1E4E8">Only pilots of one group compare: they were tested alike. ${esc(told.rule)}</div></div>`;
+<div class="k" style="margin:8px 0 6px;flex-shrink:0">Times to beat for three laps in a row, in seconds. ${beat} &nbsp;·&nbsp; Green: faster than one of them. &nbsp;·&nbsp; A square with an arrow plays a replay.</div>${titles}${heads}<div class="scroll" data-keep="pilots">${groups}</div>
+<div class="note" style="margin-top:8px;padding-top:8px;border-top:1px solid ${FAINT}">Only pilots of one group compare: they were tested alike. ${esc(told.rule)}</div></div>`;
 }
 
 function fast(told, picks) {
@@ -49,12 +49,12 @@ function fast(told, picks) {
   const sure = Math.max(...among.map(r => r.tracks[track.circuit].share)), quick = Math.min(...among.map(r => r.tracks[track.circuit].run_s).filter(real));
   const dots = rows.map(r => {
     const t = r.tracks[track.circuit], named = r.racing || among.includes(r) && (t.share === sure || t.run_s === quick);
-    return {x: t.run_s, y: 100 * t.share, colour: r.first ? INK : BLU, ring: r.racing, name: named ? r.name : ""};
+    return {x: t.run_s, y: 100 * t.share, colour: r.first ? INK : BLU_TEXT, ring: r.racing, name: named ? r.name : ""};
   });
   const lines = track.records.map(r => ({x: r.s, says: r.who}));
   return `<div class="p" style="height:476px"><div class="h">Fast against sure<span>up and to the left is better</span></div><div class="row" style="margin:10px 0">${switcher(tracks.map(t => ({key: t.circuit, name: t.title})), track.circuit, "track")}</div>
 ${scatter({w: 570, h: 350, dots, lines, xName: "three laps in a row, s", yName: "flew clean, of 100"})}
-<div class="row" style="gap:18px;margin-top:6px;white-space:nowrap"><div class="row" style="gap:6px;align-items:center"><i style="width:10px;height:10px;background:${INK};border-radius:5px"></i>tested like the race window's pilot</div><div class="row" style="gap:6px;align-items:center"><i style="width:10px;height:10px;background:${BLU};border-radius:5px"></i>tested otherwise</div><div class="row" style="gap:6px;align-items:center"><i style="width:10px;height:10px;border:3px solid ${MAG};border-radius:8px"></i>in the race window</div></div></div>`;
+<div class="row" style="gap:18px;margin-top:6px;white-space:nowrap"><div class="row" style="gap:6px;align-items:center"><i style="width:10px;height:10px;background:${INK};border-radius:5px"></i>tested like the race window's pilot</div><div class="row" style="gap:6px;align-items:center"><i style="width:10px;height:10px;background:${BLU_TEXT};border-radius:5px"></i>tested otherwise</div><div class="row" style="gap:6px;align-items:center"><i style="width:10px;height:10px;border:3px solid ${MAG};border-radius:8px"></i>in the race window</div></div></div>`;
 }
 
 function racing(told) {
@@ -63,7 +63,7 @@ function racing(told) {
   const tracks = told.tracks.filter(t => r.tracks[t.circuit]);
   const rows = tracks.map(t => { const f = r.tracks[t.circuit]; return `<div class="kv"><span>${esc(t.full)}</span><b>${count(f.finished)} of ${count(f.drones)} clean, three laps in ${fix(f.run_s, 2)} s</b></div>`; }).join("");
   const made = r.made_by ? r.made_by === r.name ? "its training's own name" : `the pilot that the training ${r.made_by} made` : "no training here made this file";
-  const shows = r.replays.length ? `<div class="row" style="gap:18px;align-items:center;height:36px;border-top:1px solid #E1E4E8"><span class="k">Replays</span>${r.replays.map(x => play(x, x.track.split(", ").pop())).join("")}</div>` : "";
+  const shows = r.replays.length ? `<div class="row" style="gap:18px;align-items:center;height:36px;border-top:1px solid ${FAINT}"><span class="k">Replays</span>${r.replays.map(x => play(x, x.track.split(", ").pop())).join("")}</div>` : "";
   return `<div class="p" style="height:${134 + 28 * tracks.length + (shows ? 36 : 0)}px"><div class="h">The race window flies<span>put there ${esc(r.when || "")}</span></div><div class="row" style="align-items:baseline;gap:12px;margin:8px 0 4px;white-space:nowrap"><div class="big">${esc(r.name)}</div><div>${esc(made)}</div></div><div class="k" style="margin-bottom:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.how)}</div>${rows}${shows}</div>`;
 }
 
