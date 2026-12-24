@@ -29,7 +29,7 @@ MOST = 32  # answers of the detector in a picture
 EXPOSURE_S = 0.004
 WHITE, SLEEVE_M = 0.8, 0.03  # of the pipes, and how far a joint reaches along them
 STALE = 45  # pictures: an older one isn't shown while the right one is being drawn
-SPARE_BYTES = 4 * 2**30  # that must be free on the graphics card, or a training may need them
+SPARE_BYTES = 3 * 2**29  # that must be free on the graphics card, or a training may need them
 
 
 @dataclass(frozen=True)
