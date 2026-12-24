@@ -111,6 +111,17 @@ def test_what_earns_points_is_told_at_the_trainings_own_prices(left, monkeypatch
     assert guide.earns(None)[1]["points"] == "+0.75"
 
 
+def test_flying_close_to_pipes_costs_points_only_in_a_training_that_says_so(left):
+    left.run("wary", replace(WENT_ON, close=-2.0), upto=20)
+    left.run("free", WENT_ON, upto=20)
+    wary, free = (guide.earns(left.one(name)[0]) for name in ("wary", "free"))
+    added = [row for row in wary if row not in free]
+    assert [(row["points"], row["what"]) for row in added] == [
+        (f"{words.MINUS}2", "for every metre right beside a pipe")
+    ]
+    assert f"nothing from {100 * train_circuit.ENOUGH_AIR_M:g} cm on" in added[0]["says"]
+
+
 def test_flying_fast_costs_points_only_in_a_training_that_was_given_a_pace(left):
     left.run("slow", replace(WENT_ON, pace=4.5), upto=20)
     left.run("free", WENT_ON, upto=20)

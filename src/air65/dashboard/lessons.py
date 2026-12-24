@@ -45,6 +45,7 @@ BEFORE: dict[str, Any] = {
     "conditions.weak_motor": 0.0,
     "conditions.freezes": 0.0,
     "pace": None,
+    "close": 0.0,
 }
 _UNKNOWN = object()
 
@@ -198,6 +199,10 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
         "Flying faster costs from",
         lambda v: "no speed: it may be as fast as it likes" if v is None else f"{v:g} m/s",
     ),
+    "close": (
+        "A metre flown right beside a pipe costs",
+        lambda v: _points(-v) if v else "nothing",
+    ),
     "last_crash": ("A crash costs", lambda v: _points(-v)),
     "unsure": (
         "A metre of doubt where it is costs",
@@ -286,6 +291,7 @@ BRIEF: dict[str, Callable[[Any], str]] = {
         f"video freezes {v:g} times a second" if v else "video never freezes"
     ),
     "pace": lambda v: "no speed limit" if v is None else f"pace {v:g} m/s",
+    "close": lambda v: f"flying close costs {_points(-v)}" if v else "flying close costs nothing",
     "last_crash": lambda v: f"a crash costs {_points(-v)}",
     "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
     "entropy": lambda v: f"{v:g} for trying things out",

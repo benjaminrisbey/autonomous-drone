@@ -52,6 +52,7 @@ SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, 
 JERKY = -0.002  # per unit^2 the action changes, each frame
 MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
 TOO_FAST = -3.0  # a second, for each m/s above its pace. Each m/s quicker earns about 1.5
+ENOUGH_AIR_M = 0.12  # a pipe that is further away than this costs nothing
 NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
@@ -67,12 +68,14 @@ class CircuitEnv(Env[CircuitRace]):
         first_crash: float,
         unsure: float = 0.0,  # reward a second for each metre of doubt about its position
         pace: float | None = None,  # m/s: flying faster costs reward
+        close: float = 0.0,  # reward for each metre flown right beside a pipe
     ) -> None:
         if unsure and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         self.unsure = unsure * race.sim.stick_dt
         self.pace, self.too_fast = pace, TOO_FAST * race.sim.stick_dt
+        self.close = close * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     @property
@@ -105,7 +108,18 @@ class CircuitEnv(Env[CircuitRace]):
         if self.pace is not None:
             speed = race.sim.velocity.norm(dim=-1)
             earned = earned + self.too_fast * (speed - self.pace).clamp(min=0.0)
+        if self.close:
+            earned = earned + self.close * _closeness(
+                race.air(race.sim.position), race.sim.velocity
+            )
         return earned
+
+
+def _closeness(air: Tensor, velocity: Tensor) -> Tensor:
+    """Metres a second that count as flown right beside a pipe: all of them where it touches one,
+    a quarter of them with half of ENOUGH_AIR_M left. By the metre, so that it doesn't pay to hurry
+    past."""
+    return (1 - air / ENOUGH_AIR_M).clamp(0.0, 1.0).square() * velocity.norm(dim=-1)
 
 
 def _earn(closer: Tensor, rate: Tensor, change: Tensor, out: Outcome, crash: Tensor) -> Tensor:
@@ -138,6 +152,7 @@ class Lesson:
     last_crash: float = LAST_CRASH
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
     pace: float | None = None  # m/s: flying faster than this costs reward
+    close: float = 0.0  # reward for each metre flown right beside a pipe
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
     last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
@@ -192,7 +207,7 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace)
+    env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace, lesson.close)
     how = lesson.entropy, lesson.discount, lesson.last_spread
     learner = Learner(env, policy, out, settings, saved, *how)
     budget = Budget(updates=lesson.updates)
@@ -252,6 +267,13 @@ def _parser() -> argparse.ArgumentParser:
         help="make flying faster than this cost reward, for a pilot that is easier on its drone",
     )
     parser.add_argument(
+        "--close",
+        type=float,
+        default=usual.close,
+        help="reward for each metre flown right beside a pipe, such as -2, and less of it the more "
+        f"air there is, up to {100 * ENOUGH_AIR_M:.0f} cm",
+    )
+    parser.add_argument(
         "--standing",
         type=float,
         default=usual.standing,
@@ -302,6 +324,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         last_crash=args.crash,
         unsure=args.unsure,
         pace=args.pace,
+        close=args.close,
         standing=args.standing,
         entropy=args.entropy,
         last_spread=args.last_spread,
