@@ -30,11 +30,11 @@ from pathlib import Path
 from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
-from . import guide, lessons, pilots, saved, shown
+from . import gauges, guide, lessons, pilots, saved, shown
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
-from .machine import Machine, chips, rows
+from .machine import Machine, rows
 from .replays import keyed, replays
 from .runs import Run, Runs, sisters
 from .words import clean, clock
@@ -104,7 +104,7 @@ class Dashboard:
             machine.append({"name": "Flying for these screens", "value": where})
         return {
             "time": clock(now, seconds=True),
-            "chips": chips(seen),
+            "chips": gauges.told(seen, sorted(run.name for run in runs if run.alive)),
             "card_in_use": any(run.alive for run in runs),
             "machine": machine,
             "race": race and pilots.told_of(race),
