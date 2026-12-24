@@ -160,12 +160,10 @@ def earns(run: Run | None) -> list[dict[str, str]]:
             f"{percent(end)} of the training: a pilot that fears a crash from the start never "
             "dares to move."
         )
+    pace = settings.get("pace")
+    limit = ". There is no speed limit." if pace is None else f", up to {pace:g} m/s."
     rows = [
-        (
-            "+1",
-            "for every metre along the line",
-            "So whoever is quicker earns more. There is no speed limit.",
-        ),
+        ("+1", "for every metre along the line", f"So whoever is quicker earns more{limit}"),
         (f"+{train_circuit.GATE:g}", "for every gate", "For flying through it, not round it."),
         (
             f"{MINUS}{-settings.get('last_crash', train_circuit.LAST_CRASH):g}",
@@ -178,6 +176,13 @@ def earns(run: Run | None) -> list[dict[str, str]]:
             "Enough against needless spinning and twitching, too little to stop a fast turn.",
         ),
     ]
+    if pace is not None:
+        too_fast = (
+            f"{MINUS}{-train_circuit.TOO_FAST:g}",
+            f"a second for each m/s above {pace:g}",
+            "That is more than the speed earns, so it learns to keep to that pace.",
+        )
+        rows.insert(1, too_fast)  # right after what its speed earns
     if settings.get("unsure"):
         doubt = (
             f"{MINUS}{-settings['unsure']:g}",
