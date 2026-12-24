@@ -10,10 +10,12 @@ import math
 import os
 import re
 import select
+import shutil
 import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -193,6 +195,24 @@ def test_the_page_and_every_file_of_it_are_served(ask):
         answer = ask(f"/page/{file.name}")
         assert (answer.status, answer.kind) == (200, KINDS[file.suffix]), file.name
         assert answer.body == file.read_bytes()
+
+
+def test_a_page_that_is_open_is_told_when_there_is_a_newer_one(ask, monkeypatch, tmp_path):
+    page = Path(shutil.copytree(PAGE, tmp_path / "page"))
+    monkeypatch.setattr("air65.dashboard.dashboard.PAGE", page)
+    before = ask("/state").json()["page"]
+    assert re.fullmatch(r"[0-9a-f]{16}", before)
+    (page / "notes.md").write_text("no file of the page", encoding="utf-8")
+    assert ask("/state").json()["page"] == before
+    script = page / "main.js"
+    script.write_text(script.read_text(encoding="utf-8") + "// newer\n", encoding="utf-8")
+    assert ask("/state").json()["page"] is None  # it was changed just now, and others may follow
+    then = time.time() - 60
+    os.utime(script, (then, then))
+    after = ask("/state").json()["page"]
+    assert after not in {None, before}
+    script.unlink()
+    assert ask("/state").json()["page"] not in {None, before, after}
 
 
 def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):

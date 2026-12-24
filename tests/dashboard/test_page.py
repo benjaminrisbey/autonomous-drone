@@ -20,7 +20,7 @@ from air65.dashboard.dashboard import FRESH_S, PAGE
 from air65.dashboard.gauges import WHY
 from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.past import Went
-from air65.dashboard.pilots import VERDICTS
+from air65.dashboard.pilots import VERDICTS, records
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
@@ -102,6 +102,23 @@ console.log(JSON.stringify({
   refused: [chosen(refuses), choose("dark", refuses), chosen(null), choose("dark", null)],
   cases,
 }));
+"""
+
+
+# Asks it for charts of dots, narrow and wide, each with a line to beat somewhere in it.
+BEATS = """
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const {scatter} = await import(pathToFileURL(`${page}/draw.js`).href);
+const dots = [{x: 8, y: 50}, {x: 16, y: 100}], drawn = [];
+for (const w of [318, 348, 570, 900]) {
+  for (let x = 8; x <= 16; x += 0.25) {
+    const lines = [{x, says: "Best human 12.47"}];
+    drawn.push([w, scatter({w, h: 300, dots, lines, xName: "", yName: ""})]);
+  }
+}
+console.log(JSON.stringify(drawn));
 """
 
 
@@ -472,6 +489,9 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert '<div class="big">cam9</div>' in pilots
     assert "the pilot that the training sure10 made" in pilots
     assert ">Race window</div>" in pilots
+    for record in records("track1"):  # an upright line in the chart, with its time beside it
+        who = record["who"].split(" (")[0]
+        assert f">{who} {record['s']:.2f}</div>" in pilots
     assert pilots.count('role="link"') == 5  # sure0, sure3, sure10, faster and far1 were tested
     assert "<b>by hand</b>" in pilots
 
@@ -870,6 +890,17 @@ def test_a_drawing_and_a_table_are_made_to_the_room_they_have(board, evening, dr
     # The pilots are rows of a table, rows without what matters least, or a block for each.
     for room, stand in (("1240", "rows"), ("1000", "rows tight"), ("340", "blocks")):
         assert f'<div class="scroll {stand}" data-keep="pilots"' in drawn[room]
+
+
+def test_the_words_of_a_line_to_beat_stay_between_the_edges_of_its_chart(tmp_path):
+    words = r'<div class="lab s over" style="(left|right):(\d+)px;[^>]*>([^<]+)<'
+    charts = answer(tmp_path, BEATS)
+    assert len(charts) == 4 * 33
+    for width, chart in charts:
+        ((side, at, says),) = re.findall(words, chart)
+        long = 7 * len(says)
+        start = int(at) if side == "left" else width - int(at) - long
+        assert 56 <= start <= width - 20 - long, (width, side, at)
 
 
 def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screens, tmp_path):

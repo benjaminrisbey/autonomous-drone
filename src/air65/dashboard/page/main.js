@@ -9,6 +9,7 @@ import {chosen, choose, dark} from "./display.js";
 const app = document.getElementById("app"), root = document.documentElement;
 const EVERY_MS = 2000;  // between two looks at the state
 const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
+const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
 // What the address keeps, each with what it is where the address does not say.
@@ -23,6 +24,7 @@ const device = matchMedia("(prefers-color-scheme: dark)");  // whether the devic
 const kept = new Map();  // answers by address, each with when it came
 const places = new Map();  // how far down each screen was, for when it is come back to
 let drawn = "", shown = "", opened = "", busy = false, again = false;
+let made = "", touched = 0;  // the mark of the files this page is made of, and when it was last touched
 
 function readAddress() {
   const said = new URLSearchParams(location.hash.slice(1));
@@ -54,6 +56,14 @@ async function ask(address, fresh) {
   return answer;
 }
 
+// Starts the page anew once the program would serve a newer one, as after an update: its address
+// keeps what is shown. Never under somebody's hands: then a later look does it.
+function renew(mark) {
+  if (!mark) return;  // the files are being changed, or the program is from before it told this
+  made ||= mark;
+  if (mark !== made && Date.now() - touched > CALM_MS) location.reload();
+}
+
 // Whether a flight of this run is being made for the screens, or waits its turn.
 const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
 
@@ -61,6 +71,7 @@ async function look() {
   // The page is read anew whenever it is opened, its program only when that starts. A program from
   // before it could say where the page is open answers to its own computer alone.
   const state = {here: true, ...await ask("/state", 0)};
+  renew(state.page);
   const known = key => state.runs.some(r => r.key === key) ? key : "";
   const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run);
   // All there is of a run. It is asked for again at once when the state says something newer of
@@ -254,6 +265,7 @@ document.addEventListener("keydown", event => {
   menu("");
   app.querySelector(opened)?.focus({preventScroll: true});
 });
+for (const touch of ["pointerdown", "keydown", "scroll"]) addEventListener(touch, () => { touched = Date.now(); }, {capture: true, passive: true});
 device.addEventListener("change", display);
 addEventListener("resize", enlarge);
 addEventListener("hashchange", () => { readAddress(); refresh(); });

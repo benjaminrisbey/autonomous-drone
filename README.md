@@ -660,7 +660,8 @@ short; and the field finds the runs of which all the words typed into it are sai
 page keeps what was asked for, so that a bookmark brings it back.
 
 The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
-page is light or dark, or as the device is.
+page is light or dark, or as the device is. A page that is left open starts anew by itself once there
+is a newer version of it, and shows what it showed before.
 
 The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
 is on it, or once it is pressed: how it went through the last hour, the highest it was, what it means,

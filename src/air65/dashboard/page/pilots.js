@@ -53,7 +53,8 @@ function fast(told, picks, sizes) {
     const t = r.tracks[track.circuit], named = r.racing || among.includes(r) && (t.share === sure || t.run_s === quick);
     return {x: t.run_s, y: 100 * t.share, colour: r.first ? INK : BLU_TEXT, ring: r.racing, name: named ? r.name : ""};
   });
-  const lines = track.records.map(r => ({x: r.s, says: r.who}));
+  // Whoever flew it is named in full over the table: here is room for the name and the time.
+  const lines = track.records.map(r => ({x: r.s, says: `${r.who.replace(/ \(.+\)$/, "")} ${fix(r.s, 2)}`}));
   const names = [[`background:${INK}`, "tested like the race window's pilot"], [`background:${BLU_TEXT}`, "tested otherwise"], [`background:none;border:3px solid ${MAG}`, "in the race window"]];
   return `<div class="p fast"><div class="h">Fast against sure<span>up and to the left is better</span></div><div class="measures alone">${switcher(tracks.map(t => ({key: t.circuit, name: t.title})), track.circuit, "track")}</div>
 <div class="fit" data-fit="scatter">${scatter({...sized(sizes, "scatter", 570, 350), dots, lines, xName: "three laps in a row, s", yName: "flew clean, of 100"})}</div>

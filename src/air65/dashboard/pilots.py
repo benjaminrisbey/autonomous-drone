@@ -308,17 +308,20 @@ def held_against(run: Run, other: Run) -> dict[str, Any] | None:
 
 def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[str, Any]:
     """One pilot's line of the table. With the race window's pilot given, it says whether this
-    one is that pilot, and how it did against it if the two were tested alike."""
+    one is that pilot, and how it did against it if the two were tested alike. Which pilot it
+    went on from stands beside its name, so that is not said again with what it tries."""
     run, racing = pilot.run, _racing(pilot, race)
     against = race if race and not racing and pilot.comparable(race) else None
+    start = parent(run) if run else None
+    tries = [key for key in tried(run) if key != "carry_on" or not start] if run else []
     return {
         "name": pilot.name,
         "replays": flights.replays(run) if run else [],
         "key": run.key if run else None,
         "when": when(pilot.written, now) if pilot.written else None,
-        "parent": parent(run) if run else None,
+        "parent": start,
         "machine": run.far.name if run and run.far else None,
-        "tries": [lessons.brief(key, run.settings[key]) for key in tried(run)] if run else [],
+        "tries": [lessons.brief(key, run.settings[key]) for key in tries] if run else [],
         "racing": racing,
         "tracks": cells(pilot.tests),
         "against": judged(pilot.tests, against.tests) if against else None,
