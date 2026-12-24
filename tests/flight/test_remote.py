@@ -97,15 +97,19 @@ def test_pictures_from_another_program():
         address = f"tcp://127.0.0.1:{server.getsockname()[1]}"
         source = Source(address, (*as_they_are, "-framerate", "60"), 60.0, "", late_s=0.0)
         with Receiver(source) as receiver:
-            end = time.monotonic() + 3
+            end = time.monotonic() + 20  # ffmpeg may take its time to start
             while time.monotonic() < end:
-                pictures += receiver.new()
+                new = receiver.new()
+                if new and not pictures:  # but from the first picture on they have to flow
+                    end = time.monotonic() + 3
+                pictures += new
                 time.sleep(0.002)
             stop.set()
             assert not receiver.trouble
     assert len(pictures) > 150
-    shown = [int(p.seen[0, 0, 0]) for p in pictures]
     assert all(p.seen.min() == p.seen.max() for p in pictures)  # never two mixed
+    # Which of those sent each one is. The brightness starts again after 200.
+    shown = np.unwrap([int(p.seen[0, 0, 0]) for p in pictures], period=200).astype(int)
     late = [p.taken - sent[i] for p, i in zip(pictures, shown, strict=True)]
     print(f"{1000 * np.median(late):.1f} ms late, {1000 * max(late[30:]):.1f} at worst")
     assert np.median(late) < 0.008  # it doesn't wait for the next one
