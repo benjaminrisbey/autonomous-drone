@@ -226,7 +226,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .now :is(.what,.curve){flex:1 1 auto} .curve>.fit{flex:1 1 0px;height:auto;min-height:300px}
   .runs{flex-direction:row;align-items:flex-start} .runs .list{position:sticky;top:68px;flex:0 0 clamp(280px,30vw,400px);height:calc(100dvh - 84px)} .list>.scroll{flex:1 1 0px;overflow:hidden auto} .runs .rest{flex:1 1 0}
   .curves>.fit{height:380px} .fast>.fit{height:350px}
-  .pilots>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .fast{grid-row:span 2}
+  .pilots>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr} .fast{grid-row:span 2} .others>.scroll{flex:1 1 0px;min-height:210px;overflow:hidden auto} .others .heads{top:0}
   .compare>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .theirs{grid-column:1/-1}
   .guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 }
