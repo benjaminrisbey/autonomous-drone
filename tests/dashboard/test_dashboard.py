@@ -3,6 +3,7 @@
 import contextlib
 import errno
 import functools
+import gzip
 import http.client
 import json
 import math
@@ -390,6 +391,20 @@ def test_a_number_that_is_none_reaches_the_page_as_nothing(ask, left):
     assert b"NaN" not in answer.body
     assert answer.json()["now"]["reward"] is None
     assert ask("/state").json()["runs"][0]["now"]["reward"] is None
+
+
+def test_a_long_answer_is_packed_for_whoever_takes_it_so(ask, left):
+    left.run("p", LESSON)
+    takes = {"Accept-Encoding": "gzip, deflate, br"}
+    plain, packed = ask("/run?name=p"), ask("/run?name=p", **takes)
+    assert (plain.headers["Content-Encoding"], packed.headers["Content-Encoding"]) == (None, "gzip")
+    assert len(packed.body) < len(plain.body) / 2
+    assert json.loads(gzip.decompress(packed.body))["series"] == plain.json()["series"]
+    script = ask("/page/draw.js", **takes)
+    assert gzip.decompress(script.body) == (PAGE / "draw.js").read_bytes()
+    # A short one gains nothing by it, and a font is packed already.
+    for address in ("/nowhere", "/page/Archivo.woff2"):
+        assert ask(address, **takes).headers["Content-Encoding"] is None
 
 
 def test_the_pilots_that_were_tested_are_listed(ask, left):

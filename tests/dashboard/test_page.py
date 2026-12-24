@@ -14,7 +14,7 @@ from typing import Any, override
 
 import pytest
 
-from air65.dashboard.dashboard import PAGE
+from air65.dashboard.dashboard import FRESH_S, PAGE
 from air65.dashboard.gauges import WHY
 from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.past import Went
@@ -603,6 +603,89 @@ def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
     assert '<div class="k">Marks: steps and trying out shrink from here</div>' in drawn["on"]
 
 
+def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(board, evening, draw):
+    asked: dict[str, dict[str, str]] = {
+        "all": {},
+        "running": {"show": "running"},
+        "cut short": {"show": "cut"},
+        "finished, by name": {"show": "finished", "sort": "name"},
+        "by what flew clean": {"show": "finished", "sort": "clean"},
+        "by the time left": {"sort": "time"},
+        "found": {"find": "finished SURE1"},
+        "not found": {"find": "sure10 stalled"},
+    }
+    every = model(board, evening, "runs")
+    drawn = draw({name: every | {"picks": every["picks"] | picks} for name, picks in asked.items()})
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    rows = {name: re.findall(r'class="pick" data-run="(\w+)"', drawn[name]) for name in drawn}
+    running = ["flat", "fresh", "silent", "through", "wild"]
+    assert (len(rows["all"]), rows["all"][:5]) == (12, running)
+    assert rows["running"] == running
+    assert set(rows["cut short"]) == {"early", "old", "broke"}
+    assert rows["finished, by name"] == ["faster", "sure0", "sure3", "sure10"]
+    assert rows["by what flew clean"] == ["sure3", "sure0", "sure10", "faster"]
+    assert set(rows["by the time left"][:2]) == {"flat", "wild"}  # the two that are learning
+    assert (rows["found"], rows["not found"]) == (["sure10"], [])
+    # Each button says how many runs it shows, and the heads which one the order is by.
+    buttons = re.findall(r'<button class="(\w*)" data-show="(\w*)">([^<]+)<', drawn["running"])
+    assert buttons == [
+        ("", "", "All 12"),
+        ("on", "running", "Running 5"),
+        ("", "finished", "Finished 4"),
+        ("", "cut", "Cut short 3"),
+    ]
+    assert "Runs<span>5 of 12, running first, then the newest</span>" in drawn["running"]
+    assert "Runs<span>4 of 12</span>" in drawn["finished, by name"]
+    assert re.findall(r'on" data-sort="(\w+)"', drawn["finished, by name"]) == ["name"]
+    assert re.findall(r'on" data-sort="(\w+)"', drawn["all"]) == []
+    assert 'value="finished SURE1"' in drawn["found"]
+    assert "No run is like that." in drawn["not found"]
+
+
+def test_more_trainings_at_once_than_a_few_have_a_line_each_and_the_bad_ones_first(
+    board, left, draw
+):
+    names = [f"p{number}" for number in range(1, 6)]
+    for name in names:
+        left.run(name, LESSON, upto=20)
+    now = left.look()[1]
+    logs = [left.folder / f"{name}.log" for name in names]
+    os.utime(logs[3], (now - 900.0, now - 900.0))
+
+    def at_once(count: int) -> dict[str, Any]:
+        writing = [Training(1, now - 60.0, log, log.with_suffix(".pt")) for log in logs[-count:]]
+        board.machine.seen = Seen(trainings=writing)
+        return model(board, now + 2 * FRESH_S * count, "now", "p5", run=board.run("p5", now))
+
+    drawn = draw({"few": at_once(4), "many": at_once(5)})
+    rows = {name: re.findall(r'data-watch="(\w+)"', drawn[name]) for name in drawn}
+    assert rows == {"few": ["p4", "p2", "p3", "p5"], "many": ["p4", "p1", "p2", "p3", "p5"]}
+    assert '<div class="p training">' in drawn["few"]
+    assert "4 on the graphics card" in drawn["few"]
+    assert '<div class="p training many">' in drawn["many"]
+    assert "<span>1 stalled, 4 learning</span>" in drawn["many"]
+    # The button leads to all of them in the table.
+    table = 'data-tab="runs" data-show="running">All 5 in a table</button>'
+    assert [table in drawn[name] for name in ("few", "many")] == [False, True]
+
+
+def test_among_many_curves_only_the_watched_one_has_its_name_at_its_end(board, left, draw):
+    left.run("p", LESSON, upto=40)
+    left.run("q", replace(LESSON, hard=True), upto=60)
+    now = left.look()[1]
+    alone = board.run("p", now)
+    sister = alone["beside"][0]
+    beside = [sister | {"name": f"q{number}", "key": f"q{number}"} for number in range(9)]
+    few = model(board, now, "now", "p", run=alone | {"beside": beside[:4], "sisters": 4})
+    many = model(board, now, "now", "p", run=alone | {"beside": beside, "sisters": 40})
+    drawn = draw({"few": few, "many": many})
+    ends = {name: re.findall(r'<div class="lab e[^>]*>(\w+)</div>', drawn[name]) for name in drawn}
+    assert sorted(ends["few"]) == ["p", "q0", "q1", "q2", "q3"]
+    assert ends["many"] == ["p"]
+    behind = "Behind it are the 9 of its 40 sister runs that were told most like it."
+    assert [behind in drawn[name] for name in ("few", "many")] == [False, True]
+
+
 def test_every_list_that_scrolls_keeps_its_place_when_its_screen_is_drawn_again(screens):
     # The page is changed every two seconds into what its screen says then. A list stays where it
     # was scrolled because it is known again, by the name it is marked with.
@@ -724,6 +807,8 @@ def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screen
     # also after someone chose from it.
     assert patched["open"] == {"left": True, "rest": True}
     assert patched["value"] == "flat"
+    # So is what is being typed, until it is done.
+    assert patched["typed"] == {"left": "cra", "rest": True, "cleared": ""}
 
 
 def test_the_style_sheet_has_rules_only_for_what_the_page_has():

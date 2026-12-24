@@ -11,7 +11,7 @@ import pytest
 
 from air65.dashboard import pilots, shown, words
 from air65.dashboard.flights import Flights
-from air65.dashboard.runs import RECENT_LINES
+from air65.dashboard.runs import RECENT_LINES, Runs
 from air65.tracks.circuit import about
 from air65.training.ppo import FADES_FROM, Crashes
 from air65.training.train_circuit import Lesson
@@ -39,6 +39,7 @@ def test_a_learning_training_in_a_few_words(left):
     assert told["why"].startswith("16,384 simulated drones fly at once. After every 0.32 s of")
     assert (told["key"], told["update"], told["of"], told["alive"]) == ("p", 995, 3000, True)
     assert told["share"] == pytest.approx(995 / 3000)
+    assert (told["left"], told["left_s"]) == ("1 h 7 min", pytest.approx(4010))
     assert (told["now"]["reward"], told["now"]["speed"]) == (5.0, 0.5)
     assert (told["tests"], told["parent"], told["tries"]) == ([], None, [])
 
@@ -53,6 +54,7 @@ def test_a_training_that_is_over_in_a_few_words(left):
     assert told["through"]["tag"] == "3,000 updates, tested"
     assert told["through"]["line"].endswith(": 870 of 1,000 flew clean")
     assert told["through"]["tests"][0]["title"] == "Track 1"
+    assert (told["through"]["left"], told["through"]["left_s"]) == (None, None)
     assert told["untested"]["tag"] == "3,000 updates, not tested"
     assert told["untested"]["why"] == "It did all it was asked to. Its log has no tests."
     assert (told["cut_short"]["banner"], told["cut_short"]["look"]) == ("Stopped early", "w")
@@ -359,6 +361,7 @@ def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(lef
         ("b", "a crash costs 8 points"),
     ]
     assert [row["judged"]["verdict"] for row in result["against"]] == ["better", "same"]
+    assert result["counted"] == ""  # each of them is shown
     assert (result["tracks"][0]["title"], result["tracks"][0]["finished"]) == ("Track 1", 870)
     assert {row["name"] for row in there(shown.result(by["base"], runs))["against"]} == {"a", "b"}
 
@@ -370,6 +373,24 @@ def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(lef
         ("b", 95),
     ]
     assert told["rule"] == pilots.RULE
+
+
+def test_of_many_sisters_those_most_like_it_are_shown_and_all_are_counted(left, jobs):
+    for cost in range(6, 20):
+        flew = left.test("track1", 500 if cost < 10 else 870)
+        left.run(f"far{cost}", replace(SHORT, last_crash=-float(cost), seed=cost), then=[flew])
+    left.run("near", replace(SHORT, seed=99), then=[left.test("track1", 870)])
+    left.run("mine", SHORT, then=[left.test("track1", 870)])
+    runs, now = left.look()
+    mine = next(run for run in runs if run.name == "mine")
+    told = shown.detail(mine, runs, now, Flights(jobs, [], now))
+    assert (told["sisters"], len(told["beside"])) == (15, 12)
+    assert told["beside"][0]["name"] == "near"  # nothing but its seed is another
+    against = told["result"]["against"]
+    assert (len(against), against[0]["name"]) == (12, "near")
+    assert told["result"]["counted"] == (
+        "Of its 15 sister runs that were tested it is better than 4 and as good as 11."
+    )
 
 
 def test_a_pilot_that_was_tested_in_other_conditions_is_not_called_better_or_worse(left):
@@ -418,6 +439,29 @@ def test_what_happened_lately_is_listed_the_newest_first(left):
         ("g", "through finished: 870 of 1,000 flew clean"),
         ("y", "live began: a crash costs 8 points"),
     ]
+
+
+def test_a_batch_that_began_together_is_one_event(left):
+    batch = ["crash9", "crash10", "crash11", "crash12"]
+    for name in batch:
+        left.run(name, replace(SHORT, last_crash=-float(name[5:])), upto=50)
+    left.run("later", SHORT, upto=50)
+    now = left.look()[1]
+    began = {left.folder / f"{name}.log": now - 3600.0 + 60 * k for k, name in enumerate(batch)}
+    later = {left.folder / "later.log": now - 600.0}
+
+    def told(writing: dict[Path, float]) -> list[str]:
+        events = shown.events(Runs([left.folder]).look(now, writing), now)
+        return [event["says"] for event in events if "began" in event["says"]]
+
+    assert told(began | later) == [
+        "later began: a crash costs 5 points",
+        "4 trainings began: crash9, crash10 and 2 more",
+    ]
+    # A few that began together are told one by one.
+    del began[left.folder / "crash12.log"]
+    apart = "crash{0} began: a crash costs {0} points"
+    assert told(began) == [apart.format(cost) for cost in (11, 10, 9)]
 
 
 def test_everything_about_one_run(left, jobs):

@@ -119,12 +119,13 @@ function measured() {
   return other;
 }
 
-// Scrolls a list that is higher than its panel to one of its rows, and nothing else with it.
+// Scrolls a list that is higher than its panel until one of its rows is in sight, with others on
+// both sides of it. Nothing else is scrolled.
 function reveal(row) {
   const list = row && row.closest(".scroll");
   if (!list) return;
-  const at = row.getBoundingClientRect(), room = list.getBoundingClientRect();
-  list.scrollTop += Math.max(0, at.bottom - room.bottom) || Math.min(0, at.top - room.top - 60);  // clear of the heads
+  const at = row.getBoundingClientRect(), {top, bottom} = list.getBoundingClientRect(), end = Math.min(bottom, innerHeight);
+  if (at.top < top + at.height || at.bottom > end) list.scrollTop += (at.top + at.bottom - top - end) / 2;
 }
 
 function draw() {

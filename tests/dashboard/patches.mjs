@@ -35,7 +35,8 @@ function read(html) {
     const node = words ? new Node(3, "#text", words) : new Node(1, name.toUpperCase());
     for (const [, mark, says] of (marks || "").matchAll(/([^\s="]+)(?:="([^"]*)")?/g)) node.setAttribute(mark, says ?? "");
     open.at(-1).insertBefore(node, null);
-    if (!words && !ends) open.push(node);
+    if (name === "input") node.value = node.getAttribute("value");
+    else if (!words && !ends) open.push(node);
   }
   for (const list of all(root).filter(node => node.nodeName === "SELECT")) {
     list.value = (list.childNodes.find(o => o.hasAttribute("selected")) ?? list.firstChild).getAttribute("value");
@@ -81,4 +82,14 @@ held.activeElement = null;
 select.value = "wild";  // as someone's choice leaves it
 patch(bar, read(choice("flat", "09:04")));
 
-console.log(JSON.stringify({tried, wrong, numbers, order, open, value: select.value}));
+const field = (time, words) => `<b>${time}</b><input id="find" type="search" value="${words}">`;
+const sift = read(field("09:00", "")), input = marked(sift, "id", "find");
+input.value = "cra";  // as someone types it, faster than the page is drawn
+held.activeElement = input;
+patch(sift, read(field("09:02", "cr")));
+const typed = {left: input.value, rest: says(sift).includes("09:02")};
+held.activeElement = null;
+patch(sift, read(field("09:04", "")));
+typed.cleared = input.value;
+
+console.log(JSON.stringify({tried, wrong, numbers, order, open, value: select.value, typed}));

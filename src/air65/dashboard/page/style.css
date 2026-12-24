@@ -211,7 +211,8 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .list .heads{z-index:1;min-height:44px;padding-bottom:6px;border-top:0;border-bottom:1px solid var(--line)} .heads>.c{white-space:normal} .heads>:first-child{grid-column:1/3}
 }
 @container panel (min-width:840px) and (max-width:1119px){.list :is(.c-state,.c-reward,.c .q){display:none}}
-@container panel (min-width:1120px){.list .pick{grid-template-columns:10px minmax(180px,5fr) minmax(104px,2fr) minmax(108px,2fr) minmax(160px,2fr) minmax(64px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(200px,3fr);column-gap:24px}}
+@container panel (min-width:1120px){.list .pick{grid-template-columns:10px minmax(180px,9fr) minmax(104px,2fr) minmax(108px,2fr) minmax(160px,2fr) minmax(64px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(200px,3fr);column-gap:24px}}
+@container panel (max-width:439px){.sift .seg button{padding:0 8px}}
 @container panel (max-width:760px){
   .tests .hd{display:none} .tests .tr{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding:10px 0} .tests .tr>:first-child{grid-column:1/-1} .tests .tr i{display:block}
   .stands{grid-auto-flow:column;grid-template-rows:repeat(var(--rows),auto);grid-template-columns:minmax(0,1.3fr) repeat(var(--runs),minmax(0,1fr))} .stands>.hd{border-top:1px solid var(--line-faint)} .stands>.named{flex-direction:column;justify-content:center;align-items:flex-start;gap:4px}
