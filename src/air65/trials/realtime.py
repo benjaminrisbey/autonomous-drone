@@ -10,7 +10,7 @@ second.
 
 import argparse
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import override
@@ -75,9 +75,9 @@ class TimedSight(Sight):
 class TimedDetector(nn.Module):
     """Gets its pictures as they come from a video receiver, so not on the GPU yet."""
 
-    def __init__(self, detector: nn.Module, clock: Clock):
+    def __init__(self, detector: Callable[[Tensor], Tensor], clock: Clock):
         super().__init__()
-        self.detector, self.clock = detector, clock
+        self.detector, self.clock = detector, clock  # the detector as it is, or compiled
 
     @override
     def forward(self, light: Tensor):
@@ -88,28 +88,30 @@ class TimedDetector(nn.Module):
         return answer
 
 
-class TimedPolicy(nn.Module):
-    """Its actions have to reach the CPU, from where the sticks are sent."""
+class TimedPolicy(nn.Sequential):
+    """A policy's layers. Their actions have to reach the CPU, from where the sticks are sent."""
 
-    def __init__(self, act: nn.Module, clock: Clock):
-        super().__init__()
-        self.act, self.clock = act, clock
+    def __init__(self, layers: nn.Sequential, clock: Clock):
+        super().__init__(*layers)
+        self.clock = clock
 
     @override
-    def forward(self, told: Tensor) -> Tensor:
+    def forward(self, input: Tensor) -> Tensor:
         with self.clock.timing("policy"):
-            action = self.act(told).cpu()
-        return action.to(told.device)
+            action = super().forward(input).cpu()
+        return action.to(input.device)
 
 
 @torch.no_grad()
 def measure(path: Path, laps: int = 3, seed: int = UNSEEN) -> dict[str, list[float]]:
     """Milliseconds in each frame, by part."""
     race = unseen_race(1, seed, assorted(AIR65, 1, seed))
-    pilot = SeeingPilot(
-        race, Policy.load(path), REAL, seed, laps, sight_type=TimedSight, draw=Draw.ALL
-    )
-    clock, eyes, policy = pilot.sight.filter.clock, pilot.sight.eyes, pilot.policy
+    policy = Policy.load(path)
+    pilot = SeeingPilot(race, policy, REAL, seed, laps, sight_type=TimedSight, draw=Draw.ALL)
+    timed, eyes = pilot.sight.filter, pilot.sight.eyes
+    if not isinstance(timed, TimedFilter):
+        raise TypeError("a TimedSight was to make a filter that times itself")
+    clock = timed.clock
     eyes.detector = TimedDetector(eyes.detector, clock)
     policy.act = TimedPolicy(policy.act, clock)
 
