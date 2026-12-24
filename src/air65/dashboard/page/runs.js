@@ -1,9 +1,9 @@
 // The Runs screen: every training there is a log of, and all that is known of the chosen one.
 
-import {INK, MAG, GRN, BLU, YEL, BAR, esc, fix, count, shown, dot, spark, play, asking, strip} from "./draw.js";
+import {INK, MAG, GRN_TEXT, BLU_TEXT, YEL, FAINT, BAR, esc, fix, count, shown, dot, spark, play, asking, strip} from "./draw.js";
 import {percent} from "./now.js";
 
-const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN, step: GRN, speed: BLU, loss: INK, change: GRN, foreseen: INK, held: GRN, miss: MAG, pull: GRN};
+const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN_TEXT, step: GRN_TEXT, speed: BLU_TEXT, loss: INK, change: GRN_TEXT, foreseen: INK, held: GRN_TEXT, miss: MAG, pull: GRN_TEXT};
 
 // What a run comes to, at the right of its line: how many of its test's drones flew clean, or
 // how far it is while it trains.
@@ -61,7 +61,7 @@ function tests(run) {
   const rows = run.result.tracks.map(t => {
     const told = flights[t.circuit] && flights[t.circuit].replay;
     const replay = !told ? "" : told.state === "made" ? play({page: told.page, track: t.full}, "Play") : asking("replay", t.circuit, told, "Make one");
-    return `<div class="tr"><div style="width:${WIDE.track}px"><b style="font-weight:700">${esc(t.full)}</b></div><div style="width:${WIDE.clean}px"><b style="font-weight:700">${count(t.finished)}</b> of ${count(t.drones)}</div><div style="width:${WIDE.laps}px"><b style="font-weight:700;color:${t.beats.length ? GRN : INK}">${fix(t.run_s, 2)} s</b></div><div style="width:${WIDE.best}px">${fix(t.best_run_s, 2)} s</div><div style="width:${WIDE.lap}px">${fix(t.best_lap_s, 2)} s</div><div style="width:${WIDE.top}px">${fix(t.fastest_mps, 1)} m/s</div><div style="width:${WIDE.replay}px;overflow:visible">${replay}</div></div>`;
+    return `<div class="tr"><div style="width:${WIDE.track}px"><b style="font-weight:700">${esc(t.full)}</b></div><div style="width:${WIDE.clean}px"><b style="font-weight:700">${count(t.finished)}</b> of ${count(t.drones)}</div><div style="width:${WIDE.laps}px"><b style="font-weight:700;color:${t.beats.length ? GRN_TEXT : INK}">${fix(t.run_s, 2)} s</b></div><div style="width:${WIDE.best}px">${fix(t.best_run_s, 2)} s</div><div style="width:${WIDE.lap}px">${fix(t.best_lap_s, 2)} s</div><div style="width:${WIDE.top}px">${fix(t.fastest_mps, 1)} m/s</div><div style="width:${WIDE.replay}px;overflow:visible">${replay}</div></div>`;
   }).join("");
   const beaten = run.result.tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)} s${t.beats.includes(r.who) ? ", beaten" : ""}`).join("; ")).join(" &nbsp;·&nbsp; ");
   const tested = run.result.tracks.map(t => t.full), more = (run.replays || []).filter(r => !tested.includes(r.track));
@@ -90,7 +90,7 @@ function told(run) {
   const files = run.files.map(f => `<div class="kv"><span>${esc(f.what)}</span><b>${esc(f.name)}, ${esc(f.size)}, ${esc(f.written)}</b></div>`).join("");
   // What a training that keeps a journal says of itself: its code, its starts and its command.
   const from = run.origin ? `<div class="h" style="margin-top:22px;margin-bottom:8px">Where it came from<span>from its journal</span></div>${run.origin.rows.map(r => `<div class="kv"><span>${esc(r.name)}</span><b>${esc(r.value)}</b></div>`).join("")}
-<div class="k" style="border-top:1px solid #E1E4E8;padding-top:6px">Started with</div><div style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${esc(run.origin.command)}</div>` : "";
+<div class="k" style="border-top:1px solid ${FAINT};padding-top:6px">Started with</div><div style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${esc(run.origin.command)}</div>` : "";
   return `<div class="p grow"><div class="h" style="margin-bottom:8px">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${rows || `<div class="note">It saved no settings.</div>`}${from}
 <div class="h" style="margin-top:22px;margin-bottom:8px">What it wrote</div>${files}${run.error.length ? `<div class="h" style="margin-top:22px;margin-bottom:8px">The error it ended with</div><div style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${esc(run.error.join("\n"))}</div>` : ""}</div></div>`;
 }

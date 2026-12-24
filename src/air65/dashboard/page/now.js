@@ -1,7 +1,7 @@
 // The Now screen: one training, watched. What state it is in and why, how far it is, its curve
 // beside those of its sister runs, its numbers of this moment, and whether it is healthy.
 
-import {INK, YEL, GRN, MAG, GREY, SOFT, esc, fix, count, real, shown, box, dot, trend, chart, spark, play} from "./draw.js";
+import {INK, YEL, GRN_TEXT, MAG, GREY, SOFT, FAINT, esc, fix, count, real, shown, box, dot, trend, chart, spark, play} from "./draw.js";
 
 const COLUMN = 988, GAP = 12;  // the height of a column of panels, and the space between two
 
@@ -31,7 +31,7 @@ function about(run) {
 <div class="grow"></div><div class="note" style="padding-top:6px">This page only reads what the training writes.</div></div>`;
 }
 
-// The names of what can be drawn, as buttons. The one chosen is black.
+// The names of what can be drawn, as buttons. The one chosen is a block of ink.
 export function switcher(measures, chosen, what = "measure") {
   return `<div class="seg">${measures.map(m => `<button class="${m.key === chosen ? "on" : ""}" data-${what}="${esc(m.key)}">${esc(m.name)}</button>`).join("")}</div>`;
 }
@@ -74,7 +74,7 @@ function numbers(run) {
   };
   return `<div class="p grow"><div class="h">${live ? "Right now" : "Its last numbers"}<span>${live ? "its last line, and where each number went in the last five minutes" : "the last line it printed, and where each number was going"}</span></div>
 <div class="row" style="margin-top:10px;gap:6px">${blocks}</div><div class="say" style="margin-top:12px;height:23px;overflow:hidden">${esc(run.plain)}</div>
-${run.kind === "pilot" ? strip("gates", INK) + strip("crashes", MAG) + strip("spread", GRN) : strip("loss", INK) + strip("speed", GRN)}</div>`;
+${run.kind === "pilot" ? strip("gates", INK) + strip("crashes", MAG) + strip("spread", GRN_TEXT) : strip("loss", INK) + strip("speed", GRN_TEXT)}</div>`;
 }
 
 // How its pilot did in the tests that ended its training, track by track. Green: faster than a
@@ -94,7 +94,7 @@ export function tested(run) {
 function training(state, run, high) {
   const alive = state.runs.filter(r => r.alive);
   const rows = alive.map(r => `<button class="pick ${r.key === run.key ? "on" : ""}" data-watch="${esc(r.key)}">${dot(r.look)}<div class="col grow" style="overflow:hidden"><div style="overflow:hidden;text-overflow:ellipsis"><b style="font-weight:800">${esc(r.name)}</b>${r.tries.length ? " &nbsp;" + esc(r.tries.join(", ")) : ""}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(r.line)}</div></div><div class="mid" style="margin-left:12px">${percent(r.share)}</div></button>`).join("");
-  const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px;height:64px">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>`;
+  const none = `<div class="note" style="border-top:1px solid ${FAINT};padding-top:12px;height:64px">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>`;
   return `<div class="p" style="padding:14px 0 0;height:${high}px"><div class="h" style="padding:0 16px 12px">Training now<span>${alive.length ? alive.length + " on the graphics card" : "nothing"}</span></div><div class="scroll" data-keep="training">${alive.length ? rows : `<div style="padding:0 16px">${none}</div>`}</div></div>`;
 }
 
@@ -114,9 +114,9 @@ export function against(run, height) {
     const j = a.judged;
     // Under a verdict stands what each track says; where the two cannot be judged, why not, which may take more than a line.
     const lines = j ? (j.why || j.tracks).map(t => `<div style="overflow:hidden;text-overflow:ellipsis${j.why ? ";white-space:normal" : ""}"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">They flew no track in common.</div>`;
-    return `<div style="border-top:1px solid #E1E4E8;padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(j ? j.than : "with")} <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
+    return `<div style="border-top:1px solid ${FAINT};padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(j ? j.than : "with")} <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
   }).join("");
-  const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
+  const none = `<div class="note" style="border-top:1px solid ${FAINT};padding-top:12px">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
   return `<div class="p" style="height:${height}px"><div class="h" style="margin-bottom:8px">Is it better?<span>against its sister runs</span></div><div class="scroll" data-keep="against">${rows || none}</div></div>`;
 }
 

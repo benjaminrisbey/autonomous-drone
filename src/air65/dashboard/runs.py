@@ -30,8 +30,9 @@ SISTERS_DIFFER_IN = 2  # settings at most
 # behind the pilot than this was left there by an earlier training of the same name.
 JOURNAL_BEHIND_S = 120.0
 
-# Each state: its word on the banner, and its colour as in the ground station: n grey, y yellow,
-# b blue, g green, w white with a border, r red. Yellow and blue are the ones that have the card.
+# Each state: its word on the banner, and its look as in the ground station: n grey, y yellow,
+# b blue, g green, w a panel's own colour with a border, r red. Yellow and blue are the ones that
+# have the card.
 STATES = {
     "starting": ("Starting", "n"),
     "learning": ("Learning", "y"),
