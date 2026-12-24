@@ -6,12 +6,13 @@ import re
 import shutil
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, override
 
+import numpy as np
 import pytest
 
 from air65.clusters.record import FINISHED, RUNNING, WAITING
@@ -121,6 +122,49 @@ for (const w of [318, 348, 570, 900]) {
 console.log(JSON.stringify(drawn));
 """
 
+# Asks it for charts of curves of some shapes. The watched one ends on its way or with the others,
+# which go on beside it, and two places say something. Each is drawn with room and with little.
+AMONG = """
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const {chart} = await import(pathToFileURL(`${page}/draw.js`).href);
+const every = Array.from({length: 101}, (_, i) => i), drawn = [];
+const shapes = [() => 0, x => x / 50, x => 2 - x / 50, x => 1 + Math.sin(x / 8)];
+const marks = [{x: 40, says: "It costs more from here"}, {x: 50, says: "Steps shrink from here"}];
+for (const [w, h] of [[786, 348], [600, 240]]) {
+  for (const shape of shapes) {
+    for (const end of [10, 30, 50, 70, 90, 100]) {
+      const curve = (name, xs, off) => ({name, xs, ys: xs.map(x => shape(x) + off)});
+      const others = [0, 0.1, -1.5].map((off, i) => curve(`q${i}`, every, off));
+      const lines = [curve("own", every.slice(0, end + 1), 0), ...others];
+      drawn.push([w, chart({w, h, lines, xMax: 100, marks})]);
+    }
+  }
+}
+console.log(JSON.stringify(drawn));
+"""
+
+# Asks it for charts of a crowd of dots, of which some have names and one of those a ring.
+CROWDS = """
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const {scatter} = await import(pathToFileURL(`${page}/draw.js`).href);
+const drawn = [];
+let seed = 1;
+const some = (from, to) => from + (to - from) * ((seed = seed * 48271 % 2147483647) / 2147483647);
+for (const w of [348, 570, 700]) {
+  for (let crowd = 0; crowd < 20; crowd++) {
+    const dots = Array.from({length: 30}, (_, i) => ({
+      x: some(9, 12), y: some(60, 95), ring: i === 0, name: i < 4 ? `pilot${i}` : "",
+    }));
+    const lines = [{x: 9.5, says: "Somebody 9.50"}, {x: 10.67, says: "Best human 10.67"}];
+    drawn.push(scatter({w, h: 350, dots, lines, xName: "", yName: ""}));
+  }
+}
+console.log(JSON.stringify(drawn));
+"""
 
 # Asks it for how the clock over the runs goes on, and for how it shows a time.
 CLOCK = """
@@ -833,10 +877,10 @@ def test_among_many_curves_only_the_watched_one_has_its_name_at_its_end(board, l
     ends = {name: re.findall(r'<div class="lab e[^>]*>(\w+)</div>', drawn[name]) for name in drawn}
     assert sorted(ends["few"]) == ["p", "q0", "q1", "q2", "q3"]
     assert ends["many"] == ["p"]
-    # The watched one's stands at its dot, wherever the others have to go.
+    # The watched one's stands within a line of its dot, wherever the others have to go.
     dot = float(there(re.search(r' cy="([\d.]+)" r="6"', drawn["few"]))[1])
     stands = int(there(re.search(r'<div class="lab e s"[^>]*;top:(\d+)px', drawn["few"]))[1])
-    assert stands == pytest.approx(dot - 8, abs=0.6)
+    assert stands == pytest.approx(dot - 8, abs=17)
     behind = "Behind it are the 9 of its 40 sister runs that were told most like it."
     assert [behind in drawn[name] for name in ("few", "many")] == [False, True]
 
@@ -969,6 +1013,75 @@ def test_the_words_of_a_line_to_beat_stay_between_the_edges_of_its_chart(tmp_pat
         long = 7 * len(says)
         start = int(at) if side == "left" else width - int(at) - long
         assert 56 <= start <= width - 20 - long, (width, side, at)
+
+
+def covered(boxes: Sequence[tuple[float, float, float, str]]) -> list[tuple[str, str]]:
+    """Which words cover others. Of each it is told where they start, their top, how long they
+    are and what they say."""
+    return [
+        (says, other)
+        for number, (x, y, long, says) in enumerate(boxes)
+        for x2, y2, long2, other in boxes[number + 1 :]
+        if x < x2 + long2 and x2 < x + long and abs(y - y2) < 14
+    ]
+
+
+def test_the_words_of_a_chart_stand_clear_of_its_curves_and_of_each_other(tmp_path):
+    # They had a soft shadow instead, of which an extension that darkens pages made a glow.
+    assert "text-shadow" not in (PAGE / "style.css").read_text(encoding="utf-8")
+    words = r'<div class="lab (?:e|e s|over)" style="(left|right):(\d+)px;([^"]*)">([^<]+)<'
+    charts = answer(tmp_path, AMONG)
+    assert len(charts) == 2 * 4 * 6
+    for width, chart in charts:
+        paths = re.findall(r'<path d="M([^"]+)" stroke="[^"]*" stroke-width', chart)
+        curves = [np.array([p.split() for p in path.split("L")], dtype=float) for path in paths]
+        assert len(curves) == 4
+        boxes = []
+        for side, at, more, says in re.findall(words, chart):
+            top, long = int(there(re.search(r"top:(\d+)px", more))[1]), 6 * len(says)
+            start = int(at) if side == "left" else width - int(at) - long
+            boxes.append((start, top, long, says))
+            for curve in curves:
+                runs = np.interp(np.arange(start, start + long), *curve.T, left=-99, right=-99)
+                crossed = np.any((runs > top + 2) & (runs < top + 14))
+                # With little room there may be no place that is clear of them all.
+                assert not crossed or width == 600, (says, top)
+        # The watched one has its name, and both places say what they do. Others' names give way.
+        assert {"own", "It costs more from here", "Steps shrink from here"} <= {b[3] for b in boxes}
+        assert covered(boxes) == []
+
+
+def test_the_names_in_a_crowd_of_dots_cover_none_of_them_and_no_other_words(tmp_path):
+    words = r'<div class="lab (e s|s|s over)" style="(left|right):(\d+)px;top:(\d+)px">([^<]+)<'
+    charts, names = answer(tmp_path, CROWDS), []
+    assert len(charts) == 60
+    for chart in charts:
+        width = int(there(re.search(r'style="width:(\d+)px', chart))[1])
+        dots = [(float(x), float(y)) for x, y in re.findall(r'cx="([\d.]+)" cy="([\d.]+)"', chart)]
+        boxes = []
+        for look, side, at, top, says in re.findall(words, chart):
+            long = 6 * len(says)
+            start = int(at) if side == "left" else width - int(at) - long
+            boxes.append((start, int(top), long, says))
+            over = [
+                dot
+                for dot in dots
+                if start - 6 < dot[0] < start + long + 6 and -4 < dot[1] - int(top) < 20
+            ]
+            # Where the crowd leaves no place at all, the ringed one's name is over a dot. Then it
+            # has no ground behind it, which would hide that.
+            assert not over or (look, says) == ("s", "pilot0"), (width, says, top)
+        assert covered(boxes) == []
+        names += [says for *_, says in boxes if says.startswith("pilot")]
+    assert names.count("pilot0") == 60  # the one with the ring is always named
+    assert len(names) > 2 * 60
+
+
+def test_dark_reader_is_asked_to_leave_the_page_as_it_is():
+    # That browser extension darkens pages. This one has a dark of its own, and the extension
+    # leaves a page alone that has this in its head: its CONTRIBUTING.md says so.
+    head = (PAGE / "index.html").read_text(encoding="utf-8").split("</head>")[0]
+    assert '<meta name="darkreader-lock">' in head
 
 
 def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screens, tmp_path):
