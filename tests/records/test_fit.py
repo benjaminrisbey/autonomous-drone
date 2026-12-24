@@ -46,6 +46,20 @@ def test_finds_the_top_among_nonsense():
     assert unsure.tolist() == pytest.approx(wide.tolist(), rel=0.1)
 
 
+def test_small_bumps_dont_change_how_sure_it_is():
+    """The hill of a real flight has some, as filters that are a little unlike pair joints
+    otherwise."""
+    wide = torch.tensor([0.1, 0.35, 0.18])
+
+    def score(points):
+        bumps = 0.1 * torch.sin(150 * points + torch.arange(3)).sum(-1)
+        return -0.5 * (points / wide).square().sum(-1) + bumps
+
+    for seed in range(10):
+        _, unsure = best(score, torch.full((3,), 0.3), lambda _: None, seed)
+        assert unsure.tolist() == pytest.approx(wide.tolist(), rel=0.25)
+
+
 def test_a_hover_tells_how_late_it_obeys(hover, monkeypatch):
     monkeypatch.setattr(fit, "COPIES", 40)
     monkeypatch.setattr(fit, "THROWS", 5)
