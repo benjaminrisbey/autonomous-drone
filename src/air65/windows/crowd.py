@@ -72,10 +72,9 @@ class RaceMoment(Moment):
 
     The state is (n, 10), nan where something is not known: how far from its place a drone takes
     itself to be (north, east, down), how much air there is between it and the nearest pipe, and
-    how much there would be if it were where it takes itself to be, all in metres. Then, of one that
-    flies by camera, what it made of its last picture: how many joints it steered by, how old that
-    picture is, in seconds, and which joints it recognised, for recognised(). The last is how full
-    its battery is.
+    how much it takes to be there, all in metres. Then, of one that flies by camera, what it made of
+    its last picture: how many joints it steered by, how old that picture is, in seconds, and which
+    joints it recognised, for recognised(). The last is how full its battery is.
     """
 
     race: np.ndarray
@@ -253,8 +252,10 @@ class PipeCrowd(Flock[CircuitRace]):
 
     @override
     def _state(self) -> Tensor:
-        off, position = self._off(), self.race.sim.position
-        air = self.race.air(position), self.race.air(position + off)
+        off, position, link = self._off(), self.race.sim.position, self.pilot.link
+        # By camera they aren't told exactly where the pipes stand, but find out on the way.
+        pipes = link.standing() if isinstance(link, JointSight) else None
+        air = self.race.air(position), self.race.air(position + off, pipes)
         return torch.cat((off, torch.stack(air, -1), self._pictures()), -1)
 
     def _off(self) -> Tensor:

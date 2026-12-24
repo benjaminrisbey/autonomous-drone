@@ -21,6 +21,7 @@ from air65.vision.render import Renderer
 from air65.windows.aboard import Camera
 from air65.windows.crowd import (
     AIR,
+    AIR_BELIEVED,
     CHARGE,
     DOWN_S,
     FASTEST_MPS,
@@ -326,6 +327,8 @@ class TestPipeCrowd:
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0
         assert np.median(np.linalg.norm(last.state[:, OFF], axis=-1)) < 0.15
+        believed = last.state[:, AIR_BELIEVED] - last.state[:, AIR]
+        assert np.median(np.abs(believed)) < 0.1
         # Somebody has just steered by joints that it recognised.
         recognised = [last.recognised(drone) for drone in range(64)]
         assert max(len(joints) for joints in recognised if joints is not None) >= 3
