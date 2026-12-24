@@ -288,6 +288,8 @@ class Learner:
         """Learns from the frames that fly() remembered, and keeps for the journal how that went."""
         policy = self.policy
         better, targets = self.judged()
+        # What the last batch leaves for the journal stands under these names: nothing, before one.
+        ratio = miss = pull = targets.new_zeros(())
         old_std = policy.log_std.detach().clone()
         seen, actions, means = (x.flatten(0, 1) for x in (self.seen, self.actions, self.means))
         old_chance, old_value = self.chances.flatten(), self.values.flatten()
