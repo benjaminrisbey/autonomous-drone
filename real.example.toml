@@ -54,6 +54,9 @@ heading_deg = 0.0      # 0 is along the room's length, 90 to the right of that
 # they are built: 0.01 is 1 cm. Measure some with a tape and don't make it look better than it is. If
 # they are 3 cm off and this says 1, a racing pilot loses its way.
 joint_off_m = 0.01
+# Better, have them measured: `air65 measuring` works out where they really stand from a video of
+# the drone being carried once round the track, and writes this file. Pilots go by it then.
+# measured = "track1.joints.toml"
 
 # Gates that stand in the room, 2 to 6 of them in the order they are flown, for flights without
 # --circuit. Each is a square board with a square hole: the middle of the hole, its height above the

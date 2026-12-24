@@ -584,7 +584,9 @@ def watch(
     return f"{rate:.1f} pictures a second, and {sure / pictures:.1f} things found in each."
 
 
-def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:
+def check_fit(
+    setup: Setup, plan: Plan, course: Circuits | Tracks, joint_off_m: float | None = None
+) -> None:
     """Ends the program if this pilot can't fly a drone that is set like that."""
     if not setup.settings:
         sys.exit("Say in the setup file where the drone's settings are. See real.example.toml.")
@@ -592,7 +594,7 @@ def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:
     wrong = preflight.complaints(settings)
     sticks_late_s = None if setup.loop_s is None else setup.sticks_late_s
     delays = setup.source.oldest_s, sticks_late_s
-    like = preflight.like_it(*delays, float(setup.lens.tilt_deg), setup.joint_off_m)
+    like = preflight.like_it(*delays, float(setup.lens.tilt_deg), joint_off_m)
     how = like, setup.place
     if not wrong and (failed := preflight.rehearsed(setup.drone, plan, course, *how)):
         wrong = [failed]
@@ -646,11 +648,11 @@ def main() -> None:
         return
 
     setup = Setup.read(args.setup)
-    course = load([args.circuit]) if args.circuit else setup.gates
+    course, off_m = setup.pipes(args.circuit) if args.circuit else (setup.gates, None)
     if not course:
         parser.error("say which pipes with --circuit, or in the setup file where the gates stand")
     if not args.video_only:
-        check_fit(setup, plan, course)
+        check_fit(setup, plan, course, off_m)
     torch.set_num_threads(1)
     race = put_down(course, args.device, setup.place, setup.drone)
     with Receiver(setup.source) as receiver:
@@ -668,7 +670,7 @@ def main() -> None:
                 *how,
                 look_on=card,
                 sticks_late_s=setup.sticks_late_s,
-                joint_off_m=setup.joint_off_m,
+                joint_off_m=off_m,
             )
             pilot.warm_up()
             radio.open()

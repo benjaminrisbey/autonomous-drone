@@ -364,11 +364,20 @@ def pick(found: Found, some: list[int]) -> Found:
     return Found(found.spot[some], found.middle[some], found.sure[some])
 
 
-@torch.no_grad()
 def calibrated(tracer: Tracer, found: Found, traces: list[Trace]) -> Tracer:
-    """The same with the lens, and the places of what it sees, moved to where they fit all pictures
-    best: each a little from where we thought. Every picture's place may move for that as well. The
-    camera's tilt can't be told from a video alone, as the drone may be tilted instead."""
+    """The same with the lens, and the places of what it sees, where they fit all pictures best."""
+    return fitted(tracer, found, traces, tracer, MARK_OFF_M)[0]
+
+
+@torch.no_grad()
+def fitted(
+    tracer: Tracer, found: Found, traces: list[Trace], plan: Tracer, mark_off_m: float
+) -> tuple[Tracer, Tensor]:
+    """The tracer with the lens, and the places of what it sees, moved to where they fit all
+    pictures best: each a little from where the plan has it, typically `mark_off_m`. Every picture's
+    place may move for that as well. The camera's tilt can't be told from a video alone, as the
+    drone may be tilted instead. Also how the errors that are left in the places go together,
+    (3k, 3k), in square metres."""
     poses, which, fits = (
         joined([t.poses for t in traces]),
         torch.cat([t.which for t in traces]),
@@ -383,8 +392,10 @@ def calibrated(tracer: Tracer, found: Found, traces: list[Trace]) -> Tracer:
     points, lens, names = tracer.scenery.points, tracer.lens, list(LENS_OFF)
     k, m = len(points), len(names)
     size = m + 3 * k
-    off_by = torch.tensor([*LENS_OFF.values(), *[MARK_OFF_M] * (3 * k)]).double()
-    total = torch.zeros(size).double()
+    off_by = torch.tensor([*LENS_OFF.values(), *[mark_off_m] * (3 * k)]).double()
+    lens_moved = torch.tensor([getattr(lens, n) - getattr(plan.lens, n) for n in names]).double()
+    total = torch.cat((lens_moved, (points - plan.scenery.points).double().flatten()))
+    left_over = torch.diag(off_by**2)
     for _ in range(6):
         spots, h = slopes(poses, points, lens, tracer.readout_s)
         by_lens = []
@@ -410,9 +421,8 @@ def calibrated(tracer: Tracer, found: Found, traces: list[Trace]) -> Tracer:
         pull = torch.einsum("bk,bkpi,bkp->i", weight, shared, off) - total / off_by**2
         pull_own = torch.einsum("bk,bkpi,bkp->bi", weight, own, off)
         bc = torch.linalg.solve(c, b.transpose(1, 2)).transpose(1, 2)
-        by = torch.linalg.solve(
-            a - torch.einsum("bij,bkj->ik", bc, b), pull - torch.einsum("bij,bj->i", bc, pull_own)
-        )
+        left_over = torch.linalg.inv(a - torch.einsum("bij,bkj->ik", bc, b))
+        by = left_over @ (pull - torch.einsum("bij,bj->i", bc, pull_own))
         total = total + by
         left = pull_own - torch.einsum("bij,i->bj", b, by)
         turn = torch.linalg.solve(c, left[..., None])[..., 0]
@@ -421,4 +431,5 @@ def calibrated(tracer: Tracer, found: Found, traces: list[Trace]) -> Tracer:
             lens, **{n: getattr(lens, n) + d for n, d in zip(names, by[:m].tolist(), strict=True)}
         )
         points = points + by[m:].view(k, 3).float()
-    return replace(tracer, lens=lens, scenery=replace(tracer.scenery, points=points))
+    better = replace(tracer, lens=lens, scenery=replace(tracer.scenery, points=points))
+    return better, left_over[m:, m:]

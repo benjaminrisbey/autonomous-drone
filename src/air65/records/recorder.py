@@ -17,6 +17,7 @@ from torch import Tensor
 from air65.hardware.receiver import Picture, Sighting
 from air65.navigation.careful import Careful
 from air65.navigation.eyes import READOUT_S
+from air65.navigation.joint_sight import OfJoints
 from air65.navigation.landing import gentle
 from air65.navigation.sight import AnySight, GateSight, SeeingPilot, Simulated
 from air65.pilots.policy import to_sticks
@@ -113,6 +114,7 @@ class Recorder[S: AnySight]:
         sight, row = self.pilot.sight, self.row
         race, f = sight.race, sight.filter
         began = torch.cat([x[row].view(len(row), -1) for x in sight.began], 1).tolist()
+        joints = sight.joints[row].tolist() if isinstance(sight, OfJoints) else None
         truths: list[dict[str, Any]] = [{} for _ in self.which]
         if self.simulated:
             truths = [{"truth": truth} for truth in self._truths(self.simulated)]
@@ -135,6 +137,7 @@ class Recorder[S: AnySight]:
                     "readout_s": READOUT_S,
                     "own_map": f.own_map,
                     "map_m": f.map_m,
+                    **({"joints": joints[i]} if joints else {}),
                 },
                 **truths[i],
             )
