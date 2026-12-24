@@ -15,6 +15,7 @@ import pytest
 
 from air65.dashboard.dashboard import PAGE
 from air65.dashboard.machine import Seen, Training
+from air65.dashboard.pilots import VERDICTS
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
@@ -259,6 +260,37 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "fresh has no saved pilot that races round pipes" in screens["guide fresh"]
 
 
+def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, draw):
+    now = evening
+    detail = board.run("sure10", now)
+    row = detail["result"]["against"][0]
+    verdicts = [
+        dict(zip(("word", "look", "than"), told, strict=True)) for told in VERDICTS.values()
+    ]
+    rows = [row | {"judged": row["judged"] | verdict} for verdict in verdicts]
+    detail["result"]["against"] = [*rows, row | {"judged": None}]  # the last flew no track of its
+    three = board.compare(["sure10", "sure0", "faster"], now)
+    three["judged"] = [three["judged"][0] | verdicts[-1], None]
+    drawn = draw(
+        {
+            "now": model(board, now, "now", "sure10", run=detail),
+            "compare": model(board, now, "compare", "sure10", compare=three),
+        }
+    )
+    said = (
+        r'border-width:0">([^<]+)</div><div style="overflow:hidden;text-overflow:ellipsis">(\w+) <b'
+    )
+    assert re.findall(said, drawn["now"]) == [
+        ("Better", "than"),
+        ("Worse", "than"),
+        ("Mixed", "against"),
+        ("No real difference", "from"),
+        ("Not comparable", "with"),
+    ]
+    assert "No real difference</div><div>from sure10</div>" in drawn["compare"]
+    assert "Cannot be told</div><div>against sure10</div>" in drawn["compare"]
+
+
 def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     now = evening
     models = {
@@ -275,6 +307,29 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     assert '<button class="on" data-track="track2">' in drawn["pilots"]
     assert '<button class="on" data-across="hours">' in drawn["compare"]
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+
+
+def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left, draw):
+    left.run("p", LESSON, upto=20)
+    now = left.look()[1]
+    detail = board.run("p", now)
+    detail["series"]["speed"] = [0.6, 0.6, 0.5]  # its three lines: a sixth slower at the last
+    models = {
+        "runs": model(board, now, "runs", "p", chosen=detail),
+        "speed": model(board, now, "now", "p", run=detail),
+        "gates": model(board, now, "now", "p", run=detail),
+    }
+    models["speed"]["picks"]["measure"] = "speed"
+    models["gates"]["picks"]["measure"] = "gates"
+    drawn = draw(models)
+    # Through the run, its speed is the blue curve, 40 high: from 4 at the top to 36 at nothing.
+    curve = re.search(r'<path d="([^"]*)" fill="none" stroke="#1677D2"', drawn["runs"])[1]
+    assert curve.startswith("M0.0 4.0L")
+    assert curve.endswith(" 9.3")
+    # And its chart reaches down to nothing, which the chart of another number does not.
+    nothing = r'<div class="lab" style="right:\d+px;top:\d+px">0</div>'
+    assert re.search(nothing, drawn["speed"])
+    assert not re.search(nothing, drawn["gates"])
 
 
 def test_with_no_runs_every_screen_says_so(board, left, draw):

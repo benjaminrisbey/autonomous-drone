@@ -26,12 +26,13 @@ SLOWER = 0.02  # three laps may take this share longer and still count as as fas
 RACE_WINDOW = "latest/pipes.json"  # in a folder of runs: what the race window flies
 # The settings that a test's result depends on, apart from the pilot.
 TESTED_WITH = ("by_camera", "conditions.video_frames", "conditions.stick_frames", "tune")
-# Each verdict: its word, and its colour as in runs.STATES.
+# Each verdict: its word, its colour as in runs.STATES, and the word that leads on to the name
+# of the pilot it was held against.
 VERDICTS = {
-    "better": ("Better", "g"),
-    "worse": ("Worse", "r"),
-    "mixed": ("Mixed", "y"),
-    "same": ("No real difference", "n"),
+    "better": ("Better", "g", "than"),
+    "worse": ("Worse", "r", "than"),
+    "mixed": ("Mixed", "y", "against"),
+    "same": ("No real difference", "n", "from"),
 }
 RULE = (
     f"Better means that more finish, or that three laps take over {percent(SLOWER)} less time, "
@@ -199,8 +200,8 @@ def judged(mine: dict[str, Tested], theirs: dict[str, Tested]) -> dict[str, Any]
     signs = [mark for row in tracks for mark in (row["finish"], row["speed"])]
     better, worse = max(signs) > 0, min(signs) < 0
     key = "mixed" if better and worse else "better" if better else "worse" if worse else "same"
-    word, look = VERDICTS[key]
-    return {"verdict": key, "word": word, "look": look, "tracks": tracks}
+    word, look, than = VERDICTS[key]
+    return {"verdict": key, "word": word, "look": look, "than": than, "tracks": tracks}
 
 
 def _sign(difference: float, least: float) -> int:

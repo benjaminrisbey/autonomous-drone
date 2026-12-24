@@ -5,6 +5,9 @@ export const INK = "#15181C", YEL = "#F7BE00", RED = "#CF1322", GRN = "#0E8F63",
 export const LINE = "#C6CBD2", SOFT = "#5A626C", FAINT = "#E1E4E8", GREY = "#8A929C", GROUND = "#F3F5F7", OFF = "#DCE0E5";
 // A state's colour where it is a small mark and not a block. White and grey would not show.
 export const MARK = {g: GRN, y: YEL, r: RED, b: BLU, n: GREY, w: INK};
+// The width of the bar of a list that scrolls, as style.css has it. What is laid out by widths
+// in such a list leaves this much free, so that the bar covers none of it.
+export const BAR = 8;
 
 export const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 export const real = v => v != null && Number.isFinite(v);
@@ -74,13 +77,15 @@ const last = (xs, ys) => { for (let i = ys.length - 1; i >= 0; i--) if (real(ys[
 // A chart of curves over one horizontal measure. `lines` are {xs, ys, colour, width, name}: the
 // first is drawn on top. It is the one being watched and has a dot at its end, unless `equals`
 // says that the curves are of equal standing: then each ends in a dot of its own colour.
-// `marks` are {x, says}: places along the bottom where something changes. The words are laid
+// `marks` are {x, says}: places along the bottom where something changes. With `whole` the chart
+// reaches down to nothing, so that a small change looks as small as it is. The words are laid
 // over the drawing, so that they are text of the page's own kind.
-export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false}) {
+export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
   const left = 56, right = 150, top = 12, bottom = 28, pw = w - left - right, ph = h - top - bottom;
   const all = lines.flatMap(l => l.ys.filter(real));
   if (!all.length) return `<div style="width:${w}px;height:${h}px;background:${GROUND};display:flex;align-items:center;justify-content:center;color:${SOFT}">No numbers yet</div>`;
-  const ys = ticks(Math.min(...all), Math.max(...all)), lo = ys[0], hi = ys[ys.length - 1] === lo ? lo + 1 : ys[ys.length - 1];
+  const least = Math.min(...all), ys = ticks(whole ? Math.min(least, 0) : least, Math.max(...all));
+  const lo = ys[0], hi = ys[ys.length - 1] === lo ? lo + 1 : ys[ys.length - 1];
   const xs = ticks(0, xMax, 4).filter(v => v <= xMax * 1.0001);
   const px = x => left + x / xMax * pw, py = y => top + ph - (y - lo) / (hi - lo) * ph;
   let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="position:absolute;left:0;top:0"><rect x="${left}" y="${top}" width="${pw}" height="${ph}" fill="${GROUND}"/>`;
@@ -118,12 +123,13 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
 }
 
 // A small curve of the whole of something. With `share`, the values reach only that far across:
-// the rest is still to come. `marks` are shares of the width where something changes.
-export function spark(values, w, h, colour, marks = [], share = 1) {
+// the rest is still to come. `marks` are shares of the width where something changes. With
+// `whole` it reaches down to nothing, as a chart does.
+export function spark(values, w, h, colour, marks = [], share = 1, whole = false) {
   const ok = values.filter(real), ground = `<rect width="${w}" height="${h}" fill="${GROUND}"/>`;
   const lines = marks.map(m => `<path d="M${(m * w).toFixed(1)} 0V${h}" stroke="${GREY}" stroke-dasharray="3 3" fill="none"/>`).join("");
   if (ok.length < 2) return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${ground}${lines}</svg>`;
-  const lo = Math.min(...ok), span = Math.max(...ok) - lo || 1, across = w * share / (values.length - 1);
+  const lo = whole ? Math.min(0, ...ok) : Math.min(...ok), span = Math.max(...ok) - lo || 1, across = w * share / (values.length - 1);
   const d = line(values.map((_, i) => i), values, i => i * across, v => h - 4 - (v - lo) / span * (h - 8));
   return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${ground}${lines}<path d="${d}" fill="none" stroke="${colour}" stroke-width="2"/></svg>`;
 }

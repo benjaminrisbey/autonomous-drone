@@ -1,6 +1,6 @@
 // The Runs screen: every training there is a log of, and all that is known of the chosen one.
 
-import {INK, MAG, GRN, BLU, YEL, esc, fix, count, shown, dot, spark, play, asking, strip} from "./draw.js";
+import {INK, MAG, GRN, BLU, YEL, BAR, esc, fix, count, shown, dot, spark, play, asking, strip} from "./draw.js";
 import {percent} from "./now.js";
 
 const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN, step: GRN, speed: BLU, loss: INK};
@@ -25,19 +25,21 @@ function head(run) {
   const stat = (k, v) => `<div class="cell"><div class="k">${k}</div><div class="big">${v}</div></div>`;
   const row = name => (run.progress.find(r => r.name === name) || {}).value;
   const flown = (row("Flown so far") || "").split(" of flying")[0];
-  return `<div class="p" style="height:150px"><div class="h">${esc(run.name)}<span>${esc(run.tries.join(", "))}</span></div><div class="row" style="margin-top:10px;gap:6px">
+  return `<div class="p" style="height:152px"><div class="h">${esc(run.name)}<span>${esc(run.tries.join(", "))}</span></div><div class="row" style="margin-top:10px;gap:6px">
 <div class="cell ${run.look}" style="flex:1.4 1 0"><div class="k">${esc(run.tag)}</div><div class="big">${esc(run.banner)}</div></div>
 ${stat(run.of ? "Updates, of " + count(run.of) : "Updates", count(run.update))}${stat("Trained for", esc(row("Training for") || "–"))}${stat("Flown, all drones together", esc(flown || "–"))}</div></div>`;
 }
 
 function through(run) {
   const marks = run.marks.map(m => m.share), share = run.share ?? 1;
-  const strips = run.measures.map(m => `<div class="row" style="align-items:center;gap:16px;margin-top:10px"><div style="width:170px;white-space:nowrap"><b style="font-weight:700">${esc(m.name)}</b><div class="k">${shown(run.now[m.key], m.digits)}${m.unit ? " " + esc(m.unit) : ""}</div></div>${spark(run.series[m.key] || [], 640, 40, COLOURS[m.key] || INK, marks, share)}</div>`).join("");
+  const strips = run.measures.map(m => `<div class="row" style="align-items:center;gap:16px;margin-top:10px"><div style="width:170px;white-space:nowrap"><b style="font-weight:700">${esc(m.name)}</b><div class="k">${shown(run.now[m.key], m.digits)}${m.unit ? " " + esc(m.unit) : ""}</div></div>${spark(run.series[m.key] || [], 640, 40, COLOURS[m.key] || INK, marks, share, m.whole)}</div>`).join("");
   return `<div class="h">Through the run<span>${run.marks.length ? "dashed lines: " + esc(run.marks.map(m => m.says.toLowerCase()).join("; ")) : "from its first update to its last"}</span></div>${strips}`;
 }
 
-const WIDE = {track: 196, clean: 112, laps: 96, best: 110, lap: 84, top: 96, replay: 132};
+// The columns of its tests. The last has room for "Being flown" and for how long: 2 min 59 s.
+const WIDE = {track: 172, clean: 108, laps: 84, best: 102, lap: 72, top: 84, replay: 204};
 const CRASHES = 404;  // the width of one track's crashes: two tracks side by side
+const THROUGH = 826;  // the width of all that is known of the run: of a curve, the tests, the crashes
 const in100 = (some, all) => Math.round(100 * some / all);
 
 function tests(run) {
@@ -82,5 +84,5 @@ export function runs(model) {
   const run = model.chosen;
   if (!run) return `<div class="main">${list(model)}<div class="p grow"><div class="note">Choose a run on the left.</div></div></div>`;
   return `<div class="main">${list(model)}<div class="col grow" style="gap:12px">${head(run)}
-<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:860px"><div class="scroll" data-keep="through">${through(run)}${tests(run)}${crashes(run)}</div></div>${told(run)}</div></div></div>`;
+<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:${THROUGH + BAR + 34}px"><div class="scroll" data-keep="through">${through(run)}${tests(run)}${crashes(run)}</div></div>${told(run)}</div></div></div>`;
 }

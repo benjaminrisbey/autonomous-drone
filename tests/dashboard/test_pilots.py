@@ -44,7 +44,7 @@ def test_one_pilots_test_against_one_of_800_finishers_in_ten_seconds(
 ):
     judged = pilots.judged(flew(finished, run_s), flew(800, 10.0))
     assert (judged["verdict"], judged["tracks"][0]["says"]) == (verdict, says)
-    assert (judged["word"], judged["look"]) == pilots.VERDICTS[verdict]
+    assert (judged["word"], judged["look"], judged["than"]) == pilots.VERDICTS[verdict]
 
 
 def test_more_finishers_out_of_a_few_drones_may_be_chance():

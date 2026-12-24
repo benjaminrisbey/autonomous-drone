@@ -2,7 +2,7 @@
 // they were told differently, and whether the later ones did better than the first in their
 // tests, by a rule that is written out.
 
-import {INK, BLU, MAG, SOFT, esc, fix, count, shown, chart} from "./draw.js";
+import {INK, BLU, MAG, SOFT, BAR, esc, fix, count, shown, chart} from "./draw.js";
 import {switcher, better} from "./now.js";
 
 // Not green, yellow or red: on these screens those say how something is doing.
@@ -38,12 +38,12 @@ function curves(model) {
   const rows = told.runs.map((run, i) => `<div class="tr"><div class="row" style="width:${name}px;gap:10px;align-items:center">${swatch(i)}<b style="font-weight:800">${esc(run.name)}</b></div><div style="width:${stands}px;padding-right:10px">${esc(run.tag)}</div>${first.measures.map(x => `<div style="width:${wide(x)}px"><b style="font-weight:700">${shown(run.now[x.key], x.digits)}</b></div>`).join("")}</div>`).join("");
   return `<div class="p grow"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
 <div class="row" style="margin:10px 0;justify-content:space-between">${switcher(first.measures, m.key)}${switcher(ACROSS, across.key, "across")}</div>
-${chart({w: WIDE, h: 520, lines, xMax, xName: across.key === "update" ? "updates" : "hours", equals: true})}
+${chart({w: WIDE, h: 520, lines, xMax, xName: across.key === "update" ? "updates" : "hours", equals: true, whole: m.whole})}
 <div class="note" style="margin:6px 0 10px;height:20px;overflow:hidden">${esc(m.says)}</div>${head}${rows}</div>`;
 }
 
 function differs(told) {
-  const wide = Math.floor(372 / told.runs.length);
+  const wide = Math.floor((570 - BAR - 200) / told.runs.length);  // beside the 200 of what they were told
   const head = `<div class="tr hd" style="height:34px"><div style="width:200px">They were told</div>${told.runs.map((run, i) => `<div class="row" style="width:${wide}px;gap:8px;align-items:center">${swatch(i, 10, 10)}<b style="font-weight:800;color:${INK};font-size:15px">${esc(run.name)}</b></div>`).join("")}</div>`;
   const rows = told.differs.map(d => `<div class="tr" style="height:auto;min-height:36px;padding:8px 0;white-space:normal;align-items:flex-start"><div style="width:200px;padding-right:12px;color:${SOFT}">${esc(d.name)}</div>${d.values.map(v => `<div style="width:${wide}px;padding-right:10px"><b style="font-weight:700">${esc(v)}</b></div>`).join("")}</div>`).join("");
   const same = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">${told.runs.length > 1 ? "They were told the same in everything they saved." : "With one run there is nothing to tell apart."}</div>`;
@@ -55,7 +55,7 @@ function verdicts(told) {
   const rows = told.judged.map((j, i) => {
     const run = told.runs[i + 1];
     const lines = j ? j.tracks.map(t => `<div style="overflow:hidden;text-overflow:ellipsis"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">${run.tests.length && first.tests.length ? "They flew no track in common." : "Both must have been tested."}</div>`;
-    return `<div style="border-top:1px solid #E1E4E8;padding:10px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px">${swatch(i + 1)}<b style="font-weight:800">${esc(run.name)}</b><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Cannot be told")}</div><div>than ${esc(first.name)}</div></div>${lines}</div>`;
+    return `<div style="border-top:1px solid #E1E4E8;padding:10px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px">${swatch(i + 1)}<b style="font-weight:800">${esc(run.name)}</b><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Cannot be told")}</div><div>${esc(j ? j.than : "against")} ${esc(first.name)}</div></div>${lines}</div>`;
   }).join("");
   const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Choose a second run to hold against ${esc(first.name)}.</div>`;
   return `<div class="p" style="height:330px"><div class="h" style="margin-bottom:8px">Is it better?<span>their tests against those of ${esc(first.name)}</span></div><div class="scroll">${rows || none}</div>

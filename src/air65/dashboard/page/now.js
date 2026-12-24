@@ -45,7 +45,7 @@ function curve(run, picks) {
   const marks = run.of ? run.marks.map(k => ({x: k.share * run.of, says: k.says})) : [];
   const others = run.beside.map(o => `<div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:3px;background:${GREY}"></i><span><b style="font-weight:700">${esc(o.name)}</b>${o.tries.length ? ": " + esc(o.tries.join(", ")) : ""}</span></div>`).join("");
   return `<div class="p" style="height:560px"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
-<div class="row" style="margin:10px 0">${switcher(run.measures, m.key)}</div>${chart({w: 786, h: 384, lines, xMax, marks})}
+<div class="row" style="margin:10px 0">${switcher(run.measures, m.key)}</div>${chart({w: 786, h: 384, lines, xMax, marks, whole: m.whole})}
 <div class="row" style="gap:22px;margin-top:8px;height:20px;overflow:hidden;white-space:nowrap"><div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:4px;background:${INK}"></i><b style="font-weight:700">${esc(run.name)}</b></div>${others}</div>
 <div class="note" style="margin-top:6px;height:40px;overflow:hidden">${esc(m.says)}</div></div>`;
 }
@@ -59,7 +59,7 @@ function numbers(run) {
   const strip = (key, colour) => {
     const m = run.measures.find(x => x.key === key);
     if (!m) return "";
-    return `<div class="row" style="align-items:center;gap:16px;margin-top:10px"><div style="width:170px"><b style="font-weight:700">${esc(m.name)}</b><div class="k">${live ? "now" : "at last"} ${shown(run.now[key], m.digits)}</div></div>${spark(run.series[key] || [], 600, 50, colour, marks, share)}</div>`;
+    return `<div class="row" style="align-items:center;gap:16px;margin-top:10px"><div style="width:170px"><b style="font-weight:700">${esc(m.name)}</b><div class="k">${live ? "now" : "at last"} ${shown(run.now[key], m.digits)}</div></div>${spark(run.series[key] || [], 600, 50, colour, marks, share, m.whole)}</div>`;
   };
   return `<div class="p grow"><div class="h">${live ? "Right now" : "Its last numbers"}<span>${live ? "its last line, and where each number went in the last five minutes" : "the last line it printed, and where each number was going"}</span></div>
 <div class="row" style="margin-top:10px;gap:6px">${blocks}</div><div class="say" style="margin-top:12px;height:23px;overflow:hidden">${esc(run.plain)}</div>
@@ -98,7 +98,7 @@ export function against(run, height) {
   const rows = run.result.against.map(a => {
     const j = a.judged;
     const lines = j ? j.tracks.map(t => `<div style="overflow:hidden;text-overflow:ellipsis"><span style="color:${SOFT}">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("") : `<div class="k">They flew no track in common.</div>`;
-    return `<div style="border-top:1px solid #E1E4E8;padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">than <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
+    return `<div style="border-top:1px solid #E1E4E8;padding:8px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px"><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Not comparable")}</div><div style="overflow:hidden;text-overflow:ellipsis">${esc(j ? j.than : "with")} <b style="font-weight:800">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${lines}</div>`;
   }).join("");
   const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
   return `<div class="p" style="height:${height}px"><div class="h" style="margin-bottom:8px">Is it better?<span>against its sister runs</span></div><div class="scroll" data-keep="against">${rows || none}</div></div>`;
@@ -124,7 +124,8 @@ export function now(model) {
   const state = model.state, run = model.run;
   if (!run) return `<div class="main"><div class="p grow"><div class="h">No trainings found</div><div class="note" style="margin-top:12px">Nothing has been written yet in ${esc((state.folders || []).join(" or "))}. A training shows up here by itself as soon as it starts.</div></div></div>`;
   const alive = state.runs.filter(r => r.alive).length;
-  const high = {training: 60 + 64 * Math.max(1, Math.min(alive, 3)), third: run.checks.length ? 56 + 44 * run.checks.length : 320, machine: 48 + 28 * state.machine.length};
+  // Each as high as what it holds: its heading, its rows, and the panel's own edges.
+  const high = {training: 60 + 64 * Math.max(1, Math.min(alive, 3)), third: run.checks.length ? 58 + 44 * run.checks.length : 320, machine: 58 + 28 * state.machine.length};
   const left = COLUMN - 3 * GAP - high.training - high.third - high.machine;
   const third = run.checks.length ? healthy(run, high.third) : run.result ? against(run, high.third) : waiting(run, high.third);
   const under = run.result && !run.checks.length ? tested(run) : numbers(run);

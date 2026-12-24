@@ -8,21 +8,22 @@ const app = document.getElementById("app");
 const EVERY_MS = 2000;  // between two looks at the state
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
-const SAID = ["tab", "watch", "run", "measure", "track", "across"];  // what the address keeps
-const picks = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", compare: []};
+// What the address keeps, each with what it is where the address does not say.
+const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update"};
+const picks = {...SAID, compare: []};
 const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false};
 const kept = new Map();  // answers by address, each with when it came
 let drawn = "", busy = false, again = false;
 
 function readAddress() {
   const said = new URLSearchParams(location.hash.slice(1));
-  for (const key of SAID) if (said.has(key)) picks[key] = said.get(key);
+  for (const key in SAID) picks[key] = said.get(key) || SAID[key];
   picks.compare = (said.get("compare") || "").split(",").filter(Boolean);
 }
 
 function writeAddress() {
   const said = new URLSearchParams();
-  for (const key of SAID) if (picks[key]) said.set(key, picks[key]);
+  for (const key in SAID) if (picks[key] !== SAID[key]) said.set(key, picks[key]);
   if (picks.compare.length) said.set("compare", picks.compare.join(","));
   history.replaceState(null, "", "#" + said);
 }
@@ -47,12 +48,15 @@ async function look() {
   const state = await ask("/state", 0);
   const known = key => state.runs.some(r => r.key === key) ? key : "";
   const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run) || watch;
+  // All there is of a run. It is asked for again at once when the state says something newer of
+  // it, so that a screen never says two things, and while a flight of it is being made.
   const detail = key => {
     if (!key) return null;
-    const address = "/run?name=" + encodeURIComponent(key), had = kept.get(address);
-    if (had && had.answer && flying(had.answer)) return ask(address, 0);
-    const running = state.runs.some(r => r.key === key && r.alive);
-    return ask(address, running ? FRESH_MS.running : FRESH_MS.over);
+    const address = "/run?name=" + encodeURIComponent(key), had = kept.get(address) || {};
+    const line = state.runs.find(r => r.key === key), was = had.answer;
+    const news = was && line && (was.update !== line.update || was.state !== line.state);
+    if (was && (news || flying(was))) return ask(address, 0);
+    return ask(address, line && line.alive ? FRESH_MS.running : FRESH_MS.over);
   };
   const tab = TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
   const answers = {};

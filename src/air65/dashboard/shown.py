@@ -57,6 +57,7 @@ class Measure:
     better: str  # "higher", "lower", or nothing where neither is better
     digits: int | None  # after the point, as the training prints it; None for one like 1e-05
     says: str
+    whole: bool = False  # drawn from nothing up, so that a small change looks as small as it is
 
 
 MEASURES = {
@@ -107,7 +108,7 @@ SPEED_SAYS = "How fast the training runs. A drop means that something else is us
 def measure(key: str, counts: str) -> Measure:
     """What a number is called and means. One that is not known here keeps its own name."""
     if key == "speed":
-        return Measure("Speed", f"{counts} a second", "higher", 1, SPEED_SAYS)
+        return Measure("Speed", f"{counts} a second", "higher", 1, SPEED_SAYS, whole=True)
     return MEASURES.get(key, Measure(key.replace("_", " ").capitalize(), "", "", 3, ""))
 
 
@@ -148,7 +149,7 @@ def measures(run: Run) -> list[dict[str, Any]]:
     for key in (*last.values, "speed"):
         told = measure(key, last.counts)
         found.append({"key": key, "name": told.name, "unit": told.unit, "better": told.better})
-        found[-1] |= {"digits": told.digits, "says": told.says}
+        found[-1] |= {"digits": told.digits, "says": told.says, "whole": told.whole}
     return found
 
 
@@ -320,11 +321,11 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
 
 def files(run: Run, now: float) -> list[dict[str, str]]:
     """What it has written, with what each file is for."""
-    kinds = {
+    kinds = {  # in few words: the file's name, size and time stand beside them on one line
         ".pt": "The pilot" if run.kind == "pilot" else "The detector",
-        ".progress": "What it goes on from after a stop",
+        ".progress": "To go on from after a stop",
         ".log": "What it printed",
-        ".history": "Copies of the pilot along the way",
+        ".history": "Earlier copies of the pilot",
     }
     found = []
     for ending, what in kinds.items():

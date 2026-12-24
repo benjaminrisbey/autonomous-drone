@@ -116,8 +116,11 @@ def test_each_number_says_which_way_it_is_going_and_whether_that_is_good(left):
     assert (cells["spread"]["trend"], cells["spread"]["good"]) == ("level", None)
     assert [cells[key]["value"] for key in ("reward", "step", "speed")] == ["4.95", "1e-04", "0.5"]
     assert cells["speed"]["unit"] == "M frames a second"
-    names = [told["name"] for told in shown.measures(run)]
+    told = shown.measures(run)
+    names = [measure["name"] for measure in told]
     assert names[:2] + names[4:] == ["Reward", "Gates", "Trying things out", "Step size", "Speed"]
+    # Only the speed is drawn from nothing up: a little slower is then drawn a little lower.
+    assert [measure["name"] for measure in told if measure["whole"]] == ["Speed"]
 
 
 def test_a_number_is_shown_as_the_training_prints_it():
