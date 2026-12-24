@@ -56,6 +56,21 @@ class Film[M: Moment]:
                 return then.poses[drone, 0, :3]
         return self[number].poses[drone, 0, :3]
 
+    def flying(self, drone: int, number: float, moment_s: float) -> np.ndarray:
+        """How a drone was flying at a moment that may lie between two: place, attitude, velocity
+        and turning rate, as in the simulator, in one row (13,)."""
+        begin = math.floor(number)
+        here, there = self[begin].poses[drone], self[begin + 1].poses[drone]
+        if self[begin].flights[drone] != self[begin + 1].flights[drone]:
+            there = here
+        now = here + (number - begin) * (there - here)
+        w, *turn = here[1]
+        # The small turn from here to there, in the drone's own axes.
+        ahead, aside = there[1, 0], there[1, 1:]
+        rate = 2 * (w * aside - ahead * np.array(turn) - np.cross(turn, aside)) / moment_s
+        attitude = now[1] / np.linalg.norm(now[1])
+        return np.concatenate((now[0, :3], attitude, now[2, :3], rate))
+
     def route(self, drone: int, begin: int, end: int) -> np.ndarray:
         """Its places (k, 3) from one moment to another, as far as they are still known."""
         numbers = range(max(begin, self.first), min(end, self.last) + 1)

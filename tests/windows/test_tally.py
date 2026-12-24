@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from air65.tracks.circuit_race import LAPS_TIMED
-from air65.windows.crowd import RaceMoment
+from air65.windows.crowd import CHARGE, RaceMoment
 from air65.windows.film import Film
 from air65.windows.tally import ENOUGH, GATE, NUMBER, PLACE, Tally
 
@@ -32,7 +32,7 @@ class Flyers:
         poses[:, 2, 3] = self.down_s
         due = (self.first + self.passed) % GATES
         race = np.column_stack((due, self.passed, self.passed * self.pace)).astype(np.float32)
-        return RaceMoment(poses, race)
+        return RaceMoment(poses, race, np.full((len(self.pace), CHARGE + 1), math.nan))
 
     def crash(self, drones) -> None:
         self.down_s[drones] = 1e-6
@@ -187,6 +187,18 @@ class TestFilm:
         reel = Film(moments, 100)
         reel.go_to(6.0)
         assert reel.earlier(0, 4)[0] == pytest.approx(MOMENT_S, abs=1e-6)
+
+    def test_how_a_drone_flew_between_two_moments(self):
+        flyers = Flyers([0.5])
+        first, second, *rest = [flyers.moment() for _ in range(4)]
+        first.poses[0, 1] = 1.0, 0.0, 0.0, 0.0
+        second.poses[0, 1] = math.cos(0.05), 0.0, 0.0, math.sin(0.05)  # 0.1 rad to the right
+        first.poses[0, 2, :3] = second.poses[0, 2, :3] = 3.0, 0.0, 0.0
+        flying = Film([first, second, *rest], 100).flying(0, 0.5, MOMENT_S)
+        assert flying[0] == pytest.approx(1.5 * MOMENT_S, abs=1e-6)
+        np.testing.assert_allclose(flying[3:7], [math.cos(0.025), 0, 0, math.sin(0.025)], atol=1e-4)
+        np.testing.assert_allclose(flying[7:10], [3.0, 0.0, 0.0], atol=1e-6)
+        np.testing.assert_allclose(flying[10:], [0.0, 0.0, 5.0], atol=0.02)
 
 
 def test_no_time_is_typical_before_the_first():
