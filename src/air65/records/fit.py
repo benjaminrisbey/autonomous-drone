@@ -23,8 +23,9 @@ import torch
 from torch import Tensor
 
 from air65.hardware.setup import Setup
-from air65.navigation.estimator import DELAY, DRAG, MAP_M, STRENGTH, Filter
+from air65.navigation.estimator import MAP_M, Filter
 from air65.navigation.joint_sight import JOINT_OFF_M
+from air65.navigation.slopes import DELAY, DRAG, STRENGTH, InPicture
 from air65.physics.params import Drone, Value
 from air65.physics.sim import cell_voltage
 from air65.tracks.circuit import load
@@ -130,15 +131,18 @@ class Judge(Filter):
 
     @override
     def whose(
-        self, found: Found, spot: Tensor, usable: Tensor, h: Tensor, noise: Tensor
+        self, found: Found, spot: Tensor, usable: Tensor, shared: Tensor, noise: Tensor
     ) -> tuple[Tensor, Tensor]:
         """By where it foresaw the points: to suppose anything else would excuse a bad guess."""
         inside = ((spot >= 0) & (spot < spot.new_tensor([WIDTH, HEIGHT]))).all(-1)
-        return self.pair(found, spot, spot, inside & usable, self._spread(h, noise))
+        return self.pair(found, spot, spot, inside & usable, self._spread(shared, noise))
 
     @override
-    def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
-        move, new = super()._update(h, off, weight, cov)
+    def _update(
+        self, errors: InPicture, off: Tensor, weight: Tensor, cov: Tensor
+    ) -> tuple[Tensor, Tensor]:
+        move, new = super()._update(errors, off, weight, cov)
+        h = errors.slopes.whole(cov.shape[1])
         hw = h * weight[..., None, None]
         info = torch.einsum("nkpi,nkpj->nij", hw, h)
         pull = torch.einsum("nkpi,nkp->ni", hw, off)

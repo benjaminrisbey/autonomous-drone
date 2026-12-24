@@ -21,10 +21,11 @@ from air65.vision.detector import SURE, Found
 
 from .ahead import Ahead
 from .careful import Careful
-from .estimator import PLACE, SPEED, Filter
+from .estimator import Filter
 from .eyes import INVENTED, READOUT_S, Draw, Eyes, GateEyes, State, filmed
 from .landing import Lander
 from .mapping import GATES, Explorer
+from .slopes import PLACE, SPEED
 from .standing import NEEDS, find_place
 
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading

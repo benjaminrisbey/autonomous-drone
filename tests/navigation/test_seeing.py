@@ -6,10 +6,11 @@ import pytest
 import torch
 from torch import Tensor
 
-from air65.navigation.estimator import DELAY, PLACE, SIZE, SPEED, STRENGTH, TILT, Filter
+from air65.navigation.estimator import Filter
 from air65.navigation.eyes import PICTURES_HZ, READOUT_S, filmed
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import FROZEN_S, GateSight, SeeingPilot, wanted_by
+from air65.navigation.slopes import DELAY, PLACE, SIZE, SPEED, STRENGTH, TILT
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE

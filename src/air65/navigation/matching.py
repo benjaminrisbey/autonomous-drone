@@ -14,6 +14,8 @@ from torch import Tensor
 from air65.vision.camera import HEIGHT, WIDTH
 from air65.vision.detector import SURE, Found
 
+from .slopes import small
+
 STORIES = 8  # how many are followed up, from the likeliest pairs of an answer and a point
 SURELY = 0.99  # how sure a pair has to be
 # What the detector does, see joint_sight.py: the share of the points in the picture that it finds,
@@ -56,14 +58,14 @@ def tell_apart(
         answer, point = pair // k, pair % k
         with_it = shared[rows, point]  # (n, many, k, 2, 2)
         if before is not None:  # part of it is known already
-            with_it = with_it - before[0] @ before[1][rows, each, point][:, :, None].mT
+            with_it = with_it - small(before[0], before[1][rows, each, point][:, :, None].mT)
         its = with_it[rows, each, point] + torch.diag_embed(
             blur[rows, each, point][..., None].expand(-1, -1, 2)
         )
-        gain = with_it @ _inverse(its)[:, :, None] * fits[..., None, None, None]
+        gain = small(with_it, _inverse(its)[:, :, None]) * fits[..., None, None, None]
         off = found.spot[rows, answer] - here[rows, each, point]
-        here = here + (gain @ off[:, :, None, :, None])[..., 0]
-        spread, before = spread - gain @ with_it.mT, (gain, with_it)
+        here = here + small(gain, off[:, :, None, :, None])[..., 0]
+        spread, before = spread - small(gain, with_it.mT), (gain, with_it)
         whose = whose.scatter(2, answer[..., None], torch.where(fits, point, k)[..., None])
         blur = noise[:, None] + (BENDS * (here - spot[:, None]).norm(dim=-1)).square()
         odds = _odds(found, here, spread, blur, near)

@@ -38,10 +38,10 @@ from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
-from air65.navigation.estimator import SIZE
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.navigation.joint_sight import OfJoints
 from air65.navigation.sight import GIVES_UP_S, OfGates, SeeingPilot, Sight, wanted_by
+from air65.navigation.slopes import SIZE
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
