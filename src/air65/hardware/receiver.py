@@ -28,6 +28,8 @@ from air65.vision.detector import Found
 
 PICTURE_BYTES = WIDTH * HEIGHT * 3
 KEPT = 8  # pictures waiting for the pilot; more only means that it isn't looking
+IN_STEP = (0.75, 1.25)  # beats from one frame to the next, when nothing holds them up
+HOLD_UP_S = 1.0  # what is out of step for longer isn't held up: it comes like that
 
 type Pipe = io.RawIOBase | io.BufferedIOBase  # one end of a pipe to another program
 
@@ -36,6 +38,7 @@ type Pipe = io.RawIOBase | io.BufferedIOBase  # one end of a pipe to another pro
 class Picture:
     taken: float  # when its middle line was, s, on the clock of whoever delivers it
     seen: np.ndarray  # (HEIGHT, WIDTH, 3) of red, green, blue
+    here: float = math.nan  # when it came, on the same clock, if it came from anywhere
 
 
 @dataclass(frozen=True)
@@ -107,6 +110,32 @@ class Source:
         ]
 
 
+@dataclass
+class Beat:
+    """Tells from when frames came when they were filmed, which was one beat apart. After a hold-up
+    several come at once, and each of them is older than it looks."""
+
+    beat_s: float
+    late_s: float  # from the camera until a frame is here
+    filmed: float = -math.inf
+    came: float = -math.inf
+    gap: float = math.inf  # beats between the last two that came
+    in_step_at: float = -math.inf  # when one last came as it should
+
+    def filmed_at(self, here: float) -> float:
+        """Call it for every frame, with the moment it came."""
+        gap, before = (here - self.came) / self.beat_s, self.gap
+        early, late = IN_STEP
+        sparse = min(gap, before) > late  # its source has fewer than it says
+        newest = here - self.late_s
+        if early < gap < late or sparse or here - self.in_step_at > HOLD_UP_S:
+            self.filmed, self.in_step_at = newest, here
+        else:  # it has waited behind the one before it, and was filmed a beat later
+            self.filmed = min(newest, self.filmed + self.beat_s)
+        self.came, self.gap = here, gap
+        return self.filmed
+
+
 class Receiver:
     """Use it in a `with`. new() gives the pictures that have come in since the last call."""
 
@@ -135,16 +164,17 @@ class Receiver:
         self.close()
 
     def _receive(self) -> None:
-        last = -math.inf
+        last, beat = -math.inf, Beat(1 / self.source.frames_hz, self.source.late_s)
         in_frame = 2 if self.source.fields else 1
         while (pixels := exactly(self._pixels, in_frame * PICTURE_BYTES)) is not None:
-            newest = self._clock() - self.source.late_s
+            here = self._clock()
+            newest = beat.filmed_at(here)
             seen = np.frombuffer(pixels, np.uint8).reshape(in_frame, HEIGHT, WIDTH, 3)
             for i in range(in_frame):  # they come at once, but weren't filmed at once
                 taken = newest - (in_frame - 1 - i) / self.source.pictures_hz
-                last = max(taken, last)  # frames may arrive in a bunch
+                last = max(taken, last)
                 self.count += 1
-                self._keep(Picture(last, seen[i]))
+                self._keep(Picture(last, seen[i], here))
 
     def _keep(self, picture: Picture) -> None:
         while True:
