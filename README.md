@@ -631,6 +631,9 @@ uv run air65 dashboard                        # then open http://localhost:8780
 uv run air65 dashboard --runs runs ../other/runs --port 8781
 ```
 
+The settings open from the name "Training" at the top left: the page is light or dark, or as the
+device is.
+
 It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a training leaves there
 under one name, its log and the files it saves:
 

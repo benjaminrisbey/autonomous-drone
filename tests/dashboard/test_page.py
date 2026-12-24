@@ -247,7 +247,7 @@ def test_no_screen_of_any_run_has_a_slip_in_it(screens):
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         tab = name.split()[0]
-        assert screen.startswith('<div class="top"><div class="brand">Training</div>'), name
+        assert screen.startswith('<div class="top"><button class="brand'), name
         assert f'<button class="tab on" data-tab="{tab}">' in screen, name
 
 
@@ -264,11 +264,17 @@ def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
 
 
 def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board, draw):
-    wheel = '<button class="wheel" data-menu="settings" aria-label="Settings" aria-expanded="false"'
-    for name, screen in screens.items():
-        if name != "pilots settings":
-            assert wheel in screen, name
-            assert 'class="menu"' not in screen and "data-choose" not in screen, name
+    # The page's name opens them, at the left end of the bar. Nothing else of them is on a
+    # screen, so the bar ends as it did without them: with the machine's numbers and the card.
+    name = '<div class="top"><button class="brand{}" data-menu="settings" aria-haspopup="dialog"'
+    shut, opened = name.format("") + ' aria-expanded="false"', name.format(" on")
+    for said, screen in screens.items():
+        bar = screen.split('<div class="main"')[0]
+        assert re.search(r">Card (in use|free)</div></div></div></div>$", bar), said
+        assert bar.count("data-menu") == 1, said
+        if said != "pilots settings":
+            assert screen.startswith(shut), said
+            assert 'class="menu"' not in screen and "data-choose" not in screen, said
     # Open, they offer the three ways to display the page, with the one that holds pressed in.
     offered = r'<button class="(\w*)" data-choose="(\w+)" aria-pressed="(\w+)">([^<]+)</button>'
     assert re.findall(offered, screens["pilots settings"]) == [
@@ -276,10 +282,7 @@ def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board,
         ("", "light", "false", "Light"),
         ("", "dark", "false", "Dark"),
     ]
-    assert (
-        'data-menu="settings" aria-label="Settings" aria-expanded="true"'
-        in screens["pilots settings"]
-    )
+    assert screens["pilots settings"].startswith(opened + ' aria-expanded="true"')
     now = time.time()
     told = model(board, now, "now") | {"menu": "settings", "display": "dark"}
     drawn = draw({"dark": told, "picture": told | {"still": True}})
@@ -288,8 +291,9 @@ def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board,
         ("light", ""),
         ("dark", "on"),
     ]
-    # A screen that is a picture has no settings: there is nothing to press in a picture.
-    assert "wheel" not in drawn["picture"] and "data-choose" not in drawn["picture"]
+    # A screen that is a picture has the name and no settings: nothing can be pressed in it.
+    assert drawn["picture"].startswith('<div class="top"><div class="brand">Training</div>')
+    assert "data-menu" not in drawn["picture"] and "data-choose" not in drawn["picture"]
 
 
 def test_the_page_is_dark_where_that_was_chosen_or_is_left_to_a_dark_device(tmp_path):
