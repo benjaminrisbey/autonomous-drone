@@ -3,7 +3,7 @@
 import {INK, MAG, GRN, BLU, YEL, BAR, esc, fix, count, shown, dot, spark, play, asking, strip} from "./draw.js";
 import {percent} from "./now.js";
 
-const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN, step: GRN, speed: BLU, loss: INK};
+const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN, step: GRN, speed: BLU, loss: INK, change: GRN, foreseen: INK, held: GRN, miss: MAG, pull: GRN};
 
 // What a run comes to, at the right of its line: how many of its test's drones flew clean, or
 // how far it is while it trains.
@@ -30,10 +30,22 @@ function head(run) {
 ${stat(run.of ? "Updates, of " + count(run.of) : "Updates", count(run.update))}${stat("Trained for", esc(row("Training for") || "–"))}${stat("Flown, all drones together", esc(flown || "–"))}</div></div>`;
 }
 
-function through(run) {
+// Some of its numbers, each from its first update to its last as a small curve beside its name.
+function curves(run, measures) {
   const marks = run.marks.map(m => m.share), share = run.share ?? 1;
-  const strips = run.measures.map(m => `<div class="row" style="align-items:center;gap:16px;margin-top:10px"><div style="width:170px;white-space:nowrap"><b style="font-weight:700">${esc(m.name)}</b><div class="k">${shown(run.now[m.key], m.digits)}${m.unit ? " " + esc(m.unit) : ""}</div></div>${spark(run.series[m.key] || [], 640, 40, COLOURS[m.key] || INK, marks, share, m.whole)}</div>`).join("");
-  return `<div class="h">Through the run<span>${run.marks.length ? "dashed lines: " + esc(run.marks.map(m => m.says.toLowerCase()).join("; ")) : "from its first update to its last"}</span></div>${strips}`;
+  return measures.map(m => `<div class="row" style="align-items:center;gap:16px;margin-top:10px"><div style="width:170px;white-space:nowrap"><b style="font-weight:700">${esc(m.name)}</b><div class="k">${shown(run.now[m.key], m.digits)}${m.unit ? " " + esc(m.unit) : ""}</div></div>${spark(run.series[m.key] || [], 640, 40, COLOURS[m.key] || INK, marks, share, m.whole)}</div>`).join("");
+}
+
+// The numbers it prints.
+function through(run) {
+  return `<div class="h">Through the run<span>${run.marks.length ? "dashed lines: " + esc(run.marks.map(m => m.says.toLowerCase()).join("; ")) : "from its first update to its last"}</span></div>${curves(run, run.measures.filter(m => !m.inner))}`;
+}
+
+// Those of the learning itself, if it keeps a journal. They stand last: what its pilot came to
+// is looked for first.
+function learnt(run) {
+  const inner = run.measures.filter(m => m.inner);
+  return inner.length ? `<div class="h" style="margin-top:22px">How it learnt<span>from its journal: its updates between two lines, on average</span></div>${curves(run, inner)}` : "";
 }
 
 // The columns of its tests. The last has room for "Being flown" and for how long: 2 min 59 s.
@@ -76,7 +88,10 @@ function crashes(run) {
 function told(run) {
   const rows = run.settings.map(s => `<div class="kv"><span>${s.tried ? `<i style="display:inline-block;width:8px;height:8px;background:${YEL};margin-right:8px"></i>` : ""}${esc(s.name)}</span><b>${esc(s.value)}</b></div>`).join("");
   const files = run.files.map(f => `<div class="kv"><span>${esc(f.what)}</span><b>${esc(f.name)}, ${esc(f.size)}, ${esc(f.written)}</b></div>`).join("");
-  return `<div class="p grow"><div class="h" style="margin-bottom:8px">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${rows || `<div class="note">It saved no settings.</div>`}
+  // What a training that keeps a journal says of itself: its code, its starts and its command.
+  const from = run.origin ? `<div class="h" style="margin-top:22px;margin-bottom:8px">Where it came from<span>from its journal</span></div>${run.origin.rows.map(r => `<div class="kv"><span>${esc(r.name)}</span><b>${esc(r.value)}</b></div>`).join("")}
+<div class="k" style="border-top:1px solid #E1E4E8;padding-top:6px">Started with</div><div style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${esc(run.origin.command)}</div>` : "";
+  return `<div class="p grow"><div class="h" style="margin-bottom:8px">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${rows || `<div class="note">It saved no settings.</div>`}${from}
 <div class="h" style="margin-top:22px;margin-bottom:8px">What it wrote</div>${files}${run.error.length ? `<div class="h" style="margin-top:22px;margin-bottom:8px">The error it ended with</div><div style="font-size:13px;line-height:18px;white-space:pre-wrap;word-break:break-all">${esc(run.error.join("\n"))}</div>` : ""}</div></div>`;
 }
 
@@ -84,5 +99,5 @@ export function runs(model) {
   const run = model.chosen;
   if (!run) return `<div class="main">${list(model)}<div class="p grow"><div class="note">Choose a run on the left.</div></div></div>`;
   return `<div class="main">${list(model)}<div class="col grow" style="gap:12px">${head(run)}
-<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:${THROUGH + BAR + 34}px"><div class="scroll" data-keep="through">${through(run)}${tests(run)}${crashes(run)}</div></div>${told(run)}</div></div></div>`;
+<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:${THROUGH + BAR + 34}px"><div class="scroll" data-keep="through">${through(run)}${tests(run)}${crashes(run)}${learnt(run)}</div></div>${told(run)}</div></div></div>`;
 }

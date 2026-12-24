@@ -35,6 +35,16 @@ function about(run) {
 export function switcher(measures, chosen, what = "measure") {
   return `<div class="seg">${measures.map(m => `<button class="${m.key === chosen ? "on" : ""}" data-${what}="${esc(m.key)}">${esc(m.name)}</button>`).join("")}</div>`;
 }
+// The numbers of a training as buttons. Those of the learning itself, which only a training that
+// keeps a journal has, stand in a second row, and then each row says what it is of. What is
+// drawn under two rows is SECOND_ROW less high.
+export const SECOND_ROW = 36;
+export const rows = measures => measures.some(m => m.inner) ? 2 : 1;
+export function switchers(measures, chosen) {
+  if (rows(measures) === 1) return `<div class="row" style="margin:10px 0">${switcher(measures, chosen)}</div>`;
+  const row = (says, some) => `<div class="row" style="gap:10px;align-items:center"><div class="k" style="width:56px">${says}</div>${switcher(some, chosen)}</div>`;
+  return `<div class="col" style="margin:10px 0;gap:${SECOND_ROW - 30}px">${row("Flying", measures.filter(m => !m.inner))}${row("Learning", measures.filter(m => m.inner))}</div>`;
+}
 export const better = m => [m.unit, m.better ? m.better + " is better" : ""].filter(Boolean).join(", ");
 
 function curve(run, picks) {
@@ -46,7 +56,7 @@ function curve(run, picks) {
   const marks = run.of ? run.marks.map(k => ({x: k.share * run.of, says: k.says})) : [];
   const others = run.beside.map(o => `<div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:3px;background:${GREY}"></i><span><b style="font-weight:700">${esc(o.name)}</b>${o.tries.length ? ": " + esc(o.tries.join(", ")) : ""}</span></div>`).join("");
   return `<div class="p" style="height:560px"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
-<div class="row" style="margin:10px 0">${switcher(run.measures, m.key)}</div>${chart({w: 786, h: 384, lines, xMax, marks, whole: m.whole})}
+${switchers(run.measures, m.key)}${chart({w: 786, h: 384 - SECOND_ROW * (rows(run.measures) - 1), lines, xMax, marks, whole: m.whole})}
 <div class="row" style="gap:22px;margin-top:8px;height:20px;overflow:hidden;white-space:nowrap"><div class="row" style="gap:8px;align-items:center"><i style="width:18px;height:4px;background:${INK}"></i><b style="font-weight:700">${esc(run.name)}</b></div>${others}</div>
 <div class="note" style="margin-top:6px;height:40px;overflow:hidden">${esc(m.says)}</div></div>`;
 }
@@ -88,10 +98,14 @@ function training(state, run, high) {
   return `<div class="p" style="padding:14px 0 0;height:${high}px"><div class="h" style="padding:0 16px 12px">Training now<span>${alive.length ? alive.length + " on the graphics card" : "nothing"}</span></div><div class="scroll" data-keep="training">${alive.length ? rows : `<div style="padding:0 16px">${none}</div>`}</div></div>`;
 }
 
+// The height of a line of Is it healthy? A training that keeps a journal has more of them than
+// leave room for what happened, so they stand closer.
+const check = checks => checks.length > 6 ? 36 : 44;
+
 function healthy(run, high) {
-  const bad = run.checks.filter(c => !c.ok).length;
+  const bad = run.checks.filter(c => !c.ok).length, each = check(run.checks);
   return `<div class="p" style="height:${high}px"><div class="h" style="margin-bottom:8px">Is it healthy?<span>${bad ? bad + " to look at" : "all well"}</span></div>`
-    + run.checks.map(c => `<div class="chk">${box(c.ok)}<b style="width:160px;font-weight:700">${esc(c.name)}</b><div style="color:${c.ok ? SOFT : INK};font-weight:${c.ok ? 500 : 700};overflow:hidden;text-overflow:ellipsis">${esc(c.says)}</div></div>`).join("") + "</div>";
+    + run.checks.map(c => `<div class="chk" style="height:${each}px">${box(c.ok)}<b style="width:160px;font-weight:700">${esc(c.name)}</b><div style="color:${c.ok ? SOFT : INK};font-weight:${c.ok ? 500 : 700};overflow:hidden;text-overflow:ellipsis">${esc(c.says)}</div></div>`).join("") + "</div>";
 }
 
 // How a finished run did against what it went on from and against its sister runs.
@@ -127,7 +141,7 @@ export function now(model) {
   if (!run) return `<div class="main"><div class="p grow"><div class="h">No trainings found</div><div class="note" style="margin-top:12px">Nothing has been written yet in ${esc((state.folders || []).join(" or "))}. A training shows up here by itself as soon as it starts.</div></div></div>`;
   const alive = state.runs.filter(r => r.alive).length;
   // Each as high as what it holds: its heading, its rows, and the panel's own edges.
-  const high = {training: 60 + 64 * Math.max(1, Math.min(alive, 3)), third: run.checks.length ? 58 + 44 * run.checks.length : 320, machine: 58 + 28 * state.machine.length};
+  const high = {training: 60 + 64 * Math.max(1, Math.min(alive, 3)), third: run.checks.length ? 58 + check(run.checks) * run.checks.length : 320, machine: 58 + 28 * state.machine.length};
   const left = COLUMN - 3 * GAP - high.training - high.third - high.machine;
   const third = run.checks.length ? healthy(run, high.third) : run.result ? against(run, high.third) : waiting(run, high.third);
   const under = run.result && !run.checks.length ? tested(run) : numbers(run);

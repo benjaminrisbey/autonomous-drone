@@ -171,6 +171,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `detector_figures.py` | Measures a detector's mistakes, for the stand-in that makes the same ones |
 | `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
 | `history.py` | Copies of a policy as it learns, and how well each flies |
+| `journal.py` | What a training notes beside its pilot: where it came from, and how its learning went |
 | `saving.py` | Saves a whole file or none of it |
 
 | In `flight/` | What |
@@ -638,6 +639,12 @@ uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/m
 ```
 
 A training that is running is found by itself, wherever it writes, and its folder is shown as well.
+
+A training also keeps a journal beside its pilot, `runs/mine.journal`: the commit of the code it was
+started from, its command, and with every line it prints five numbers of the learning itself, which
+its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
+more things for its health, and Runs says where the run came from. The Guide says what the five
+numbers mean. A run from before there was a journal is shown as it always was.
 
 | Screen | What it shows |
 | --- | --- |

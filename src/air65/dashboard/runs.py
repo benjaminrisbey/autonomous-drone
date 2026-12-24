@@ -2,7 +2,7 @@
 out from the files it writes. Nothing is written here, and nothing is asked of a training.
 
 A run NAME is what `air65 train-circuit --out runs/NAME.pt ... >> runs/NAME.log` leaves in its
-folder: NAME.log, NAME.pt and NAME.progress.
+folder: NAME.log, NAME.pt and NAME.progress, and NAME.journal if its training keeps one.
 """
 
 import statistics
@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from air65.training import journal as journals
 from air65.training.ppo import Crashes
 
 from . import lessons, saved
@@ -25,6 +26,9 @@ LEVEL_LINES = 60  # ten minutes of a pilot's lines, to tell whether it still get
 LEVEL = 0.01  # a best that is no more than this share above the one before is no news
 RECENT_LINES = 6  # a minute of lines: how it is doing now
 SISTERS_DIFFER_IN = 2  # settings at most
+# A training adds to its journal seconds before it saves its pilot. A journal that is further
+# behind the pilot than this was left there by an earlier training of the same name.
+JOURNAL_BEHIND_S = 120.0
 
 # Each state: its word on the banner, and its colour as in the ground station: n grey, y yellow,
 # b blue, g green, w white with a border, r red. Yellow and blue are the ones that have the card.
@@ -49,6 +53,7 @@ class Run:
     name: str
     folder: Path
     log: Log = field(default_factory=Log)
+    journal: journals.Told = field(default_factory=journals.Told)  # empty if it keeps none
     progress: saved.Progress | None = None  # what it last saved to go on from, if it was read
     written: float = 0.0  # when its log last grew
     saved_at: float | None = None  # when its pilot was last saved
@@ -188,7 +193,8 @@ class Runs:
 
     def __init__(self, folders: list[Path]):
         self.folders = [folder.resolve() for folder in folders]
-        self._readers: dict[Path, Reader] = {}
+        self._readers: dict[Path, Reader[Log]] = {}
+        self._journals: dict[Path, Reader[journals.Told]] = {}
         self._progress: dict[Path, tuple[int, saved.Progress | None]] = {}
         self.elsewhere: dict[str, list[Tested]] = {}  # tests in logs that are no training's
 
@@ -205,10 +211,8 @@ class Runs:
         elsewhere: dict[str, list[Tested]] = {}
         for folder in self.folders:
             for path in sorted(folder.glob("*.log")):
-                log, pilot = (
-                    self._readers.setdefault(path, Reader(path)).read(),
-                    path.with_suffix(".pt"),
-                )
+                pilot = path.with_suffix(".pt")
+                log = self._readers.setdefault(path, Reader(path, Log)).read()
                 began = writing.get(path, writing.get(pilot))
                 run = Run(path.stem, folder, log, alive=began is not None, began=began)
                 if not log.steps and not run.alive:
@@ -217,6 +221,7 @@ class Runs:
                     continue
                 run.written = _changed(path) or 0.0
                 run.saved_at = _changed(pilot)
+                run.journal = self._journal(pilot, run.saved_at)
                 run.progress = self._saved(run, now)
                 runs.append(run)
         names = [run.name for run in runs]
@@ -225,6 +230,16 @@ class Runs:
             run.key = f"{run.name} ({run.folder.parent.name})" if shared else run.name
         self.elsewhere = elsewhere  # whole, for whoever reads it while the next look is under way
         return sorted(runs, key=lambda run: (not run.alive, -run.written))
+
+    def _journal(self, pilot: Path, saved_at: float | None) -> journals.Told:
+        """What the journal beside a pilot says, if it is this training's own. One that is far
+        behind the pilot says nothing of the training that saved it: an earlier training of the
+        same name left it there."""
+        kept = journals.beside(pilot)
+        added = _changed(kept)
+        if added is None or (saved_at is not None and saved_at - added > JOURNAL_BEHIND_S):
+            return journals.Told()
+        return self._journals.setdefault(kept, Reader(kept, journals.Told)).read()
 
     def _saved(self, run: Run, now: float) -> saved.Progress | None:
         """What its progress file says. While a training learns it rewrites that file every few

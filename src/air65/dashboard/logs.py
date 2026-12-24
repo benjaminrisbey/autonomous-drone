@@ -6,8 +6,10 @@ at a time as it grows, and nothing here needs torch.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Protocol
 
 _NUMBER = r"-?(?:\d+\.?\d*(?:e[+-]?\d+)?|nan|inf)"
 _STEP = re.compile(rf"^\s*(\d+) s\s+update\s+(\d+)\s+({_NUMBER}) (M frames|pictures)/s\s+(.+)$")
@@ -22,6 +24,7 @@ _TESTED = re.compile(
 _ERROR_STARTS = "Traceback (most recent call last)"
 SAID_KEPT = 30  # of the lines that are neither of those
 ERROR_KEPT = 60
+HEAD = 64  # bytes: the start of a file, by which one that was written anew is told apart
 
 
 @dataclass(frozen=True)
@@ -119,32 +122,43 @@ class Log:
         return self.error[-1].strip() if self.error else None
 
 
-class Reader:
-    """Reads a log as it grows, and remembers how far it got."""
+class Takes(Protocol):
+    """Whatever is filled a line at a time."""
 
-    def __init__(self, path: Path):
-        self.path = path
+    def take(self, line: str) -> None: ...
+
+
+class Reader[T: Takes]:
+    """Reads a file of lines as it grows, and remembers how far it got. `fresh` makes what its
+    lines fill: a Log for what a training prints, a journal's Told for its journal."""
+
+    def __init__(self, path: Path, fresh: Callable[[], T]):
+        self.path, self._fresh = path, fresh
         self._start()
 
     def _start(self) -> None:
-        self.log, self._at, self._rest = Log(), 0, b""
+        self.told, self._at, self._rest, self._head = self._fresh(), 0, b"", b""
 
-    def read(self) -> Log:
-        """The log as it is now. Only what was added since the last call is read."""
+    def read(self) -> T:
+        """What the file says now. Only what was added since the last call is read."""
         try:
             size = self.path.stat().st_size
         except FileNotFoundError:
             self._start()
-            return self.log
+            return self.told
         if size < self._at:  # it was written anew
             self._start()
         if size > self._at:
             with self.path.open("rb") as file:
+                if file.read(len(self._head)) != self._head:  # anew, and longer than it was
+                    self._start()
                 file.seek(self._at)
                 new = file.read(size - self._at)
+            if not self._at:
+                self._head = new[:HEAD]
             self._at += len(new)
             # The last line may still be half written.
             *lines, self._rest = (self._rest + new).split(b"\n")
             for line in lines:
-                self.log.take(line.decode("utf-8", errors="replace"))
-        return self.log
+                self.told.take(line.decode("utf-8", errors="replace"))
+        return self.told
