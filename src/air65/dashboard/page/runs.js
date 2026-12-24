@@ -1,21 +1,73 @@
-// The Runs screen: every training there is a log of, and all that is known of the chosen one.
+// The Runs screen: every training there is a log of, in a table, and all that is known of the
+// chosen one, with the others in a list beside it.
 
-import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, shown, kv, pick, spark, play, asking, strip} from "./draw.js";
+import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, real, shown, kv, part, pick, spark, play, asking, strip} from "./draw.js";
 import {percent} from "./now.js";
 
 const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN_TEXT, step: GRN_TEXT, speed: BLU_TEXT, loss: INK, change: GRN_TEXT, foreseen: INK, held: GRN_TEXT, miss: MAG, pull: GRN_TEXT};
 
+// The share of its tests' drones that flew clean, over all its tracks. None for a run without tests.
+const clean = r => r.tests.length ? r.tests.reduce((sum, t) => sum + t.share, 0) / r.tests.length : null;
+
 // What a run comes to, at the right of its line: how many of its test's drones flew clean, or
 // how far it is while it trains.
 function score(r) {
-  if (r.tests.length) return [percent(r.tests.reduce((sum, t) => sum + t.share, 0) / r.tests.length), "flew clean"];
+  if (r.tests.length) return [percent(clean(r)), "flew clean"];
   return r.alive ? [percent(r.share), "done"] : ["", ""];
 }
 
-function list(model) {
-  const runs = model.state.runs, chosen = model.chosen ? model.chosen.key : "";
-  const rows = runs.map(r => pick(r, r.key === chosen, "run", r.key, ...score(r))).join("");
-  return `<div class="p list"><div class="h">Runs<span>${runs.length} found, newest first</span></div><div class="scroll" data-keep="runs">${rows}</div></div>`;
+// Which runs the list can be of.
+const SHOWS = [
+  ["", "All", () => true],
+  ["running", "Running", r => r.alive],
+  ["finished", "Finished", r => !r.alive && r.state === "finished"],
+  ["cut", "Cut short", r => !r.alive && r.state !== "finished"],
+];
+
+// Two ways to put runs in order by a number of theirs. One without that number stands last.
+const least = of => (a, b) => (real(of(a)) ? of(a) : Infinity) - (real(of(b)) ? of(b) : Infinity) || 0;
+const most = of => least(r => real(of(r)) ? -of(r) : null);
+const LOOKS = ["r", "y", "b", "n", "g", "w"];  // of the states: first what is wrong, then what runs
+const number = (key, digits) => r => real(r.now[key]) ? fix(r.now[key], digits) : "";
+// The columns of the table: what each is called, the order in which a press on that puts the runs,
+// and what it says of a run. Unasked, the runs stand as they come: the running ones, then the newest.
+const COLUMNS = [
+  {key: "name", name: "Run", order: (a, b) => a.key.localeCompare(b.key, "en", {numeric: true})},
+  {key: "state", name: "State", order: (a, b) => LOOKS.indexOf(a.look) - LOOKS.indexOf(b.look), says: r => esc(r.banner)},
+  {key: "share", name: "How far", order: most(r => r.share), says: r => part(r.share, percent(r.share))},
+  {key: "time", name: "Time left, or last heard", order: (a, b) => least(r => r.left_s)(a, b) || most(r => r.heard_at)(a, b), says: r => esc(r.left ? r.left + " left" : r.heard)},
+  {key: "reward", name: "Reward", order: most(r => r.now.reward), says: number("reward", 2), figure: true},
+  {key: "gates", name: "Gates a second", order: most(r => r.now.gates), says: number("gates", 2), figure: true},
+  {key: "crashes", name: "Crashes a second", order: least(r => r.now.crashes), says: number("crashes", 3), figure: true},
+  {key: "clean", name: "Flew clean in its tests", order: most(clean), says: r => r.tests.length ? part(clean(r), `<b>${percent(clean(r))}</b> <span class="q">${r.tests.map(t => count(t.finished)).join(", ")}</span>`) : ""},
+];
+
+// Whether all that was typed is found in what the list says of a run, in any order.
+function like(r, typed) {
+  const said = [r.key, r.banner, r.line, r.parent || "", ...r.tries].join(" ").toLowerCase();
+  return typed.toLowerCase().split(/\s+/).every(word => said.includes(word));
+}
+
+// Every run that is asked for. Where the list has the whole window it is a table, and elsewhere two
+// lines for each run: style.css decides that by the room there is.
+function list(model, chosen) {
+  const all = model.state.runs, {show, find, sort} = model.picks;
+  const [, , shows] = SHOWS.find(([key]) => key === show) || SHOWS[0];
+  const column = COLUMNS.find(c => c.key === sort);
+  const runs = all.filter(r => shows(r) && like(r, find || ""));
+  if (column) runs.sort(column.order);
+  const kinds = SHOWS.map(([key, name, of]) => ({key, name, n: all.filter(of).length})).filter(k => k.n || k.key === show || !k.key);
+  const buttons = kinds.map(k => `<button class="${k.key === (show || "") ? "on" : ""}" data-show="${k.key}">${k.name} ${count(k.n)}</button>`).join("");
+  const is = c => `c c-${c.key}${c.figure ? " fig" : ""}`;
+  const heads = COLUMNS.map(c => `<button class="${is(c)}${c === column ? " on" : ""}" data-sort="${c.key}">${c.name}</button>`).join("");
+  const cells = r => COLUMNS.filter(c => c.says).map(c => `<div class="${is(c)}">${c.says(r)}</div>`).join("");
+  const rows = runs.map(r => pick(r, chosen && r.key === chosen.key, "run", r.key, ...score(r), cells(r))).join("");
+  const none = `<div class="note">${all.length ? "No run is like that." : "There are no runs yet."}</div>`;
+  const found = runs.length === all.length ? `${count(all.length)} found` : `${count(runs.length)} of ${count(all.length)}`;
+  const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}${column ? "" : ", running first, then the newest"}</span>`;
+  return `<div class="p list"><div class="h">Runs${beside}</div>
+<div class="sift"><div class="seg">${buttons}</div><input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div>
+<div class="scroll" data-keep="runs"><div class="pick heads">${heads}</div>${rows || none}</div></div>`;
 }
 
 function head(run) {
@@ -91,11 +143,11 @@ function told(run) {
 <div class="h">What it wrote</div>${kv(files)}${error}</div></div>`;
 }
 
-// `open` is whether a run was chosen. Where there is room for one column only, the screen is
-// either the list or, once a run is chosen in it, that run, with a way back to the list.
+// The screen is all runs until one is chosen. Then it is that run, with a way back, and beside it
+// the others in a list where there is the room.
 export function runs(model) {
-  const run = model.chosen, here = model.state.here;
-  if (!run) return `<div class="main runs" id="runs">${list(model)}<div class="col rest"><div class="p"><div class="note">Choose a run on the left.</div></div></div></div>`;
-  return `<div class="main runs${model.picks.run ? " open" : ""}" id="runs">${list(model)}<div class="col rest"><button class="back" data-run="">All runs</button>${head(run)}
+  const run = model.picks.run ? model.chosen : null, here = model.state.here;
+  if (!run) return `<div class="main runs" id="runs">${list(model, null)}</div>`;
+  return `<div class="main runs open" id="runs">${list(model, run)}<div class="col rest"><button class="back" data-run="">All runs</button>${head(run)}
 <div class="col all"><div class="p through"><div class="scroll" data-keep="through">${through(run)}${tests(run, here)}${crashes(run, here)}${learnt(run)}</div></div>${told(run)}</div></div></div>`;
 }

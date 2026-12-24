@@ -18,6 +18,7 @@ such a device is shown everything, and can start nothing.
 """
 
 import argparse
+import gzip
 import json
 import os
 import signal
@@ -36,7 +37,7 @@ from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
 from .machine import Machine, rows
 from .replays import keyed, replays
-from .runs import Run, Runs, sisters
+from .runs import Run, Runs, in_order
 from .words import clean, clock
 
 PAGE = Path(__file__).with_name("page")
@@ -49,6 +50,7 @@ KINDS = {
     ".txt": "text/plain; charset=utf-8",
 }
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
+WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
 MOST_COMPARED = 3
 # What a program adds to a request that it hands on from another device. A browser adds none.
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
@@ -86,7 +88,7 @@ class Dashboard:
         one heard from last."""
         alive = [run for run in runs if run.alive]
         if alive:  # those that began in the same minute are one batch: the first by name
-            return min(alive, key=lambda run: (-((run.began or 0.0) // 60), run.name))
+            return min(alive, key=lambda run: (-((run.began or 0.0) // 60), in_order(run.name)))
         return runs[0] if runs else None
 
     def flights(self, now: float) -> Flights:
@@ -109,7 +111,7 @@ class Dashboard:
             "machine": machine,
             "race": race and pilots.told_of(race),
             "lead": lead and lead.key,
-            "runs": [shown.summary(run, runs, now) for run in runs],
+            "runs": [shown.summary(run, now) for run in runs],
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -153,8 +155,8 @@ class Dashboard:
         runs = self.runs(now)
         chosen = [run for key in dict.fromkeys(keys) for run in runs if run.key == key]
         if not chosen and (lead := self.lead(runs)):
-            chosen = [lead, *sisters(lead, runs)]
-        return shown.compared(chosen[:MOST_COMPARED], runs, now)
+            chosen = [lead, *lead.sisters]
+        return shown.compared(chosen[:MOST_COMPARED], now)
 
     def guide(self, key: str | None, now: float) -> dict[str, Any]:
         """What the Guide screen explains, about one run if it is named."""
@@ -288,6 +290,11 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, body: bytes, kind: str) -> None:
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", kind)
+        # A look at many runs is long, and a phone may pay for each: packed it is a tenth.
+        taken = "gzip" in self.headers.get("Accept-Encoding", "")
+        if taken and len(body) >= WORTH_PACKING and kind != KINDS[".woff2"]:
+            body = gzip.compress(body, compresslevel=1)
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()

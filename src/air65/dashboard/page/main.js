@@ -12,17 +12,17 @@ const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask befo
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update"};
+const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", find: "", sort: ""};
 const picks = {...SAID, compare: []};
 // `menu` is what is open under the top bar: "settings", one of the machine's numbers by its name,
 // or "" for nothing. `display` is how the page was chosen to be
 // shown on this device: "device", "light" or "dark". `sizes` is the room that each drawing has.
 const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen(), sizes: {}};
 const device = matchMedia("(prefers-color-scheme: dark)");  // whether the device is set to dark
-const single = matchMedia("(max-width: 899px)");  // whether there is room for one column only, as in style.css
+
 const kept = new Map();  // answers by address, each with when it came
 const places = new Map();  // how far down each screen was, for when it is come back to
-let drawn = "", shown = "", busy = false, again = false;
+let drawn = "", shown = "", opened = "", busy = false, again = false;
 
 function readAddress() {
   const said = new URLSearchParams(location.hash.slice(1));
@@ -62,7 +62,7 @@ async function look() {
   // before it could say where the page is open answers to its own computer alone.
   const state = {here: true, ...await ask("/state", 0)};
   const known = key => state.runs.some(r => r.key === key) ? key : "";
-  const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run) || watch;
+  const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run);
   // All there is of a run. It is asked for again at once when the state says something newer of
   // it, so that a screen never says two things, and while a flight of it is being made.
   const detail = key => {
@@ -119,18 +119,37 @@ function measured() {
   return other;
 }
 
+// Scrolls a list that is higher than its panel until one of its rows is in sight, with others on
+// both sides of it. Nothing else is scrolled.
+function reveal(row) {
+  const list = row && row.closest(".scroll");
+  if (!list) return;
+  const at = row.getBoundingClientRect(), {top, bottom} = list.getBoundingClientRect(), end = Math.min(bottom, innerHeight);
+  if (at.top < top + at.height || at.bottom > end) list.scrollTop += (at.top + at.bottom - top - end) / 2;
+}
+
 function draw() {
   if (!model.state) {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
   }
-  const open = model.tab === "runs" && picks.run !== "", now = model.tab + (open ? " open" : ""), down = scrollY;
+  const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));
   if (measured()) show(screen(model));
   if (now === shown) return;
   places.set(shown, down);
   shown = now;
   scrollTo(0, open ? 0 : places.get(now) || 0);  // a run that is opened from the list starts at its top
+  // The list of runs is another one than it was: it shows the run that is chosen, or was.
+  if (open) opened = model.chosen.key;
+  if (model.tab === "runs" && opened) reveal(app.querySelector(`.list [data-run="${CSS.escape(opened)}"]`));
+}
+
+// Draws at once what the list of runs is to show: nothing new has to be asked for that.
+function sift(changes) {
+  Object.assign(picks, changes);
+  writeAddress();
+  draw();
 }
 
 function changed(step = false) {
@@ -190,11 +209,14 @@ app.addEventListener("click", event => {
   if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
   if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
-  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across]");
+  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across],[data-show],[data-sort]");
   if (!el) return;
   const d = el.dataset;
+  if (!d.tab && d.show != null) { sift({show: d.show}); return; }
+  if (d.sort != null) { sift({sort: d.sort === picks.sort ? "" : d.sort}); return; }  // a second press, and it is as it was
   if (d.tab) {
-    if (d.tab === "runs" && picks.tab === "runs" && single.matches) picks.run = "";  // back to the list
+    if (d.tab === "runs" && (picks.tab === "runs" || d.show != null)) picks.run = "";  // back to all of them
+    if (d.show != null) Object.assign(picks, {show: d.show, find: ""});
     picks.tab = d.tab;
   } else if (d.watch) picks.watch = d.watch;
   else if (d.run != null) Object.assign(picks, {run: d.run, tab: "runs"});  // with no name, back to the list
@@ -204,8 +226,13 @@ app.addEventListener("click", event => {
   changed(d.tab != null || d.run != null);
 });
 
+app.addEventListener("input", event => {
+  if (event.target.id === "find") sift({find: event.target.value.trim()});
+});
+
 app.addEventListener("change", event => {
   const el = event.target;
+  if (el.id === "find") return;  // it was followed letter by letter
   if (el.id === "watch") picks.watch = el.value;
   else if (el.dataset.slot != null) {
     const keys = model.compare ? model.compare.runs.map(r => r.key) : [];

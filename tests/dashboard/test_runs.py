@@ -18,7 +18,6 @@ from air65.dashboard.runs import (
     Runs,
     apart,
     parent,
-    sisters,
     tried,
 )
 from air65.training.train_circuit import Lesson
@@ -136,6 +135,17 @@ def test_running_trainings_come_first_and_then_the_newest(left):
     assert [run.alive for run in runs] == [True, False, False]
 
 
+def test_running_trainings_keep_their_places_whichever_of_them_printed_last(left):
+    names = ["s1", "s2", "s10", "S11"]
+    for age, name in enumerate(("s10", "S11", "s1", "s2")):
+        left.run(name, LESSON, upto=20)
+        then = time.time() - age
+        os.utime(left.folder / f"{name}.log", (then, then))
+    assert [run.name for run in left.look(alive=names)[0]] == names
+    os.utime(left.folder / "s2.log")  # which has printed another line
+    assert [run.name for run in left.look(alive=names)[0]] == names
+
+
 def test_two_runs_of_one_name_are_told_apart_by_their_place(left):
     other = left.elsewhere("elsewhere")
     for folder in (left, other):
@@ -208,11 +218,11 @@ def test_sisters_are_one_recipe_with_a_setting_or_two_varied(left):
     left.log("nameless", [left.line(5)])
     runs, _ = left.look()
     by = {run.name: run for run in runs}
-    assert {run.name for run in sisters(by["a"], runs)} == {"b"}
-    assert {run.name for run in sisters(by["b"], runs)} == {"a", "c"}
-    assert tried(by["a"], runs) == ["last_crash"]
-    assert set(tried(by["b"], runs)) == {"last_crash", "entropy", "seed"}
-    assert sisters(by["longer"], runs) == sisters(by["nameless"], runs) == []
+    assert [run.name for run in by["a"].sisters] == ["b"]
+    assert {run.name for run in by["b"].sisters} == {"a", "c"}
+    assert tried(by["a"]) == ["last_crash"]
+    assert tried(by["b"]) == ["last_crash", "entropy", "seed"]  # in the order they are shown
+    assert by["longer"].sisters == by["nameless"].sisters == []
     assert (parent(by["a"]), parent(by["nameless"])) == ("sure3", None)
 
 

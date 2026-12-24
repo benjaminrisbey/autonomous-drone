@@ -651,6 +651,13 @@ The page fills the window it is open in. In a large window a whole screen is in 
 that is longer than its panel scrolls inside it. In a smaller one the panels stand in two columns or
 in one, and on a phone the names of the screens are a bar along the bottom.
 
+There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
+first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
+are in the table on Runs. A press on the name of a column puts the runs in the order of that column, and
+a second press puts them back; the buttons show only those that are running, finished or cut short;
+and the field finds the runs of which all the words typed into it are said. The address of the page
+keeps what was asked for, so that a bookmark brings it back.
+
 The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
 page is light or dark, or as the device is.
 
@@ -677,7 +684,7 @@ numbers mean. A run from before there was a journal is shown as it always was.
 | Screen | What it shows |
 | --- | --- |
 | Now | One run: its state, how far it is and when it will end, its curves with those of the runs most like it behind them, whether it is healthy, and what the machine is doing |
-| Runs | Every run, newest first. Of the chosen one: its tests, where its drones crash, a replay, everything it was told, and its files |
+| Runs | Every run in a table, to search and to put in order. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
 | Pilots | The tested pilots side by side, each held against the pilot in the race window and the times to beat |
 | Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
 | Guide | For someone new to all this: the pilot's network with its real sizes, what one update does, what earns points, and the words the other screens use |

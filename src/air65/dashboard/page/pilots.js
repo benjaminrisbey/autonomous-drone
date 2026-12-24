@@ -1,7 +1,7 @@
 // The Pilots screen: every pilot that was tested, grouped by how it was tested, with the times
 // to beat, and each one against the pilot that the race window flies.
 
-import {INK, BLU_TEXT, MAG, esc, fix, count, real, flag, kv, sized, scatter, play} from "./draw.js";
+import {INK, BLU_TEXT, MAG, esc, fix, count, real, flag, kv, part, sized, scatter, play} from "./draw.js";
 import {switcher} from "./now.js";
 
 const SHORT = {better: "Better", worse: "Worse", mixed: "Mixed", same: "Same"};
@@ -11,8 +11,7 @@ const SHORT = {better: "Better", worse: "Worse", mixed: "Mixed", same: "Same"};
 function flown(track, t, replay) {
   const title = `<div class="ttl">${esc(track.title)}</div>`;
   if (!t) return `<div class="flown never">${title}<div></div><div class="not">not flown</div></div>`;
-  const bar = `<s><u style="width:${(100 * t.share).toFixed(0)}%"></u></s>`;
-  return `<div class="flown">${title}<div class="again">${replay ? play(replay) : ""}</div><div class="clean">${bar}<span><b>${count(t.finished)}</b>${t.drones === 1000 ? "" : ` of ${count(t.drones)}`}</span></div>
+  return `<div class="flown">${title}<div class="again">${replay ? play(replay) : ""}</div>${part(t.share, `<b>${count(t.finished)}</b>${t.drones === 1000 ? "" : ` of ${count(t.drones)}`}`)}
 <div><b${t.beats.length ? ` class="good"` : ""}>${fix(t.run_s, 2)}</b></div><div class="q best">${fix(t.best_run_s, 2)}</div></div>`;
 }
 
