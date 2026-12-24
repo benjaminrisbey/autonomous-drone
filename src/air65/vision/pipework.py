@@ -141,7 +141,7 @@ def painted(pipes: Tensor, joints: Tensor, random: torch.Generator) -> Pipework:
     """Pipes in white or grey, and joints in some shade of magenta."""
     b, device = len(pipes), random.device
 
-    def rand(*shape, low=0.0, high=1.0) -> Tensor:
+    def rand(*shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
         return low + (high - low) * torch.rand(b, *shape, generator=random, device=device)
 
     magenta = torch.tensor(MAGENTA, device=device)

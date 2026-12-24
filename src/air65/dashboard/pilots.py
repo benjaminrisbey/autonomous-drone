@@ -274,7 +274,7 @@ def _finishers(more: float, chance: float) -> str:
 
 
 def _pace(faster_s: float, least: float) -> str:
-    if faster_s != faster_s:  # one of them has no finisher, and so no time
+    if math.isnan(faster_s):  # one of them has no finisher, and so no time
         return "no time to compare"
     if not _sign(faster_s, least):
         return "as fast"

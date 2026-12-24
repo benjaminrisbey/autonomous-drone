@@ -1,0 +1,462 @@
+"""The ground station: what it works out, whole flights of a stand-in through it, and the time on
+the ground with a real video and a real serial line."""
+
+import http.client
+import json
+import math
+import shutil
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+import torch
+
+from air65.flight import preflight
+from air65.flight.rehearsal import Rehearsal
+from air65.flight.remote import Limits
+from air65.hardware.radio import StoppedByHandError
+from air65.records.flightlog import read
+from air65.station import station as st
+from air65.station.station import HOVER, PRACTICE, RACE, SLOW, Choice, LapClock, Station
+from air65.vision.camera import HEIGHT, WIDTH
+from shared import EXAMPLE_SETUP, READY, recording
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+
+
+def test_lap_times_come_from_the_gates_it_has_passed():
+    clock = LapClock()
+    for passed, t in [
+        (0, 0.5),
+        (1, 1.0),
+        (2, 1.6),
+        (3, 2.4),
+        (4, 3.0),
+        (5, 3.5),
+        (5, 3.6),
+        (6, 4.3),
+    ]:
+        clock.note(passed, t)
+    # Three gates a lap, and a lap runs from the first gate to the first gate.
+    assert clock.laps(3) == pytest.approx([2.0])
+    assert clock.last_lap(3) == pytest.approx([0.6, 1.4, 2.0])
+    assert clock.this_lap(3) == pytest.approx([0.5, 1.3])
+    assert clock.into_lap(3, 5.0) == pytest.approx(2.0)
+    assert clock.laps(0) == []
+    assert LapClock().into_lap(3, 1.0) is None
+
+
+def test_laps_start_again_when_its_map_is_finished():
+    clock = LapClock()
+    for passed, t in [(1, 1.0), (2, 2.0), (3, 3.0), (0, 3.5), (1, 4.0), (2, 4.5), (3, 5.0)]:
+        clock.note(passed, t)
+    assert clock.at == [4.0, 4.5, 5.0]
+    assert clock.laps(2) == pytest.approx([1.0])
+
+
+def test_the_best_laps_in_a_row():
+    assert st.best_run([3.0, 2.0, 2.5, 2.1, 4.0]) == pytest.approx(6.6)
+    assert st.best_run([3.0, 2.0]) is None
+
+
+def test_tilt_from_its_attitude():
+    half = 2**-0.5
+    assert st.tilt_of([1.0, 0.0, 0.0, 0.0]) == pytest.approx((0.0, 0.0, 0.0))
+    assert st.tilt_of([half, half, 0.0, 0.0]) == pytest.approx((90.0, 0.0, 0.0))
+    assert st.tilt_of([half, 0.0, 0.0, half]) == pytest.approx((0.0, 0.0, 90.0))
+
+
+def test_a_choice_that_cant_be_flown_is_refused():
+    choice = Choice()
+    assert choice.changed({"laps": 5, "limits": {"volts": 3.2}}).limits.volts == 3.2
+    assert choice.changed({"plan": SLOW, "laps": 2}).flown_laps == 2
+    assert choice.changed({"laps": 2}).flown_laps == 0  # a hover flies none
+    for told in (
+        {"plan": "loop the loop"},
+        {"laps": 0},
+        {"track": "track1", "plan": RACE, "find_gates": True},
+        {"track": PRACTICE, "plan": SLOW, "find_gates": True},
+        {"limits": {"video_s": 0}},
+        {"laps": "many"},
+    ):
+        with pytest.raises((ValueError, TypeError)):
+            choice.changed(told)
+
+
+def test_every_way_a_flight_ends_has_something_to_say():
+    for why in ("landed", "no video", "crashed, by its tilt", "the drone doesn't answer"):
+        state, happened, _ = st.ending(why)
+        assert state in (st.LANDED, st.STOPPED, st.LINK_LOST, st.FAILED)
+        assert happened
+    assert st.ending("the radio on /dev/ttyUSB0 has stopped working")[0] == st.FAILED
+    assert "something new" in st.ending("something new")[1]
+
+
+def test_the_measured_delay_goes_into_the_setup_file():
+    example = EXAMPLE_SETUP.read_text(encoding="utf-8")
+    assert "\n# loop_s = 0.045" in example
+    once = st.with_loop(example, 0.0512)
+    assert "\nloop_s = 0.0512" in once
+    assert "# loop_s = 0.045" not in once
+    twice = st.with_loop(once, 0.06)
+    assert twice.count("loop_s =") == 1
+    assert "\nloop_s = 0.0600" in twice
+    bare = st.with_loop('[video]\ninput = "x"\n\n[radio]\n', 0.05)
+    assert bare.startswith("[video]\nloop_s = 0.0500")
+    with pytest.raises(ValueError, match=r"no \[video\] part"):
+        st.with_loop("[radio]\n", 0.05)
+
+
+def test_a_port_that_isnt_there_is_said_before_anything_is_opened(tmp_path):
+    pytest.importorskip("serial")
+    assert "Is the radio module plugged in" in st.port_trouble(str(tmp_path / "ttyUSB7"))
+
+
+def station_for(tmp_path, **told) -> Station:
+    choice = Choice(track=PRACTICE).changed(told)
+    return Station(choice, tmp_path, None, simulate=True, real_time=False, needs_page=False)
+
+
+def wait_for(station: Station, state: str, seconds: float = 120.0, and_also=None) -> dict[str, Any]:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        view = station.look()
+        if view["state"] == state and (and_also is None or and_also(view)):
+            return view
+        time.sleep(0.02)
+    raise AssertionError(f"still {station.look()['state']}: {station.look().get('why')}")
+
+
+def missing(view: dict[str, Any]) -> list[str]:
+    """What still keeps it on the ground, or one thing as long as it hasn't looked at all."""
+    return [
+        str(row["name"])
+        for row in view.get("checks") or [{"name": "?", "ok": False}]
+        if not row["ok"]
+    ]
+
+
+def fly_one(station: Station, ends: str = st.LANDED) -> dict[str, Any]:
+    wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+    station.order("room")
+    wait_for(station, st.READY)
+    station.order("start")
+    return wait_for(station, ends, and_also=lambda v: v.get("ended"))
+
+
+def test_a_hover_from_the_checks_to_the_log_and_then_another(tmp_path):
+    station = station_for(tmp_path)
+    station.start()
+    try:
+        # Its first word comes a moment after the first look, so that is waited for.
+        view = wait_for(station, st.NOT_READY, and_also=lambda v: missing(v) == ["Room"])
+        assert "press R" in view["why"]
+        assert view["can"] == ["choose"]
+        station.order("start")  # which does nothing while a check fails
+        over = fly_one(station)
+        last = over["last"]
+        assert last["why"] == "landed"
+        assert not [found for found in last["findings"] if found["bad"]]
+        assert "slow lap" in last["next"]
+        [log] = tmp_path.glob("*.jsonl")
+        flight = read(log)
+        assert flight.start["plan"] == HOVER
+        assert flight.events[-1]["what"] == "landed"
+        assert station.flights()[0]["good"]
+        assert station.flight(log.name)["diagnosis"]["why"] == "landed"
+        # Everything it noticed is kept beside the logs, and in the report.
+        journal = (tmp_path / st.JOURNAL).read_text(encoding="utf-8")
+        assert "Motors on" in journal
+        assert "landed" in journal
+        assert "Last flight" in station.report()
+
+        station.order("clear")
+        again = fly_one(station)
+        assert again["last"]["why"] == "landed"
+        assert len(list(tmp_path.glob("*.jsonl"))) == 2
+    finally:
+        station.close()
+
+
+def test_a_slow_lap_can_be_told_to_land_early(tmp_path):
+    station = station_for(tmp_path, plan=SLOW, laps=3)
+    station.start()
+    try:
+        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+        station.order("room")
+        station.order("land")  # on the ground, which the flight must not take for its own
+        wait_for(station, st.READY)
+        station.order("start")
+        flying = wait_for(station, st.SLOW_LAP, and_also=lambda v: v.get("passed", 0) >= 1)
+        assert "land" in flying["can"]
+        station.order("land")
+        over = wait_for(station, st.LANDED, and_also=lambda v: v.get("ended"))
+        assert over["passed"] < over["gates"]  # of three laps, not one was finished
+        assert any(e["what"] == "Landing asked for" for e in over["events"])
+    finally:
+        station.close()
+
+
+def test_stop_ends_a_flight_even_while_the_motors_are_starting(tmp_path, monkeypatch):
+    def start(_self, asked_to_stop):
+        """A drone that takes its time to arm, as a real one does."""
+        end = time.monotonic() + 30
+        while not asked_to_stop():
+            assert time.monotonic() < end, "nobody asked it to stop"
+            time.sleep(0.01)
+        raise StoppedByHandError
+
+    monkeypatch.setattr(st.SimulatedAir65, "start", start)
+    station = station_for(tmp_path)
+    station.start()
+    try:
+        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+        station.order("room")
+        wait_for(station, st.READY)
+        station.order("start")
+        wait_for(station, st.TAKING_OFF)
+        station.order("stop")
+        over = wait_for(station, st.STOPPED, and_also=lambda v: v.get("ended"))
+        assert not over["motors"]
+        assert over["last"]["why"] == "stopped by hand"
+        assert "Esc" in over["why"]
+    finally:
+        station.close()
+
+
+def test_a_flight_ends_when_the_page_stops_asking(tmp_path):
+    station = station_for(tmp_path)
+    station.needs_page, station.real_time = True, True
+    station.start()
+    try:
+        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+        station.order("room")
+        wait_for(station, st.READY)
+        station.order("start")
+        time.sleep(st.PAGE_GONE_S + 3.0)  # nobody looks
+        over = wait_for(station, st.STOPPED, and_also=lambda v: v.get("ended"))
+        assert "stopped asking" in over["why"]
+    finally:
+        station.close()
+
+
+def test_a_track_that_isnt_there_is_said_and_can_be_put_right(tmp_path):
+    station = station_for(tmp_path)
+    station.start()
+    try:
+        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+        station.order("choose", {"track": "no such track"})
+        view = wait_for(station, st.NOT_READY, and_also=lambda v: "no circuit" in v["why"])
+        assert view["checks"][-1]["name"] == "Track and pilot"
+        station.order("choose", {"track": "track1", "plan": SLOW})
+        wait_for(station, st.NOT_READY, and_also=lambda v: v["why"].startswith("Room"))
+        assert station.scene["pipes"]
+        assert station.scene["pilot"] == "careful"
+    finally:
+        station.close()
+
+
+def test_the_page_and_what_it_may_ask(tmp_path):
+    station = station_for(tmp_path)
+    serving = st.server(station, 0)
+    port = serving.server_address[1]
+    threading.Thread(target=serving.serve_forever, daemon=True).start()
+
+    def ask(how: str, what: str, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
+        asking = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            asking.request(how, "/" + what, b"" if how == "POST" else None, headers or {})
+            answer = asking.getresponse()
+            return answer.status, answer.read()
+        finally:
+            asking.close()
+
+    def post(what: str, headers: dict[str, str]) -> int:
+        return ask("POST", what, headers)[0]
+
+    try:
+        assert b"Ground station" in ask("GET", "")[1]
+        assert ask("GET", "font")[1][:4] == b"wOF2"
+        assert json.loads(ask("GET", "state")[1])["state"] == st.GETTING_READY
+        assert b"Ground station report" in ask("GET", "report")[1]
+        # Only our own page may start the motors, but anyone may stop them.
+        assert post("start", {}) == 403
+        assert post("stop", {}) == 200
+        assert station.stop_now.is_set()
+        assert post("start", {st.OURS: "page"}) == 200
+        assert post("fly-away", {st.OURS: "page"}) == 404
+        # A page from elsewhere that has a name of its own point at this computer is told nothing,
+        # and may start nothing. It may still stop the motors.
+        other = {"Host": "evil.example:8770"}
+        assert ask("GET", "state", other)[0] == 403
+        assert post("start", {st.OURS: "page", **other}) == 403
+        assert post("stop", other) == 200
+    finally:
+        serving.shutdown()
+        serving.server_close()
+
+
+def a_setup(folder: Path, port: str, settings: str | None = READY) -> Path:
+    """A setup file for a drone whose video is a recording and whose radio is this port."""
+    video = folder / "video.nut"
+    if not video.exists():
+        recording(video, "bff")
+    text = f"""
+[video]
+input = "{video}"
+options = ["-stream_loop", "-1"]
+frames_hz = 30.0
+fields = "bff"
+live = false
+late_s = 0.03
+
+[radio]
+port = "{port}"
+baud = 420000
+
+[start]
+north_m = 0.0
+east_m = -2.0
+heading_deg = 0.0
+"""
+    if settings is not None:
+        (folder / "my-drone.txt").write_text(settings, encoding="utf-8")
+        text = 'settings = "my-drone.txt"\n' + text
+    path = folder / "my-drone.toml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def row(view: dict[str, Any], name: str) -> dict[str, Any]:
+    """A line of the list before take-off, or one that fails if it isn't on the list."""
+    nothing = {"name": name, "ok": False, "says": "", "fix": "", "waits": False}
+    return next((r for r in view.get("checks") or [] if r["name"] == name), nothing)
+
+
+@needs_ffmpeg
+def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monkeypatch):
+    """A recording for the video and a serial line with a drone behind it. The recording shows no
+    track, so for this test the drone needn't see one; and the rehearsal, which has tests of its
+    own, is told what to say."""
+    monkeypatch.setattr(st, "THINGS_TO_SEE", 0)
+    monkeypatch.setattr(st, "RETRY_S", 0.3)
+    flown = Rehearsal(st.Plan(None, 0), 60, 60, 60)
+    monkeypatch.setattr(st, "rehearse", lambda *_, **__: flown)
+    logs, missing = tmp_path / "logs", tmp_path / "my-drone.toml"
+    logs.mkdir()
+    # How busy the machine is must not decide this test, so a frame may be as late as it likes,
+    # and below the detector only says again what it said of a black picture: without a graphics
+    # card it needs longer for a picture than there is until the next one.
+    choice = Choice(track="track1", limits=Limits(slow_s=math.inf))
+    station = Station(choice, logs, missing, real_time=False, needs_page=False)
+    station.start()
+    try:
+        # Nothing is there yet, and it says what to do first.
+        view = wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+        assert [r["name"] for r in view["checks"]] == ["Setup file"]
+        assert "Copy real.example.toml" in view["why"]
+
+        # A setup file, but no settings read off the drone and no radio module: the video is
+        # shown all the same.
+        a_setup(tmp_path, str(tmp_path / "ttyUSB0"), settings=None)
+        view = wait_for(
+            station, st.NOT_READY, 60, lambda v: v.get("checks") and row(v, "Video")["ok"]
+        )
+        assert view["picture"] > 0
+        assert "diff all" in row(view, "Drone settings")["fix"]
+        assert "Is the radio module plugged in" in row(view, "Radio module")["fix"]
+        assert not row(view, "Drone")["ok"]
+        assert row(view, "Rehearsal")["waits"]
+        assert view["can"] == ["choose"]
+
+        # The settings, with one that the pilot can't fly with.
+        a_setup(tmp_path, str(tmp_path / "ttyUSB0"), READY.replace("feature TELEMETRY", ""))
+        view = wait_for(
+            station, st.NOT_READY, 60, lambda v: "elemetry" in row(v, "Drone settings")["fix"]
+        )
+        assert view["settings"] == ["telemetry is off: type feature TELEMETRY, then save"]
+
+        # The module is plugged in, and the drone behind it answers.
+        line = module()
+        a_setup(tmp_path, line.port)
+        station.order("room")
+        view = wait_for(station, st.READY, 60)
+        assert all(r["ok"] for r in view["checks"])
+        assert "4.2 V" in row(view, "Battery")["says"]
+        assert "60 simulated drones hovered and landed" in row(view, "Rehearsal")["says"]
+        assert view["health"]["received"] > 0
+
+        assert station.bench
+        sight = station.bench.pilot.sight
+        with torch.no_grad():
+            said = sight.detector(torch.zeros(1, 3, HEIGHT, WIDTH))
+        sight.detector = lambda _pictures: said
+
+        # It starts the motors. The recording shows nothing it knows, so it gives up at once,
+        # says so, and opens the radio again by itself.
+        station.order("start")
+        over = wait_for(station, st.STOPPED, 60, lambda v: v.get("ended"))
+        last = over["last"]
+        assert last["why"] == "lost: its pictures aren't what it expects"
+        assert "camera's angle" in last["look_at"]
+        assert any(found["bad"] for found in last["findings"])
+        assert any(armed for _, armed, _ in line.frames)
+        assert not line.drone.armed
+        assert last["film"].endswith(".mkv")
+        assert (logs / last["film"]).exists()
+        station.order("clear")
+        station.order("room")
+        wait_for(station, st.READY, 60)
+    finally:
+        station.close()
+
+
+def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatch):
+    calls = []
+
+    def rehearse(plan, _course, _drone, n, conditions, place):
+        calls.append((plan, n, conditions.measured_to, place))
+        return Rehearsal(plan, n, 30, 30)
+
+    monkeypatch.setattr(st, "rehearse", rehearse)
+    setup = tmp_path / "my-drone.toml"
+    setup.write_text(
+        'settings = "my-drone.txt"\n' + EXAMPLE_SETUP.read_text(encoding="utf-8").split("\n", 7)[7],
+        encoding="utf-8",
+    )
+    (tmp_path / "my-drone.txt").write_text(READY, encoding="utf-8")
+    station = Station(Choice(track="track1"), tmp_path, setup, simulate=True, real_time=False)
+    station.start()
+    try:
+        view = wait_for(
+            station,
+            st.NOT_READY,
+            and_also=lambda v: v.get("checks") and not row(v, "Rehearsal")["waits"],
+        )
+        rehearsal = row(view, "Rehearsal")
+        assert not rehearsal["ok"]
+        assert rehearsal["says"].startswith("30 of 60 simulated drones hovered and landed")
+        assert "fly a hover first" in rehearsal["fix"]
+        time.sleep(0.5)
+        assert calls == [
+            (st.Plan(None, 0, st.HOVER_S), preflight.REHEARSALS, None, (0.0, -2.0, 0.0))
+        ]
+    finally:
+        station.close()
+
+
+def test_a_delay_is_only_written_if_the_hover_told_it(tmp_path):
+    setup = tmp_path / "my-drone.toml"
+    before = EXAMPLE_SETUP.read_text(encoding="utf-8")
+    setup.write_text(before, encoding="utf-8")
+    station = Station(Choice(), tmp_path, setup, simulate=True)
+    station.delay = {"state": "vague", "loop_s": 0.0512}
+    station.save_delay()
+    assert setup.read_text(encoding="utf-8") == before
+    station.delay = {"state": "done", "loop_s": 0.0512}
+    station.save_delay()
+    assert "\nloop_s = 0.0512" in setup.read_text(encoding="utf-8")
+    assert (tmp_path / "my-drone.toml.before").read_text(encoding="utf-8") == before
+    assert station.delay["state"] == "saved"

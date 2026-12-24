@@ -57,7 +57,7 @@ class RateController:
         stick_dt: float,
         device: torch.device,
         dtype: torch.dtype,
-    ):
+    ) -> None:
         self.cfg, self.n, self.dt, self.stick_dt = cfg, n, dt, stick_dt
 
         def vec(values: Sequence[float]) -> Tensor:

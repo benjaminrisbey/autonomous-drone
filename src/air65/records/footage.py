@@ -42,7 +42,9 @@ class Footage:
     """Writes the video of one flight. `note` is told the number of each picture that is in the
     file, from 0, and when it was taken."""
 
-    def __init__(self, path: Path, note: Callable[[int, float], None], pictures_hz: float = 60.0):
+    def __init__(
+        self, path: Path, note: Callable[[int, float], None], pictures_hz: float = 60.0
+    ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch(exist_ok=False)  # never over an older flight
         self.path, self._note = path, note

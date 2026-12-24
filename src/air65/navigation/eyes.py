@@ -8,13 +8,15 @@ real one was measured to.
 from abc import ABC, abstractmethod
 from dataclasses import fields, replace
 from enum import Enum
+from fractions import Fraction
 from pathlib import Path
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, overload, override
 
 import torch
 from torch import Tensor
 
 from air65.paths import DETECTOR
+from air65.physics.sim import STICK_HZ
 from air65.pilots.real import REAL, Conditions
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
@@ -25,6 +27,11 @@ from air65.vision.pipework import Pipework
 from air65.vision.render import Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import Settings, analog
 
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
+
+PICTURES_HZ = 60  # that the camera takes
+_OF_FRAMES = Fraction(PICTURES_HZ, round(STICK_HZ))  # the radio's, of which it has fewer: 3 for 5
 READOUT_S = 0.009
 ORANGE = (1.0, 0.18, 0.02)
 
@@ -52,6 +59,17 @@ class Draw(Enum):
     ALL = "all"
 
 
+@overload
+def filmed(frame: int) -> bool: ...
+@overload
+def filmed(frame: Tensor) -> Tensor: ...
+def filmed(frame: int | Tensor) -> bool | Tensor:
+    """Whether the camera takes a picture in this frame of the radio's. Its 60 pictures are spread
+    over 100 frames as evenly as that goes, and no two frames in a row are without one."""
+    pictures, frames = _OF_FRAMES.as_integer_ratio()
+    return pictures * frame % frames < pictures
+
+
 def with_orange_gates(scene: Scene) -> Scene:
     """The same rooms, with the gates in a plain colour that stands out."""
     paint = scene.gate_colours.clone()
@@ -76,7 +94,9 @@ class Eyes[R: (Race, CircuitRace)](ABC):
 
     detector_path: ClassVar[Path]
 
-    def __init__(self, race: R, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL):
+    def __init__(
+        self, race: R, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL
+    ) -> None:
         self.race, sim = race, race.sim
         n, device = sim.n, sim.device
         self.random = torch.Generator(device=device).manual_seed(seed + 1)
@@ -160,7 +180,7 @@ class Eyes[R: (Race, CircuitRace)](ABC):
         spare = -len(wanted) % self.at_once
         for some in torch.cat((wanted, wanted[:1].expand(spare))).split(self.at_once):
 
-            def pick(thing, some=some):
+            def pick[T: DataclassInstance](thing: T, some: Tensor = some) -> T:
                 values = (getattr(thing, f.name) for f in fields(thing))
                 return type(thing)(*(v[some] for v in values))
 
@@ -204,7 +224,13 @@ class GateEyes(Eyes[Race]):
         return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
 
     def _stand_in(
-        self, view: View, middles, headings, count, chance: Tensor, normal: Tensor
+        self,
+        view: View,
+        middles: Tensor,
+        headings: Tensor,
+        count: Tensor,
+        chance: Tensor,
+        normal: Tensor,
     ) -> Found:
         g = headings.shape[1]
         tracks = Tracks(self.race.room, middles, headings, count)

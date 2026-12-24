@@ -57,7 +57,7 @@ class Raced:
 class Racers:
     """A policy flying drones unlike any it trained with, from a standstill with full batteries."""
 
-    def __init__(self, path: Path, circuits: Circuits, n: int, given: Given = USUAL):
+    def __init__(self, path: Path, circuits: Circuits, n: int, given: Given = USUAL) -> None:
         conditions, seed = given.conditions, given.seed
         sim = quickest(fleet(given.drone, n, conditions, seed), n, given.device)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)

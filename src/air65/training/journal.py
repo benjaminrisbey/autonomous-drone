@@ -63,7 +63,7 @@ def where_from() -> dict[str, Any]:
 class Journal:
     """Adds lines to the journal of the training that saves its policy to `out`."""
 
-    def __init__(self, out: Path):
+    def __init__(self, out: Path) -> None:
         self.path: Path | None = beside(out)
 
     def begin(self, update: int, **told: Any) -> None:

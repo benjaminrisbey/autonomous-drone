@@ -342,6 +342,13 @@ def test_what_the_drone_said_survives_the_trip_between_the_processes():
         assert radio._heard(radio._numbers(said)) == said  # noqa: SLF001
 
 
+def test_what_the_pilot_asks_survives_it_too():
+    for asked in (Order(), Order(12.5, True, False, (0.1, -0.2, 0.3, 0.6)), Order(13.0, stop=True)):
+        assert radio._order(radio._asked(asked)) == asked  # noqa: SLF001
+    # Before the pilot has asked anything, what the sending process reads is an order never given.
+    assert radio._asked(Order()) == [-math.inf, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # noqa: SLF001
+
+
 def test_each_thing_the_drone_says_is_heard_with_its_time():
     heard = Heard()
     for said in (

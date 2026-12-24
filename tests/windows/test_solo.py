@@ -69,6 +69,21 @@ def test_a_window_closed_early_waits_for_its_pilot():
     assert not pilots.failed
 
 
+def test_a_pilot_that_cannot_be_got_ready_is_not_passed_over(monkeypatch):
+    """The window then says that the simulator stopped, and Python says why in the terminal."""
+    told = []
+    monkeypatch.setattr(threading, "excepthook", told.append)
+
+    def make() -> Flight:
+        raise RuntimeError("no such pilot")
+
+    pilots = solo.Pilots(make)
+    with pilots:
+        pass
+    assert pilots.failed
+    assert [(one.exc_type, str(one.exc_value)) for one in told] == [(RuntimeError, "no such pilot")]
+
+
 class Window(solo.Solo):
     """Without a window: it only notes what it would show."""
 
