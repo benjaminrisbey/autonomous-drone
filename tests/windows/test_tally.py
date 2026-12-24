@@ -32,7 +32,7 @@ class Flyers:
         poses[:, 2, 3] = self.down_s
         due = (self.first + self.passed) % GATES
         race = np.column_stack((due, self.passed, self.passed * self.pace)).astype(np.float32)
-        return RaceMoment(poses, race)
+        return RaceMoment(poses, race, np.full((len(self.pace), 6), math.nan))
 
     def crash(self, drones) -> None:
         self.down_s[drones] = 1e-6
@@ -90,6 +90,16 @@ def test_a_crash_is_counted_once_at_the_gate_it_was_due_at():
     assert len(tally.crashes_since(number + 1)) == 0
     np.testing.assert_allclose(tally.crash_places()[2], [1.2, 0.0, 0.0], atol=1e-6)
     assert np.isnan(tally.crash_places()[0]).all()
+
+
+def test_runs_are_finished_still_flown_or_gone_wrong():
+    tally, flyers = Tally(3, GATES), Flyers([0.4, 0.5, 0.5])
+    number = fly(tally, flyers, 1.2)
+    flyers.crash([1])
+    number = fly(tally, flyers, 0.4 * LAPS_TIMED * GATES - 1.1, number)
+    assert tally.attempts == (0, 2, 1)
+    number = fly(tally, flyers, 0.4, number)
+    assert tally.attempts == (1, 1, 1)
 
 
 def test_a_crash_right_at_the_start_of_a_flight_counts():

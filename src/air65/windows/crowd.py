@@ -1,6 +1,7 @@
 """Many drones on one track, for live.py to draw: on gates, flown by a policy at any stage of its
 training, or on circuits of pipes, flown by a finished pilot."""
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
 from typing import override
@@ -9,11 +10,13 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from air65.navigation.joint_sight import JointSight
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
+from air65.pilots.circuit_link import PLACE_WANDERS_M, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted, fleet
-from air65.tracks.circuit import Circuits
+from air65.tracks.circuit import LEG_POINTS, Circuits
 from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.course import FAR_BELOW_M, Room, Tracks
 from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
@@ -23,6 +26,7 @@ from air65.trials.pipe_pilots import PipePilot
 DOWN_S = 1.0  # how long a crashed drone lies there before it starts again
 
 MOMENT = 2  # radio frames from one Moment to the next: 20 ms
+OFF, AIR, AIR_BELIEVED, CHARGE = slice(0, 3), 3, 4, 5  # the columns of RaceMoment.state
 FASTEST_MPS = 32.0  # that fits in Moment.poses
 
 
@@ -62,9 +66,21 @@ class RaceMoment(Moment):
 
     The race is (n, 3): the gate each drone is due at, how many it has passed since its start, and
     how many seconds after its start it passed the last one.
+
+    The state is (n, 6), nan where something is not known: how far from its place a drone takes
+    itself to be (north, east, down), how much air there is between it and the nearest pipe, how
+    much there would be if it were where it takes itself to be, all in metres, and how full its
+    battery is.
     """
 
     race: np.ndarray
+    state: np.ndarray
+
+    def news(self, was: "RaceMoment") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Three masks of what has happened since the moment before, which was `was`: who is on a
+        new flight, who has crashed, and whose flight ended without a crash."""
+        new = self.flights != was.flights
+        return new, self.down & (~was.down | new), new & ~was.down
 
 
 class Flock[R: (Race, CircuitRace)](ABC):
@@ -112,7 +128,11 @@ class Flock[R: (Race, CircuitRace)](ABC):
         flight = self.flight % 1024 + speed
         parts = (sim.position, flight[:, None], sim.attitude, sim.velocity, self.down_s[:, None])
         counts = torch.stack((race.next_gate, race.gates_passed, race.last_pass), -1)
-        return torch.cat((*parts, counts), -1)
+        return torch.cat((*parts, counts, self._state(), sim.charge[:, None]), -1)
+
+    def _state(self) -> Tensor:
+        """The first five columns of RaceMoment.state."""
+        return self.race.sim.position.new_full((len(self), 5), math.nan)
 
     @torch.no_grad()
     def fly(self, moments: int) -> list[RaceMoment]:
@@ -125,7 +145,7 @@ class Flock[R: (Race, CircuitRace)](ABC):
             rows.append(self._now())
         # All at once, because every trip from the GPU takes a while.
         return [
-            RaceMoment(row[:, :12].reshape(-1, 3, 4), row[:, 12:])
+            RaceMoment(row[:, :12].reshape(-1, 3, 4), row[:, 12:15], row[:, 15:])
             for row in torch.stack(rows).cpu().numpy()
         ]
 
@@ -175,6 +195,12 @@ class Crowd(Flock[Race]):
             )
         )
 
+    def legs(self) -> np.ndarray:
+        """Roughly how they fly to each gate from the one before: (gates, points, 3)."""
+        middles = np.array([middle for middle, _ in self.gates()])
+        share = np.linspace(0.0, 1.0, LEG_POINTS)[:, None]
+        return np.roll(middles, 1, 0)[:, None] * (1 - share) + middles[:, None] * share
+
 
 class PipeCrowd(Flock[CircuitRace]):
     """Drones on circuits of pipes."""
@@ -212,3 +238,26 @@ class PipeCrowd(Flock[CircuitRace]):
         """The middle of each gate, in the order they are flown. Some come up more than once."""
         used = int(self.circuits.gates[self.track])
         return self.circuits.middle[self.track, :used].tolist()
+
+    def legs(self) -> np.ndarray:
+        """Roughly how they fly to each gate from the one before: (gates, points, 3)."""
+        used = int(self.circuits.gates[self.track])
+        return self.circuits.legs[self.track, :used].cpu().numpy()
+
+    @override
+    def _state(self) -> Tensor:
+        off, position = self._off(), self.race.sim.position
+        air = self.race.air(position), self.race.air(position + off)
+        return torch.cat((off, torch.stack(air, -1)), -1)
+
+    def _off(self) -> Tensor:
+        """How far from its place each drone takes itself to be, or is told that it is."""
+        link = self.pilot.link
+        if isinstance(link, JointSight):
+            off = link.filter.position - link.truth[0]
+        elif isinstance(link, CircuitLink):
+            off = link.off + PLACE_WANDERS_M * link.wander[:, :3]
+        else:
+            return torch.full_like(self.race.sim.position, math.nan)
+        # Who was put back a moment ago has not looked yet.
+        return torch.where((self.race.time > 0)[:, None], off, 0.0)

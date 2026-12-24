@@ -8,3 +8,5 @@ DETECTOR = SAVED / "detector.pt"
 # in Blender by model/air65.py.
 MODEL = Path(__file__).with_name("assets") / "air65.glb"
 SMALL_MODEL = MODEL.with_suffix(".npy")
+# IBM Plex Sans, for the thermal look of the race window. Its licence lies beside it.
+LETTERS = MODEL.with_name("letters")

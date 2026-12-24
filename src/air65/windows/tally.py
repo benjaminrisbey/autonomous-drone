@@ -74,15 +74,13 @@ class Tally:
         if was is None:
             self._start(np.arange(self.drones), due)
         else:
-            new = moment.flights != was.flights
-            lost = np.nonzero(new & ~was.down)[0]  # without a crash: it took too long
-            self._fail(lost)
+            new, crashed, lost = moment.news(was)
+            self._fail(np.nonzero(lost)[0])
             passed = np.nonzero(~new & (race[:, PASSED] > was.race[:, PASSED]))[0]
             gate, when = (due[passed] - 1) % self.gates, race[passed, LAST_PASS]
             self._pass(was, passed, gate, when, number)
             self._start(np.nonzero(new)[0], due[new])
-            crashed = np.nonzero(moment.down & (~was.down | new))[0]
-            self._crash(crashed, due[crashed], moment.poses[crashed, 0, :3], number)
+            self._crash(np.nonzero(crashed)[0], due[crashed], moment.poses[crashed, 0, :3], number)
         self._was = moment
 
     def _start(self, drones: np.ndarray, due: np.ndarray) -> None:
@@ -148,6 +146,16 @@ class Tally:
         known = tries >= ENOUGH
         share = float(np.prod(1.0 - failed[known] / tries[known]))
         return share if known.all() or (known.any() and share < 0.005) else None
+
+    @property
+    def attempts(self) -> tuple[int, int, int]:
+        """Of the runs that were begun: how many were finished, how many are still being flown, and
+        how many went wrong. Everybody begins one in each flight, so there are more runs than drones
+        once the first have crashed."""
+        gates = LAPS_TIMED * self.gates + 1  # from just before gate 0
+        flying = (self._to_go > 0) & (self._to_go <= gates)
+        wrong = self._failed[1 : gates + 1].sum()
+        return int(self._tries[1] - self._failed[1]), int(flying.sum()), int(wrong)
 
     @property
     def runs(self) -> int:

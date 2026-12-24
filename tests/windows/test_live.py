@@ -14,9 +14,12 @@ from air65.tracks.random_circuits import random_built
 from air65.training.history import Copy, History
 from air65.trials.pipe_pilots import ANY_PIPE_PILOT, PIPE_PILOT, PipePilot
 from air65.windows.crowd import (
+    AIR,
+    CHARGE,
     DOWN_S,
     FASTEST_MPS,
     MOMENT,
+    OFF,
     Crowd,
     Moment,
     PipeCrowd,
@@ -70,23 +73,23 @@ def moment(north: float, flight: float) -> Moment:
 
 
 def test_flying_time_in_words():
-    live = pytest.importorskip(
-        "air65.windows.live", reason="needs the live group", exc_type=ImportError
+    show = pytest.importorskip(
+        "air65.windows.show", reason="needs the live group", exc_type=ImportError
     )
-    assert live.duration(0.0) == ("0", "seconds")
-    assert live.duration(88.0) == ("88", "seconds")
-    assert live.duration(480.0) == ("8", "minutes")
-    assert live.duration(31.6 * 86400) == ("32", "days")
-    assert live.duration(360 * 86400) == ("1", "year")
+    assert show.duration(0.0) == ("0", "seconds")
+    assert show.duration(88.0) == ("88", "seconds")
+    assert show.duration(480.0) == ("8", "minutes")
+    assert show.duration(31.6 * 86400) == ("32", "days")
+    assert show.duration(360 * 86400) == ("1", "year")
 
 
 def test_only_gates_with_clearly_more_crashes_are_pointed_out():
-    live = pytest.importorskip(
-        "air65.windows.live", reason="needs the live group", exc_type=ImportError
+    show = pytest.importorskip(
+        "air65.windows.show", reason="needs the live group", exc_type=ImportError
     )
-    assert live.worst_gates(np.array([10, 90, 12, 60, 8])) == [1, 3]
-    assert live.worst_gates(np.array([25, 26, 24, 25])) == []
-    assert live.worst_gates(np.array([0, 9, 0, 0])) == []  # too few to say
+    assert show.worst_gates(np.array([10, 90, 12, 60, 8])) == [1, 3]
+    assert show.worst_gates(np.array([25, 26, 24, 25])) == []
+    assert show.worst_gates(np.array([0, 9, 0, 0])) == []  # too few to say
 
 
 def test_shares_are_only_round_when_they_are_exact():
@@ -199,6 +202,11 @@ class TestPipeCrowd:
         torch.testing.assert_close(mine.pipes, wanted.pipes[track].expand_as(mine.pipes))
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0
+        # They are told their place a few centimetres wrong, and that is known here.
+        off = np.linalg.norm(last.state[:, OFF], axis=-1)
+        assert 0.005 < np.median(off) < 0.15
+        assert (last.state[~last.down, AIR] > 0).all()
+        assert ((last.state[:, CHARGE] > 0) & (last.state[:, CHARGE] <= 1)).all()
 
     def test_spare_pipes_far_below_are_left_out(self, crowd):
         crowd.go_to(0)
@@ -225,3 +233,4 @@ class TestPipeCrowd:
         torch.testing.assert_close(work.joints, joints.expand_as(work.joints))
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0
+        assert np.median(np.linalg.norm(last.state[:, OFF], axis=-1)) < 0.15

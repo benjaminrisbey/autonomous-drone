@@ -18,10 +18,9 @@ from raylib import (
     RL_ATTACHMENT_TEXTURE2D,
 )
 
-from .swarm import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
+from .swarm import COMMON, HALF_FLOATS, STRIP, STRIP_FS, Numbers, Program, no_corners
 
 MAX_LINES = 512
-HALF_FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
 DEPTHS = 19  # the format that Raylib's own LoadRenderTexture() gives a picture's depths
 SMALLER = 4  # the glow is worked out in a picture this many times smaller
 

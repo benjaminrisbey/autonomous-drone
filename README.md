@@ -209,10 +209,13 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `windows/` | What |
 | --- | --- |
-| `live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
+| `live.py`, `show.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
 | `tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
 | `film.py` | Its last half minute, for winding back and replays |
 | `crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
+| `thermal_show.py`, `thermal.py`, `readouts.py` | Its other look, a thermal camera's: that window, the picture, and what is written around it |
+| `warmth.py`, `causes.py` | What the heat there stands for and where on the lap there is much of it, and why drones crash |
+| `remembered.py` | Which look was used last |
 | `solo.py` | The Raylib window with a few that fly by camera |
 | `viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `flown.py` | The Raylib window with a logged flight beside another |
@@ -221,7 +224,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | Elsewhere | What |
 | --- | --- |
 | `src/air65/cli.py` | The `air65` command, which starts each program by its name |
-| `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and as the windows draw it |
+| `src/air65/paths.py`, `assets/` | Where the trained networks are, the Air65 in full and as the windows draw it, and the letters of the thermal look |
 | `model/` | The Blender script that makes those two models |
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
 | `policies/detector.pt` | The trained detector |
@@ -347,9 +350,39 @@ them with what the camera can work out.
 
 ## The window
 
-In `live.py` all drones share a track and start again after a crash. Each is a streak of light:
-brighter where it is fast, paler where many fly together, and orange if it ends in a crash. Around
-them stands what has happened since the track was chosen:
+In `live.py` all drones share a track and start again after a crash. The window has two looks. O
+changes from one to the other, and it opens with the one that was used last.
+
+### As a thermal camera
+
+What is hot stands for one thing at a time, and Tab goes on to the next:
+
+| Heat | What it shows |
+| --- | --- |
+| Speed | From 0 to 8 m/s |
+| Crashes | The pipes glow where drones have hit them |
+| Close calls | How near each drone is to a pipe. A pipe glows where they often come close |
+| Getting lost | How far each drone is from where it takes itself to be. The 14 worst draw a long trail |
+
+The bars beside the scale say how many drones are at each heat right now. The strip at the bottom is
+one lap from left to right, as hot as a usual drone is there, or for close calls and getting lost, as
+the worst one in twenty. Above it stands each gate's share of the crashes. On gates only the first two
+are there, because those drones see no pipes.
+
+On the left stands why they crash, as far as the simulator can tell. The first that is true counts:
+
+- Lost its place: it was 10 cm or more from where it took itself to be, in the last half second.
+- A few cm off: it took itself to have at least 1 cm of air left.
+- Flew too close: it knew.
+- Missed a gate: it didn't crash, but found no gate for three seconds.
+
+Crashes before a flight's second gate are left out there, because everybody starts by being thrown
+into the air.
+
+### As streaks of light
+
+Each drone is a streak: brighter where it is fast, paler where many fly together, and orange if it
+ends in a crash. Around them stands what has happened since the track was chosen:
 
 - How many get through three laps. Crashes come early in a flight and finishes late, so this
   multiplies the shares that get past each gate, rather than counting flights.
@@ -357,6 +390,8 @@ them stands what has happened since the track was chosen:
 - For each gate, its share of the crashes, and how much longer a typical drone takes to get there
   than the fastest one. The places where they crash glow orange, and the worst two gates are named.
 - The last lap of the fastest run, in blue.
+
+### In both
 
 The last half minute can be wound back by dragging the line at the bottom. Clicking a crash replays
 it in slow motion from behind the drone, clicking a gate shows its numbers, and clicking a drone
@@ -378,6 +413,8 @@ follows it.
 | +, - | Speed |
 | Up, Down | Longer or shorter streaks |
 | M | Show or hide the crash places and the fastest lap |
+| O | The other look |
+| Tab | In the thermal look: what the heat stands for |
 | H | Show or hide the numbers |
 | F11 | Full screen |
 
@@ -1256,4 +1293,5 @@ floor, and bouncing. Touching the ground in flight counts as a crash.
 
 ## Licence
 
-[MIT](LICENSE). The physics and controller are ported from `drone-project`, also MIT.
+[MIT](LICENSE). The physics and controller are ported from `drone-project`, also MIT. The letters in
+`src/air65/assets/letters/`, IBM Plex Sans, have [their own licence](src/air65/assets/letters/OFL.txt).

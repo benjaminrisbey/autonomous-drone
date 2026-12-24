@@ -11,13 +11,24 @@ from contextlib import contextmanager
 
 import numpy as np
 import pyray as rl
-from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
+
+# pyray has these too, but not in its list of names.
+from raylib.defines import (
+    RL_FLOAT,
+    RL_TEXTURE_FILTER_LINEAR,
+    RL_TEXTURE_MAG_FILTER,
+    RL_TEXTURE_MIN_FILTER,
+    RL_TEXTURE_WRAP_CLAMP,
+    RL_TEXTURE_WRAP_S,
+    RL_TEXTURE_WRAP_T,
+)
 
 from air65.paths import SMALL_MODEL
 
 from .crowd import FASTEST_MPS, Moment
 
 FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
+HALF_FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
 MARKS = 4096  # places of crashes that are remembered
 MAP_LIGHT = 40.0  # of all of them together, on the crash map
 LATER_S = 1e6  # than any crash
@@ -201,9 +212,29 @@ void main() {
 """
 
 
-def _pointer(numbers: np.ndarray) -> object:
+def pointer(numbers: np.ndarray) -> object:
     """Where the numbers are, as Raylib takes it. cffi has no types to say more."""
     return rl.ffi.cast("void *", numbers.ctypes.data)
+
+
+class Mesh:
+    """Triangles on the graphics card: nine floats for each corner, in three threes. The first of
+    them is where it is, and the shader knows what the others are."""
+
+    def __init__(self, corners: np.ndarray) -> None:
+        corners = np.ascontiguousarray(corners, dtype=np.float32)
+        self.corners = len(corners)
+        self.id = rl.rl_load_vertex_array()
+        rl.rl_enable_vertex_array(self.id)
+        self.numbers = rl.rl_load_vertex_buffer(pointer(corners), corners.nbytes, False)
+        for place in range(3):
+            rl.rl_set_vertex_attribute(place, 3, RL_FLOAT, False, corners.strides[0], 12 * place)
+            rl.rl_enable_vertex_attribute(place)
+        rl.rl_disable_vertex_array()
+
+    def close(self) -> None:
+        rl.rl_unload_vertex_array(self.id)
+        rl.rl_unload_vertex_buffer(self.numbers)
 
 
 class Program:
@@ -213,13 +244,19 @@ class Program:
         self.shader = rl.load_shader_from_memory(vertex, fragment)
         if not rl.is_shader_valid(self.shader) or self.shader.id == rl.rl_get_shader_id_default():
             raise RuntimeError("the graphics card refused a shader; Raylib's log above says why")
-        self.places: dict[str, int] = {}
+        self._places: dict[str, int] = {}
+
+    def place(self, name: str) -> int:
+        """Where the shader keeps this setting. Asked only once, because that takes a while."""
+        if name not in self._places:
+            self._places[name] = rl.get_shader_location(self.shader, name)
+        return self._places[name]
 
     def set(self, **values: float | tuple[float, ...]) -> None:
-        """Whole numbers, floats, or two or three floats, as the shader declares them."""
+        """Whole numbers, floats, or two to four floats, as the shader declares them."""
         kinds = rl.ShaderUniformDataType
         for name, value in values.items():
-            place = self.places.setdefault(name, rl.get_shader_location(self.shader, name))
+            place = self.place(name)
             if isinstance(value, int):
                 rl.set_shader_value(
                     self.shader, place, rl.ffi.new("int *", value), kinds.SHADER_UNIFORM_INT
@@ -229,7 +266,11 @@ class Program:
                     self.shader, place, rl.ffi.new("float *", value), kinds.SHADER_UNIFORM_FLOAT
                 )
             else:
-                kind = {2: kinds.SHADER_UNIFORM_VEC2, 3: kinds.SHADER_UNIFORM_VEC3}[len(value)]
+                kind = {
+                    2: kinds.SHADER_UNIFORM_VEC2,
+                    3: kinds.SHADER_UNIFORM_VEC3,
+                    4: kinds.SHADER_UNIFORM_VEC4,
+                }[len(value)]
                 rl.set_shader_value(self.shader, place, rl.ffi.new("float[]", value), kind)
 
     def look_up(self, **textures: int) -> None:
@@ -244,17 +285,18 @@ class Program:
         rl.rl_draw_render_batch_active()  # what Raylib has saved up goes first
         view = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
         rl.rl_enable_shader(self.shader.id)
-        place = self.places.setdefault("mvp", rl.get_shader_location(self.shader, "mvp"))
-        rl.rl_set_uniform_matrix(place, view)
+        rl.rl_set_uniform_matrix(self.place("mvp"), view)
         rl.rl_enable_vertex_array(mesh)
         rl.rl_disable_backface_culling()
 
     @contextmanager
-    def adding_light(self, mesh: int) -> Generator[None]:
-        """What is drawn meanwhile hides nothing, and adds its light to what is there."""
+    def adding_light(self, mesh: int, size: tuple[int, int] | None = None) -> Generator[None]:
+        """What is drawn meanwhile hides nothing, and adds its light to what is there. `size` is
+        that of the picture, if it is not as big as the window."""
         rl.begin_blend_mode(rl.BlendMode.BLEND_ADDITIVE)  # first, because it ends any shader
         self.use(mesh)
-        self.set(screen=(float(rl.get_render_width()), float(rl.get_render_height())))
+        width, height = size or (rl.get_render_width(), rl.get_render_height())
+        self.set(screen=(float(width), float(height)))
         rl.rl_disable_depth_mask()
         yield
         rl.rl_enable_depth_mask()
@@ -278,21 +320,37 @@ def no_corners() -> int:
 
 
 class Numbers:
-    """A picture on the graphics card whose pixels are four floats each."""
+    """A picture on the graphics card whose pixels are four floats each. With `short`, they take
+    half the room and are good to three digits. With `smooth`, a shader's texture() finds what lies
+    between two pixels."""
 
-    def __init__(self, width: int, height: int) -> None:
+    def __init__(
+        self, width: int, height: int, *, short: bool = False, smooth: bool = False
+    ) -> None:
         self.width, self.height = width, height
-        self.id = rl.rl_load_texture(rl.ffi.NULL, width, height, FLOATS, 1)
+        self.type, self.format = (np.float16, HALF_FLOATS) if short else (np.float32, FLOATS)
+        self.id = rl.rl_load_texture(rl.ffi.NULL, width, height, self.format, 1)
+        if smooth:
+            for what, how in (
+                (RL_TEXTURE_MIN_FILTER, RL_TEXTURE_FILTER_LINEAR),
+                (RL_TEXTURE_MAG_FILTER, RL_TEXTURE_FILTER_LINEAR),
+                (RL_TEXTURE_WRAP_S, RL_TEXTURE_WRAP_CLAMP),
+                (RL_TEXTURE_WRAP_T, RL_TEXTURE_WRAP_CLAMP),
+            ):
+                rl.rl_texture_parameters(self.id, what, how)
         self.fill(-1.0)
 
+    def close(self) -> None:
+        rl.rl_unload_texture(self.id)
+
     def fill(self, value: float) -> None:
-        self.write(0, np.full((self.height, self.width, 4), value, dtype=np.float32))
+        self.write(0, np.full((self.height, self.width, 4), value, dtype=self.type))
 
     def write(self, column: int, numbers: np.ndarray) -> None:
         """Replaces columns, from this one on, with numbers of shape (height, columns, 4)."""
-        numbers = np.ascontiguousarray(numbers, dtype=np.float32)
+        numbers = np.ascontiguousarray(numbers, dtype=self.type)
         height, width, _ = numbers.shape
-        rl.rl_update_texture(self.id, column, 0, width, height, FLOATS, _pointer(numbers))
+        rl.rl_update_texture(self.id, column, 0, width, height, self.format, pointer(numbers))
 
 
 class Swarm:
@@ -309,15 +367,7 @@ class Swarm:
         self.drone_program = Program(DRONE_VS, FLAT_FS)
         self.mark_program = Program(MARK_VS, SPARK_FS)
 
-        mesh = np.load(SMALL_MODEL)  # of each corner: where, normal, paint
-        self.corners = len(mesh)
-        self.mesh = rl.rl_load_vertex_array()
-        rl.rl_enable_vertex_array(self.mesh)
-        rl.rl_load_vertex_buffer(_pointer(mesh), mesh.nbytes, False)
-        for place in range(3):
-            rl.rl_set_vertex_attribute(place, 3, RL_FLOAT, False, mesh.strides[0], 12 * place)
-            rl.rl_enable_vertex_attribute(place)
-        rl.rl_disable_vertex_array()
+        self.drone = Mesh(np.load(SMALL_MODEL))  # of each corner: where, normal, paint
         self.no_mesh = no_corners()
 
     def forget(self) -> None:
@@ -363,7 +413,7 @@ class Swarm:
         if bodies:
             self.draw_bodies(followed, every)
 
-        shown = max(1, min(shown, self.points - 1, self.known - back - 1))
+        shown = self.shortened(shown, back)
         with self.route_program.adding_light(self.no_mesh):
             self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)
             self.route_program.set(
@@ -379,26 +429,46 @@ class Swarm:
             rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown)
 
         if every:
-            self._draw_marks(now_s, marks_last_s, 1.2, 0.05)
+            self.draw_marks(now_s, marks_last_s, 1.2, 0.05)
+
+    def shortened(self, shown: int, back: int) -> int:
+        """How many points of the routes there are to draw, of the `shown` that are wanted."""
+        return max(1, min(shown, self.points - 1, self.known - back - 1))
 
     def draw_bodies(self, followed: int = -1, every: int = 1, size: float = 1.0) -> None:
         """The drones alone, `size` times as big as they are."""
-        self.drone_program.use(self.mesh)
+        self.drone_program.use(self.drone.id)
         self.drone_program.look_up(poses=self.poses.id)
         self.drone_program.set(size=size, followed=followed, every=every)
-        rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
+        rl.rl_draw_vertex_array_instanced(0, self.drone.corners, self.drones)
         put_away()
 
-    def draw_crash_map(self) -> None:
+    def draw_crash_map(
+        self,
+        colour: tuple[float, float, float] = CRASHED,
+        picture: tuple[int, int] | None = None,
+        share: float = 1.0,
+    ) -> None:
         """All the crashes that are remembered, so that places with many of them glow. It is as
-        bright after a thousand as after a hundred. Call it where draw() is called."""
-        light = MAP_LIGHT / max(min(self.crashes, MARKS), MARKS / 40)
-        self._draw_marks(LATER_S, 1000 * LATER_S, light, 0.09)
+        bright after a thousand as after a hundred, or a `share` of that. Call it where draw() is
+        called. The others are as for draw_marks()."""
+        light = share * MAP_LIGHT / max(min(self.crashes, MARKS), MARKS / 40)
+        self.draw_marks(LATER_S, 1000 * LATER_S, light, 0.09, colour, picture)
 
-    def _draw_marks(self, now_s: float, last_s: float, strength: float, size: float) -> None:
-        with self.mark_program.adding_light(self.no_mesh):
+    def draw_marks(
+        self,
+        now_s: float,
+        last_s: float,
+        strength: float,
+        size: float,
+        colour: tuple[float, float, float] = CRASHED,
+        picture: tuple[int, int] | None = None,
+    ) -> None:
+        """A spark `size` metres wide at each crash of the last `last_s` seconds, the newest the
+        brightest. `picture` is the size of what is drawn on, if that is not the window's."""
+        with self.mark_program.adding_light(self.no_mesh, picture):
             self.mark_program.look_up(marks=self.marks.id)
             self.mark_program.set(
-                now_s=now_s, last_s=last_s, strength=strength, size=size, bad=CRASHED
+                now_s=now_s, last_s=last_s, strength=strength, size=size, bad=colour
             )
             rl.rl_draw_vertex_array_instanced(0, 6, MARKS)
