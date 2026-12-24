@@ -646,17 +646,29 @@ new name after `--out`, and some of these:
 | `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
 | `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |
 
-Ten laps from a standstill, by 2,000 different drones on each track, in the simulator:
+Ten laps from a standstill, by 2,000 different drones on each track, in the simulator.
+The quickest policy practised with `--know-itself`, the steadiest without:
 
 | | Track 1 | Track 2 |
 | --- | ---: | ---: |
-| The steadiest policy: flew ten clean laps | 94.0 % | 95.5 % |
-| Three laps in a row, typically | 9.37 s | 10.85 s |
-| The quickest, which knows its own drone: ten clean laps | 90.9 % | 83.2 % |
-| Three laps in a row, typically | 8.76 s | 9.96 s |
-| The same training without `--know-itself`: ten clean laps | 91.8 % | 91.2 % |
-| Three laps in a row, typically | 9.45 s | 10.96 s |
+| The steadiest policy: flew ten clean laps | 97.8 % | 97.7 % |
+| The best three laps in a row of its middle drone | 9.32 s | 10.86 s |
+| Ten clean laps with a weak motor and video that freezes | 92.5 % | 90.4 % |
+| Ten clean laps with joints, pipes and gates 3 cm off the plan | 91.3 % | 87.3 % |
+| The quickest policy: flew ten clean laps | 97.4 % | 96.7 % |
+| The best three laps in a row of its middle drone | 8.62 s | 9.84 s |
+| Ten clean laps with a weak motor and video that freezes | 90.8 % | 84.9 % |
+| Ten clean laps with joints, pipes and gates 3 cm off the plan | 88.4 % | 80.4 % |
 | The best a person has flown, with a real drone | 10.667 s | 12.467 s |
+
+Where nothing is said about them, joints are 1 cm off. Off means typically, in each direction. Of its ten laps
+each drone's quickest three in a row count, and the time in the table is that of the middle one of the drones
+that finished. So it says how quick a drone is when it goes well, not how long any three laps take. The
+person's time is a best as well.
+
+With an older filter the same training was tried with and without `--know-itself`. With it the middle drone's
+three laps took 8.76 s and 9.96 s instead of 9.45 s and 10.96 s, but fewer drones flew ten clean laps: 90.9 %
+and 83.2 % instead of 91.8 % and 91.2 %.
 
 Looking ahead matters most. An early policy that didn't flew ten clean laps with only a third of its
 drones, in 10.40 s and 13.70 s.
