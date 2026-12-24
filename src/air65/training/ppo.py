@@ -7,7 +7,7 @@ little likelier, and go again.
 import math
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,9 @@ import torch
 from torch import Tensor
 
 from air65.pilots.policy import Policy
+from air65.pilots.real import GoBetween
+from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.race import Outcome, Race
 
 from .history import KEEP_AFTER, History
 from .saving import write_whole
@@ -33,17 +36,17 @@ SPREADS = (-2.3, 0.0)  # logarithms of the least and the most it may try things 
 SHOW_EVERY_S = 10.0
 
 
-class Env(ABC):
+class Env[R: (Race, CircuitRace)](ABC):
     """Many races at once, as PPO wants them.
 
-    `race` has a simulator, step(), restart() and an Outcome, and `link` stands between it and the
-    policy, as in race.py and real.py. A subclass says what is worth a reward.
+    `race` is through gates or round pipes, and `link` stands between it and the policy, as in
+    real.py. A subclass says what is worth a reward in its kind of race.
     """
 
     crash: Tensor  # the reward for a crash, which changes during the training
     flight_s: float  # flights are cut short at random, after this long on average
 
-    def __init__(self, race: Any, link: Any, first_crash: float, flight_s: float):
+    def __init__(self, race: R, link: GoBetween, first_crash: float, flight_s: float):
         self.race, self.link, self.flight_s = race, link, flight_s
         self.crash = torch.tensor(first_crash, device=race.sim.device)
         everyone = torch.ones(race.sim.n, dtype=torch.bool, device=race.sim.device)
@@ -59,7 +62,9 @@ class Env(ABC):
         """Whatever reward() needs to know about how things were before the move."""
 
     @abstractmethod
-    def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out) -> Tensor:
+    def reward(
+        self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome
+    ) -> Tensor:
         """What each drone earned with its last move, (n,). `last` is the action before this one."""
 
     @torch.no_grad()
@@ -116,8 +121,8 @@ class Progress:
     """Everything needed to go on with a training that was interrupted, beside the policy file."""
 
     settings: str
-    policy: dict
-    adam: dict
+    policy: dict[str, Any]
+    adam: dict[str, Any]
     rate: float
     updates: int
     elapsed_s: float
@@ -147,12 +152,30 @@ def log_likelihood(action: Tensor, mean: Tensor, log_std: Tensor) -> Tensor:
     return (-0.5 * z.square() - log_std - 0.5 * math.log(2 * math.pi)).sum(-1)
 
 
+def line_of_progress(
+    elapsed_s: float,
+    updates: int,
+    frames_a_second: float,
+    each_second: Sequence[float],
+    spread: float,
+    rate: float,
+) -> str:
+    """What a training prints every SHOW_EVERY_S, and the dashboard reads. `each_second` is what a
+    drone got in a second of flying: its reward, gates and crashes, and how often it gave up."""
+    reward, gates, crashes, idle = each_second
+    return (
+        f"{elapsed_s:5.0f} s  update {updates:5}  {frames_a_second / 1e6:4.1f} M "
+        f"frames/s  each second: reward {reward:6.2f}, gates {gates:5.2f}, crashes "
+        f"{crashes:6.3f}, gave up {idle:6.3f}  spread {spread:.2f} step {rate:.0e}"
+    )
+
+
 class Learner:
     """Improves a policy in an environment. Call learn()."""
 
     def __init__(
         self,
-        env: Env,
+        env: Env[Race] | Env[CircuitRace],
         policy: Policy,
         out: Path,
         settings: str,
@@ -232,14 +255,12 @@ class Learner:
     def show(self, updates: int, seconds: float) -> None:
         frames = updates * FRAMES * self.env.race.sim.n
         flown = frames * self.env.race.sim.stick_dt  # drone-seconds
-        reward, gates, crashes, idle = (self.tally / flown).tolist()
+        each_second = (self.tally / flown).tolist()
         spread = self.policy.log_std.exp().mean().item()
-        print(
-            f"{self.elapsed_s:5.0f} s  update {self.updates:5}  {frames / seconds / 1e6:4.1f} M "
-            f"frames/s  each second: reward {reward:6.2f}, gates {gates:5.2f}, crashes "
-            f"{crashes:6.3f}, gave up {idle:6.3f}  spread {spread:.2f} step {self.rate:.0e}",
-            flush=True,
+        said = line_of_progress(
+            self.elapsed_s, self.updates, frames / seconds, each_second, spread, self.rate
         )
+        print(said, flush=True)
         self.tally.zero_()
 
     @torch.no_grad()
@@ -281,6 +302,7 @@ class Learner:
         seen, actions, means = (x.flatten(0, 1) for x in (self.seen, self.actions, self.means))
         old_chance, old_value = self.chances.flatten(), self.values.flatten()
         for _ in range(PASSES):
+            change = torch.zeros_like(old_std)  # before the first step it is the same policy
             for pick in torch.randperm(len(targets), device=targets.device).chunk(BATCHES):
                 mean = policy.act(seen[pick][:, : policy.inputs])
                 value = policy.judge(seen[pick])[:, 0]

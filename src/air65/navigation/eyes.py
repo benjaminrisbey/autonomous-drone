@@ -5,18 +5,23 @@ the detector: it works out where the corners are, and then misses, shifts and in
 real one was measured to.
 """
 
+from abc import ABC, abstractmethod
 from dataclasses import fields, replace
 from enum import Enum
+from pathlib import Path
+from typing import ClassVar, override
 
 import torch
 from torch import Tensor
 
 from air65.paths import DETECTOR
 from air65.pilots.real import REAL, Conditions
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
 from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import Detector, Found, corners_in
+from air65.vision.pipework import Pipework
 from air65.vision.render import Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import Settings, analog
 
@@ -34,6 +39,9 @@ WILD = 0.08  # share of errors that are five times as large
 DRAWN_BADNESS = 0.15  # of the radio link, in pictures that are drawn
 INVENTED = 0.21  # answers in each picture that belong to nothing
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
+
+
+type State = tuple[Tensor, Tensor, Tensor, Tensor]  # position, attitude, velocity and rate
 
 
 class Draw(Enum):
@@ -59,14 +67,16 @@ def between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
     return b[i - 1] + (b[i] - b[i - 1]) * share
 
 
-class Eyes:
-    """Takes 60 pictures a second from each drone and says what was found in them, late."""
+class Eyes[R: (Race, CircuitRace)](ABC):
+    """Takes 60 pictures a second from each drone and says what was found in them, late.
 
-    detector_path = DETECTOR
+    What there is to see depends on the kind of race. A subclass says which detector looks, with
+    detector_path, and what stands there, with _prepare(), _gates() and _guess().
+    """
 
-    def __init__(
-        self, race: Race, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL
-    ):
+    detector_path: ClassVar[Path]
+
+    def __init__(self, race: R, seed: int, draw: Draw = Draw.NONE, conditions: Conditions = REAL):
         self.race, sim = race, race.sim
         n, device = sim.n, sim.device
         self.random = torch.Generator(device=device).manual_seed(seed + 1)
@@ -101,28 +111,19 @@ class Eyes:
             self.renderer = Renderer()
             self.at_once = 1 if alone else 16  # always as many: it is compiled
 
-    # What there is to see. A subclass can change these three.
-
+    @abstractmethod
     def _prepare(self) -> None:
-        self.scene = with_orange_gates(self.scene)  # the numbers above are for those
-        gates = self.race.mine.headings
-        self.hard = torch.rand(gates.shape, generator=self.random, device=gates.device)
-        self._stand_in = torch.compile(self._stand_in) if gates.is_cuda else self._stand_in
+        """Sets up what there is to see in the rooms, and the stand-in for the detector."""
 
-    def _gates(self) -> Tracks:
+    @abstractmethod
+    def _gates(self) -> Tracks | Pipework:
         """What stands round each drone, for the renderer."""
-        return self.race.mine
 
+    @abstractmethod
     def _guess(self, view: View) -> Found:
         """What the detector might find in these pictures, without drawing them."""
-        n, g = self.hard.shape
-        like = {"generator": self.random, "device": self.hard.device}
-        chance = torch.rand(n, g + 3, 8, **like)
-        normal = torch.randn(n, g + 1, 4, 4, **like)
-        mine = self.race.mine
-        return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
 
-    def then(self, delay: Tensor, fresh: Tensor) -> tuple[Tensor, ...]:
+    def then(self, delay: Tensor, fresh: Tensor) -> State:
         """Position, attitude, velocity and rate `delay` frames ago, also keeping today's."""
         sim = self.race.sim
         now = torch.cat((sim.position, sim.attitude, sim.velocity, sim.rate), -1)[:, None]
@@ -134,7 +135,7 @@ class Eyes:
         return old[:, :3], old[:, 3:7], old[:, 7:10], old[:, 10:]
 
     @torch.no_grad()
-    def picture(self, state: tuple[Tensor, ...], mask: Tensor) -> Found:
+    def picture(self, state: State, mask: Tensor) -> Found:
         """What is found in a picture taken from this state, for the drones in `mask`."""
         view = View(*state, self.readout)
         if self.draw is Draw.ALL:
@@ -147,29 +148,6 @@ class Eyes:
             for name in ("spot", "middle", "sure"):
                 getattr(found, name)[0] = getattr(drawn, name)[0]
         return found
-
-    def _stand_in(
-        self, view: View, middles, headings, count, chance: Tensor, normal: Tensor
-    ) -> Found:
-        g = headings.shape[1]
-        tracks = Tracks(self.race.room, middles, headings, count)
-        c = find_corners(self.scene, tracks, view, self.lens)
-        size = c.size.clamp(0, 400)[..., None].expand(-1, -1, 4)
-        share = between(size, SIZES, FOUND) / (1 - UNSEEABLE)
-        share = torch.where(self.hard[..., None] < UNSEEABLE, 0.05, share)
-        found = c.seen & (chance[:, :g, :4] < share)
-        wild = 1 + 4 * (chance[:, :g, 4:, None] < WILD)
-        spot = c.spot + between(size, SIZES, OFF)[..., None] * wild * normal[:, :g, :, :2]
-        near = between(size, SIZES, OFF_MIDDLE)[..., None] * normal[:, :g, :, 2:]
-        made_up = chance[:, g : g + 2, :2] * self.edges
-        return Found(
-            torch.cat((spot.flatten(1, 2), made_up), 1),
-            torch.cat(
-                ((c.middle[:, :, None] + near).flatten(1, 2), made_up + 20 * normal[:, g, :2, :2]),
-                1,
-            ),
-            torch.cat((found.flatten(1).float(), (chance[:, g + 2, :2] < INVENTED / 2).float()), 1),
-        )
 
     def _drawn(self, view: View, mask: Tensor, most: int = 32) -> Found:
         n, device = len(mask), mask.device
@@ -199,3 +177,51 @@ class Eyes:
             self.latest = video[0], Found(found.spot[0], found.middle[0], found.sure[0])
             spot[some], middle[some], sure[some] = found.spot, found.middle, found.sure
         return Found(spot, middle, sure)
+
+
+class GateEyes(Eyes[Race]):
+    """Finds the corners of gates in 60 pictures a second."""
+
+    detector_path = DETECTOR
+
+    @override
+    def _prepare(self) -> None:
+        self.scene = with_orange_gates(self.scene)  # the numbers above are for those
+        gates = self.race.mine.headings
+        self.hard = torch.rand(gates.shape, generator=self.random, device=gates.device)
+        self._stand_in = torch.compile(self._stand_in) if gates.is_cuda else self._stand_in
+
+    @override
+    def _gates(self) -> Tracks:
+        return self.race.mine
+
+    @override
+    def _guess(self, view: View) -> Found:
+        (n, g), random, device = self.hard.shape, self.random, self.hard.device
+        chance = torch.rand(n, g + 3, 8, generator=random, device=device)
+        normal = torch.randn(n, g + 1, 4, 4, generator=random, device=device)
+        mine = self.race.mine
+        return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
+
+    def _stand_in(
+        self, view: View, middles, headings, count, chance: Tensor, normal: Tensor
+    ) -> Found:
+        g = headings.shape[1]
+        tracks = Tracks(self.race.room, middles, headings, count)
+        c = find_corners(self.scene, tracks, view, self.lens)
+        size = c.size.clamp(0, 400)[..., None].expand(-1, -1, 4)
+        share = between(size, SIZES, FOUND) / (1 - UNSEEABLE)
+        share = torch.where(self.hard[..., None] < UNSEEABLE, 0.05, share)
+        found = c.seen & (chance[:, :g, :4] < share)
+        wild = 1 + 4 * (chance[:, :g, 4:, None] < WILD)
+        spot = c.spot + between(size, SIZES, OFF)[..., None] * wild * normal[:, :g, :, :2]
+        near = between(size, SIZES, OFF_MIDDLE)[..., None] * normal[:, :g, :, 2:]
+        made_up = chance[:, g : g + 2, :2] * self.edges
+        return Found(
+            torch.cat((spot.flatten(1, 2), made_up), 1),
+            torch.cat(
+                ((c.middle[:, :, None] + near).flatten(1, 2), made_up + 20 * normal[:, g, :2, :2]),
+                1,
+            ),
+            torch.cat((found.flatten(1).float(), (chance[:, g + 2, :2] < INVENTED / 2).float()), 1),
+        )

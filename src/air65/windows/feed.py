@@ -12,7 +12,7 @@ from air65.tracks.course import Tracks
 from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import SURE, Detector, Found, corners_in
-from air65.vision.render import Renderer, random_scenes
+from air65.vision.render import Renderer, Scene, random_scenes
 from air65.vision.video import Settings, analog
 
 
@@ -39,17 +39,18 @@ class Feed:
         self.detector = Detector.load(detector).cuda()
         self.renderer = Renderer(compiled=False)  # quick enough for one picture at a time
         self.random = torch.Generator(device="cuda")
-        self.track, self.scene, self.settings = None, None, None
+        # The track it last drew, with the room that was made up for it and the video link's faults.
+        self.made_up: tuple[int, Scene, Settings] | None = None
 
     @torch.no_grad()
     def picture(self, race: Race, track: int) -> Video:
         """What the first drone sees now. Only one thread may ask at a time."""
         sim, mine = race.sim, race.mine
-        if track != self.track:  # another track, another made-up room
+        if self.made_up is None or self.made_up[0] != track:  # another track, another room
             self.random.manual_seed(track + 100)
-            self.scene = with_orange_gates(random_scenes(1, race.room, self.random, testing=True))
-            self.settings = Settings.random(1, self.random)
-            self.track = track
+            scene = with_orange_gates(random_scenes(1, race.room, self.random, testing=True))
+            self.made_up = track, scene, Settings.random(1, self.random)
+        _, scene, settings = self.made_up
 
         def first(x: Tensor) -> Tensor:
             x = x[:1].cuda()
@@ -58,7 +59,7 @@ class Feed:
         tracks = Tracks(race.room, first(mine.middles), first(mine.headings), first(mine.count))
         some = torch.full((1,), 0.008, device="cuda")
         view = View(*(first(x) for x in (sim.position, sim.attitude, sim.velocity, sim.rate)), some)
-        light = self.renderer.draw(self.scene, tracks, view, Lens(), some / 2, self.random)
-        video = analog(light, self.random, 0.1, self.settings)
+        light = self.renderer.draw(scene, tracks, view, Lens(), some / 2, self.random)
+        video = analog(light, self.random, 0.1, settings)
         found = corners_in(self.detector(video))
         return Video.of(video[0], Found(found.spot[0], found.middle[0], found.sure[0]))

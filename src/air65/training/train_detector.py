@@ -7,9 +7,11 @@ air65 train-detector --test policies/detector.pt
 import argparse
 import math
 import time
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any, ClassVar, override
 
 import torch
 from torch import Tensor
@@ -18,12 +20,14 @@ from air65.paths import SAVED
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, LearnedPilot, assorted
+from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Room, Tracks, random_tracks
 from air65.tracks.race import Race
 from air65.trials.evaluate import UNSEEN
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import SURE, Detector, corners_in, loss, wanted
+from air65.vision.pipework import Pipework
 from air65.vision.render import Corners, Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import analog
 
@@ -35,41 +39,51 @@ REAL_SHARE = 0.25  # of every batch, if there are real pictures
 NEAR_PX = 3.0  # a corner counts as found if the answer is this close
 
 
-class Pictures:
-    """Endless pictures with their corners. Half are seen from drones racing, and the rest from
-    anywhere in the room, mostly slow and level, as on a first lap that looks for the gates."""
+class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
+    """Endless made-up pictures, with what a detector is to find in them. Half are seen from drones
+    racing, and the rest from anywhere in the room, mostly slow and level, as on a first lap that
+    looks for the gates.
+
+    A subclass says what they are of: a race of kind R, and what stands in its room, G.
+    """
+
+    # What a training's progress file calls this kind. A training is only resumed with the kind it
+    # began with, and the dashboard shows it, so it stays as it is when a class gets another name.
+    known_as: ClassVar[str]
 
     def __init__(self, b: int, seed: int, testing: bool = False, flying: int = 2048):
         self.b, self.testing = b, testing
         self.random = torch.Generator(device="cuda").manual_seed(seed)
         self.race, self.pilot = self._race(flying, seed)
+        self.room = self.race.room
         self._put_back(torch.ones(flying, dtype=torch.bool, device="cuda"))
         self.renderer = Renderer()
         for _ in range(100):
             self._fly()
 
-    # What the pictures are of. A subclass can change these five.
+    # What the pictures are of.
 
-    def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot]:
-        self.room = Room()
-        tracks = random_tracks(self.room, 5000, seed, "cuda")
-        race = Race(FastSim(assorted(AIR65, flying, seed), flying), tracks, seed=seed)
-        return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed)
+    @abstractmethod
+    def _race(self, flying: int, seed: int) -> tuple[R, LearnedPilot[R]]:
+        """A race for so many drones, and the pilot that flies them."""
+
+    @abstractmethod
+    def _gates(self, pick: Tensor) -> G:
+        """What stands round each of the drones picked."""
+
+    @abstractmethod
+    def _goal(self, gates: G) -> Tensor:
+        """A place (b, 3) for the cameras that aren't racing to face."""
+
+    @abstractmethod
+    def _find(self, scene: Scene, gates: G, view: View, lens: Lens) -> Corners:
+        """Where the detector is to find something in these pictures, and what."""
 
     def _scenes(self) -> Scene:
+        """The rooms it all stands in."""
         return random_scenes(self.b, self.room, self.random, self.testing)
 
-    def _gates(self, pick: Tensor) -> Tracks:
-        """What stands round each of the drones picked."""
-        return self.race.mine.pick(pick)
-
-    def _goal(self, gates: Tracks) -> Tensor:
-        """A place (b, 3) for the cameras that aren't racing to face."""
-        gate = torch.floor(self._rand() * gates.count).long()
-        return gates.middles[torch.arange(self.b, device="cuda"), gate]
-
-    def _find(self, scene: Scene, gates: Tracks, view: View, lens: Lens) -> Corners:
-        return find_corners(scene, gates, view, lens)
+    # And how they are taken, which is the same for all of them.
 
     def _put_back(self, mask: Tensor) -> None:
         self.race.restart(mask)
@@ -135,6 +149,34 @@ class Pictures:
         return analog(light, self.random, badness), corners
 
 
+class GatePictures(Pictures[Race, Tracks]):
+    """Of gates on made-up tracks, for the detector that finds their corners."""
+
+    known_as = "Pictures"
+
+    @override
+    def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot[Race]]:
+        tracks = random_tracks(Room(), 5000, seed, "cuda")
+        race = Race(FastSim(assorted(AIR65, flying, seed), flying), tracks, seed=seed)
+        return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed, link=GateLink)
+
+    @override
+    def _gates(self, pick: Tensor) -> Tracks:
+        return self.race.mine.pick(pick)
+
+    @override
+    def _goal(self, gates: Tracks) -> Tensor:
+        gate = torch.floor(self._rand() * gates.count).long()
+        return gates.middles[torch.arange(self.b, device="cuda"), gate]
+
+    @override
+    def _find(self, scene: Scene, gates: Tracks, view: View, lens: Lens) -> Corners:
+        return find_corners(scene, gates, view, lens)
+
+
+type AnyPictures = Pictures[Race, Tracks] | Pictures[CircuitRace, Pipework]
+
+
 def mirrored(light: Tensor, c: Corners) -> tuple[Tensor, Corners]:
     """The same pictures the other way round."""
     flip = torch.tensor([-1.0, 1.0], device=light.device)
@@ -154,6 +196,7 @@ class Score:
     together: float  # share of the found corners that point nearest to their own gate's middle
     by_distance: dict[str, float]  # found, for gates in each range of metres
 
+    @override
     def __str__(self) -> str:
         far = ", ".join(f"{k} m {100 * v:.1f} %" for k, v in self.by_distance.items())
         return (
@@ -186,7 +229,7 @@ def paired(gap: Tensor, near: float) -> tuple[Tensor, Tensor]:
 @torch.no_grad()
 def test(
     detector: Detector,
-    pictures: Pictures | RealPictures,
+    pictures: AnyPictures | RealPictures,
     batches: int = 32,
     badness: float | None = None,
 ) -> Score:
@@ -234,7 +277,9 @@ def test(
     )
 
 
-def report(detector: Detector, kind: type[Pictures] = Pictures, real: Sequence[Path] = ()) -> None:
+def report(
+    detector: Detector, kind: type[AnyPictures] = GatePictures, real: Sequence[Path] = ()
+) -> None:
     """Rooms, patterns, light and tracks it never trained on, over better and worse radio links."""
     pictures = kind(64, UNSEEN, testing=True)
     for name, badness in (("mixed", None), ("good", 0.05), ("poor", 0.3), ("awful", 0.8)):
@@ -258,11 +303,11 @@ class Student:
         self.updates = 0
         self.answer = torch.compile(self.detector)
 
-    def state(self) -> dict:
+    def state(self) -> dict[str, Any]:
         parts = {name: getattr(self, name).state_dict() for name in ("detector", "steady", "adam")}
         return parts | {"updates": self.updates}
 
-    def load(self, state: dict) -> None:
+    def load(self, state: dict[str, Any]) -> None:
         for name in ("detector", "steady", "adam"):
             getattr(self, name).load_state_dict(state[name])
         self.updates = state["updates"]
@@ -308,7 +353,7 @@ def train(
     seed: int,
     out: Path,
     resume: bool,
-    kind: type[Pictures] = Pictures,
+    kind: type[AnyPictures] = GatePictures,
     carry_on: Path | None = None,
     real: Sequence[Path] = (),
 ) -> Detector:
@@ -317,7 +362,7 @@ def train(
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
-    settings = [minutes, b, seed, kind.__name__, carry_on and str(carry_on), *map(str, real)]
+    settings = [minutes, b, seed, kind.known_as, carry_on and str(carry_on), *map(str, real)]
     saved = None
     if resume and progress.exists():
         saved = torch.load(progress, map_location="cpu", weights_only=True)
@@ -366,7 +411,7 @@ def train(
     return student.steady
 
 
-def run(about: str, kind: type[Pictures], out: Path) -> None:
+def run(about: str, kind: type[AnyPictures], out: Path) -> None:
     """The command line, for training on this kind of pictures."""
     parser = argparse.ArgumentParser(description=about.split("\n")[0])
     parser.add_argument("--minutes", type=float, default=15.0)
@@ -389,7 +434,7 @@ def run(about: str, kind: type[Pictures], out: Path) -> None:
 
 
 def main() -> None:
-    run(__doc__, Pictures, Path("runs/detector.pt"))
+    run(__doc__, GatePictures, Path("runs/detector.pt"))
 
 
 if __name__ == "__main__":

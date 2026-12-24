@@ -1,6 +1,7 @@
 """Puts drones on the floor where a real one would be put down."""
 
 import math
+from typing import overload
 
 import torch
 
@@ -15,9 +16,19 @@ from .race import Race
 Place = tuple[float, float, float]  # m north and east of the room's middle, and heading in degrees
 
 
-def stand(course: Tracks | Circuits, sim: Sim, place: Place | None = None, seed: int = 0) -> Race:
-    """The course, with all drones standing at `place` on its floor. Without one, they stand under
-    the line before gate 0."""
+@overload
+def stand(course: Tracks, sim: Sim, place: Place | None = None, seed: int = 0) -> Race: ...
+@overload
+def stand(course: Circuits, sim: Sim, place: Place | None = None, seed: int = 0) -> CircuitRace: ...
+@overload
+def stand(
+    course: Tracks | Circuits, sim: Sim, place: Place | None = None, seed: int = 0
+) -> Race | CircuitRace: ...
+def stand(
+    course: Tracks | Circuits, sim: Sim, place: Place | None = None, seed: int = 0
+) -> Race | CircuitRace:
+    """The course, with all drones standing at `place` on its floor: a race round gates for tracks,
+    and one round pipes for circuits. Without a place, they stand under the line before gate 0."""
     n, device = sim.n, sim.device
     everyone = torch.ones(n, dtype=torch.bool, device=device)
     if isinstance(course, Circuits):

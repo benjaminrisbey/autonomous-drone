@@ -8,6 +8,7 @@ way the middle of its gate is, so that corners can be put together into gates.
 import itertools
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import torch
 import torch.nn.functional as F
@@ -41,8 +42,9 @@ class Detector(nn.Module):
         self.narrow = nn.ModuleList(nn.Conv2d(b, a, 1) for a, b in itertools.pairwise(widths))
         self.join = nn.ModuleList(_block(a, a) for a in widths[:-1])
         self.last = nn.Sequential(_block(widths[0], 48), nn.Conv2d(48, 5, 1))
-        nn.init.constant_(self.last[-1].bias[:1], -5.0)  # corners are rare
+        nn.init.constant_(self.last.get_parameter("1.bias")[:1], -5.0)  # corners are rare
 
+    @override
     def forward(self, pictures: Tensor) -> Tensor:
         x = self.first(pictures * 2 - 1)
         kept = [x]

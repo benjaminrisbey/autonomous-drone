@@ -8,18 +8,20 @@ import socket
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import pytest
 import torch
-from torch import Tensor, nn
+from torch import Tensor
 
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
-from air65.hardware.receiver import Picture, Receiver, Source
+from air65.hardware.receiver import Picture, Receiver, Sighting, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
 from air65.paths import SAVED
@@ -27,6 +29,7 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records import footage
 from air65.records.flightlog import read
+from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP
@@ -62,8 +65,9 @@ def recording(path: Path, fields: str) -> Path:
     return path
 
 
-def everything(receiver: Receiver) -> list:
-    pictures, end = [], time.monotonic() + 20
+def everything(receiver: Receiver) -> list[Picture]:
+    pictures: list[Picture] = []
+    end = time.monotonic() + 20
     while not receiver.over and time.monotonic() < end:
         pictures += receiver.new()
         time.sleep(0.002)
@@ -142,7 +146,14 @@ def test_the_example_setup_can_be_read():
     assert setup.source.pictures_hz == pytest.approx(59.94)
     assert setup.place == (0.0, -2.0, 0.0)
     assert setup.lens.diagonal_deg == 160.0
-    assert setup.settings.name == "my-drone.txt"
+    assert setup.settings and setup.settings.name == "my-drone.txt"
+
+
+def snow(picture: Picture | Sighting) -> Sighting:
+    """The same moment with nothing sure in it. Only a stand-in that doesn't draw can be told so."""
+    if not isinstance(picture, Sighting):
+        raise TypeError("snow is made of what a stand-in says it found, not of pixels")
+    return replace(picture, found=replace(picture.found, sure=0 * picture.found.sure))
 
 
 class Trouble(SimulatedAir65):
@@ -152,10 +163,12 @@ class Trouble(SimulatedAir65):
         super().__init__(race, draw=draw)
         self.what, self.began = what, math.inf
 
+    @override
     def start(self, asked_to_stop=never) -> None:
         super().start(asked_to_stop)
         self.began = self.now()
 
+    @override
     def pictures(self):
         got = super().pictures()
         if self.now() < self.began + 1.5:
@@ -163,9 +176,10 @@ class Trouble(SimulatedAir65):
         if self.what == "no video":
             return []
         if self.what == "snow":
-            return [replace(p, seen=replace(p.seen, sure=0 * p.seen.sure)) for p in got]
+            return [snow(p) for p in got]
         return got
 
+    @override
     def heard(self):
         said = super().heard()
         if self.now() < self.began + 1.5:
@@ -181,6 +195,7 @@ class Trouble(SimulatedAir65):
         }
         return replace(said, **changes.get(self.what, {}))
 
+    @override
     def send(self, sticks) -> None:
         if self.what == "slow computer" and self.now() >= self.began + 1.5:
             self.wait_until(self.now() + 0.1)  # its clock only runs on while the pilot waits
@@ -347,9 +362,10 @@ def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
     aircraft = SimulatedAir65(race)
     pilot = RemotePilot(race, tmp_path / "ahead.pt", 2, aircraft.late_s)
     sight, off = pilot.sight, []
+    foreseen = sight.ahead or pytest.fail("this policy is to be told where it will be")
 
     def stop() -> bool:
-        true, now, ahead = aircraft.race.sim.position, sight.filter.position, sight.ahead.position
+        true, now, ahead = aircraft.race.sim.position, sight.filter.position, foreseen.position
         off.append([(place - true).norm().item() for place in (now, ahead)])
         return aircraft.now() > 2.5
 
@@ -365,6 +381,22 @@ def test_it_flies_among_pipes():
     pilot = RemotePilot(race, SAVED / "pipes.pt", 2, aircraft.late_s)
     fly(aircraft, pilot, asked_to_stop=lambda: aircraft.now() > 4)
     assert aircraft.race.gates_passed.item() >= 1
+
+
+def test_it_cannot_be_told_to_find_pipes():
+    race = put_down(load(["track1"]), "cpu")
+    with pytest.raises(ValueError, match="only gates can be found, not pipes"):
+        RemotePilot(race, None, 1, 0.04, find_gates=True)
+
+
+def test_only_a_simulated_flight_tells_its_recorder_how_it_ended(tmp_path):
+    aircraft, pilot = ready()
+    recorder = Recorder(pilot, tmp_path, [0], aircraft.kind)
+    sim = aircraft.race.sim
+    before = sim.position.clone(), sim.velocity.clone(), sim.attitude.clone()
+    out = aircraft.race.step(torch.zeros(1, 4))
+    with pytest.raises(TypeError, match="a real one is ended with end"):
+        recorder.outcome(out, before)
 
 
 @needs_ffmpeg
@@ -401,17 +433,15 @@ def test_the_detector_reads_whole_pictures(tmp_path):
     assert max(off) < 0.5
 
 
-class Remembered(nn.Module):
+class Remembered:
     """Stands in for a detector, and says again what that said about one picture."""
 
-    def __init__(self, detector: nn.Module, picture: Picture):
-        super().__init__()
-        self.detector = detector  # it is asked where its numbers are kept
+    def __init__(self, detector: Callable[[Tensor], Tensor], picture: Picture):
         with torch.no_grad():
             light = torch.from_numpy(picture.seen).permute(2, 0, 1)[None].float() / 255
             self.said = detector(light)
 
-    def forward(self, _pictures: Tensor) -> Tensor:
+    def __call__(self, _pictures: Tensor) -> Tensor:
         return self.said
 
 
@@ -450,8 +480,8 @@ def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module
         pilot = RemotePilot(race, SAVED / policy if policy else None, 1, aircraft.late_s)
         pilot.warm_up()
         radio.open()
-        detector = pilot.sight.detector
-        assert watch(receiver, detector, 1.0).endswith("and 0.0 things found in each.")
+        detector, on = pilot.sight.detector, pilot.sight.looks_on
+        assert watch(receiver, detector, on, 1.0).endswith("and 0.0 things found in each.")
         pilot.sight.detector = Remembered(detector, next_picture(receiver))
         why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
     assert why == "lost: its pictures aren't what it expects"

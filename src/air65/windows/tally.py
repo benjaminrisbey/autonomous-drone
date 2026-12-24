@@ -8,7 +8,7 @@ import numpy as np
 
 from air65.tracks.circuit_race import LAPS_TIMED
 
-from .crowd import Moment
+from .crowd import RaceMoment
 
 ENOUGH = 20  # tries, before a share of them means anything
 RUN_BIN_S, LONGEST_RUN_S = 0.01, 120.0
@@ -16,7 +16,7 @@ SPLIT_BIN_S, LONGEST_SPLIT_S = 0.001, 5.0
 REMEMBERED = 20_000  # crashes whose place is kept
 RECENT = 5000  # moments whose quickest run is kept
 
-DUE, PASSED, LAST_PASS = range(3)  # the columns of Moment.race
+DUE, PASSED, LAST_PASS = range(3)  # the columns of RaceMoment.race
 NUMBER, DRONE, GATE, PLACE = 0, 1, 2, slice(3, 6)  # the columns of Tally.crashes
 
 
@@ -39,7 +39,7 @@ class Bins:
 
 
 class Tally:
-    """Call add() with every Moment, in order. Gates count from 0. A run is LAPS_TIMED laps in a
+    """Call add() with every moment, in order. Gates count from 0. A run is LAPS_TIMED laps in a
     row, timed from gate 0 to gate 0."""
 
     def __init__(self, drones: int, gates: int):
@@ -56,7 +56,7 @@ class Tally:
 
         # By how many gates were still to go: how often that was tried, and how often it went wrong.
         self._tries, self._failed = np.zeros((2, self.longest + 1), dtype=np.int64)
-        self._was: Moment | None = None
+        self._was: RaceMoment | None = None
         self._to_go = np.zeros(drones, dtype=np.int64)
         self._laps = np.zeros(drones, dtype=np.int64)
         self._lap_starts = np.full((drones, LAPS_TIMED + 1), math.nan)  # latest first
@@ -67,7 +67,7 @@ class Tally:
         """Gates to pass for a run, for somebody who is only just past gate 0 at the start."""
         return (LAPS_TIMED + 1) * self.gates
 
-    def add(self, moment: Moment, number: int) -> None:
+    def add(self, moment: RaceMoment, number: int) -> None:
         """`number` counts the moments, so that a crash can be found again."""
         was, race = self._was, moment.race
         due = race[:, DUE].astype(np.int64)
@@ -78,7 +78,8 @@ class Tally:
             lost = np.nonzero(new & ~was.down)[0]  # without a crash: it took too long
             self._fail(lost)
             passed = np.nonzero(~new & (race[:, PASSED] > was.race[:, PASSED]))[0]
-            self._pass(passed, (due[passed] - 1) % self.gates, race[passed, LAST_PASS], number)
+            gate, when = (due[passed] - 1) % self.gates, race[passed, LAST_PASS]
+            self._pass(was, passed, gate, when, number)
             self._start(np.nonzero(new)[0], due[new])
             crashed = np.nonzero(moment.down & (~was.down | new))[0]
             self._crash(crashed, due[crashed], moment.poses[crashed, 0, :3], number)
@@ -88,14 +89,17 @@ class Tally:
         self._to_go[drones] = LAPS_TIMED * self.gates + (-due) % self.gates + 1
         self._lap_starts[drones] = self._mine[drones] = math.nan
 
-    def _pass(self, drones: np.ndarray, gate: np.ndarray, when: np.ndarray, number: int) -> None:
+    def _pass(
+        self, was: RaceMoment, drones: np.ndarray, gate: np.ndarray, when: np.ndarray, number: int
+    ) -> None:
+        """These drones have passed these gates since the moment before, which was `was`."""
         self.passes += np.bincount(gate, minlength=self.gates)
         to_go = self._to_go[drones]
         np.add.at(self._tries, to_go[to_go > 0], 1)
         self._to_go[drones] = np.maximum(to_go - 1, 0)
 
-        split = when - self._was.race[drones, LAST_PASS]
-        flying = self._was.race[drones, PASSED] > 0  # else it is the way from its start
+        split = when - was.race[drones, LAST_PASS]
+        flying = was.race[drones, PASSED] > 0  # else it is the way from its start
         self._splits.add(gate[flying], split[flying])
         lap = self._laps[drones] % LAPS_TIMED
         self._mine[drones, lap, gate] = np.where(flying, split, math.nan)

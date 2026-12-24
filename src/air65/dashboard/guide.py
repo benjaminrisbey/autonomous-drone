@@ -65,7 +65,8 @@ def told(inputs: int) -> list[dict[str, Any]]:
 
 def network(shapes: Shapes | None) -> dict[str, Any] | None:
     """The network of a saved pilot that races round pipes. None if the file is not one."""
-    act = layers(shapes or {}, "act.")
+    shapes = shapes or {}
+    act = layers(shapes, "act.")
     if len(act) < 2 or act[0] < CIRCUIT_LOOK or (act[0] - CIRCUIT_LOOK) % 4:
         return None
     learnt, judge = numbers(shapes, "act."), layers(shapes, "judge.")

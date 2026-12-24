@@ -12,7 +12,7 @@ import signal
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -23,7 +23,11 @@ import pytest
 from air65.dashboard import machine
 from air65.dashboard.dashboard import FRESH_S, KINDS, MOST_COMPARED, PAGE, Server, kept, serve
 from air65.dashboard.machine import Seen, Training
+from air65.dashboard.words import NONE
+from air65.pilots.real import REAL
+from air65.training.ppo import Budget, Progress, save_progress
 from air65.training.train_circuit import Lesson
+from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
 TRACK1 = "RaceGOW 6, Track 1"
@@ -68,7 +72,7 @@ print(len(state["runs"]), torch.cuda.is_initialized())
 @dataclass(frozen=True)
 class Answer:
     status: int
-    headers: Mapping[str, str]
+    headers: http.client.HTTPMessage
     body: bytes
 
     @property
@@ -110,14 +114,15 @@ def ask(served) -> Callable[..., Answer]:
 
 
 @pytest.fixture
-def running(left, tmp_path) -> Iterator[tuple[subprocess.Popen, int]]:
+def running(left, tmp_path) -> Iterator[tuple[subprocess.Popen[str], int]]:
     """`air65 dashboard` itself, showing the runs that `left` leaves on a port that was free: the
     program, and its port."""
     told = ["--runs", str(left.folder), "--port", "0", "--kept", str(tmp_path / "kept")]
     with subprocess.Popen([*COMMAND, *told], stdout=subprocess.PIPE, text=True) as program:
         try:
-            assert select.select([program.stdout], [], [], PATIENCE_S)[0], "it said nothing"
-            said = SAYS.fullmatch(program.stdout.readline())
+            prints = there(program.stdout)  # it was started with a pipe to print into
+            assert select.select([prints], [], [], PATIENCE_S)[0], "it said nothing"
+            said = SAYS.fullmatch(prints.readline())
             assert said, "it did not say where it is"
             yield program, int(said[1])
         finally:
@@ -306,6 +311,20 @@ def test_runs_are_compared_in_the_order_they_are_named_and_three_at_most(ask, le
     # With none named: the run to watch, and the ones that are told nearly the same.
     unnamed = compared("")
     assert (unnamed[0], len(unnamed)) == (ask("/state").json()["lead"], MOST_COMPARED)
+
+
+def test_a_run_that_saved_its_settings_without_names_is_compared_like_any_other(ask, left):
+    left.run("new", LESSON, upto=20)
+    old = left.run("old", LESSON, upto=20)
+    as_older_trainings_did = repr([Budget(updates=100), ("track1",), REAL, 16384])
+    save_progress(old, Progress(as_older_trainings_did, {}, {}, 1e-4, 20, 40.0))
+    unnamed, drones = ["16384", NONE], [NONE, "16,384"]  # of the old one, and of the new one
+    for named, old_first in (("old,new", True), ("new,old", False)):
+        answer = ask(f"/compare?runs={named}")
+        assert answer.status == 200
+        differs = {row["name"]: row["values"] for row in answer.json()["differs"]}
+        assert differs["Saved without names"] == (unnamed if old_first else unnamed[::-1])
+        assert differs["Drones flying at once"] == (drones if old_first else drones[::-1])
 
 
 def test_the_guide_is_about_the_run_that_is_named_or_else_the_one_to_watch(ask, left):

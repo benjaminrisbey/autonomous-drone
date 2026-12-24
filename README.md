@@ -31,10 +31,13 @@ uv run pytest -n 12
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
+`uv run --group live ty check` checks the types, as `pyproject.toml` tells it to. It needs the
+windows' library installed to read their code, hence the group.
+
 GitHub checks every push to `main` and every pull request: the formatting, `ruff`, the order of the
-folders, and the tests. Its machine has no graphics card, no ffmpeg, no Raylib and no `drone-project`,
-so it skips the tests that need one of them. For any other branch the checks are started by hand:
-`gh workflow run checks.yml --ref BRANCH`.
+folders, the types, and the tests. Its machine has no graphics card, no `drone-project` and no built
+`video-sender`, so it skips the tests that need one of them. For any other branch the checks are
+started by hand: `gh workflow run checks.yml --ref BRANCH`.
 
 The programs run from this checkout, started at its top. The trained pilots are in `policies/`,
 beside the code and not inside the package, so a wheel built from here would have the code and no
@@ -655,6 +658,13 @@ drones for ten laps to find where they crash, or eight for a replay. That is don
 on the processor, at low priority and one flight at a time. Beside a training it took five minutes to
 find the crash places and three to make a replay. What it makes is kept in `~/.cache/air65-dashboard`,
 or where `--kept` says, under the fingerprint of the pilot's file, so that each is made once.
+
+**It holds a pilot only against one that was tested alike.** A training tests its pilot in the
+conditions it trained it in: how late its video and sticks are, how well the angle of its camera is
+known, and whether it flies by its camera at all. In harder conditions fewer drones get round, which
+says nothing against the pilot. So the Pilots screen groups the pilots by how they were tested, and
+where two runs were tested differently, Now and Compare say so, and in what, in place of better or
+worse.
 
 ## Flight logs
 

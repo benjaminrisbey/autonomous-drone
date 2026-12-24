@@ -16,7 +16,7 @@ from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
 from air65.physics.sim import STICK_HZ
 from air65.pilots.policy import Policy
-from air65.pilots.real import REAL, LearnedPilot, assorted
+from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
 
@@ -84,7 +84,7 @@ def measure(history: History, drones: int = 4096, seed: int = 1_000_003) -> None
         seed=seed,
     )
     policy = Policy()
-    pilot = LearnedPilot(race, policy, REAL, seed)
+    pilot = LearnedPilot(race, policy, REAL, seed, link=GateLink)
     everyone = torch.ones(drones, dtype=torch.bool, device=sim.device)
     for copy in history.copies:
         copy.load_into(policy)

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .flightlog import Flight, read
+from .flightlog import Flight, Record, read
 
 SAME_M = 0.3  # gates of two flights that are nearer than this are the same ones
 ENDS_BADLY = ("crash", "lost", "gave up", "the program failed", "out of time")
@@ -90,12 +90,12 @@ class Side:
         place = self.place[i] + share * (self.place[j] - self.place[i])
         return place, turned / np.linalg.norm(turned)
 
-    def picture(self, t: float) -> dict | None:
+    def picture(self, t: float) -> Record | None:
         """The last one that had arrived by then."""
         seen = int(np.searchsorted(self._arrived, t + self.zero + 1e-9, side="right"))
         return self.pictures[seen - 1] if seen else None
 
-    def happened(self, since: float, until: float) -> dict | None:
+    def happened(self, since: float, until: float) -> Record | None:
         """The last thing worth telling in this time."""
         told = [
             e

@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -20,6 +20,7 @@ from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
+from shared import there
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -53,10 +54,12 @@ class Tags(HTMLParser):
         self.wrong: list[str] = []
         self.marks: set[str] = set()  # of its elements, as in MARKS
 
+    @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.open.append(tag)
         self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
 
+    @override
     def handle_endtag(self, tag: str) -> None:
         if not self.open or self.open.pop() != tag:
             self.wrong.append(tag)
@@ -104,7 +107,7 @@ def draw(tmp_path) -> Callable[[dict[str, dict[str, Any]]], dict[str, str]]:
         script, given = tmp_path / "draw.mjs", tmp_path / "models.json"
         script.write_text(DRAWS, encoding="utf-8")
         given.write_text(json.dumps(models), encoding="utf-8")
-        asked = [NODE, str(script), str(PAGE), str(given)]
+        asked = [there(NODE), str(script), str(PAGE), str(given)]  # without Node, none of these run
         said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
         assert said.returncode == 0, said.stderr
         return json.loads(said.stdout)
@@ -264,13 +267,14 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
     now = evening
     detail = board.run("sure10", now)
     row = detail["result"]["against"][0]
-    verdicts = [
-        dict(zip(("word", "look", "than"), told, strict=True)) for told in VERDICTS.values()
-    ]
-    rows = [row | {"judged": row["judged"] | verdict} for verdict in verdicts]
+    verdicts = {
+        kind: dict(zip(("word", "look", "than"), told, strict=True))
+        for kind, told in VERDICTS.items()
+    }
+    rows = [row | {"judged": row["judged"] | verdict} for verdict in verdicts.values()]
     detail["result"]["against"] = [*rows, row | {"judged": None}]  # the last flew no track of its
     three = board.compare(["sure10", "sure0", "faster"], now)
-    three["judged"] = [three["judged"][0] | verdicts[-1], None]
+    three["judged"] = [three["judged"][0] | verdicts["unlike"], None]
     drawn = draw(
         {
             "now": model(board, now, "now", "sure10", run=detail),
@@ -285,9 +289,11 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
         ("Worse", "than"),
         ("Mixed", "against"),
         ("No real difference", "from"),
+        ("Tested differently", "from"),
+        ("Cannot be told", "against"),
         ("Not comparable", "with"),
     ]
-    assert "No real difference</div><div>from sure10</div>" in drawn["compare"]
+    assert "Tested differently</div><div>from sure10</div>" in drawn["compare"]
     assert "Cannot be told</div><div>against sure10</div>" in drawn["compare"]
 
 
@@ -323,7 +329,7 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
     models["gates"]["picks"]["measure"] = "gates"
     drawn = draw(models)
     # Through the run, its speed is the blue curve, 40 high: from 4 at the top to 36 at nothing.
-    curve = re.search(r'<path d="([^"]*)" fill="none" stroke="#1677D2"', drawn["runs"])[1]
+    curve = there(re.search(r'<path d="([^"]*)" fill="none" stroke="#1677D2"', drawn["runs"]))[1]
     assert curve.startswith("M0.0 4.0L")
     assert curve.endswith(" 9.3")
     # And its chart reaches down to nothing, which the chart of another number does not.
@@ -334,7 +340,7 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
 
 def line_of(says: str, screen: str) -> int:
     """How far down its chart the words at a mark stand."""
-    return int(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen)[1])
+    return int(there(re.search(rf';top:(\d+)px">{re.escape(says)}</div>', screen))[1])
 
 
 def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
@@ -407,3 +413,31 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     assert "Reading…" in drawn["guide"]
     assert "No answer since " in drawn["lost"]
     assert "No answer since " not in drawn["now"]
+
+
+def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(board, left, draw):
+    wide = replace(LESSON, conditions=replace(RADIO, camera_off_deg=2.0))
+    sure = left.run("sure", LESSON, then=flew(left, 863, 874))
+    left.run("wide", replace(wide, carry_on=sure, updates=50), then=flew(left, 700, 690))
+    now = left.look()[1]
+    two = board.compare(["sure", "wide"], now)
+    drawn = draw(
+        {
+            "now": model(board, now, "now", "wide", run=board.run("wide", now)),
+            "compare": model(board, now, "compare", "wide", compare=two),
+        }
+    )
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    # Far fewer of its drones finished. It is not called worse for that: no verdict is drawn,
+    # and under what stands in its place each pilot has a line that may run on to the next.
+    assert re.findall(r'<div class="tag s (\w)" style="border-width:0">([^<]+)<', drawn["now"]) == [
+        ("n", "Tested differently")
+    ]
+    assert "Tested differently</div><div>from sure</div>" in drawn["compare"]
+    known = f"camera angle known to {RADIO.camera_off_deg:g}°"
+    for screen in drawn.values():
+        line = '<div style="overflow:hidden;text-overflow:ellipsis;white-space:normal"><span'
+        assert re.findall(rf'{line} style="[^"]*">(\w+):</span> ([^<]+)</div>', screen) == [
+            ("wide", "camera angle known to 2°"),
+            ("sure", known),
+        ]

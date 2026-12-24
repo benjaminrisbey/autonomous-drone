@@ -13,11 +13,14 @@ import json
 from dataclasses import dataclass, fields
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import torch
 from torch import Tensor
 
 from .course import FAR_BELOW_M, Room
+
+type Layout = dict[str, Any]  # one circuit, as circuits.json has it
 
 LAYOUTS = Path(__file__).with_name("circuits.json")
 PIPE_M = 0.6096  # from joint to joint
@@ -129,7 +132,7 @@ class Circuits:
 
 
 @cache
-def _layouts() -> dict[str, dict]:
+def _layouts() -> dict[str, Layout]:
     return json.loads(LAYOUTS.read_text(encoding="utf-8"))
 
 
@@ -137,7 +140,7 @@ def names() -> list[str]:
     return list(_layouts())
 
 
-def about(name: str) -> dict:
+def about(name: str) -> dict[str, Any]:
     """Its title, how many gates a lap has, and its records: the best times known for three laps
     in a row, s, by who flew them."""
     layout = _layouts()[name]
@@ -200,7 +203,7 @@ def crossings(line: Tensor, middle: Tensor, axes: Tensor) -> tuple[Tensor, Tenso
     return i[inside], share[inside], torch.where(ahead[i] < 0, 1.0, -1.0)[inside]
 
 
-def build(name: str, layout: dict) -> dict[str, Tensor]:
+def build(name: str, layout: Layout) -> dict[str, Tensor]:
     pipes, joints = world(layout["pipes"]), world(layout["joints"])
     middle = world([gate["middle"] for gate in layout["gates"]])
     axes = world([_AXES[gate["faces"]] for gate in layout["gates"]]) / PIPE_M

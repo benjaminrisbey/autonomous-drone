@@ -43,7 +43,8 @@ class Rates:
         told = settings.rate_values(profile)
 
         def three(name: str) -> Three:
-            return tuple(int(told[f"{axis}_{name}"]) for axis in AXES)
+            roll, pitch, yaw = (int(told[f"{axis}_{name}"]) for axis in AXES)
+            return roll, pitch, yaw
 
         return cls(told["rates_type"], three("rc_rate"), three("srate"), three("expo"))
 
@@ -78,10 +79,14 @@ class Rates:
 
 
 def _whole(values: tuple[float, float, float], unit: float) -> Three:
-    steps = tuple(round(v / unit) for v in values)
-    if any(abs(s * unit - v) > 1e-6 for s, v in zip(steps, values, strict=True)):
-        raise ValueError(f"Betaflight can't be set to {values}, only to steps of {unit}")
-    return steps
+    def steps(value: float) -> int:
+        whole = round(value / unit)
+        if abs(whole * unit - value) > 1e-6:
+            raise ValueError(f"Betaflight can't be set to {values}, only to steps of {unit}")
+        return whole
+
+    roll, pitch, yaw = values
+    return steps(roll), steps(pitch), steps(yaw)
 
 
 # What the policies learned with.

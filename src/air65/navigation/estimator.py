@@ -17,7 +17,7 @@ from torch import Tensor
 
 from air65.physics import quat
 from air65.physics.fast import FastSim
-from air65.physics.params import AIR65, Drone
+from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_sticks
 from air65.tracks.course import FAR_BELOW_M, Room, Tracks
@@ -128,11 +128,11 @@ class Filter:
         room: Room | None,  # with the size of the gates, if there are any
         lens: Lens,
         readout_s: float,
-        drone: Drone = AIR65,
+        drone: Drone[Value] = AIR65,
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
         map_m: float = MAP_M,  # typical error of the places it is given
     ):
-        self.n, self.room, self.lens, self.drone = n, room, lens, drone
+        self.n, self._room, self.lens, self.drone = n, room, lens, drone
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
             drone, n, device=device
         )
@@ -165,7 +165,8 @@ class Filter:
 
         if self.model.position.is_cuda:
             # A GPU that has other work to do as well makes every single sum wait its turn.
-            self._in_force, self._drift_on = map(torch.compile, (self._in_force, self._drift_on))
+            self._in_force = torch.compile(self._in_force)
+            self._drift_on = torch.compile(self._drift_on)
             self._start_over = torch.compile(self._start_over)
             self._correct = torch.compile(self._correct)
             self._correct_by_points = torch.compile(self._correct_by_points)
@@ -178,6 +179,13 @@ class Filter:
     velocity = property(lambda self: self.model.velocity)
     attitude = property(lambda self: self.model.attitude)
     rate = property(lambda self: self.model.rate)
+
+    @property
+    def room(self) -> Room:
+        """The room, with the size of its gates. Only what deals with gates asks for it."""
+        if self._room is None:
+            raise ValueError("this filter was given no room: it flies by points, not by gates")
+        return self._room
 
     @property
     def doubt(self) -> Tensor:
@@ -311,6 +319,8 @@ class Filter:
         if self.own_map:
             self.headings, self.mirror, self.cov = self._mirror(found, mask)
             tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
+        elif tracks is None:
+            raise ValueError("a filter that makes no map of its own has to be given one")
         c = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask, self.whole)
         self._believe(c.beliefs)
         if self.own_map:

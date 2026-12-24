@@ -111,7 +111,7 @@ class Settings:
         """All there is to a rate profile, counted from 0."""
         return RATE_PROFILE | self.rate_profiles.get(profile, {})
 
-    def controller(self, drone: Drone = AIR65) -> ControllerParams:
+    def controller(self, drone: Drone[float] = AIR65) -> ControllerParams:
         """The simulator's flight controller, set like the drone's, at the computer's rates.
 
         Its filters are simpler than Betaflight's, so their settings stay those of FACTORY_TUNE.
@@ -121,7 +121,8 @@ class Settings:
             return int(self.tuning[name])
 
         def three(name: str, unit: float) -> tuple[float, float, float]:
-            return tuple(unit * number(f"{name}_{axis}") for axis in AXES)
+            roll, pitch, yaw = (unit * number(f"{name}_{axis}") for axis in AXES)
+            return roll, pitch, yaw
 
         most, rest = three("d", D_UNIT), three("d_min", D_UNIT)
         i = three("i", I_UNIT)
@@ -144,7 +145,7 @@ class Settings:
             props_out=self.master["yaw_motors_reversed"] == "ON",
         )
 
-    def _idle(self, drone: Drone) -> float:
+    def _idle(self, drone: Drone[float]) -> float:
         """The least a motor is told while it runs. With dynamic idle, Betaflight gives as much as
         keeps the propellers at a speed, and this is what that takes in still air."""
         least = int(self.master["dshot_idle_value"]) / 10000
@@ -152,13 +153,13 @@ class Settings:
         return max(least, speed ** (1 / drone.quad.command_exponent))
 
 
-def built(numbers: Mapping[str, float], settings: Settings | None) -> Drone:
+def built(numbers: Mapping[str, float], settings: Settings | None) -> Drone[float]:
     """An Air65 with these settings, and with the numbers that fit.py found for this very one."""
     quad, battery = AIR65.quad, AIR65.battery
     for name, value in numbers.items():
         if name in vars(quad):
             quad = replace(quad, **{name: float(value)})
-        elif name in vars(battery):
+        elif battery is not None and name in vars(battery):
             battery = replace(battery, **{name: float(value)})
         else:
             raise ValueError(f"a drone has no {name}")
@@ -166,7 +167,7 @@ def built(numbers: Mapping[str, float], settings: Settings | None) -> Drone:
     return replace(drone, controller=settings.controller()) if settings else drone
 
 
-def described(path: Path) -> Drone:
+def described(path: Path) -> Drone[float]:
     """The drone that a setup file for remote.py describes."""
     told = tomllib.loads(path.read_text(encoding="utf-8"))
     settings = Settings.load(path.parent / told["settings"]) if "settings" in told else None

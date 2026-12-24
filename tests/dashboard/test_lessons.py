@@ -1,6 +1,6 @@
 """What a training was told, read back from what it saved and said in words."""
 
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -113,6 +113,18 @@ def test_a_setting_in_a_few_words():
     assert lessons.brief("last_crash", -8.0) == "a crash costs 8 points"
     assert lessons.brief("made_up", 2000) == "2,000 made-up tracks"
     assert lessons.brief("standing", 1.0) == "100 % start from the floor"
+    assert lessons.brief("conditions.video_jitter", 0.5) == (
+        "video a frame later still 50 % of the time"
+    )
+    assert lessons.brief("conditions.gate_off_m", 0.03) == "pipes measured wrong by 3 cm"
+    assert lessons.brief("conditions.gate_turned_deg", 3.0) == (
+        "pipe directions measured wrong by 3°"
+    )
+    assert lessons.brief("conditions.camera_deg", 35.0) == "camera looks up by 35°"
+    assert lessons.brief("conditions.camera_off_deg", 2.0) == "camera angle known to 2°"
+    assert lessons.brief("conditions.camera_off_deg", 0.0) == "camera angle known exactly"
+    assert lessons.brief("conditions.measured_to", 1.0) == "its delay known to 10 ms"
+    assert lessons.brief("conditions.measured_to", None) == "its delay not measured"
 
 
 def test_the_rows_are_in_the_order_of_the_screen_with_what_is_not_known_last():
@@ -133,6 +145,38 @@ def test_a_setting_that_only_one_training_knows_counts_if_it_is_switched_on_ther
     assert lessons.differing(older, older | {"look_ahead": False}) == []
     assert lessons.differing(older, older | {"look_ahead": True}) == ["look_ahead"]
     assert lessons.differing(older | {"wind": 2}, older) == ["wind"]
+
+
+def test_what_every_training_did_before_it_could_be_told_counts_as_what_it_was_told():
+    as_before = Conditions(camera_deg=32.0, camera_off_deg=0.5, measured_to=None)
+    newer = told_by(Lesson(("track1",), standing=0.1, conditions=as_before))
+    older = {key: value for key, value in newer.items() if key not in lessons.BEFORE}
+    assert len(older) == len(newer) - len(lessons.BEFORE)
+    assert lessons.differing(older, newer) == lessons.differing(newer, older) == []
+    wider = replace(as_before, camera_off_deg=2.0, measured_to=1.0)
+    other = told_by(Lesson(("track1",), standing=0.3, conditions=wider))
+    apart = ["standing", "conditions.camera_off_deg", "conditions.measured_to"]
+    assert lessons.differing(older, other) == lessons.differing(other, older) == apart
+    assert lessons.briefly(older, [*apart, "wind"]) == [
+        "10 % start from the floor",
+        "camera angle known to 0.5°",
+        "its delay not measured",
+    ]
+    assert (lessons.words(older, "standing"), lessons.words(other, "standing")) == ("10 %", "30 %")
+    assert lessons.words(older, "wind") is None
+
+
+def test_a_setting_whose_name_leans_on_the_one_above_it_has_a_name_to_stand_alone_with():
+    leaning = [key for key, (name, _) in lessons.SAID.items() if name.startswith("and ")]
+    assert "conditions.camera_off_deg" in leaning
+    assert set(leaning) == set(lessons.ALONE)
+    assert set(leaning) <= set(lessons.BRIEF)  # and few words of its own
+    assert lessons.named("conditions.camera_off_deg") == "Camera angle is known to"
+    assert lessons.said("conditions.camera_off_deg", 2.0) == ("and that is known to", "2°")
+    # Any other is called what it is called everywhere, whether it is known here or not.
+    assert lessons.named("last_crash") == "A crash costs"
+    assert lessons.named("wind_gusts") == "Wind gusts"
+    assert lessons.named(lessons.UNNAMED) == "Saved without names"
 
 
 def test_a_track_is_called_by_the_end_of_its_title():
