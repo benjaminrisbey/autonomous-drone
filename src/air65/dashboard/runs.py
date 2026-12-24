@@ -6,7 +6,7 @@ folder: NAME.log, NAME.pt and NAME.progress, and NAME.journal if its training ke
 """
 
 import statistics
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -189,11 +189,29 @@ def levelling(steps: list[Step]) -> bool:
     return way * (lately - before) <= LEVEL * max(abs(before), 0.1)
 
 
+def apart(folders: Sequence[Path]) -> list[str]:
+    """What tells each of these folders from the others, in as few words as do: the end of its
+    path that none of the others has, without the end that all of them have. So `a/runs` and
+    `b/runs` are `a` and `b`, and `runs/first` and `runs/second` are `first` and `second`. The
+    folders are whole paths, and no two are the same."""
+    ends = [folder.parts[::-1] for folder in folders]
+    shared = 0  # how many folders they all end with
+    while all(len(end) > shared + 1 for end in ends) and len({end[shared] for end in ends}) == 1:
+        shared += 1
+    places = []
+    for end in ends:
+        upto = shared + 1
+        while upto < len(end) and sum(other[shared:upto] == end[shared:upto] for other in ends) > 1:
+            upto += 1
+        places.append("/".join(reversed(end[shared:upto])))
+    return places
+
+
 class Runs:
     """The runs in some folders, read again whenever they are looked at."""
 
-    def __init__(self, folders: list[Path]):
-        self.folders = [folder.resolve() for folder in folders]
+    def __init__(self, folders: list[Path]) -> None:
+        self.folders = list(dict.fromkeys(folder.resolve() for folder in folders))  # each once
         self._readers: dict[Path, Reader[Log]] = {}
         self._journals: dict[Path, Reader[journals.Told]] = {}
         self._progress: dict[Path, tuple[int, saved.Progress | None]] = {}
@@ -225,10 +243,13 @@ class Runs:
                 run.journal = self._journal(pilot, run.saved_at)
                 run.progress = self._saved(run, now)
                 runs.append(run)
-        names = [run.name for run in runs]
+        named: dict[str, list[Run]] = {}
         for run in runs:
-            shared = names.count(run.name) > 1
-            run.key = f"{run.name} ({run.folder.parent.name})" if shared else run.name
+            named.setdefault(run.name, []).append(run)
+        for name, same in named.items():
+            places = apart([run.folder for run in same])
+            for run, place in zip(same, places, strict=True):
+                run.key = f"{name} ({place})" if len(same) > 1 else name
         self.elsewhere = elsewhere  # whole, for whoever reads it while the next look is under way
         return sorted(runs, key=lambda run: (not run.alive, -run.written))
 
