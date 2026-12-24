@@ -93,7 +93,8 @@ class Grounds:
             crowd.go_to(number)
         labels: dict[tuple[float, float, float], list[int]] = {}
         for i, middle in enumerate(crowd.gates()):  # some are flown through twice
-            labels.setdefault(tuple(round(v, 3) for v in middle), []).append(i)
+            north, east, down = (round(v, 3) for v in middle)
+            labels.setdefault((north, east, down), []).append(i)
         pipes, joints = crowd.pipes(), crowd.joints()
         return Place(
             choice,

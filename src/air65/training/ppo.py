@@ -281,6 +281,7 @@ class Learner:
         seen, actions, means = (x.flatten(0, 1) for x in (self.seen, self.actions, self.means))
         old_chance, old_value = self.chances.flatten(), self.values.flatten()
         for _ in range(PASSES):
+            change = torch.zeros_like(old_std)  # before the first step it is the same policy
             for pick in torch.randperm(len(targets), device=targets.device).chunk(BATCHES):
                 mean = policy.act(seen[pick][:, : policy.inputs])
                 value = policy.judge(seen[pick])[:, 0]

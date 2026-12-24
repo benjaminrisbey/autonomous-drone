@@ -165,7 +165,8 @@ class Filter:
 
         if self.model.position.is_cuda:
             # A GPU that has other work to do as well makes every single sum wait its turn.
-            self._in_force, self._drift_on = map(torch.compile, (self._in_force, self._drift_on))
+            self._in_force = torch.compile(self._in_force)
+            self._drift_on = torch.compile(self._drift_on)
             self._start_over = torch.compile(self._start_over)
             self._correct = torch.compile(self._correct)
             self._correct_by_points = torch.compile(self._correct_by_points)
@@ -318,6 +319,8 @@ class Filter:
         if self.own_map:
             self.headings, self.mirror, self.cov = self._mirror(found, mask)
             tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
+        elif tracks is None:
+            raise ValueError("a filter that makes no map of its own has to be given one")
         c = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask, self.whole)
         self._believe(c.beliefs)
         if self.own_map:
