@@ -1,6 +1,7 @@
 """The ground station: what it works out, whole flights of a stand-in through it, and the time on
 the ground with a real video and a real serial line."""
 
+import http.client
 import json
 import math
 import shutil
@@ -8,8 +9,6 @@ import threading
 import time
 from pathlib import Path
 from typing import Any
-from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 import pytest
 import torch
@@ -264,19 +263,24 @@ def test_the_page_and_what_it_may_ask(tmp_path):
     serving = st.server(station, 0)
     port = serving.server_address[1]
     threading.Thread(target=serving.serve_forever, daemon=True).start()
-    here = f"http://127.0.0.1:{port}"
+
+    def ask(how: str, what: str, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
+        asking = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            asking.request(how, "/" + what, b"" if how == "POST" else None, headers or {})
+            answer = asking.getresponse()
+            return answer.status, answer.read()
+        finally:
+            asking.close()
 
     def post(what: str, headers: dict[str, str]) -> int:
-        try:
-            return urlopen(Request(f"{here}/{what}", b"", headers), timeout=5).status
-        except HTTPError as error:
-            return error.code
+        return ask("POST", what, headers)[0]
 
     try:
-        assert b"Ground station" in urlopen(here + "/", timeout=5).read()
-        assert urlopen(here + "/font", timeout=5).read()[:4] == b"wOF2"
-        assert json.loads(urlopen(here + "/state", timeout=5).read())["state"] == st.GETTING_READY
-        assert b"Ground station report" in urlopen(here + "/report", timeout=5).read()
+        assert b"Ground station" in ask("GET", "")[1]
+        assert ask("GET", "font")[1][:4] == b"wOF2"
+        assert json.loads(ask("GET", "state")[1])["state"] == st.GETTING_READY
+        assert b"Ground station report" in ask("GET", "report")[1]
         # Only our own page may start the motors, but anyone may stop them.
         assert post("start", {}) == 403
         assert post("stop", {}) == 200
@@ -286,8 +290,7 @@ def test_the_page_and_what_it_may_ask(tmp_path):
         # A page from elsewhere that has a name of its own point at this computer is told nothing,
         # and may start nothing. It may still stop the motors.
         other = {"Host": "evil.example:8770"}
-        with pytest.raises(HTTPError, match="403"):
-            urlopen(Request(here + "/state", headers=other), timeout=5)
+        assert ask("GET", "state", other)[0] == 403
         assert post("start", {st.OURS: "page", **other}) == 403
         assert post("stop", other) == 200
     finally:

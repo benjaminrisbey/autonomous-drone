@@ -134,20 +134,27 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
     "the radio has stopped": (
         LINK_LOST,
         "The process that sends the sticks switched the motors off.",
-        "Either its serial port went away (the cable, or usbipd in WSL), or the pilot kept it "
-        "waiting for more than a tenth of a second. The terminal that runs the station says which.",
+        (
+            "Either its serial port went away (the cable, or usbipd in WSL), or the pilot kept it "
+            "waiting for more than a tenth of a second. The terminal that runs the station says "
+            "which."
+        ),
     ),
     "the drone has switched its motors off": (
         LINK_LOST,
         "The drone disarmed itself, or went into failsafe.",
-        "Betaflight does that when it loses the radio link or notices a crash. Look at the link "
-        "quality below, and at how far the drone was from the radio module.",
+        (
+            "Betaflight does that when it loses the radio link or notices a crash. Look at the "
+            "link quality below, and at how far the drone was from the radio module."
+        ),
     ),
     "the drone is silent": (
         LINK_LOST,
         "Nothing was heard from the drone for two seconds.",
-        "The link is lost or its telemetry has stopped. Check the module's packet rate and "
-        "telemetry ratio, and the battery: a drone that browns out is silent too.",
+        (
+            "The link is lost or its telemetry has stopped. Check the module's packet rate and "
+            "telemetry ratio, and the battery: a drone that browns out is silent too."
+        ),
     ),
     "the battery is empty": (
         STOPPED,
@@ -157,27 +164,35 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
     "the computer is too slow": (
         STOPPED,
         "The sticks left later than the limit allows.",
-        "Something else took the processor or the graphics card for a moment. Close what else "
-        "runs, and look at the slowest frame below.",
+        (
+            "Something else took the processor or the graphics card for a moment. Close what else "
+            "runs, and look at the slowest frame below."
+        ),
     ),
     "no video": (
         STOPPED,
         "No picture came for longer than the limit allows.",
-        "Look at the receiver, its channel and its cable. If pictures were dropped (below), the "
-        "computer was behind instead.",
+        (
+            "Look at the receiver, its channel and its cable. If pictures were dropped (below), "
+            "the computer was behind instead."
+        ),
     ),
     "lost: its pictures aren't what it expects": (
         STOPPED,
         "What it saw stopped agreeing with where it believed it was.",
-        "After a crash that is how it should end. Without one: is the track built as planned, "
-        "the start place and the camera's angle in the setup file right to a degree, and is "
-        "there light enough to find the joints? The video of the flight shows what it saw.",
+        (
+            "After a crash that is how it should end. Without one: is the track built as planned, "
+            "the start place and the camera's angle in the setup file right to a degree, and is "
+            "there light enough to find the joints? The video of the flight shows what it saw."
+        ),
     ),
     "lost: it gets through no more gates": (
         STOPPED,
         "It got through no gate for two seconds while racing.",
-        "It hung in a pipe or flew beside the track. The map in Flights shows where it "
-        "believed it was.",
+        (
+            "It hung in a pipe or flew beside the track. The map in Flights shows where it "
+            "believed it was."
+        ),
     ),
     "lost: it believes it is outside the room": (
         STOPPED,
@@ -203,8 +218,10 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
     "the drone didn't start its motors": (
         FAILED,
         "It was asked to arm, and said it stayed disarmed.",
-        "Betaflight lists why on its Setup tab, under arming disable flags. Usual ones: it "
-        "doesn't stand level, the USB cable is in, or it lost the radio a moment ago.",
+        (
+            "Betaflight lists why on its Setup tab, under arming disable flags. Usual ones: it "
+            "doesn't stand level, the USB cable is in, or it lost the radio a moment ago."
+        ),
     ),
     "the drone doesn't answer": (
         FAILED,
@@ -525,7 +542,7 @@ def port_trouble(port: str) -> str:
         return "pyserial isn't installed. Run: uv sync --group real"
     if os.name != "posix":
         return ""
-    if not os.path.exists(port):
+    if not Path(port).exists():
         wsl = "microsoft" in platform.release().lower()
         attach = " and attached to WSL (usbipd attach --wsl --busid ...)" if wsl else ""
         return f"There is no {port}. Is the radio module plugged in{attach}?"
@@ -551,7 +568,7 @@ class Watched:
     """An aircraft that tells the station about every frame of its flight. remote.fly sends sticks
     once a frame, after the pilot has thought, so that is when the station looks."""
 
-    def __init__(self, aircraft: Aircraft, each_frame: Callable[["Watched", Sticks], None]):
+    def __init__(self, aircraft: Aircraft, each_frame: Callable[["Watched", Sticks], None]) -> None:
         self.aircraft, self.each_frame = aircraft, each_frame
         self.arrived: deque[float] = deque(maxlen=240)
         self.newest: Picture | Sighting | None = None
@@ -648,7 +665,7 @@ class Station:
         needs_page: bool = True,  # end a flight when the page stops asking
         stand_in: tuple[Drone[float], float]
         | None = None,  # the drone to stand in for, and its camera's angle, without a setup file
-    ):
+    ) -> None:
         self.choice, self.logs, self.setup_path, self.simulate = choice, logs, setup, simulate
         self.look_on, self.real_time, self.needs_page = look_on, real_time, needs_page
         self.usual_stand_in = stand_in or (tuned("air65"), float(Lens.tilt_deg))
@@ -788,9 +805,8 @@ class Station:
                     self.land_now.clear()
                     if self._on_the_ground() == "start":
                         self._flight()
-                except (
-                    Exception
-                ) as error:  # whatever went wrong, the page should say so and live on
+                except (OSError, RuntimeError, ValueError) as error:
+                    # What a cable, a file or a flight can do wrong: the page says so and lives on.
                     traceback.print_exc()
                     self._let_go()
                     self.note(f"The station itself failed: {error}", "bad")
@@ -801,6 +817,12 @@ class Station:
                         can=["clear", "choose"],
                     )
                     self._wait_for("clear", "choose")
+        except Exception as error:
+            # A fault in the station's own code ends it: the page says so, and Python prints why.
+            why = f"The station's own code failed: {error}. Start it again from the terminal."
+            self.note(why, "bad")
+            self.show(state=NOT_READY, why=why, motors=False, can=[])
+            raise
         finally:
             self._let_go()
 
@@ -1052,9 +1074,12 @@ class Station:
             how = preflight.REHEARSALS, conditions, setup.place
             flown = rehearse(bench.plan, bench.course, setup.drone, *how)
             found = (flown.landed >= preflight.ENOUGH * flown.drones, str(flown))
-        except Exception as error:  # a thread's failure would otherwise leave the row waiting
-            traceback.print_exc()
-            found = (False, f"The rehearsal itself failed: {error}")
+        except Exception as error:
+            # The row says so, or it would wait for ever, and Python prints why in the terminal.
+            failed = f"The rehearsal itself failed: {error}"
+            self.rehearsals[key] = (False, failed)
+            self.note(f"Rehearsal: {failed}", "bad")
+            raise
         self.rehearsals[key] = found
         self.note(f"Rehearsal: {found[1]}", "good" if found[0] else "bad")
 
@@ -1398,10 +1423,12 @@ class Station:
                 "was_s": setup.loop_s,
             }
             self.note(f"It obeys {1000 * loop_s:.0f} ms late, to about {unsure_ms:.0f} ms", "good")
-        except Exception as error:  # the page should say so, whatever it was
-            traceback.print_exc()
-            found = {"state": "failed", "from": log.name, "why": str(error)}
+        except Exception as error:
+            # The page says so, or it would go on working it out, and Python prints why.
+            with self.lock:
+                self.delay = {"state": "failed", "from": log.name, "why": str(error)}
             self.note(f"The delay couldn't be measured: {error}", "bad")
+            raise
         with self.lock:
             self.delay = found
 
@@ -1426,7 +1453,7 @@ class Station:
 class Telling:
     """One flight, as the page gets to see it: called after every frame's sticks."""
 
-    def __init__(self, station: Station, bench: Bench):
+    def __init__(self, station: Station, bench: Bench) -> None:
         self.station, self.bench, self.pilot = station, bench, bench.pilot
         self.clock, self.trail = LapClock(), deque(maxlen=TRAIL)
         self.began: tuple[float, float] | None = None  # on the drone's clock, and on ours

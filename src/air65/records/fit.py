@@ -120,7 +120,7 @@ class Judge(Filter):
 
     def __init__(
         self, n: int, room: Room | None, guess: Guess, readout_s: float, map_m: float = MAP_M
-    ):
+    ) -> None:
         super().__init__(n, "cpu", room, guess.lens, readout_s, guess.drone, map_m=map_m)
         for known in (STRENGTH, DELAY):
             self.start[known] = self.drift[known] = 0.0
