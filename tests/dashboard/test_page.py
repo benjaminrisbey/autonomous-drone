@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Any, override
 
 import pytest
@@ -43,6 +44,56 @@ console.log(JSON.stringify(Object.fromEntries(screens)));
 SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in that code leaves
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice.
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "keep"}
+MARKS |= {"menu", "choose"}  # of the settings
+# Asks the page's own code whether it shows the page dark: by its rule, with what a browser
+# keeps and with one that keeps nothing, and by what index.html does before anything is drawn.
+SHOWS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const {DISPLAYS, chosen, choose, dark} = await import(pathToFileURL(`${page}/display.js`).href);
+const refuse = () => { throw new Error("this browser keeps nothing"); };
+const refuses = {getItem: refuse, setItem: refuse, removeItem: refuse};
+const keeping = held => ({
+  getItem: name => held.get(name) ?? null,
+  setItem: (name, value) => held.set(name, String(value)),
+  removeItem: name => held.delete(name),
+});
+
+const place = keeping(new Map()), kept = [chosen(place)];
+for (const display of ["dark", "light", "device"]) {
+  kept.push([choose(display, place), chosen(place)]);
+}
+
+// What index.html does first, with what a browser keeps, on a device that is dark or not.
+const html = readFileSync(`${page}/index.html`, "utf8");
+const [, first] = html.match(/<script>([\\s\\S]*?)<\\/script>/);
+function before(place, deviceIsDark) {
+  const root = {dataset: {}}, matchMedia = () => ({matches: deviceIsDark});
+  const world = {localStorage: place, matchMedia, document: {documentElement: root}};
+  new Function(...Object.keys(world), first)(...Object.values(world));
+  return root.dataset.display === "dark";
+}
+const places = {nothing: keeping(new Map()), refuses};
+for (const said of ["light", "dark", "purple"]) {
+  places[said] = keeping(new Map([["display", said]]));
+}
+const cases = [];
+for (const [name, place] of Object.entries(places)) {
+  for (const deviceIsDark of [false, true]) {
+    const then = dark(chosen(place), deviceIsDark);
+    cases.push({kept: name, deviceIsDark, first: before(place, deviceIsDark), then});
+  }
+}
+
+console.log(JSON.stringify({
+  dark: Object.fromEntries(DISPLAYS.map(([key]) => [key, [dark(key, false), dark(key, true)]])),
+  kept,
+  refused: [chosen(refuses), choose("dark", refuses), chosen(null), choose("dark", null)],
+  cases,
+}));
+"""
 
 
 class Tags(HTMLParser):
@@ -84,9 +135,19 @@ def model(board, now: float, tab: str, watch: str = "", **more: Any) -> dict[str
     that the screen needs, each as it reaches the page."""
     chosen = {"tab": tab, "watch": watch, "run": "", "measure": "", "track": "", "across": "update"}
     held = {"tab": tab, "state": board.state(now), "watch": watch, "still": False}
-    held |= {"picks": chosen | {"compare": []}}
+    held |= {"picks": chosen | {"compare": []}, "menu": "", "display": "device"}
     held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
+
+
+def answer(folder: Path, script: str, *given: str) -> Any:
+    """What a script says when Node runs it with the page's folder and what else it is given."""
+    path = folder / "asks.mjs"
+    path.write_text(script, encoding="utf-8")
+    asked = [there(NODE), str(path), str(PAGE), *given]  # without Node, none of these run
+    said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
+    assert said.returncode == 0, said.stderr
+    return json.loads(said.stdout)
 
 
 def flew(left, on_track1: int, on_track2: int) -> list[str]:
@@ -104,13 +165,9 @@ def draw(tmp_path) -> Callable[[dict[str, dict[str, Any]]], dict[str, str]]:
     names."""
 
     def draw(models: dict[str, dict[str, Any]]) -> dict[str, str]:
-        script, given = tmp_path / "draw.mjs", tmp_path / "models.json"
-        script.write_text(DRAWS, encoding="utf-8")
+        given = tmp_path / "models.json"
         given.write_text(json.dumps(models), encoding="utf-8")
-        asked = [there(NODE), str(script), str(PAGE), str(given)]  # without Node, none of these run
-        said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
-        assert said.returncode == 0, said.stderr
-        return json.loads(said.stdout)
+        return answer(tmp_path, DRAWS, str(given))
 
     return draw
 
@@ -118,10 +175,11 @@ def draw(tmp_path) -> Callable[[dict[str, dict[str, Any]]], dict[str, str]]:
 @pytest.fixture
 def evening(board, left, stand_in, replay_page, until) -> float:
     """Leaves an evening's trainings, in every state a run can be in, with flights of their
-    pilots in every state a flight can be in. The time it is."""
+    pilots in every state a flight can be in. Two of them kept a journal: sure10, which is over,
+    and wild, which is learning. The time it is."""
     sure0 = left.run("sure0", LESSON, then=flew(left, 863, 874))
     left.run("sure3", replace(LESSON, unsure=-3.0), then=flew(left, 866, 878))
-    sure10 = left.run("sure10", replace(LESSON, unsure=-10.0), then=flew(left, 872, 853))
+    sure10 = left.run("sure10", replace(LESSON, unsure=-10.0), then=flew(left, 872, 853), noted={})
     left.run("faster", replace(LESSON, carry_on=sure0, updates=50), then=flew(left, 840, 830))
     left.run("early", replace(LESSON, entropy=0.02), upto=20)
     left.log("old", [left.line(5), left.line(10)])  # and nothing saved beside it
@@ -132,7 +190,7 @@ def evening(board, left, stand_in, replay_page, until) -> float:
     left.race_window(sure10)
     replay_page(left.folder / "show" / "race.html", TRACK1, ["sure10", "sure3"])
 
-    left.run("wild", replace(LESSON, hard=True), upto=60)
+    left.run("wild", replace(LESSON, hard=True), upto=60, noted={})
     left.run("flat", replace(LESSON, carry_on=sure0, updates=2000), upto=700)
     left.run("through", replace(LESSON, standing=0.5))  # all its updates, and no test yet
     left.run("silent", replace(LESSON, discount=0.99), upto=40)
@@ -165,7 +223,7 @@ def evening(board, left, stand_in, replay_page, until) -> float:
 @pytest.fixture
 def screens(board, evening, draw) -> dict[str, str]:
     """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
-    and Pilots and Compare."""
+    and Pilots and Compare. "pilots settings" is Pilots with the settings open."""
     now = evening
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == set(STATES)
@@ -173,6 +231,7 @@ def screens(board, evening, draw) -> dict[str, str]:
         "pilots": model(board, now, "pilots", state["lead"], pilots=board.pilots(now)),
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
     }
+    models["pilots settings"] = models["pilots"] | {"menu": "settings"}
     three = board.compare(["sure10", "sure0", "faster"], now)
     models["compare three"] = model(board, now, "compare", state["lead"], compare=three)
     for key in (run["key"] for run in state["runs"]):
@@ -184,7 +243,7 @@ def screens(board, evening, draw) -> dict[str, str]:
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 3 + 3 * 12
+    assert len(screens) == 4 + 3 * 12
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         tab = name.split()[0]
@@ -198,6 +257,60 @@ def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     listens = (PAGE / "main.js").read_text(encoding="utf-8")
     for mark in sorted(marks):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
+    # The page itself is marked too: <html data-display="dark"> is the dark. A click looks
+    # upwards from where it fell for a mark, so no element of a screen may carry that one.
+    assert 'root.dataset.display = "dark"' in listens
+    assert "display" not in marks
+
+
+def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board, draw):
+    wheel = '<button class="wheel" data-menu="settings" aria-label="Settings" aria-expanded="false"'
+    for name, screen in screens.items():
+        if name != "pilots settings":
+            assert wheel in screen, name
+            assert 'class="menu"' not in screen and "data-choose" not in screen, name
+    # Open, they offer the three ways to display the page, with the one that holds pressed in.
+    offered = r'<button class="(\w*)" data-choose="(\w+)" aria-pressed="(\w+)">([^<]+)</button>'
+    assert re.findall(offered, screens["pilots settings"]) == [
+        ("on", "device", "true", "As this device"),
+        ("", "light", "false", "Light"),
+        ("", "dark", "false", "Dark"),
+    ]
+    assert (
+        'data-menu="settings" aria-label="Settings" aria-expanded="true"'
+        in screens["pilots settings"]
+    )
+    now = time.time()
+    told = model(board, now, "now") | {"menu": "settings", "display": "dark"}
+    drawn = draw({"dark": told, "picture": told | {"still": True}})
+    assert [(key, on) for on, key, _, _ in re.findall(offered, drawn["dark"])] == [
+        ("device", ""),
+        ("light", ""),
+        ("dark", "on"),
+    ]
+    # A screen that is a picture has no settings: there is nothing to press in a picture.
+    assert "wheel" not in drawn["picture"] and "data-choose" not in drawn["picture"]
+
+
+def test_the_page_is_dark_where_that_was_chosen_or_is_left_to_a_dark_device(tmp_path):
+    shows = answer(tmp_path, SHOWS)
+    # Each way to display the page, on a device that is set to light and on one set to dark.
+    assert shows["dark"] == {"device": [False, True], "light": [False, False], "dark": [True, True]}
+    # What is chosen is kept, and leaving it to the device again forgets it.
+    assert shows["kept"] == ["device", [True, "dark"], [True, "light"], [True, "device"]]
+    # A browser that keeps nothing leaves it to the device, and says that it kept nothing.
+    assert shows["refused"] == ["device", False, "device", False]
+    # Before anything is drawn, index.html shows the page as the page's code does after it:
+    # whatever is kept, also something that is no way to display it, on either kind of device.
+    assert len(shows["cases"]) == 10
+    assert [case for case in shows["cases"] if case["first"] != case["then"]] == []
+    assert [case["kept"] for case in shows["cases"] if case["then"]] == [
+        "nothing",
+        "refuses",
+        "dark",
+        "dark",
+        "purple",
+    ]
 
 
 def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
@@ -263,6 +376,40 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "fresh has no saved pilot that races round pipes" in screens["guide fresh"]
 
 
+def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
+    learning, over = screens["now wild"], screens["runs sure10"]
+    # Its buttons stand in two rows: what it prints, and the numbers of its learning.
+    flying = '<div class="k" style="width:56px">Flying</div><div class="seg">'
+    inner = '<div class="k" style="width:56px">Learning</div><div class="seg">'
+    assert f'{flying}<button class="on" data-measure="reward">Reward</button>' in learning
+    assert f'{inner}<button class="" data-measure="change">Change</button>' in learning
+    assert "width:786px;height:348px" in learning  # its chart makes room for the second row
+    assert learning.count('<div class="chk" style="height:36px">') == 7  # and closer together
+    for check in ("Updates are gentle", "The judge foresees"):
+        assert f'<b style="width:160px;font-weight:700">{check}</b>' in learning
+
+    # The curves of its learning stand under its tests and where its drones crash.
+    assert over.index("Where they crash<span>") < over.index("How it learnt<span>from its journal")
+    assert "Judge's error</b>" in over
+    assert "Where it came from<span>from its journal</span>" in over
+    assert "<span>Its code</span><b>commit 0abc123</b>" in over
+    assert "air65 train-circuit --out runs/p.pt --updates 3000</div>" in over
+    assert "<span>Its journal of the learning</span><b>sure10.journal, " in over
+
+    three = screens["compare three"]  # of which the first, sure10, kept a journal
+    assert flying in three
+    assert "width:1238px;height:484px" in three
+    assert three.count(">Change<") == 1  # a button: the table holds what a training prints
+
+    for name in ("now flat", "runs sure3", "compare"):  # runs that kept none
+        for said in ("Flying</div>", "How it learnt", "Where it came from"):
+            assert said not in screens[name], (name, said)
+    assert "width:786px;height:384px" in screens["now flat"]
+    assert screens["now flat"].count('<div class="chk" style="height:44px">') == 5
+    assert "Held back" in screens["guide wild"]
+    assert "Held back" not in screens["guide flat"]
+
+
 def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, draw):
     now = evening
     detail = board.run("sure10", now)
@@ -304,12 +451,17 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
         "pilots": model(board, now, "pilots", "wild", pilots=board.pilots(now)),
         "compare": model(board, now, "compare", "wild", compare=board.compare([], now)),
     }
+    models["inner"] = json.loads(json.dumps(models["now"]))
     models["now"]["picks"]["measure"] = "crashes"
+    models["inner"]["picks"]["measure"] = "foreseen"  # one of its journal's numbers
     models["pilots"]["picks"]["track"] = "track2"
     models["compare"]["picks"]["across"] = "hours"
     drawn = draw(models)
     assert '<option value="wild" selected>wild · running</option>' in drawn["now"]
     assert '<button class="on" data-measure="crashes">' in drawn["now"]
+    assert '<button class="on" data-measure="foreseen">' in drawn["inner"]
+    assert '<div class="h">Foreseen<span>higher is better</span></div>' in drawn["inner"]
+    assert 'stroke="var(--ink)" stroke-width="3"' in drawn["inner"]  # its curve, in ink
     assert '<button class="on" data-track="track2">' in drawn["pilots"]
     assert '<button class="on" data-across="hours">' in drawn["compare"]
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
@@ -329,7 +481,8 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
     models["gates"]["picks"]["measure"] = "gates"
     drawn = draw(models)
     # Through the run, its speed is the blue curve, 40 high: from 4 at the top to 36 at nothing.
-    curve = there(re.search(r'<path d="([^"]*)" fill="none" stroke="#1677D2"', drawn["runs"]))[1]
+    blue = re.escape('fill="none" stroke="var(--blue-text)"')  # a line, so the blue of text
+    curve = there(re.search(rf'<path d="([^"]*)" {blue}', drawn["runs"]))[1]
     assert curve.startswith("M0.0 4.0L")
     assert curve.endswith(" 9.3")
     # And its chart reaches down to nothing, which the chart of another number does not.
