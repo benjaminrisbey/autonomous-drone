@@ -537,6 +537,69 @@ uv run air65 seeing policies/seeing.pt --loop                # and a loop round 
 uv run air65 seeing policies/seeing.pt --find-gates --draw   # every picture drawn
 ```
 
+## Racing round pipes
+
+The tracks people race these drones on are built from plastic pipe. The gates are one pipe wide,
+61 cm, and stand close together. Two such tracks are in `circuits.json`, Track 1 and Track 2 of
+[RaceGOW](https://racegow.com) 6, with 12 and 14 gates. Coloured joints hold the pipes together, and
+they are what the drone looks for: from across the room a pipe is hardly wider than a pixel, but a
+joint is a spot in a colour that few rooms have.
+
+**The order of the gates belongs to the track.** The policy is told where the next few are and which
+way to go through them, the nearest pipes, and a rough line that it may leave when another way is
+quicker. Nothing limits its speed. It earns one point for each metre along that line and half a
+point for each gate, and loses five in a crash.
+
+**A gate counts** when the middle of the drone goes through its opening the right way, and only if it
+is the next one. Touching a pipe, a joint or the floor, or leaving the room, is a crash, and three
+seconds without a gate is giving up. A run is three laps in a row, as in RaceGOW.
+
+**By camera** it knows where it is from the joints it sees, the plan of the track and the sticks it
+sent, with the filter that flies the other tracks. It counts the gates itself, as nothing on a real
+track would tell it. As before, a stand-in for the detector makes the same mistakes, and `--draw`
+draws every picture and uses the real one.
+
+**It looks ahead.** The last picture is 50 to 90 ms old when it arrives, and the sticks take another
+10 to 30 ms. By then a racing drone is 40 cm further. `ahead.py` flies the filter's model on with
+everything that was sent since, which leaves an error of 4 cm. So a policy can first practise without
+any delay, which is quick, and then by camera:
+
+```bash
+RACE="--circuits track1 track2 --tune air65-ii-racing"
+uv run air65 train-circuit $RACE --look-ahead --updates 3000 --out runs/told.pt
+uv run air65 train-circuit $RACE --by-camera --carry-on runs/told.pt --updates 2500 \
+    --drones 32768 --entropy 0.003 --video 4 8 --sticks 1 3 --measured-to 1 --camera-deg 35 \
+    --out runs/mine.pt
+uv run air65 replay runs/mine.pt --by-camera --circuit track2 --tune air65-ii-racing \
+    --video 4 8 --sticks 1 3 --measured-to 1 --camera-deg 35 --out race.html
+```
+
+The options after `--entropy` say what the drone is like. `--tune` takes the settings of its flight
+controller: a name, or a file with what `diff all` printed. `--video` and `--sticks` are the shortest
+and the longest delays, in frames of 10 ms. `--measured-to 1` says that each drone's whole delay was
+measured beforehand, to within a frame. That matters: a drone whose delay is 15 ms or more from what
+the filter takes it for often gets lost as it takes off.
+
+Ten laps from a standstill with those options, by 1,000 different drones on each track, in the
+simulator:
+
+| | Track 1 | Track 2 |
+| --- | ---: | ---: |
+| Flew ten clean laps | 770 | 830 |
+| Three laps in a row, typically | 9.29 s | 10.67 s |
+| and the best of them all | 8.49 s | 10.01 s |
+| A policy that doesn't look ahead: ten clean laps | 360 | 314 |
+| Three laps in a row, typically | 10.40 s | 13.70 s |
+| The best a person has flown, with a real drone | 10.667 s | 12.467 s |
+
+With every picture drawn and the real detector it was as fast, and 46 and 53 of 64 drones flew ten
+clean laps. No real drone has flown any of this yet. The policy in that table isn't in `policies/`:
+`pipes.pt` is an older one, which practised with the shorter delays of `REAL` and doesn't look ahead.
+
+`--random 500` adds made-up tracks: rings and figures of eight with four to eight gates, some with a
+loop over a gate or a box to dive into. A policy that practised on 1,000 of them flew ten clean laps
+with 617 of 1,000 drones on 200 others, told where it was.
+
 ## Flight logs
 
 ```bash
