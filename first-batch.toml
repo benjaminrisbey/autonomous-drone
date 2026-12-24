@@ -1,5 +1,5 @@
-# A batch of trainings for air65 cluster. This one is small, to try a cluster with: four trainings of a
-# minute or two. See what it would start, without a cluster:
+# A batch of trainings for air65 cluster. This one is small, to try a cluster with: four short
+# trainings. See what it would start, without a cluster:
 #
 #     uv run air65 cluster send cluster.example.toml first-batch.toml --show
 #
