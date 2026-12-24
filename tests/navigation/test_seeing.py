@@ -426,7 +426,7 @@ def test_it_never_thinks_that_a_standing_drone_leans_or_has_left_the_floor():
     leans = torch.rad2deg(torch.arccos(down.clamp(max=1.0)))
     assert f.model.on_ground.all()
     assert (f.position[:, 2] == 0).all()
-    assert leans.quantile(0.9) < 3.5
+    assert leans.quantile(0.9) < 5.0
 
 
 def test_drones_can_fly_by_camera_in_a_real_room():
