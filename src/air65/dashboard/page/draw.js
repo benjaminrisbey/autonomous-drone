@@ -161,6 +161,10 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
 }
 
+// The start of a small drawing, `h` high and as wide as the room it is given: `w` is the width it
+// is drawn at, which the page stretches.
+const ground = (w, h) => `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px"><rect width="${w}" height="${h}" fill="${GROUND}"/>`;
+
 // A small curve of the whole of something, `h` high and as wide as the room it is given: `w` is
 // the width it is drawn at, which the page stretches. With `share`, the values reach only that
 // far across: the rest is still to come. `marks` are shares of the width where something
@@ -168,11 +172,19 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
 export function spark(values, w, h, colour, marks = [], share = 1, whole = false) {
   const ok = values.filter(real), thin = `vector-effect="non-scaling-stroke"`;  // a line stays as thick as it is, however far it is stretched
   const lines = marks.map(m => `<path d="M${(m * w).toFixed(1)} 0V${h}" stroke="${GREY}" stroke-dasharray="3 3" fill="none" ${thin}/>`).join("");
-  const open = `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px"><rect width="${w}" height="${h}" fill="${GROUND}"/>${lines}`;
+  const open = `${ground(w, h)}${lines}`;
   if (ok.length < 2) return `${open}</svg>`;
   const lo = whole ? Math.min(0, ...ok) : Math.min(...ok), span = Math.max(...ok) - lo || 1, across = w * share / (values.length - 1);
   const d = line(values.map((_, i) => i), values, i => i * across, v => h - 4 - (v - lo) / span * (h - 8));
   return `${open}<path d="${d}" fill="none" stroke="${colour}" stroke-width="2" ${thin}/></svg>`;
+}
+
+// How a number went, `h` high and as wide as the room it is given. `shares` say how far up its
+// scale it was at each time, one after the other. The scale stays as it is, so that a small change
+// looks as small as it is. Where nothing is known the curve has a gap.
+export function past(shares, h) {
+  const w = 300, d = line(shares.map((_, i) => i), shares, i => i * w / (shares.length - 1), v => h - 2 - v * (h - 4));
+  return `${ground(w, h)}<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
 }
 
 // How many of something there were at each gate of a track: a bar for each gate, numbered from

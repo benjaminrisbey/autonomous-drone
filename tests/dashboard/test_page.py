@@ -15,7 +15,9 @@ from typing import Any, override
 import pytest
 
 from air65.dashboard.dashboard import PAGE
-from air65.dashboard.machine import Seen, Training
+from air65.dashboard.gauges import WHY
+from air65.dashboard.machine import Card, Seen, Training
+from air65.dashboard.past import Went
 from air65.dashboard.pilots import VERDICTS
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
@@ -278,7 +280,7 @@ def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board,
     for said, screen in screens.items():
         bar = screen.split('<div class="main ')[0]
         assert re.search(r">Card (in use|free)</b></div></div></header>$", bar), said
-        assert bar.count("data-menu") == 1, said
+        assert bar.count('data-menu="settings"') == 1, said
         if said != "pilots settings":
             assert screen.startswith(shut), said
             assert 'class="menu"' not in screen and "data-choose" not in screen, said
@@ -302,6 +304,45 @@ def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board,
     named = '<header class="top"><div class="t1"><div class="brand"><span>Training</span></div>'
     assert drawn["picture"].startswith(named)
     assert "data-menu" not in drawn["picture"] and "data-choose" not in drawn["picture"]
+
+
+def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_its_box(board, left, draw):
+    left.run("p", LESSON, upto=20)
+    now = left.look()[1]
+    card = Card("GeForce", busy=0.9, used_mb=7000, total_mb=8000, heat_c=61.0, watts=None)
+    heat = Went([50.0, 61.0, None, 60.0, 61.0], now - 240, 61.0, now, now - 240)
+    seen = Seen(at=now, card=card, memory_gb=(20.0, 48.0), disk_gb=(800.0, 1000.0))
+    board.machine.seen = replace(seen, went={"Card heat": heat})
+    told = model(board, now, "now", "p", run=board.run("p", now))
+    older = json.loads(json.dumps(told))  # what a program said that had no more to say
+    for chip in older["state"]["chips"]:
+        del chip["more"]
+    drawn = draw(
+        {
+            "shut": told,
+            "pressed": told | {"menu": "Card heat"},
+            "picture": told | {"still": True},
+            "older": older,
+        }
+    )
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    box = r'<div class="gauge( on)?"><button class="chip (\w)" data-menu="([\w ]+)" aria-expanded='
+    looks = {"Card": "n", "Card memory": "y", "Card heat": "g", "Memory": "g", "Disk": "g"}
+    assert re.findall(box, drawn["shut"]) == [("", look, name) for name, look in looks.items()]
+    assert [name for on, _, name in re.findall(box, drawn["pressed"]) if on] == ["Card heat"]
+    assert 'data-menu="Card heat" aria-expanded="true"' in drawn["pressed"]
+    assert 'aria-expanded="true"' not in drawn["shut"]
+    # Each has its panel, shown or not, and the yellow one says why it is.
+    panels = drawn["shut"].split('<div class="tip" role="group" aria-label="More about: ')[1:]
+    assert [panel.split('"')[0] for panel in panels] == list(looks)
+    assert [WHY["Card memory", "y"] in panel for panel in panels] == [False, True] + [False] * 3
+    # The curve of the heat has a gap where nothing was known of it.
+    curve = there(re.search(r'<path d="([^"]+)" fill="none" stroke="var\(--ink\)"', panels[2]))[1]
+    assert [part.count(" ") for part in curve.split("M")] == [0, 2, 2]
+    # In a picture nothing can be pressed, and an older program had the numbers alone.
+    for name in ("picture", "older"):
+        assert drawn[name].count('<div class="gauge"><div class="chip ') == len(looks), name
+        assert 'class="tip"' not in drawn[name], name
 
 
 def test_another_device_is_shown_every_flight_and_offered_none(board, evening, draw):

@@ -14,7 +14,8 @@ const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, gui
 // What the address keeps, each with what it is where the address does not say.
 const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update"};
 const picks = {...SAID, compare: []};
-// `menu` is the menu that is open, "" while none is. `display` is how the page was chosen to be
+// `menu` is what is open under the top bar: "settings", one of the machine's numbers by its name,
+// or "" for nothing. `display` is how the page was chosen to be
 // shown on this device: "device", "light" or "dark". `sizes` is the room that each drawing has.
 const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen(), sizes: {}};
 const device = matchMedia("(prefers-color-scheme: dark)");  // whether the device is set to dark
@@ -154,7 +155,7 @@ function enlarge() {
   root.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1920, innerHeight * set / 1080)).toFixed(3));
 }
 
-// Opens the menu by that name, or with "" shuts the one that is open.
+// Opens what has that name under the top bar, or with "" shuts what is open.
 function menu(name) {
   model.menu = name;
   draw();
@@ -170,12 +171,13 @@ async function make(kind, circuit) {
   refresh();
 }
 
-// The settings. A click on what opens a menu opens it, or shuts it if it is open; a click
-// anywhere else but in the open menu shuts it, and then does what it does otherwise.
+// The settings, and what there is to say more of the machine's numbers. A click on what opens one
+// of them opens it, or shuts it if it is open; a click anywhere else but in what is open shuts it,
+// and then does what it does otherwise.
 document.addEventListener("click", event => {
   const sets = event.target.closest("[data-menu],[data-choose]");
   if (!sets) {
-    if (model.menu && !event.target.closest(".menu")) menu("");
+    if (model.menu && !event.target.closest(".menu,.tip")) menu("");
   } else if (sets.dataset.choose) {
     model.display = sets.dataset.choose;
     choose(model.display);
@@ -217,7 +219,7 @@ app.addEventListener("change", event => {
 app.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target.matches("[role=link]")) event.target.click();
 });
-// Esc shuts an open menu, and the keyboard is back on what opened it.
+// Esc shuts what is open under the top bar, and the keyboard is back on what opened it.
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || !model.menu) return;
   const opened = `[data-menu="${model.menu}"]`;

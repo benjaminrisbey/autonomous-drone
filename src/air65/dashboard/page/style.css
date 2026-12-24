@@ -42,7 +42,7 @@ i{font-style:normal}
 /* The bar along the top: its first part stays in sight while the page scrolls under it. */
 .top{display:contents}
 .t1{position:sticky;top:0;z-index:10;flex:none;display:flex;height:56px;padding:0 var(--right) 0 var(--left);background:var(--panel);border-bottom:2px solid var(--ink)}
-.t2{flex:none;display:flex;gap:4px;padding:8px calc(16px + var(--right)) 8px calc(16px + var(--left));background:var(--panel);border-bottom:1px solid var(--line)}
+.t2{position:relative;z-index:9;flex:none;display:flex;gap:4px;padding:8px calc(16px + var(--right)) 8px calc(16px + var(--left));background:var(--panel);border-bottom:1px solid var(--line)}
 .brand{flex:none;display:flex;align-items:center;gap:9px;padding:0 16px;font-weight:900;font-size:20px;line-height:24px}
 /* The page's name opens the settings, in a panel under it. They take no room on the bar: the
    small wheel beside the name is all that shows of them, and it is quiet until it is near. */
@@ -57,9 +57,21 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .meta span,.k{font-size:13px;line-height:16px;color:var(--quiet)} .meta b,.meta select{font-size:16px;line-height:20px;font-weight:700}
 .meta select{margin-left:-4px;max-width:210px;text-overflow:ellipsis}
 .time.lost b{color:var(--red-text)}
-.chips{flex:1 1 auto;display:flex;gap:4px;min-width:0}
-.chip{flex:1 1 0;min-width:0;height:44px;padding:4px 10px;display:flex;flex-direction:column;justify-content:center;white-space:nowrap}
+.chips{position:relative;flex:1 1 auto;display:flex;gap:4px;min-width:0}
+.gauge{flex:1 1 0;min-width:0}
+.chip{width:100%;height:44px;padding:4px 10px;display:flex;flex-direction:column;justify-content:center;text-align:left;white-space:nowrap}
 .chip span{font-size:13px;line-height:16px} .chip b{font-size:15px;line-height:18px;font-weight:800}
+/* All there is to say of a number is in a panel under its box, while the mouse is on either or once
+   the box was pressed. The gap between the two counts as the panel, so that the mouse can cross it.
+   The panel waits a moment, so that a mouse on its way elsewhere opens none. */
+.gauge.on .chip{outline:3px solid var(--ink);outline-offset:-3px}
+.tip{--gap:8px;position:absolute;top:calc(100% + var(--gap));left:0;right:0;z-index:20;padding:12px 14px 14px;background:var(--panel);border:2px solid var(--ink);visibility:hidden;transition:visibility 0s .12s}
+.tip::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:calc(var(--gap) + 2px)}
+.gauge.on .tip{visibility:visible;transition:none}
+@media (hover:hover){.gauge:hover .tip{visibility:visible} .chips:has(.gauge:not(.on):hover) .gauge.on .tip{visibility:hidden}}
+.reason{display:flex;gap:8px;margin-bottom:10px;font-weight:600} .reason .dot{margin-top:5px}
+.went{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;margin-bottom:8px;font-size:13px;line-height:16px;color:var(--quiet)} .scale,.ends{display:flex;justify-content:space-between} .scale{flex-direction:column}
+.tip .note{margin-top:8px}
 .card{flex:none;display:flex;align-items:center;justify-content:center;width:112px;font-size:13px;line-height:16px;white-space:nowrap}
 .card b{padding:3px 8px;font-weight:800}
 .hazard{background:repeating-linear-gradient(135deg,var(--black) 0 10px,var(--yellow) 10px 20px)} .hazard b{background:var(--black);color:var(--white)}
@@ -203,10 +215,11 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .ev{flex-wrap:wrap;gap:0 10px} .ev .dot{order:-1} .ev .t{width:auto} .ev .cut{flex:1 1 100%;padding-left:20px;white-space:normal}
 }
 
+@media (min-width:760px){.gauge{position:relative} .tip{right:auto;width:360px} .gauge:nth-child(n+4) .tip{left:auto;right:0}}
 @media (min-width:1600px){
   .top{position:sticky;top:0;z-index:10;flex:none;display:flex;height:64px;background:var(--panel);border-bottom:2px solid var(--ink)}
   .t1{position:static;flex:1 1 auto;height:auto;border:0;background:none} .t2{padding:0;border:0;background:none}
-  .chips{flex:none;align-items:center;padding-right:12px} .chip{flex:none;min-width:98px}
+  .chips{flex:none;align-items:center;padding-right:12px} .gauge{flex:none;min-width:98px} .tip{--gap:18px}
   .main{flex-direction:row}
   /* A list, or a drawing, that takes what room its panel has over, and at least so much. */
   :is(.what,.happened,.others,.earns,.otherwise,.network,.words,.table,.list,.through,.told)>.scroll{flex:1 1 0px;min-height:88px;overflow:hidden auto}
@@ -231,6 +244,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 }
 @media (min-width:900px) and (max-width:1199px){.race{display:none}}
+@media (min-width:760px) and (max-width:899px){.tab{padding:0 12px} .meta{padding:0 12px} .chip{padding:4px 8px} .chip b{font-size:14px}}
 @media (max-width:899px){
   .race{display:none}
   .now .col{display:contents} .ban{order:1;min-height:0} .far{order:2} .training{order:3} .tested{order:4} .healthy{order:5} .curve,.nums{order:6} .what{order:7} .happened{order:8} .machine{order:9}
@@ -241,7 +255,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .t1{height:52px} .brand{padding:0 14px} .brand span{display:none} .brand svg{width:20px;height:20px;color:var(--ink)}
   .watch{position:relative;flex:1 1 0;min-width:0} .watch span{position:absolute;left:14px;top:8px;pointer-events:none} .watch select{position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;margin:0;padding:20px 10px 0} .watch>b{padding-top:16px} .meta{padding:0 14px} .time.lost{max-width:150px;white-space:normal} .time.lost b{font-size:13px;line-height:15px}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:12;height:calc(54px + env(safe-area-inset-bottom));padding:0 var(--right) env(safe-area-inset-bottom) var(--left);background:var(--panel);border-top:2px solid var(--ink)} .tab{flex:1 1 0;padding:0;font-size:15px}
-  .t2{flex-direction:column;padding:8px calc(8px + var(--right)) 8px calc(8px + var(--left))} .chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} .chip{height:48px;padding:4px 8px} .card{width:auto;height:26px}
+  .t2{flex-direction:column;padding:8px calc(8px + var(--right)) 8px calc(8px + var(--left))} .chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} .chip{height:48px;padding:4px 8px} .tip{--gap:4px} .card{width:auto;height:26px}
   .main{gap:8px;padding:8px calc(8px + var(--right)) calc(70px + env(safe-area-inset-bottom)) calc(8px + var(--left))} .col{gap:8px}
   .st{font-size:min(46px,17cqi)} .p{padding:12px} .list,.training{padding:12px 0 0}
   .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px} .seg::-webkit-scrollbar{display:none}

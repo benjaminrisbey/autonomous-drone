@@ -4,7 +4,7 @@
 // a wide window, one under the other in a narrower one, and on a phone the screens' names go to
 // a bar along the bottom.
 
-import {esc} from "./draw.js";
+import {dot, esc, kv, past} from "./draw.js";
 import {DISPLAYS} from "./display.js";
 
 export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"], ["guide", "Guide"]];
@@ -40,10 +40,29 @@ function brand(model) {
 <div class="note">As this device: dark when the computer or phone is set to dark, and light when it is not.</div>${away}</div>`;
 }
 
+// All there is to say of one of the machine's numbers: why its box is yellow or red, how it went
+// through the last hour, its details, and what it means.
+function tip({name, value, look, more: {rows, hour, means, why}}) {
+  const reason = why ? `<div class="reason">${dot(look)}<div>${esc(why)}</div></div>` : "";
+  const went = hour ? `<div class="went">${past(hour.shares, 52)}<div class="scale"><span>${esc(hour.high)}</span><span>${esc(hour.low)}</span></div><div class="ends"><span>${esc(hour.since)}</span><span>now</span></div></div>` : "";
+  return `<div class="tip" role="group" aria-label="More about: ${esc(name)}"><div class="h">${esc(name)}<span>${esc(value)}</span></div>${reason}${went}${kv(rows)}<div class="note">${esc(means)}</div></div>`;
+}
+
+// One of the machine's numbers, in a box of the colour that says how it is. All there is to say of
+// it is in a panel under the box, which shows while a mouse is on the box, and stays once the box
+// is pressed, as on a phone. A program from before there was more to say has the box alone, and so
+// has a screen that is a picture.
+function gauge(chip, model) {
+  const says = `<span>${esc(chip.name)}</span><b>${esc(chip.value)}</b>`;
+  if (model.still || !chip.more) return `<div class="gauge"><div class="chip ${chip.look}">${says}</div></div>`;
+  const open = model.menu === chip.name;
+  return `<div class="gauge${open ? " on" : ""}"><button class="chip ${chip.look}" data-menu="${esc(chip.name)}" aria-expanded="${open}">${says}</button>${tip(chip)}</div>`;
+}
+
 export function top(model) {
   const state = model.state, race = state.race;
   const tabs = TABS.map(([id, name]) => `<button class="tab${model.tab === id ? " on" : ""}" data-tab="${id}"${model.tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
-  const chips = state.chips.map(c => `<div class="chip ${c.look}"><span>${esc(c.name)}</span><b>${esc(c.value)}</b></div>`).join("");
+  const chips = state.chips.map(chip => gauge(chip, model)).join("");
   // Its time is that of the last answer. When no answer comes any more, it says so.
   const time = `<div class="meta time${state.lost ? " lost" : ""}"><span>Time</span><b>${state.lost ? "No answer since " : ""}${esc(state.time)}</b></div>`;
   return `<header class="top"><div class="t1">${brand(model)}<nav class="tabs">${tabs}</nav><label class="meta watch"><span>Watching</span>${watching(model)}</label>`

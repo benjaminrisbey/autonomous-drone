@@ -2,6 +2,7 @@
 
 import os
 import threading
+from collections import namedtuple
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,6 +15,10 @@ from shared import there
 CARD = Card(
     "NVIDIA GeForce RTX 4090", busy=0.97, used_mb=12000, total_mb=24564, heat_c=61, watts=310
 )
+FEW = "97, 12000, 24564, 61, 310.52, NVIDIA GeForce RTX 4090"  # what every driver says of a card
+OFF = ["Not Active"] * 4  # what a newer one says of each thing that may hold it back
+MORE = "450.00, 55, 16, 2730, 3105, {}, {}, {}, {}"  # and of the rest
+Room = namedtuple("Room", ("total", "used", "free"))  # as shutil.disk_usage() tells it
 BOOT = 1798000000.0  # when the stand-in machine started, in seconds since 1970
 TRAINING = Training(238038, BOOT, None, None)
 TRAIN = ["python", "-u", "-m", "air65.train_circuit", "--out", "runs/wild1.pt"]
@@ -53,12 +58,57 @@ def running(
 
 
 def test_what_the_card_says_of_itself_is_read():
-    card = machine.read_card("97, 12000, 24564, 61, 310.52, NVIDIA GeForce RTX 4090")
+    card = machine.read_card(FEW)
     assert card == Card("NVIDIA GeForce RTX 4090", 0.97, 12000.0, 24564.0, 61.0, 310.52)
     assert card.full == pytest.approx(12000 / 24564)
     assert there(machine.read_card("3, 300, 8192, 40, [N/A], GeForce GTX 1070")).watts is None
     assert machine.read_card("No devices were found") is None
     assert machine.read_card("") is None
+
+
+def test_what_a_newer_driver_says_besides_is_read():
+    card = there(machine.read_card(f"{FEW}, {MORE.format(*OFF)}"))
+    assert (card.most_watts, card.fans, card.to_spare_c) == (450.0, 0.55, 16.0)
+    assert (card.mhz, card.most_mhz, card.held_by) == (2730.0, 3105.0, "")
+    for i, held_by in enumerate(("heat", "heat", "power", "power")):
+        on = [*OFF[:i], "Active", *OFF[i + 1 :]]
+        assert there(machine.read_card(f"{FEW}, {MORE.format(*on)}")).held_by == held_by
+    # A card that has nothing to say of all that is as one that was not asked.
+    silent = ", ".join([FEW, *["[N/A]"] * len(machine.CARD_MORE)])
+    assert machine.read_card(silent) == machine.read_card(FEW)
+
+
+@pytest.mark.parametrize("newer", [True, False])
+def test_an_older_driver_is_asked_again_for_what_it_knows(tmp_path, monkeypatch, newer):
+    says = f'echo "{FEW}, {MORE.format(*OFF)}"; exit' if newer else "echo No such field; exit 2"
+    smi = tmp_path / "nvidia-smi"
+    smi.write_text(f'#!/bin/sh\ncase "$1" in *fan.speed*) {says};; esac\necho "{FEW}"\n')
+    smi.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    card = there(machine.card())
+    assert (card.name, card.watts) == ("NVIDIA GeForce RTX 4090", 310.52)
+    assert card.fans == (0.55 if newer else None)
+
+
+def test_the_memory_is_told_with_what_had_no_room_in_it(tmp_path):
+    kept = {"MemTotal": 48, "MemFree": 1, "MemAvailable": 28, "SwapTotal": 16, "SwapFree": 14.5}
+    lines = [f"{name}:       {gb * 1e6:.0f} kB\n" for name, gb in kept.items()]
+    (tmp_path / "meminfo").write_text("".join(lines), encoding="utf-8")
+    assert machine.memory(tmp_path) == ((20.0, 48.0), (1.5, 16.0))
+
+
+def test_a_linux_inside_windows_has_no_more_room_than_windows(tmp_path, monkeypatch):
+    windows, version = tmp_path / "c", tmp_path / "version"
+    windows.mkdir()
+    rooms = {tmp_path: Room(1000e9, 10e9, 990e9), windows: Room(950e9, 150e9, 800e9)}
+    monkeypatch.setattr(machine.shutil, "disk_usage", rooms.__getitem__)
+    version.write_text("Linux version 6.6.87.2-microsoft-standard-WSL2", encoding="utf-8")
+    assert machine.disk(tmp_path, windows, tmp_path) == (800.0, 950.0)
+    rooms[windows] = Room(4000e9, 1000e9, 3000e9)  # there is room enough outside
+    assert machine.disk(tmp_path, windows, tmp_path) == (990.0, 1000.0)
+    version.write_text("Linux version 6.8.0-31-generic", encoding="utf-8")
+    rooms[windows] = Room(950e9, 150e9, 800e9)
+    assert machine.disk(tmp_path, windows, tmp_path) == (990.0, 1000.0)
 
 
 @pytest.mark.parametrize(
@@ -133,6 +183,8 @@ def test_each_number_of_the_machine_has_its_colour():
         ("Card memory", Seen(card=replace(CARD, used_mb=24000)), "r"),
         ("Card heat", Seen(card=replace(CARD, heat_c=82)), "y"),
         ("Card heat", Seen(card=replace(CARD, heat_c=88)), "r"),
+        ("Card heat", Seen(card=replace(CARD, held_by="heat")), "y"),  # one made to stay cooler
+        ("Card heat", Seen(card=replace(CARD, heat_c=88, held_by="heat")), "r"),
         ("Processor", Seen(processor=1.0), "y"),  # a busy processor is never wrong
         ("Memory", Seen(memory_gb=(44.0, 48.0)), "y"),
         ("Memory", Seen(memory_gb=(47.0, 48.0)), "r"),
@@ -172,6 +224,8 @@ def test_a_look_at_this_machine(tmp_path):
     assert second.threads >= 1
     assert 0.0 < second.memory_gb[0] < second.memory_gb[1]
     assert 0.0 < second.disk_gb[0] <= second.disk_gb[1]
+    assert set(second.went) >= {"Memory", "Processor"}
+    assert second.went["Memory"].highest >= max(first.memory_gb[0], second.memory_gb[0])
     assert here.seen is second
 
 

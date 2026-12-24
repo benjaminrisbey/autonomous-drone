@@ -196,7 +196,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `runs.py`, `logs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
 | `shown.py`, `pilots.py`, `guide.py` | What the screens show of a training, of the tested pilots, and of how the learning works |
-| `machine.py` | The graphics card, processor, memory and disk, and which trainings are running |
+| `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
+| `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
@@ -647,6 +648,11 @@ in one, and on a phone the names of the screens are a bar along the bottom.
 
 The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
 page is light or dark, or as the device is.
+
+The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
+is on it, or once it is pressed: how it went through the last hour, the highest it was, what it means,
+and why its box is yellow or red. For the graphics card that takes in its fans, its power, and how
+many degrees are left before it slows itself down.
 
 It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a training leaves there
 under one name, its log and the files it saves:
