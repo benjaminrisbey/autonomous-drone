@@ -30,15 +30,19 @@ def _tune(told: str) -> str:
     return told
 
 
-def add_drone_options(parser: argparse.ArgumentParser) -> None:
-    """What the drone is like, and what stands between it and the policy."""
+def add_tune(parser: argparse.ArgumentParser, usual: str = "simulator") -> None:
     parser.add_argument(
         "--tune",
         type=_tune,
-        default="simulator",
+        default=usual,
         help=f"whose flight controller settings: {', '.join(TUNES)}, or a file with what a "
         "drone's `diff all` printed",
     )
+
+
+def add_drone_options(parser: argparse.ArgumentParser) -> None:
+    """What the drone is like, and what stands between it and the policy."""
+    add_tune(parser)
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     for name, usual in (("--video", REAL.video_frames), ("--sticks", REAL.stick_frames)):
         parser.add_argument(

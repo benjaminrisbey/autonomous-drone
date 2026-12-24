@@ -661,6 +661,7 @@ published specifications and tested against stand-ins.
 
 ```bash
 uv run air65 remote policies/seeing.pt --simulate --laps 3 --log logs   # no hardware needed
+uv run air65 remote runs/mine.pt --circuit track1 --simulate --tune air65-ii-racing --camera-deg 35
 cp real.example.toml my-drone.toml                                                # then fill it in
 uv run air65 remote --setup my-drone.toml --video-only                  # look, don't fly
 uv run air65 remote --setup my-drone.toml --log logs                    # take off, hover, land
@@ -680,7 +681,9 @@ can't even hover in a room with neither.
   ExpressLRS module on a serial port, in its own language, CRSF, and reads the drone's telemetry.
 - **A stand-in** (`stand_in.py`), which is a simulated drone with everything in between: late pictures,
   sticks rounded to CRSF's steps, Betaflight's rules for arming, and BETAFPV's own tune. With `--draw`
-  it draws each picture for the detector to look at.
+  it draws each picture for the detector to look at. Give it the `--tune` and `--camera-deg` that the
+  policy learned with. One that learned to race an Air65 II Racing by camera landed after three laps
+  among pipes in 80 of 80 flights with them, and in 38 of 80 as a plain Air65 with its camera lower.
 
 One drone flies on the processor, where it takes 2.4 to 4 ms for each 10 ms of flight, of which 2 to 2.4 are the
 pilot's. A graphics card is about 20 times slower at this, and only worth it for the detector, which
@@ -691,7 +694,9 @@ The motors stop, and don't start again, when
 - the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within
   0.1 s. Without it the radio module would repeat the last sticks for a second.
 - the video stops for 0.3 s, or for 0.5 s shows something other than what the pilot expects, as after a
-  crash. In 11 crashes of the stand-in among pipes the motors stopped after 0.4 s typically, and 2.3 s at worst.
+  crash; or a racing pilot gets through no gate for 2 s, as when the drone hangs in a pipe and sees just
+  what it expects there. In 77 crashes of the stand-in among pipes the motors stopped after 1.1 s
+  typically, and 4.2 s at worst.
 - the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes.

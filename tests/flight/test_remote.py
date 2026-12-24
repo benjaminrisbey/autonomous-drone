@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 import torch
 
-from air65.flight.remote import RealAir65, RemotePilot, fly, put_down, watch
+from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
 from air65.hardware.receiver import Receiver, Source
@@ -222,6 +222,22 @@ def test_what_ends_a_flight(what, why, within_s):
     assert not aircraft.board.armed
     # stop() then waits for a second.
     assert aircraft.now() - 1.0 - (aircraft.began + 1.5) < within_s
+
+
+def test_a_drone_that_hangs_in_a_gate_stops_its_motors():
+    aircraft, pilot = ready(laps=20)
+    hung = []
+
+    def hangs() -> bool:
+        if aircraft.now() > aircraft.began + 1.5:
+            aircraft.race.sim.crashed |= True  # the simulator holds it still
+            hung.append(aircraft.now())
+        return False
+
+    why = fly(aircraft, pilot, limits=Limits(unsure_s=math.inf), asked_to_stop=hangs)
+    assert why == "lost: it gets through no more gates"
+    # In its imagination it may get through one more gate first.
+    assert hung[-1] - hung[0] < 2 * Limits.stuck_s
 
 
 def test_a_battery_that_sags_for_a_moment_doesnt_end_a_flight():
