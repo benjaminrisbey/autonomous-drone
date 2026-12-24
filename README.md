@@ -591,6 +591,10 @@ sent, with the filter that flies the other tracks. It counts the gates itself, a
 track would tell it. As before, a stand-in for the detector makes the same mistakes, and `--draw`
 draws every picture and uses the real one.
 
+In a hard turn it may see no joint for a fifth of a second, and by then it can be out by as much as
+two joints are apart. So it doesn't take each joint for the nearest one on the plan. It supposes in
+turn that each likely pair is right, and keeps the one under which the whole picture fits best.
+
 **It looks ahead.** The last picture is 50 to 90 ms old when it arrives, and the sticks take another
 10 to 30 ms. By then a racing drone is 40 cm further. `ahead.py` flies the filter's model on with
 everything that was sent since, which leaves an error of 4 cm. So a policy can first practise without
@@ -610,27 +614,45 @@ The options after `--entropy` say what the drone is like. `--tune` takes the set
 controller: a name, or a file with what `diff all` printed. `--video` and `--sticks` are the shortest
 and the longest delays, in frames of 10 ms. `--measured-to 1` says that each drone's whole delay was
 measured beforehand, to within a frame. That matters: a drone whose delay is 15 ms or more from what
-the filter takes it for often gets lost as it takes off.
+the filter takes it for often gets lost as it takes off. `--camera-off` says how far the camera's
+angle may be from `--camera-deg`, half a degree if you don't say. Two degrees cost one flight in six.
 
-Ten laps from a standstill with those options, by 1,000 different drones on each track, in the
-simulator:
+**Then it learns to be steady, or quicker still.** Go on from that policy with the same options, a
+new name after `--out`, and some of these:
+
+| Option | What it does |
+| --- | --- |
+| `--standing 0.3` | Three flights in ten start from the floor, as every race does, instead of one in ten |
+| `--crash -15` | A crash costs 15 points instead of 5 |
+| `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
+| `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |
+
+Ten laps from a standstill, by 2,000 different drones on each track, in the simulator:
 
 | | Track 1 | Track 2 |
 | --- | ---: | ---: |
-| Flew ten clean laps | 770 | 830 |
-| Three laps in a row, typically | 9.29 s | 10.67 s |
-| and the best of them all | 8.49 s | 10.01 s |
-| A policy that doesn't look ahead: ten clean laps | 360 | 314 |
-| Three laps in a row, typically | 10.40 s | 13.70 s |
+| The steadiest policy: flew ten clean laps | 94.0 % | 95.5 % |
+| Three laps in a row, typically | 9.37 s | 10.85 s |
+| The quickest, which knows its own drone: ten clean laps | 90.9 % | 83.2 % |
+| Three laps in a row, typically | 8.76 s | 9.96 s |
+| The same training without `--know-itself`: ten clean laps | 91.8 % | 91.2 % |
+| Three laps in a row, typically | 9.45 s | 10.96 s |
 | The best a person has flown, with a real drone | 10.667 s | 12.467 s |
 
-With every picture drawn and the real detector it was as fast, and 46 and 53 of 64 drones flew ten
-clean laps. No real drone has flown any of this yet. The policy in that table isn't in `policies/`:
-`pipes.pt` is an older one, which practised with the shorter delays of `REAL` and doesn't look ahead.
+Looking ahead matters most. An early policy that didn't flew ten clean laps with only a third of its
+drones, in 10.40 s and 13.70 s.
 
-`--random 500` adds made-up tracks: rings and figures of eight with four to eight gates, some with a
-loop over a gate or a box to dive into. A policy that practised on 1,000 of them flew ten clean laps
-with 617 of 1,000 drones on 200 others, told where it was.
+No real drone has flown any of this yet. With every picture drawn and the real detector, a policy
+that finished with 77 % and 83 % by the stand-in was as fast, and finished with 46 and 53 of 64
+drones. The ones in the table haven't been tried that way, and they aren't in `policies/`: `pipes.pt`
+is an older one, which practised with the shorter delays of `REAL` and doesn't look ahead.
+
+**Tracks it has never seen.** `--random 500` adds made-up tracks: rings and figures of eight with
+four to eight gates, some with a loop over a gate or a box to dive into. With `--hard` they are closer
+to what people race: tighter, with more gates, ladders and slaloms. A policy that practised on 2,000
+hard ones flew ten clean laps by camera with 653 of 1,000 drones on 200 other hard tracks, and with
+677 on plain ones. One that has only practised on Tracks 1 and 2 finishes no hard track at all. Both
+were measured before the filter told joints apart as it does now.
 
 ## The training dashboard
 
