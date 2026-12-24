@@ -148,7 +148,7 @@ def draw(
     device: str,
 ) -> dict[str, Any]:
     """Draws the film of a kept run, a picture for each of these poses. Returns how it is laid
-    out, for the page."""
+    out."""
     sharp, seen = Sharp(folder, look, device), np.load(folder / "seen.npy", mmap_mode="r")
     came, dt = told["rows"]["picture"], told["dt"]
     k, started = len(poses[0]), time.monotonic()

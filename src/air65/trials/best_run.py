@@ -1,4 +1,4 @@
-"""Finds the best run of a pilot, and keeps all there is to see of it for the dashboard's page:
+"""Finds the best run of a pilot, and keeps all there is to see of it for `air65 playback`:
 
     air65 best-run                                      the newest pilot, on Track 1
     air65 best-run --pilot runs/swift1 --name swift1    a folder with its pipes.pt and pipes.json
@@ -9,8 +9,8 @@ First many drones fly ten laps each, with a stand-in for the detector. The quick
 mistake then fly again, now with every picture of their cameras drawn and the real detector looking
 at it. The best run is the one of those with ten clean laps and the quickest three in a row.
 
-It is kept in a folder: run.json is what the page shows, run.mp4 what the camera saw, and the rest
-is for drawing that again. best_film.py draws it.
+It is kept in a folder: run.json is what `air65 playback` shows, place.pt the room it draws round
+that, and the rest is for drawing run.mp4, what the camera saw. best_film.py draws it.
 """
 
 import argparse
@@ -232,7 +232,7 @@ class Tape:
     pictures: list[dict[str, Any]] = field(default_factory=list)
 
 
-# What a row of a tape has, in this order: the page reads them by these names.
+# What a row of a tape has, in this order. take.py reads them by these names.
 COLUMNS = {
     "position": 3,
     "attitude": 4,
@@ -373,7 +373,7 @@ def told_of(tape: Tape) -> dict[str, list[list[float]]]:
 
 
 def track_of(circuits: Circuits, circuit: str) -> dict[str, Any]:
-    """What the page draws of a track, and how well it is known to have been flown."""
+    """What is drawn of a track, and how well it is known to have been flown."""
     pipes, joints = circuits.pipes[0], circuits.joints[0]
     gates = int(circuits.gates[0])
     return about(circuit) | {
@@ -397,8 +397,8 @@ def best_run(
     device: str = "cuda",
     batch: int = 16,
 ) -> dict[str, Any]:
-    """Finds the run and keeps it in the folder `out`, all but its film. Returns what the page is
-    told."""
+    """Finds the run and keeps it in the folder `out`, all but its film. Returns what is told
+    of it."""
     pilot = PipePilot.newest([circuit], pilot_folder)
     if not pilot.by_camera:
         raise ValueError(f"{pilot.name} doesn't fly by camera, so there is nothing to see")
@@ -497,7 +497,7 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=16, help="pictures drawn at once")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--draw", type=Path, metavar="FOLDER", help="only draw this kept run")
-    parser.add_argument("--no-film", action="store_true", help="and leave the drawing for later")
+    parser.add_argument("--film", action="store_true", help="also draw its video, which takes long")
     best_film.add_options(parser)
     args = parser.parse_args()
     look = best_film.look_from(args)
@@ -521,7 +521,7 @@ def main() -> None:
             batch=args.batch,
         )
         print(f"The best three laps in a row took {told['best_s']:.2f} s. It is in {folder}.")
-    if not args.no_film:
+    if args.draw or args.film:
         seconds = (len(told["rows"]["position"]) - 1) * told["dt"]
         times = torch.arange(int(seconds * look.hz)) / look.hz
         told["film"] = best_film.draw(folder, poses(told, times), told, look, args.device)

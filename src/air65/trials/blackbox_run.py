@@ -22,7 +22,7 @@ from air65.physics.params import AIR65, Drone
 from air65.physics.sim import Sim
 from air65.records.blackbox import Blackbox
 
-DT = 0.01  # s, from one row of the page's to the next
+DT = 0.01  # s, from one row to the next
 STEP_HZ, SUBSTEPS = 500, 2
 PIECE_S, WARM_UP_S = 0.5, 0.3  # how long it flies from each start, and before that counts
 FULL_DPS = 2000.0  # what full stick asks for here: sticks are only a way to say a rate
@@ -272,7 +272,7 @@ def summary(log: Blackbox) -> dict[str, Any]:
 
 
 def told(log: Blackbox) -> dict[str, Any]:
-    """All that the page is told of a flight, and of the same sticks in the simulator."""
+    """All that is told of a flight, and of the same sticks in the simulator."""
     drone = tuned_as(log)
     sim_times, sim_rates, sim_motors = simulated(log, drone)
     times = np.arange(int(log.times[-1] / DT) + 1) * DT

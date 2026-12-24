@@ -170,8 +170,9 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
 | `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
-| `logged_run.py` | Turns a flight log into what the same page plays |
+| `logged_run.py` | Turns a flight log into what the playback window plays |
 | `blackbox_run.py` | Flies the sticks of a Betaflight blackbox file in the simulator, beside what the drone did |
+| `playable.py` | The kept runs, logs and blackbox files that the window can play |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
@@ -214,7 +215,6 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
-| `best_runs.py` | The best runs that are kept and the flights that are logged, for the page that plays them |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
 | In `windows/` | What |
@@ -830,69 +830,58 @@ says nothing against the pilot. So the Pilots screen groups the pilots by how th
 where two runs were tested differently, Now and Compare say so, and in what, in place of better or
 worse.
 
-## The best run
+## Watching a flight in 3D
 
-A page that plays a pilot's best run like a film, and shows beside it what the drone did, saw and
-believed at every moment: its camera, the laps, its tilt and sticks, the air to the nearest pipe,
-the track from above, and the picture that the network got with every joint it found, missed or
-mistook.
+A window drawn with Raylib plays flights in 3D: a pilot's best run in the simulator, a flight that was
+logged, or a blackbox file of Betaflight. It shows the drone's path, its sticks, motors, speed and
+battery, and the laps.
 
 ```bash
-uv run air65 best-run                         # the newest pilot on Track 1, then open the dashboard
-uv run air65 best-run --pilot runs/swift1 --name swift1 --rooms runs/rooms/tested.pt
-uv run air65 best-run --draw runs/best/swift1 --wide 1920 --hz 120    # draws a kept run again
-```
-
-The dashboard has "Flights" in its top bar. The page plays it at a quarter of
-its speed up to twice it. A click in the bar at the bottom jumps there. The space bar plays and
-pauses, the arrows go a second back or on, a lap with Shift, and a comma and a full stop go one step
-of the simulation's back and on.
-
-A thousand drones fly ten laps each first, with a stand-in for the detector, and the quickest eight
-that touched nothing fly again with every picture drawn and the real detector looking at it. The best
-run is the one of those with ten clean laps and the quickest three in a row. So it is the best that the
-pilot can do in the simulator, and not what it usually does: how many of the thousand got round is
-kept with it.
-
-With `--rooms` it flies in one of the [real rooms](#teaching-the-joint-detector-in-real-rooms), and else in a made-up one. A run is
-kept in `runs/best`, which stays out of the repository: `run.json` has all its numbers, a hundred
-times a second, and `run.mp4` its pictures. `--device cpu` does without a graphics card, slowly: a run
-takes an hour or two.
-
-**Logged flights play there too.** Its screen Runs lists the kept runs and, under them, every flight
-round pipes that is logged in the folder `logs` beside `runs`: those of the real drone and those of
-practice. Nobody knows where a real drone truly was, so it is drawn where it believed it was, with how
-unsure it was of that, and its joints are not marked as missed or mistaken. If the flight's video was
-kept, it plays in the large view as it came. A browser can't play that file as it is, so the dashboard
-makes a film of it the first time it is asked for on its own machine, and keeps that beside its replays.
-
-**So do the blackbox files of Betaflight.** The drone's own flight controller can write down how fast
-it turned and what its motors did, hundreds of times a second. Open such a file with the page's button
-"Open a log", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`, and the page plays each
-flight in it beside the simulator: the same sticks, flown with the drone's own tune from the file. The
-curves lie over each other, and the page says how far apart they are and which of the two turns later.
-
-The file doesn't know where the drone was. Its path is worked out from tilt and motors. The simulator's
-drone isn't quite as heavy as the real one, and 5 % would already be 10 m of height after 14 seconds.
-But a drone that has landed is on the floor again, so the weight is taken that brings it down there. In
-simulated flights of 14 seconds, up to 15 % heavier or 10 % lighter than believed, the path was then
-within 25 cm. A real one has more that isn't known, such as wind. `blackbox.py` is written after
-Betaflight's own writer and tested with files made the same way, but it has not read a file of a real
-drone yet.
-
-**In 3D**, a window drawn with Raylib plays all of these flights:
-
-```
-uv run --group live air65 playback                    # the newest one; L lists them all
+uv run --group live air65 playback                    # the newest flight; L lists them all
 uv run --group live air65 playback LOG00001.BFL       # a file from anywhere
 uv run --group live air65 playback runs/best/swift1   # a kept run, in the scanned room it was flown in
 ```
 
 The keys 1 to 4 choose the view: chasing the drone, on board, around it, or free, which W, A, S, D, Q
 and E fly through the room. The space bar pauses, the arrows wind, a comma and a full stop go a hundredth
-of a second back and on, plus and minus change the speed, and F shows the whole flight. Beside a blackbox
-flight, a yellow drone shows what the simulator makes of the same sticks. It starts anew from the real
-one's place every half a second, because small errors would soon take it somewhere else.
+of a second back and on, plus and minus change the speed, and F shows the whole flight.
+
+**The best run** is looked for first:
+
+```bash
+uv run air65 best-run                         # the newest pilot on Track 1
+uv run air65 best-run --pilot runs/swift1 --name swift1 --rooms runs/rooms/tested.pt
+uv run air65 best-run --draw runs/best/swift1 --wide 1920 --hz 120    # draws a video of a kept run
+```
+
+A thousand drones fly ten laps each, with a stand-in for the detector, and the quickest eight
+that touched nothing fly again with every picture drawn and the real detector looking at it. The best
+run is the one of those with ten clean laps and the quickest three in a row. So it is the best that the
+pilot can do in the simulator, and not what it usually does: how many of the thousand got round is
+kept with it.
+
+With `--rooms` it flies in one of the [real rooms](#teaching-the-joint-detector-in-real-rooms), and
+else in a made-up one. A run is kept in `runs/best`, which stays out of the repository: `run.json` has
+all its numbers, a hundred times a second, and `place.pt` the room. `--film` also draws `run.mp4`.
+`--device cpu` does without a graphics card, slowly.
+
+**Logged flights** round pipes are those in the folder `logs` beside `runs`: the real drone's and those
+of practice. Nobody knows where a real drone truly was, so it is drawn where it believed it was.
+
+**The blackbox files of Betaflight** say how fast the drone turned and what its motors did, hundreds of
+times a second, as its own flight controller wrote it down. Copy such a file (`.bbl` or `.bfl`) into
+`logs`, or name it in the command. A yellow drone beside the real one shows what the simulator makes of
+the same sticks, with the drone's own tune from the file. It starts anew from the real one's place every
+half a second, because small errors would soon take it somewhere else. The curves of how they turn lie
+over each other, and the window says how far apart they are.
+
+Such a file doesn't know where the drone was. Its path is worked out from tilt and motors. The simulator's
+drone isn't quite as heavy as the real one, and 5 % would already be 10 m of height after 14 seconds.
+But a drone that has landed is on the floor again, so the weight is taken that brings it down there. In
+simulated flights of 14 seconds, up to 15 % heavier or 10 % lighter than believed, the path was then
+within 25 cm. A real one has more that isn't known, such as wind. `blackbox.py` is written after
+Betaflight's own writer and tested with files made the same way, but it has not read a file of a real
+drone yet.
 
 ## On a cluster
 

@@ -9,8 +9,8 @@ from typing import Any
 
 import numpy as np
 
-from air65.dashboard.best_runs import RUN, Made, Playable, best_runs, boxes, flights
 from air65.trials import logged_run
+from air65.trials.playable import RUN, Made, Playable, best_runs, boxes, flights
 
 PLACE = "place.pt"  # beside a kept run: the room it was flown in
 AXES = ("Roll", "Pitch", "Yaw")
@@ -51,7 +51,7 @@ class Take:
     dt: float
     flyers: list[Flyer]  # the drone itself, and for a blackbox the simulated one beside it
     speed: np.ndarray  # (k,), m/s
-    rows: dict[str, np.ndarray]  # what else is known of each row, by the names of the page's
+    rows: dict[str, np.ndarray]  # what else is known, by best_run.py's names
     track: dict[str, Any] | None  # as in best_run.track_of()
     events: list[tuple[float, str]]
     crossings: list[float]
@@ -84,7 +84,7 @@ class Take:
 
 
 def taken(told: dict[str, Any], room: Path | None = None) -> Take:
-    """From what the page is told of a flight."""
+    """From what is told of a flight by best_run.py, logged_run.py or blackbox_run.py."""
     kind, rows = told["kind"], told["rows"]
     name = "Simulated drone" if kind == "run" or told.get("source") == "Simulated" else "Drone"
     flyers = [Flyer.of(name, rows["position"], rows["attitude"])]
@@ -124,7 +124,7 @@ def taken(told: dict[str, Any], room: Path | None = None) -> Take:
 
 
 class Shelf:
-    """Every flight that can be played, as on the dashboard's page of the flights."""
+    """Every flight that can be played."""
 
     def __init__(self, folders: list[Path], kept: Path) -> None:
         self.folders, self.made = folders, Made(kept)

@@ -4,9 +4,8 @@
     uv run --group live air65 playback LOG00001.BFL      a blackbox file of Betaflight
     uv run --group live air65 playback runs/best/swift1  a kept run, in its scanned room
 
-It takes what the dashboard's page of the flights takes: kept best runs, flight logs of ours and
-blackbox files. Beside a blackbox flight, the same sticks fly in the simulator. The panels look like
-those of the dashboard and the ground station.
+It plays kept best runs, flight logs of ours and blackbox files. Beside a blackbox flight, the same
+sticks fly in the simulator. The panels look like those of the dashboard and the ground station.
 """
 
 import argparse
@@ -20,8 +19,8 @@ import numpy as np
 import pyray as rl
 import torch
 
-from air65.dashboard.best_runs import Playable
 from air65.dashboard.dashboard import kept
+from air65.trials.playable import Playable
 
 from .glow import Glow, Lines, floor_lines, pipe_lines, route_lines
 from .hall import Hall

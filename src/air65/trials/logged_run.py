@@ -1,4 +1,4 @@
-"""Turns a flight log into what the page of the best run plays: a real flight, one of the stand-in
+"""Turns a flight log into what the playback window plays: a real flight, one of the stand-in
 or a simulated one, round a track of pipes.
 
 A real drone's true place is known to nobody, so what is shown is where it believed it was, and how
@@ -6,33 +6,25 @@ sure it was of that. What its detector found in a picture can't be checked eithe
 all shown as found, with how many of them fit the track.
 """
 
-import math
-import subprocess
 from bisect import bisect_right
 from itertools import pairwise
 from pathlib import Path
-from statistics import median
 from typing import Any
 
 import numpy as np
 import torch
 
-from air65.hardware.receiver import exactly, piped
 from air65.records.debrief import GOING_ON, describe
-from air65.records.flightlog import FILM_ENDING, Flight, read
-from air65.records.footage import RAW, ffmpeg_with
+from air65.records.flightlog import Flight, read
 from air65.records.pair import Side
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import LAPS_TIMED
-from air65.vision.camera import HEIGHT, WIDTH, Lens
+from air65.vision.camera import Lens
 from air65.vision.detector import SURE
 
-from .best_film import encoder
 from .best_run import FOUND, air_between, track_of
 
-DT = 0.01  # s, from one row of the page's to the next
-FILM_HZ = 60
-LINES = WIDTH // 2  # of the picture that the large view shows
+DT = 0.01  # s, from one row to the next
 
 
 def _rounded(rows: np.ndarray) -> list[Any]:
@@ -74,7 +66,7 @@ def _pictures(side: Side) -> list[dict[str, Any]]:
 
 
 def summary(path: Path) -> dict[str, Any]:
-    """What a list says of a log. ValueError if the page can't play it."""
+    """What a list says of a log. ValueError if it can't be played."""
     return _summary(Side(_round_pipes(path)))
 
 
@@ -107,14 +99,8 @@ def _summary(side: Side) -> dict[str, Any]:
     }
 
 
-def film_of(path: Path) -> Path | None:
-    """The video that was kept of a flight, if there is one."""
-    film = path.with_suffix(FILM_ENDING)
-    return film if film.is_file() else None
-
-
 def told(path: Path) -> dict[str, Any]:
-    """All that the page is told of a logged flight, but its film."""
+    """All that is known of a logged flight."""
     side = Side(_round_pipes(path))
     start, about = side.flight.start, _summary(side)
     circuits = load([start["circuit"]])
@@ -165,54 +151,4 @@ def told(path: Path) -> dict[str, Any]:
         "lens": vars(Lens()),
         "rows": rows,
         "pictures": pictures,
-        "film": None,
     }
-
-
-def shape() -> dict[str, int]:
-    """How the film of a logged flight is laid out, for the page."""
-    return {"hz": FILM_HZ, "wide": WIDTH, "high": LINES, "lines": LINES}
-
-
-def make_film(path: Path, out: Path) -> None:
-    """Writes the video of a logged flight as the page plays it: evenly, on the clock of the log,
-    with the picture that was taken at a moment over the one that had arrived by then."""
-    flight = _round_pipes(path)
-    video, side = film_of(path), Side(flight)
-    if video is None:
-        raise FileNotFoundError(f"no video was kept of {path.name}")
-    films = flight.films
-    late = median(
-        [p["t"] - p["taken"] for p in flight.pictures if p.get("taken") is not None] or [0.0]
-    )
-    taken = [film["taken"] for film in films]
-    came = [t + late for t in taken]
-    out.parent.mkdir(parents=True, exist_ok=True)
-    unfinished = out.with_name(f"unfinished-{out.name}")
-    size = HEIGHT * WIDTH * 3
-    black = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
-    read_from = ffmpeg_with("-i", str(video), *RAW, "-fps_mode", "passthrough", "pipe:1")
-    top = (HEIGHT - LINES) // 2
-    with (
-        subprocess.Popen(read_from, stdout=subprocess.PIPE) as decoder,
-        encoder(unfinished, WIDTH, LINES + HEIGHT, FILM_HZ, 16) as writer,
-    ):
-        frames, sink = piped(decoder.stdout), piped(writer.stdin)
-        kept: dict[int, np.ndarray] = {-1: black}
-        read_so_far = -1
-        for i in range(math.ceil(side.end * FILM_HZ)):
-            t = i / FILM_HZ + 1e-9
-            shown, seen = bisect_right(taken, t) - 1, bisect_right(came, t) - 1
-            while read_so_far < shown and (raw := exactly(frames, size)):
-                read_so_far += 1
-                kept[read_so_far] = np.frombuffer(raw, np.uint8).reshape(HEIGHT, WIDTH, 3)
-            for old in [k for k in kept if 0 <= k < seen]:
-                del kept[old]
-            sharp, late_one = (kept.get(min(k, read_so_far), black) for k in (shown, seen))
-            sink.write(sharp[top : top + LINES].tobytes() + late_one.tobytes())
-        sink.close()
-        frames.close()
-        decoder.wait()
-        if writer.wait():
-            raise OSError("ffmpeg could not make the film")
-    unfinished.replace(out)
