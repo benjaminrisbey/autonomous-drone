@@ -1,0 +1,172 @@
+// The page in the browser: it asks the dashboard's program what there is, draws it, and takes
+// the clicks. All drawing is in screen.js; nothing here knows how a screen looks.
+
+import {screen} from "./screen.js";
+import {TABS} from "./top.js";
+
+const app = document.getElementById("app");
+const EVERY_MS = 2000;  // between two looks at the state
+// How old an answer may be before it is asked for again.
+const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
+const SAID = ["tab", "watch", "run", "measure", "track", "across"];  // what the address keeps
+const picks = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", compare: []};
+const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false};
+const kept = new Map();  // answers by address, each with when it came
+let drawn = "", busy = false, again = false;
+
+function readAddress() {
+  const said = new URLSearchParams(location.hash.slice(1));
+  for (const key of SAID) if (said.has(key)) picks[key] = said.get(key);
+  picks.compare = (said.get("compare") || "").split(",").filter(Boolean);
+}
+
+function writeAddress() {
+  const said = new URLSearchParams();
+  for (const key of SAID) if (picks[key]) said.set(key, picks[key]);
+  if (picks.compare.length) said.set("compare", picks.compare.join(","));
+  history.replaceState(null, "", "#" + said);
+}
+
+// The answer to an address, asked for again only once it is older than `fresh` ms. null where
+// there is no such thing, as for a run whose files are gone.
+async function ask(address, fresh) {
+  const had = kept.get(address);
+  if (had && Date.now() - had.at < fresh) return had.answer;
+  const reply = await fetch(address, {cache: "no-store"});
+  if (reply.status === 404) return null;
+  if (!reply.ok) throw new Error(`${address} answered ${reply.status}`);
+  const answer = await reply.json();
+  kept.set(address, {at: Date.now(), answer});
+  return answer;
+}
+
+// Whether a flight of this run is being made for the screens, or waits its turn.
+const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
+
+async function look() {
+  const state = await ask("/state", 0);
+  const known = key => state.runs.some(r => r.key === key) ? key : "";
+  const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run) || watch;
+  const detail = key => {
+    if (!key) return null;
+    const address = "/run?name=" + encodeURIComponent(key), had = kept.get(address);
+    if (had && had.answer && flying(had.answer)) return ask(address, 0);
+    const running = state.runs.some(r => r.key === key && r.alive);
+    return ask(address, running ? FRESH_MS.running : FRESH_MS.over);
+  };
+  const tab = TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+  const answers = {};
+  if (tab === "now") answers.run = await detail(watch);
+  if (tab === "runs") answers.chosen = await detail(chosen);
+  if (tab === "pilots") answers.pilots = await ask("/pilots", FRESH_MS.pilots);
+  if (tab === "compare") answers.compare = await ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare);
+  if (tab === "guide") answers.guide = await ask("/guide?name=" + encodeURIComponent(watch), FRESH_MS.guide);
+  Object.assign(model, answers, {state, tab, watch});
+}
+
+// Asks and draws. One at a time: a click during a look has it looked again right after.
+async function refresh() {
+  if (busy) { again = true; return; }
+  busy = true;
+  try {
+    await look();
+  } catch (error) {
+    console.warn(error);
+    if (model.state) model.state = {...model.state, lost: true};
+  }
+  busy = false;
+  draw();
+  if (again) { again = false; refresh(); }
+}
+
+// What has the keyboard, as something to find it by after the screen is drawn again.
+function holding() {
+  const el = document.activeElement;
+  if (!el || !app.contains(el)) return "";
+  const [name] = Object.keys(el.dataset);
+  if (!name) return el.id ? "#" + el.id : "";
+  return `[data-${name.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(el.dataset[name])}"]`;
+}
+
+function draw() {
+  if (!model.state) {
+    app.innerHTML = `<div class="main"><div class="p grow"><div class="h">The dashboard's program is not answering</div><div class="note" style="margin-top:12px">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`;
+    return;
+  }
+  const el = document.activeElement;
+  if (el && el.tagName === "SELECT" && app.contains(el)) return;  // a list may be open
+  const html = screen(model);
+  if (html === drawn) return;
+  const places = [...app.querySelectorAll("[data-keep]")].map(kept => [kept.dataset.keep, kept.scrollTop]);
+  const held = holding();
+  app.innerHTML = drawn = html;
+  for (const [name, at] of places) {
+    const there = app.querySelector(`[data-keep="${name}"]`);
+    if (there) there.scrollTop = at;
+  }
+  const back = held && app.querySelector(held);
+  if (back) back.focus({preventScroll: true});
+}
+
+function changed() {
+  writeAddress();
+  drawn = "";
+  refresh();
+}
+
+// Has a flight of the chosen run made: a replay, or where its drones crash.
+async function make(kind, circuit) {
+  if (!model.chosen) return;
+  const asked = new URLSearchParams({kind, run: model.chosen.key, circuit});
+  const reply = await fetch("/make?" + asked, {method: "POST"});
+  if (!reply.ok) console.warn(`/make answered ${reply.status}`);
+  kept.clear();  // what the screens show of the run is no longer so
+  refresh();
+}
+
+app.addEventListener("click", event => {
+  if (event.target.closest("a")) return;  // a link opens by itself
+  const asks = event.target.closest("[data-make]");
+  if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
+  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across]");
+  if (!el) return;
+  const d = el.dataset;
+  if (d.tab) picks.tab = d.tab;
+  else if (d.watch) picks.watch = d.watch;
+  else if (d.run) Object.assign(picks, {run: d.run, tab: "runs"});
+  else if (d.measure) picks.measure = d.measure;
+  else if (d.track) picks.track = d.track;
+  else if (d.across) picks.across = d.across;
+  changed();
+});
+
+app.addEventListener("change", event => {
+  const el = event.target;
+  if (el.id === "watch") picks.watch = el.value;
+  else if (el.dataset.slot != null) {
+    const keys = model.compare ? model.compare.runs.map(r => r.key) : [];
+    if (el.value) keys[+el.dataset.slot] = el.value; else keys.splice(+el.dataset.slot, 1);
+    picks.compare = [...new Set(keys.filter(Boolean))];
+  }
+  el.blur();
+  changed();
+});
+
+app.addEventListener("keydown", event => {
+  if (event.key === "Enter" && event.target.matches("[role=link]")) event.target.click();
+});
+
+function fit() {
+  const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
+  app.style.transform = `scale(${scale})`;
+  app.style.left = (innerWidth - 1920 * scale) / 2 + "px";
+  app.style.top = (innerHeight - 1080 * scale) / 2 + "px";
+}
+
+addEventListener("resize", fit);
+addEventListener("hashchange", () => { readAddress(); drawn = ""; refresh(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);  // a hidden page asks nothing
+readAddress();
+fit();
+refresh();

@@ -1,0 +1,198 @@
+"""What the dashboard's tests share: runs left in a folder as trainings leave them, replay pages
+as they are written, a stand-in for the program that flies a pilot again, and a dashboard of all
+of them."""
+
+import contextlib
+import io
+import math
+import os
+import sys
+import time
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+from air65.dashboard.dashboard import Dashboard
+from air65.dashboard.jobs import Jobs
+from air65.dashboard.machine import Machine
+from air65.dashboard.runs import Run, Runs
+from air65.physics.sim import STICK_HZ
+from air65.pilots.circuit_link import CIRCUIT_LOOK
+from air65.pilots.policy import Policy
+from air65.records.pages import filled
+from air65.training.ppo import FRAMES, Learner, Progress, save_policy, save_progress
+from air65.training.train_circuit import Lesson
+from air65.trials.racers import Raced
+from air65.trials.replay import PAGE as REPLAY_PAGE
+
+DRONES = 32768
+PRINTS_EVERY = 5  # updates, at two seconds each: a line every ten seconds
+PATIENCE_S = 20.0  # for what another thread or program is about to do
+
+
+class Left:
+    """Leaves runs in a folder as trainings do."""
+
+    def __init__(self, folder: Path):
+        self.folder = folder
+        folder.mkdir(parents=True)
+
+    def elsewhere(self, place: str) -> "Left":
+        """Another folder of runs, in a place of that name beside this one's."""
+        return Left(self.folder.parent.parent / place / "runs")
+
+    @staticmethod
+    def line(
+        update: int, elapsed_s: float | None = None, took_s: float = 10.0, **each_second: float
+    ) -> str:
+        """A line of progress as ppo.py itself prints it, after two seconds for each update
+        unless it is told how long. `took_s` is how long its last few updates took."""
+        told = {"reward": 5.0, "gates": 3.0, "crashes": 0.05, "gave_up": 0.001} | each_second
+        flown = PRINTS_EVERY * FRAMES * DRONES / STICK_HZ  # drone-seconds since the last line
+        sim = SimpleNamespace(n=DRONES, stick_dt=1 / STICK_HZ)
+        learner = SimpleNamespace(
+            env=SimpleNamespace(race=SimpleNamespace(sim=sim)),
+            tally=torch.tensor(list(told.values()), dtype=torch.float64) * flown,
+            policy=SimpleNamespace(log_std=torch.full((4,), math.log(0.3))),
+            elapsed_s=2.0 * update if elapsed_s is None else elapsed_s,
+            updates=update,
+            rate=1e-4,
+        )
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            Learner.show(learner, PRINTS_EVERY, took_s)
+        return said.getvalue().rstrip("\n")
+
+    @staticmethod
+    def test(circuit: str, finished: int, run_s: float = 9.5, drones: int = 1000) -> str:
+        """How a test went, as racers.py says it."""
+        return str(Raced(circuit, drones, 10, finished, run_s, run_s - 1.0, run_s / 3.4, 13.5))
+
+    def log(self, name: str, lines: Iterable[str]) -> Path:
+        path = self.folder / f"{name}.log"
+        path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+        return path
+
+    def saved(
+        self, name: str, lesson: Lesson, updates: int, elapsed_s: float | None = None
+    ) -> Path:
+        """What a training saves beside its log: its pilot, and what it goes on from."""
+        pilot = self.folder / f"{name}.pt"
+        save_policy(Policy(look=CIRCUIT_LOOK), pilot)
+        took = 2.0 * updates if elapsed_s is None else elapsed_s
+        save_progress(pilot, Progress(repr(lesson), {}, {}, 1e-4, updates, took))
+        return pilot
+
+    def run(
+        self,
+        name: str,
+        lesson: Lesson,
+        upto: int | None = None,
+        then: Sequence[str] = (),
+        **each_second: float | Callable[[int], float],
+    ) -> Path:
+        """A whole run as far as update `upto`, or through all its updates: its lines, the last
+        one a few updates before where it saved, and `then` what it printed after them, such as
+        its tests. A number that is given as a function is asked for each line's update. Its
+        pilot's file."""
+        upto = lesson.updates if upto is None else upto
+        lines = []
+        for update in range(PRINTS_EVERY, upto, PRINTS_EVERY):
+            now = {k: v(update) if callable(v) else v for k, v in each_second.items()}
+            lines.append(self.line(update, **now))
+        self.log(name, [*lines, *then])
+        return self.saved(name, lesson, upto)
+
+    def look(self, alive: Sequence[str] = (), quiet_s: float = 5.0) -> tuple[list[Run], float]:
+        """Every run in the folder as the dashboard reads it, `quiet_s` after the newest log last
+        grew, with the time it is then. A program is still writing the ones named in `alive`."""
+        now = max(log.stat().st_mtime for log in self.folder.glob("*.log")) + quiet_s
+        writing = {self.folder / f"{name}.log": now - 3600.0 for name in alive}
+        return Runs([self.folder]).look(now, writing), now
+
+    def one(self, name: str, alive: bool = False, quiet_s: float = 5.0) -> tuple[Run, float]:
+        """That run out of look()."""
+        runs, now = self.look([name] if alive else [], quiet_s)
+        return next(run for run in runs if run.name == name), now
+
+
+@pytest.fixture
+def left(tmp_path: Path) -> Left:
+    """Leaves runs in a folder of their own."""
+    return Left(tmp_path / "here" / "runs")
+
+
+class StandIn:
+    """The stand-in for the program that flies a pilot again: stand_in.py, with its notes."""
+
+    def __init__(self, notes: Path):
+        self.notes = notes
+        notes.mkdir()
+        self.program = (sys.executable, str(Path(__file__).with_name("stand_in.py")), str(notes))
+        self.will("fly")
+
+    def will(self, to_do: str) -> None:
+        """What it does from now on: "fly", "crash" or "wait"."""
+        (self.notes / "to_do").write_text(to_do, encoding="utf-8")
+
+    def go(self) -> None:
+        """Lets the ones that wait fly."""
+        (self.notes / "go").write_text("", encoding="utf-8")
+
+    @property
+    def asked(self) -> list[str]:
+        """Each flight it was started for, as "kind pilot track"."""
+        asked = self.notes / "asked"
+        return asked.read_text(encoding="utf-8").splitlines() if asked.exists() else []
+
+
+@pytest.fixture
+def stand_in(tmp_path: Path) -> StandIn:
+    return StandIn(tmp_path / "stand-in")
+
+
+@pytest.fixture
+def jobs(stand_in: StandIn, tmp_path: Path) -> Iterator[Jobs]:
+    """Has flights made by the stand-in, and kept in a folder of their own."""
+    jobs = Jobs(tmp_path / "kept", stand_in.program)
+    yield jobs
+    jobs.close()
+
+
+@pytest.fixture
+def board(left: Left, jobs: Jobs) -> Dashboard:
+    """A dashboard of the runs that `left` leaves. It does not look at the machine: a test says
+    what is seen of it."""
+    return Dashboard([left.folder], Machine(disk=left.folder), jobs)
+
+
+@pytest.fixture
+def replay_page() -> Callable[..., Path]:
+    """Writes a page as replay.py fills it in: of a track by its title and of pilots by their
+    names, with nothing flown in it, last written `age_s` ago."""
+
+    def write(path: Path, track: str, pilots: Sequence[str], age_s: float = 0.0) -> Path:
+        teams = [{"name": name, "poses": "", "laps": [], "ended": []} for name in pilots]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        race = {"title": track, "records": {}, "teams": teams}
+        path.write_text(filled(REPLAY_PAGE, MODEL="", RACE=race), encoding="utf-8")
+        then = time.time() - age_s
+        os.utime(path, (then, then))
+        return path
+
+    return write
+
+
+@pytest.fixture
+def until() -> Callable[[Callable[[], object], str], None]:
+    """Waits for what another thread or program is about to do."""
+
+    def wait(done: Callable[[], object], what: str) -> None:
+        end = time.monotonic() + PATIENCE_S
+        while not done():
+            assert time.monotonic() < end, f"still waiting for {what}"
+            time.sleep(0.01)
+
+    return wait

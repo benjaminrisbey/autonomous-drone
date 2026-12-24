@@ -17,11 +17,13 @@ from importlib.resources import files
 # The file behind each name.
 COMMANDS = {
     "clock-in-video": "air65.hardware.clock_in_video",
+    "dashboard": "air65.dashboard.dashboard",
     "debrief": "air65.records.debrief",
     "detector-figures": "air65.training.detector_figures",
     "evaluate": "air65.trials.evaluate",
     "fit": "air65.records.fit",
     "flown": "air65.windows.flown",
+    "fly-again": "air65.dashboard.fly_again",
     "footage": "air65.records.footage",
     "history": "air65.training.history",
     "live": "air65.windows.live",
