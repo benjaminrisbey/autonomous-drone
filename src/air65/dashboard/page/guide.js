@@ -44,7 +44,7 @@ function network(told) {
   const rows = net.inputs.map(t => `<div class="row" style="gap:12px;padding:8px 0;border-top:1px solid #E1E4E8"><div style="width:170px;flex-shrink:0"><b style="font-weight:700">${esc(t.name)}</b></div><div style="color:${SOFT}">${esc(t.says)}</div></div>`).join("");
   return `<div class="p" style="width:572px"><div class="h" style="margin-bottom:12px">The pilot's network<span>${told.name ? "as " + esc(told.name) + " saved it" : ""}</span></div>${drawing(net)}
 <div class="say" style="margin-top:14px">${esc(net.says)}</div><div class="note" style="margin:10px 0 14px">${esc(net.judge.says)} It has ${count(net.judge.numbers)} numbers of its own and is not needed to fly.</div>
-<div class="h" style="margin-bottom:8px">What it is told</div><div class="scroll">${rows}</div></div>`;
+<div class="h" style="margin-bottom:8px">What it is told</div><div class="scroll" data-keep="input">${rows}</div></div>`;
 }
 
 function update(told) {
@@ -55,19 +55,19 @@ function update(told) {
 function earns(told) {
   const colour = points => points.startsWith("+") ? GRN : /\d/.test(points) ? RED : INK;
   const rows = told.earns.map(e => `<div class="row" style="gap:14px;padding:10px 0;border-top:1px solid #E1E4E8"><div class="mid" style="width:84px;flex-shrink:0;color:${colour(e.points)}">${esc(e.points)}</div><div class="col grow"><b style="font-weight:700">${esc(e.what)}</b><div style="color:${SOFT}">${esc(e.says)}</div></div></div>`).join("");
-  return `<div class="p grow"><div class="h" style="margin-bottom:10px">What earns points<span>the reward${told.name ? ", at the prices of " + esc(told.name) : ""}</span></div><div class="scroll">${rows}</div></div>`;
+  return `<div class="p grow"><div class="h" style="margin-bottom:10px">What earns points<span>the reward${told.name ? ", at the prices of " + esc(told.name) : ""}</span></div><div class="scroll" data-keep="prices">${rows}</div></div>`;
 }
 
 const stage = s => `<div style="padding:10px 0;border-top:1px solid #E1E4E8"><div class="row" style="margin-bottom:6px"><div class="tag s ${s.look}" style="border-width:${s.look === "w" ? 2 : 0}px">${esc(s.name)}</div></div><div style="color:${SOFT}">${esc(s.says)}</div></div>`;
 
 function stages(told) {
   return `<div class="p"><div class="h" style="margin-bottom:10px">From start to end<span>the word on the banner</span></div>${told.stages.map(stage).join("")}</div>
-<div class="p grow"><div class="h" style="margin-bottom:10px">When it does not go to plan</div><div class="scroll">${told.otherwise.map(stage).join("")}</div></div>`;
+<div class="p grow"><div class="h" style="margin-bottom:10px">When it does not go to plan</div><div class="scroll" data-keep="otherwise">${told.otherwise.map(stage).join("")}</div></div>`;
 }
 
 function words(told) {
   const rows = told.words.map(w => `<div style="padding:9px 0;border-top:1px solid #E1E4E8"><b style="font-weight:700">${esc(w.word)}</b><div style="color:${SOFT}">${esc(w.says)}</div></div>`).join("");
-  return `<div class="p grow"><div class="h" style="margin-bottom:10px">Words on these screens</div><div class="scroll">${rows}</div></div>`;
+  return `<div class="p grow"><div class="h" style="margin-bottom:10px">Words on these screens</div><div class="scroll" data-keep="words">${rows}</div></div>`;
 }
 
 export function guide(model) {

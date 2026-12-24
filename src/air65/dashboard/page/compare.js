@@ -47,7 +47,7 @@ function differs(told) {
   const head = `<div class="tr hd" style="height:34px"><div style="width:200px">They were told</div>${told.runs.map((run, i) => `<div class="row" style="width:${wide}px;gap:8px;align-items:center">${swatch(i, 10, 10)}<b style="font-weight:800;color:${INK};font-size:15px">${esc(run.name)}</b></div>`).join("")}</div>`;
   const rows = told.differs.map(d => `<div class="tr" style="height:auto;min-height:36px;padding:8px 0;white-space:normal;align-items:flex-start"><div style="width:200px;padding-right:12px;color:${SOFT}">${esc(d.name)}</div>${d.values.map(v => `<div style="width:${wide}px;padding-right:10px"><b style="font-weight:700">${esc(v)}</b></div>`).join("")}</div>`).join("");
   const same = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">${told.runs.length > 1 ? "They were told the same in everything they saved." : "With one run there is nothing to tell apart."}</div>`;
-  return `<div class="p" style="height:300px"><div class="h" style="margin-bottom:6px">What differs<span>${told.differs.length ? "everything else they were told is the same" : ""}</span></div>${head}<div class="scroll">${rows || same}</div></div>`;
+  return `<div class="p" style="height:300px"><div class="h" style="margin-bottom:6px">What differs<span>${told.differs.length ? "everything else they were told is the same" : ""}</span></div>${head}<div class="scroll" data-keep="differs">${rows || same}</div></div>`;
 }
 
 function verdicts(told) {
@@ -58,7 +58,7 @@ function verdicts(told) {
     return `<div style="border-top:1px solid #E1E4E8;padding:10px 0;white-space:nowrap"><div class="row" style="gap:10px;align-items:center;margin-bottom:4px">${swatch(i + 1)}<b style="font-weight:800">${esc(run.name)}</b><div class="tag s ${j ? j.look : "n"}" style="border-width:0">${esc(j ? j.word : "Cannot be told")}</div><div>${esc(j ? j.than : "against")} ${esc(first.name)}</div></div>${lines}</div>`;
   }).join("");
   const none = `<div class="note" style="border-top:1px solid #E1E4E8;padding-top:12px">Choose a second run to hold against ${esc(first.name)}.</div>`;
-  return `<div class="p" style="height:330px"><div class="h" style="margin-bottom:8px">Is it better?<span>their tests against those of ${esc(first.name)}</span></div><div class="scroll">${rows || none}</div>
+  return `<div class="p" style="height:330px"><div class="h" style="margin-bottom:8px">Is it better?<span>their tests against those of ${esc(first.name)}</span></div><div class="scroll" data-keep="better">${rows || none}</div>
 <div class="grow"></div><div class="note" style="padding-top:8px;border-top:1px solid #E1E4E8">${esc(told.rule)}</div></div>`;
 }
 
