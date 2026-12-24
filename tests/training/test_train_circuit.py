@@ -14,7 +14,7 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.options import tuned
 from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
-from air65.tracks.circuit import load
+from air65.tracks.circuit import PIPE_RADIUS_M, load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import train_circuit
@@ -27,7 +27,7 @@ from air65.training.ppo import (
     save_policy,
     save_progress,
 )
-from air65.training.train_circuit import CircuitEnv, Lesson, _lesson, _parser, train
+from air65.training.train_circuit import ENOUGH_AIR_M, CircuitEnv, Lesson, _lesson, _parser, train
 from air65.trials import racers
 
 
@@ -134,6 +134,25 @@ def test_flying_above_its_pace_costs(monkeypatch):
     race.sim.velocity = torch.tensor([[1.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 3.0, 4.0]])
     paced, free = (env.reward(before, still, still, out) for env in envs)
     torch.testing.assert_close(paced - free, torch.tensor([0.0, 0.0, -0.03]), atol=1e-6, rtol=0)
+
+
+def test_flying_close_to_a_pipe_costs_by_the_metre(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--close -2").close == -2.0
+    race = CircuitRace(Sim(AIR65, 5), load(["track1"]))
+    envs = [CircuitEnv(race, CircuitLink(race, Wants(), REAL), -5.0, close=c) for c in (-2.0, 0.0)]
+    before, still = envs[0].before(), torch.zeros(5, 4)
+    out = race.step(still)
+    # Beside the pipe at the edge of a gate, on the way in to its middle.
+    pipe, middle = race.mine.pipes[0, 2].mean(0), race.mine.middle[0, 0]
+    inwards = (middle - pipe) / (middle - pipe).norm()
+    air = torch.tensor([0.0, ENOUGH_AIR_M / 2, ENOUGH_AIR_M / 2, ENOUGH_AIR_M / 2, 0.2])
+    race.sim.position = pipe + inwards * (air + race.radius + PIPE_RADIUS_M)[:, None]
+    torch.testing.assert_close(race.air, air, atol=1e-6, rtol=0)
+    race.sim.velocity = torch.tensor([1.0, 1.0, 4.0, 0.0, 4.0])[:, None] * race.mine.front[:, 0]
+    close, free = (env.reward(before, still, still, out) for env in envs)
+    dear = torch.tensor([-0.02, -0.005, -0.02, 0.0, 0.0])
+    torch.testing.assert_close(close - free, dear, atol=1e-6, rtol=0)
 
 
 def test_options_for_a_rougher_simulator():

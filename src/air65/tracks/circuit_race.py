@@ -79,6 +79,13 @@ class CircuitRace:
         """The latest LAPS_TIMED full laps in a row, s; nan before that many."""
         return self.starts_of_laps[:, 0] - self.starts_of_laps[:, -1]
 
+    @property
+    def air(self) -> Tensor:
+        """From the edge of each drone to the nearest pipe, m; below 0 where they touch."""
+        pipes, here = self.mine.pipes, self.sim.position[:, None]
+        near, _ = nearest_on(here, pipes[:, :, 0], pipes[:, :, 1])
+        return (near - here).norm(dim=-1).amin(-1) - self.radius - PIPE_RADIUS_M
+
     def step(self, sticks: Tensor) -> Outcome:
         """Flies one radio frame and applies the rules to it."""
         before = self.sim.position.clone()

@@ -183,6 +183,17 @@ def earns(run: Run | None) -> list[dict[str, str]]:
             "That is more than the speed earns, so it learns to keep to that pace.",
         )
         rows.insert(1, too_fast)  # right after what its speed earns
+    if settings.get("close"):
+        close = (
+            f"{MINUS}{-settings['close']:g}",
+            "for every metre right beside a pipe",
+            (
+                "Less of it the more air there is, and nothing from "
+                f"{100 * train_circuit.ENOUGH_AIR_M:g} cm on. It teaches the pilot not to cut "
+                "corners too finely."
+            ),
+        )
+        rows.append(close)
     if settings.get("unsure"):
         doubt = (
             f"{MINUS}{-settings['unsure']:g}",
