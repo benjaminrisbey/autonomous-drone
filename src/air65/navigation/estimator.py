@@ -179,6 +179,11 @@ class Filter:
     attitude = property(lambda self: self.model.attitude)
     rate = property(lambda self: self.model.rate)
 
+    @property
+    def doubt(self) -> Tensor:
+        """How far out it thinks each position typically is, m."""
+        return self.cov.diagonal(dim1=1, dim2=2)[:, PLACE].sum(-1).clamp(min=0).sqrt()
+
     def reset(
         self, mask: Tensor, position: Tensor, velocity: Tensor, attitude: Tensor, charge: Tensor
     ) -> None:

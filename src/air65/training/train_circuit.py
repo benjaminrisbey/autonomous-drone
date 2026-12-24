@@ -6,7 +6,8 @@
 With --by-camera the policy only knows what the drone can see, and with --draw as well, a test draws
 every picture instead of guessing what the detector would find in it.
 
-With --random 500 it trains on 500 made-up circuits as well, and is tested on others.
+With --random 500 it trains on 500 made-up circuits as well, and is tested on others. With --hard
+those are closer to what people race.
 
 For a real drone, say whose flight controller settings it has and how late its video and sticks may
 be, in training and in tests alike. The longer the delays, the more it has to remember:
@@ -32,9 +33,9 @@ from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import HISTORY, Policy
 from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, names, together
-from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.race import Outcome
-from air65.tracks.random_circuits import random_built, random_circuits
+from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import test
 
@@ -44,6 +45,7 @@ from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
 GATE = 0.5
 SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
 JERKY = -0.002  # per unit^2 the action changes, each frame
+MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
 
@@ -51,8 +53,15 @@ LAST_CRASH = -5.0
 class CircuitEnv(Env):
     race: CircuitRace
 
-    def __init__(self, race: CircuitRace, link: CircuitLink | JointSight, first_crash: float):
+    def __init__(
+        self,
+        race: CircuitRace,
+        link: CircuitLink | JointSight,
+        first_crash: float,
+        unsure: float = 0.0,  # reward a second for each metre of doubt about its position
+    ):
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
+        self.unsure = unsure * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     def truth(self) -> Tensor:
@@ -66,7 +75,10 @@ class CircuitEnv(Env):
         (to_go,), race = before, self.race
         # Whoever went through the gate has none of that leg left.
         left = torch.where(out.passed, 0.0, race.to_go)
-        return self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
+        earned = self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
+        if self.unsure:
+            earned = earned + self.unsure * self.link.filter.doubt.clamp(max=MOST_DOUBT_M)
+        return earned
 
 
 def _earn(closer: Tensor, rate: Tensor, change: Tensor, out: Outcome, crash: Tensor) -> Tensor:
@@ -85,6 +97,7 @@ class Lesson:
 
     circuits: tuple[str, ...]
     made_up: int = 0  # random circuits to add
+    hard: bool = False  # and those as hard as real ones
     updates: int = 3000
     drones: int = 16384
     seed: int = 0
@@ -95,6 +108,8 @@ class Lesson:
     by_camera: bool = False  # it knows only what the filter works out from the joints it sees
     look_ahead: bool = False  # tell it where it will be when its actions take effect
     last_crash: float = LAST_CRASH
+    unsure: float = 0.0  # reward a second for each metre of doubt about its position
+    standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
     discount: float = DISCOUNT  # what a reward is worth a frame later
 
@@ -108,17 +123,22 @@ class Lesson:
         policy.looks_ahead |= self.look_ahead
         return policy
 
+    @property
+    def kind(self) -> Kind:
+        return HARD if self.hard else PLAIN
+
     def tracks(self) -> Circuits:
         """The named ones, and any made-up ones. The drones share them out evenly, so the
         named ones are in it often enough for a fifth of the drones."""
         named = built(self.circuits)
         if self.made_up:
             named = named * max(1, self.made_up // (4 * len(named)))
-        return together(named + random_built(self.made_up, self.seed))
+        return together(named + random_built(self.made_up, self.seed, self.kind))
 
     def race(self, seed: int) -> CircuitRace:
         sim = FastSim(fleet(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones)
-        return CircuitRace(sim, self.tracks().to(sim.device), seed=seed)
+        starts = Starts(self.standing)
+        return CircuitRace(sim, self.tracks().to(sim.device), starts=starts, seed=seed)
 
 
 def train(
@@ -140,7 +160,7 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    env = CircuitEnv(race, link, crashes.first)
+    env = CircuitEnv(race, link, crashes.first, lesson.unsure)
     learner = Learner(env, policy, out, settings, saved, lesson.entropy, lesson.discount)
     budget = Budget(updates=lesson.updates)
     if keep_history:
@@ -155,6 +175,7 @@ def _parser() -> argparse.ArgumentParser:
     usual = Lesson(tuple(names()))
     parser.add_argument("--circuits", nargs="+", choices=names(), default=usual.circuits)
     parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
+    parser.add_argument("--hard", action="store_true", help="make those as hard as real ones")
     parser.add_argument("--updates", type=int, default=usual.updates)
     parser.add_argument("--drones", type=int, default=usual.drones)
     parser.add_argument("--seed", type=int, default=usual.seed)
@@ -168,6 +189,19 @@ def _parser() -> argparse.ArgumentParser:
     )
     add_drone_options(parser)
     parser.add_argument("--crash", type=float, default=usual.last_crash, help="reward for a crash")
+    parser.add_argument(
+        "--unsure",
+        type=float,
+        default=usual.unsure,
+        help="reward a second for each metre that it is unsure of its position, such as -3; "
+        "only with --by-camera",
+    )
+    parser.add_argument(
+        "--standing",
+        type=float,
+        default=usual.standing,
+        help="share of flights that start from the floor; the others start on the way",
+    )
     parser.add_argument(
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
@@ -189,6 +223,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
     return Lesson(
         circuits=tuple(args.circuits),
         made_up=args.random,
+        hard=args.hard,
         updates=args.updates,
         drones=args.drones,
         seed=args.seed,
@@ -199,13 +234,18 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         by_camera=args.by_camera,
         look_ahead=args.look_ahead,
         last_crash=args.crash,
+        unsure=args.unsure,
+        standing=args.standing,
         entropy=args.entropy,
         discount=args.discount,
     )
 
 
 def main() -> None:
-    args = _parser().parse_args()
+    parser = _parser()
+    args = parser.parse_args()
+    if args.unsure and not args.by_camera:
+        parser.error("--unsure needs --by-camera: else it is told where it is")
     lesson = _lesson(args)
     if not args.test:
         train(lesson, args.out, args.resume, args.keep_history)
@@ -216,7 +256,7 @@ def main() -> None:
     for circuit in lesson.circuits:
         print(test(args.test or args.out, circuit, **like_that), flush=True)
     if lesson.made_up:
-        unseen = random_circuits(200, UNSEEN)
+        unseen = random_circuits(200, UNSEEN, lesson.kind)
         print(test(args.test or args.out, "unseen", circuits=unseen, **like_that))
 
 

@@ -3,14 +3,21 @@
 import pytest
 import torch
 
+from air65.navigation.estimator import PLACE
+from air65.navigation.joint_sight import JointSight
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
+from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import tuned
 from air65.pilots.policy import HISTORY, Policy
 from air65.pilots.real import EXACT, REAL
+from air65.tracks.circuit import load
+from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.random_circuits import HARD, PLAIN
+from air65.training import train_circuit
 from air65.training.history import History
 from air65.training.ppo import load_progress, save_policy, save_progress
-from air65.training.train_circuit import Lesson, _lesson, _parser, train
+from air65.training.train_circuit import CircuitEnv, Lesson, _lesson, _parser, train
 from air65.trials import racers
 
 
@@ -39,12 +46,44 @@ def test_without_options_nothing_is_different():
     assert lesson_for("--exact").conditions == EXACT
 
 
+def test_more_flights_can_start_from_the_floor(monkeypatch):
+    monkeypatch.setattr(train_circuit, "FastSim", Sim)
+    for share in (0.0, 1.0):
+        race = lesson_for(f"--circuits track1 --drones 8 --standing {share}").race(seed=0)
+        race.restart(torch.ones(8, dtype=torch.bool))
+        assert (race.sim.on_ground == bool(share)).all()
+
+
+def test_made_up_tracks_can_be_hard():
+    plain, hard = (lesson_for(f"--circuits track1 --random 8{more}") for more in ("", " --hard"))
+    assert (plain.kind, hard.kind) == (PLAIN, HARD)
+    assert hard.tracks().gates.sum() > plain.tracks().gates.sum()
+
+
 def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
     saved = Policy(look=CIRCUIT_LOOK)
     save_policy(saved, tmp_path / "p.pt")
     same = Lesson(("track1",), carry_on=tmp_path / "p.pt").policy()
     torch.testing.assert_close(same.state_dict(), saved.state_dict())
     assert Lesson(("track1",), carry_on=tmp_path / "p.pt", remember=12).policy().history == 12
+
+
+def test_being_unsure_of_its_position_costs(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--by-camera --unsure -3").unsure == -3.0
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    env = CircuitEnv(race, JointSight(race, HISTORY), first_crash=-5.0, unsure=-3.0)
+    doubts = torch.tensor([0.0, 0.1, 20.0])
+    env.link.filter.cov[:] = 0.0
+    env.link.filter.cov.diagonal(dim1=1, dim2=2)[:, PLACE] = (doubts**2 / 3)[:, None]
+    torch.testing.assert_close(env.link.filter.doubt, doubts)
+
+    before, still = env.before(), torch.zeros(3, 4)
+    out = race.step(still)
+    earned = env.reward(before, still, still, out)
+    env.unsure = 0.0
+    paid = earned - env.reward(before, still, still, out)
+    torch.testing.assert_close(paid, torch.tensor([0.0, -0.003, -0.015]), atol=1e-6, rtol=0)
 
 
 @pytest.mark.xdist_group("gpu")

@@ -24,7 +24,7 @@ from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.records.pages import filled
 from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
 from air65.tracks.circuit_race import LAPS_TIMED
-from air65.tracks.random_circuits import random_circuits
+from air65.tracks.random_circuits import HARD, PLAIN, random_circuits
 
 from .racers import Racers
 
@@ -64,11 +64,12 @@ def replay(
     circuit: str | int,  # its name, or the seed of a random one
     drones: int,
     seconds: float,
+    hard: bool = False,  # what kind of random one
     **more,  # for Racers
 ) -> str:
     """The whole page."""
     if isinstance(circuit, int):
-        circuits = random_circuits(1, circuit)
+        circuits = random_circuits(1, circuit, HARD if hard else PLAIN)
         titles = {"title": f"Random track {circuit}", "records": {}}
     else:
         circuits, titles = load([circuit]), about(circuit)
@@ -94,6 +95,7 @@ def main() -> None:
     parser.add_argument("policies", type=Path, nargs="+")
     parser.add_argument("--circuit", choices=names(), default="track1")
     parser.add_argument("--random", type=int, metavar="SEED", help="a random circuit instead")
+    parser.add_argument("--hard", action="store_true", help="make that as hard as real ones")
     parser.add_argument("--drones", type=int, default=16, help="for each policy")
     parser.add_argument("--seconds", type=float, default=25.0)
     add_drone_options(parser)
