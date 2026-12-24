@@ -52,11 +52,14 @@ export function asking(kind, circuit, told, says, here) {
 // A line of a list of runs, to choose that run by: the mark of its state, `name` with what the
 // run tries, what it last said, and at the right what it comes to, with `under` below that.
 // `what` is what a click on it chooses: the run that is watched, or the run that is looked into.
-export function pick(run, on, what, name, comes, under = "") {
+// `cells` are what else there is to show of it where its list has the room, or has none to spare.
+export function pick(run, on, what, name, comes, under = "", cells = "") {
   const tries = run.tries.length ? " &nbsp;" + esc(run.tries.join(", ")) : "";
-  return `<button class="pick${on ? " on" : ""}" data-${what}="${esc(run.key)}">${dot(run.look)}<div class="who"><div class="cut"><b class="nm">${esc(name)}</b>${tries}</div><div class="cut">${esc(run.line)}</div></div>`
+  return `<button class="pick${on ? " on" : ""}" data-${what}="${esc(run.key)}">${dot(run.look)}<div class="who"><div class="cut"><b class="nm">${esc(name)}</b>${tries}</div><div class="cut last">${esc(run.line)}</div></div>${cells}`
     + `<div class="comes"><div class="mid">${comes}</div>${under ? `<div class="k">${under}</div>` : ""}</div></button>`;
 }
+// A share of a whole as a small bar, with what it is beside it.
+export const part = (share, says) => `<div class="clean"><s><u style="width:${(100 * (share || 0)).toFixed(0)}%"></u></s><span>${says}</span></div>`;
 // Under a verdict stands what each track says of it. Where two pilots cannot be judged against
 // each other, it is why not, and that may take more than a line.
 export const reasons = judged => (judged.why || judged.tracks).map(t => `<div class="${judged.why ? "why" : "cut"}"><span class="q">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("");
@@ -105,12 +108,14 @@ const last = (xs, ys) => { for (let i = ys.length - 1; i >= 0; i--) if (real(ys[
 // A chart of curves over one horizontal measure, `w` by `h`. `lines` are {xs, ys, colour, width,
 // name}: the first is drawn on top. It is the one being watched and has a dot at its end, unless
 // `equals` says that the curves are of equal standing: then each ends in a dot of its own colour.
+// Each has its name at its end, but where there are more than NAMED only the watched one has.
 // `marks` are {x, says}: places along the bottom where something changes. With `whole` the chart
 // reaches down to nothing, so that a small change looks as small as it is. The words are laid
 // over the drawing, so that they are text of the page's own kind.
 // A chart with little room across keeps it for its curves: it leaves out the names at their ends,
 // what the marks say and the name of what runs along the bottom, all of which its screen says
 // beside it.
+const NAMED = 5;
 export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
   const narrow = w < 560, left = narrow ? 50 : 56, right = narrow ? 20 : 150, top = 12, bottom = 28;
   const pw = w - left - right, ph = h - top - bottom;
@@ -136,13 +141,15 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
   for (const [i, l] of [...lines.entries()].reverse()) {
     svg += `<path d="${line(l.xs, l.ys, px, py)}" stroke="${l.colour}" stroke-width="${l.width || 2}" stroke-linejoin="round" fill="none"/>`;
     const end = last(l.xs, l.ys);
-    if (end) ends.push({x: px(end[0]), y: py(end[1]), name: l.name, first: i === 0, colour: l.colour, value: end[1]});
+    if (end && (i === 0 || lines.length <= NAMED)) ends.push({x: px(end[0]), y: py(end[1]), name: l.name, first: i === 0, colour: l.colour, value: end[1]});
   }
   for (const e of ends) if (equals || e.first) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? PANEL : INK}" stroke-width="2"/>`;
   if (narrow) return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
-  // The names at the ends of the curves, moved apart where they would cover each other.
+  // The names at the ends of the curves, moved apart where they would cover each other: down, and
+  // where that leads out of the chart, up again from its bottom.
   ends.sort((a, b) => a.y - b.y);
-  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 17) ends[i].y = ends[i - 1].y + 17;
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 17);
+  for (let i = ends.length - 1, lowest = top + ph; i >= 0; i--, lowest -= 17) ends[i].y = Math.min(ends[i].y, lowest);
   for (const e of ends) words += `<div class="lab e${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${Math.min(Math.max(e.y - 8, 0), h - 18).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
   // What a mark says stands at the top, right of its line: left of it where the name at the end
   // of a curve is in the way, and a line lower where what another mark says is.

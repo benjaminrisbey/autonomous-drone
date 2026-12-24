@@ -23,10 +23,11 @@ from .runs import (
     STATES,
     Run,
     best,
+    in_order,
     middle,
     parent,
-    sisters,
     tried,
+    unshared,
     watched,
 )
 from .words import NONE, big, clock, lasting, listed, many, percent, roughly, when
@@ -41,6 +42,9 @@ LURCH = 2 * KL_TARGET  # an update that moves the pilot's choices further makes 
 SAVED_LATELY_S = 120.0
 CARD_FULL = 0.95  # of its memory
 EVENTS = 9  # in What happened
+NEAREST = 12  # sisters at most that a run is shown with, one by one
+TOGETHER_S = 120.0  # trainings that begin no longer than this after one another are a batch
+FEW = 3  # trainings of a batch at most that are each an event of their own
 GLANCE = (  # the settings worth a look on the first screen
     "carry_on",
     "circuits",
@@ -326,9 +330,9 @@ def marks(run: Run) -> list[dict[str, Any]]:
     return sorted(found, key=lambda mark: mark["share"])
 
 
-def facts(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
+def facts(run: Run) -> list[dict[str, Any]]:
     """The settings worth a glance, and after them the ones that set it apart from its sisters."""
-    apart = tried(run, runs)
+    apart = tried(run)
     rows = []
     for key in dict.fromkeys((*GLANCE, *apart)):
         if key in run.settings:
@@ -337,9 +341,9 @@ def facts(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
     return rows
 
 
-def settings(run: Run, runs: list[Run]) -> list[dict[str, Any]]:
+def settings(run: Run) -> list[dict[str, Any]]:
     """Every setting, with the ones marked that set it apart from its sisters."""
-    apart = tried(run, runs)
+    apart = tried(run)
     return [row | {"tried": row["key"] in apart} for row in lessons.told(run.settings)]
 
 
@@ -465,26 +469,53 @@ def origin(run: Run, now: float) -> dict[str, Any] | None:
     }
 
 
+def nearest(run: Run, sisters: list[Run]) -> list[Run]:
+    """The ones of its sisters that it is shown with: those that were told most like it, where
+    there are many."""
+    return sorted(sisters, key=lambda other: len(unshared(run, other)))[:NEAREST]
+
+
+# How the verdicts on a pilot against many others are counted up.
+COUNTED = {
+    "better": "better than",
+    "worse": "worse than",
+    "same": "as good as",
+    "mixed": "better in one thing and worse in another than",
+}
+
+
+def _counted(run: Run, others: list[Run]) -> str:
+    """How its pilot did against each of many, in a sentence."""
+    verdicts = [held["verdict"] for other in others if (held := pilots.held_against(run, other))]
+    counts = [(words, verdicts.count(key)) for key, words in COUNTED.items()]
+    told = [f"{words} {count}" for words, count in counts if count]
+    if unlike := len(others) - sum(count for _, count in counts):
+        told.append(f"not comparable with {unlike}")
+    return f"Of its {len(others)} sister runs that were tested it is {listed(told)}."
+
+
 def result(run: Run, runs: list[Run]) -> dict[str, Any] | None:
     """How its pilot did in its tests, against the records, against what it went on from and
-    against its sisters, each with what it was told differently."""
+    against its sisters, each with what it was told differently. Where it has many, that is told
+    of those most like it, and of all of them only how many it is better than."""
     mine = pilots.by_circuit(run.tests())
     if not mine:
         return None
     before = next((other for other in runs if other.name == parent(run) and other.tests()), None)
     others = [(before, "what it went on from")] if before else []
-    for sister in sisters(run, runs):
-        if sister.tests() and sister is not before:
-            theirs = sister.settings
-            differs = lessons.differing(run.settings, theirs)
-            others.append((sister, listed(lessons.briefly(theirs, differs)) or "its sister"))
+    tested = [sister for sister in run.sisters if sister.tests() and sister is not before]
+    for sister in nearest(run, tested):
+        theirs = sister.settings
+        differs = lessons.differing(run.settings, theirs)
+        others.append((sister, listed(lessons.briefly(theirs, differs)) or "its sister"))
     against = []
     for other, what in others:
         theirs = pilots.by_circuit(other.tests())
         row = {"name": other.name, "key": other.key, "what": what, "tracks": pilots.cells(theirs)}
         against.append(row | {"judged": pilots.held_against(run, other)})
     tracks = [pilots.track(circuit) | pilots.cell(test) for circuit, test in mine.items()]
-    return {"tracks": tracks, "against": against}
+    counted = _counted(run, tested) if len(tested) > NEAREST else ""
+    return {"tracks": tracks, "against": against, "counted": counted}
 
 
 def _at(run: Run) -> str:
@@ -575,14 +606,15 @@ def _line(run: Run, state: str, now: float) -> str:
             return f"{STATES[state][0]}, {_at(run)}"
 
 
-def _tries(run: Run, runs: list[Run]) -> list[str]:
+def _tries(run: Run) -> list[str]:
     """What sets it apart from its sisters, each in a few words."""
-    return [lessons.brief(key, run.settings[key]) for key in tried(run, runs)]
+    return [lessons.brief(key, run.settings[key]) for key in tried(run)]
 
 
-def summary(run: Run, runs: list[Run], now: float) -> dict[str, Any]:
+def summary(run: Run, now: float) -> dict[str, Any]:
     """What the lists and the banner show of a run."""
     state, last, share = run.state(now), run.last, run.share
+    left = run.left_s() if state in LEARNING else None
     word, look = STATES[state]
     tests = pilots.by_circuit(run.tests())
     return {
@@ -599,9 +631,12 @@ def summary(run: Run, runs: list[Run], now: float) -> dict[str, Any]:
         "update": run.update,
         "of": run.settings.get("updates"),
         "share": share,
+        "left": lasting(left) if left is not None else None,
+        "left_s": left,
         "heard": when(run.written, now),
+        "heard_at": run.written,
         "now": (run.journal.now | last.values | {"speed": last.speed}) if last else {},
-        "tries": _tries(run, runs),
+        "tries": _tries(run),
         "parent": parent(run),
         "tests": [pilots.track(circuit) | pilots.cell(test) for circuit, test in tests.items()],
     }
@@ -616,21 +651,22 @@ def detail(
         {
             "key": other.key,
             "name": other.name,
-            "tries": _tries(other, runs),
+            "tries": _tries(other),
             "series": series(other.log.steps, BESIDE_POINTS, other.journal),
         }
-        for other in sisters(run, runs)
+        for other in nearest(run, run.sisters)
     ]
-    return summary(run, runs, now) | {
+    return summary(run, now) | {
         "series": series(run.log.steps, POINTS, run.journal),
         "measures": measures(run),
         "beside": beside,
+        "sisters": len(run.sisters),
         "marks": marks(run),
         "progress": progress(run, state, now),
         "cells": cells(run),
         "plain": plain(run),
-        "facts": facts(run, runs),
-        "settings": settings(run, runs),
+        "facts": facts(run),
+        "settings": settings(run),
         "origin": origin(run, now),
         "checks": checks(run, now, card_full) if state in (*LEARNING, "stalled") else [],
         "result": result(run, runs),
@@ -643,7 +679,7 @@ def detail(
     }
 
 
-def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
+def compared(chosen: list[Run], now: float) -> dict[str, Any]:
     """Some runs side by side: their curves, the settings they do not share, and how the later
     ones did in their tests against the first."""
     told = [run.settings for run in chosen]
@@ -654,7 +690,7 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
         differs.append({"name": lessons.named(key), "values": values})
     return {
         "runs": [
-            summary(run, runs, now)
+            summary(run, now)
             | {"series": series(run.log.steps, POINTS, run.journal), "measures": measures(run)}
             for run in chosen
         ],
@@ -664,14 +700,34 @@ def compared(chosen: list[Run], runs: list[Run], now: float) -> dict[str, Any]:
     }
 
 
+def _begun(runs: list[Run]) -> list[tuple[float, str, str]]:
+    """The running trainings that began, each with what it tries. A batch of more than a few that
+    began together is one event."""
+    began = [(run.began, run) for run in runs if run.alive and run.began]
+    batches: list[list[tuple[float, Run]]] = []
+    for at, run in sorted(began, key=lambda one: one[0]):
+        if batches and at - batches[-1][-1][0] <= TOGETHER_S:
+            batches[-1].append((at, run))
+        else:
+            batches.append([(at, run)])
+    found = []
+    for batch in batches:
+        if len(batch) > FEW:
+            first, second, *more = sorted((run.name for _, run in batch), key=in_order)
+            says = f"{len(batch)} trainings began: {first}, {second} and {len(more)} more"
+            found.append((batch[-1][0], "y", says))
+            continue
+        for at, run in batch:
+            apart = listed(_tries(run))
+            found.append((at, "y", f"{run.name} began" + (f": {apart}" if apart else "")))
+    return found
+
+
 def events(runs: list[Run], now: float) -> list[dict[str, str]]:
     """What happened lately, the newest first: trainings that began and trainings that ended."""
-    found = []
+    found = _begun(runs)
     for run in runs:
         state = run.state(now)
-        if run.alive and run.began:
-            apart = listed([lessons.brief(key, run.settings[key]) for key in tried(run, runs)])
-            found.append((run.began, "y", f"{run.name} began" + (f": {apart}" if apart else "")))
         if not run.alive:
             tests = run.tests()
             flew = listed([f"{test.finished} of {test.drones:,}" for test in tests])

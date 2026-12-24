@@ -32,7 +32,7 @@ def lately(now: float, before: float) -> Callable[[int], float]:
 def test_a_learning_training_in_a_few_words(left):
     left.run("p", LESSON, upto=1000)
     run, now = left.one("p", alive=True)
-    told = shown.summary(run, [run], now)
+    told = shown.summary(run, now)
     assert (told["state"], told["banner"], told["look"]) == ("learning", "Learning", "y")
     assert told["tag"] == "Update 995 of 3,000"
     assert told["line"] == "Update 995 of 3,000, about 1 h 7 min left"
@@ -49,7 +49,7 @@ def test_a_training_that_is_over_in_a_few_words(left):
     left.run("cut_short", LESSON, upto=500)
     left.run("broke", LESSON, upto=500, then=ERROR)
     runs, now = left.look()
-    told = {run.name: shown.summary(run, runs, now) for run in runs}
+    told = {run.name: shown.summary(run, now) for run in runs}
     assert told["through"]["tag"] == "3,000 updates, tested"
     assert told["through"]["line"].endswith(": 870 of 1,000 flew clean")
     assert told["through"]["tests"][0]["title"] == "Track 1"
@@ -65,11 +65,11 @@ def test_a_running_training_says_which_test_it_is_in_and_how_long_it_has_been_si
     both = replace(SHORT, circuits=("track1", "track2"), made_up=500)
     left.run("p", both, then=[left.test("track1", 870)])
     run, now = left.one("p", alive=True)
-    assert shown.summary(run, [run], now)["tag"] == "Test 2 of 3"
-    assert shown.summary(run, [run], now + 3600)["tag"] == "Silent for 1 h"
+    assert shown.summary(run, now)["tag"] == "Test 2 of 3"
+    assert shown.summary(run, now + 3600)["tag"] == "Silent for 1 h"
     left.log("q", ["building 16384 drones"])
     run, now = left.one("q", alive=True)
-    told = shown.summary(run, [run], now)
+    told = shown.summary(run, now)
     assert (told["tag"], told["line"]) == ("No numbers yet", "Starting, no numbers yet")
     assert (told["now"], told["share"], told["update"]) == ({}, None, 0)
 
@@ -229,7 +229,7 @@ def test_a_training_that_keeps_a_journal_has_the_numbers_of_its_learning_too(lef
     assert all(measure["says"] for measure in told)
     # Its numbers of this moment are still the ones it prints.
     assert [cell["key"] for cell in shown.cells(run)][-2:] == ["step", "speed"]
-    last = shown.summary(run, [run], now)["now"]
+    last = shown.summary(run, now)["now"]
     assert (last["reward"], last["foreseen"], last["change"]) == (5.0, 0.8, 995 / 1e5)
 
     curves = shown.series(run.log.steps, 500, run.journal)
@@ -362,7 +362,7 @@ def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(lef
     assert (result["tracks"][0]["title"], result["tracks"][0]["finished"]) == ("Track 1", 870)
     assert {row["name"] for row in there(shown.result(by["base"], runs))["against"]} == {"a", "b"}
 
-    told = shown.compared([by["a"], by["b"]], runs, now)
+    told = shown.compared([by["a"], by["b"]], now)
     assert told["differs"] == [{"name": "A crash costs", "values": ["5 points", "8 points"]}]
     assert [judged["verdict"] for judged in told["judged"]] == ["same"]
     assert [(run["name"], run["series"]["update"][-1]) for run in told["runs"]] == [
@@ -392,7 +392,7 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_not_called_better_or_wor
     ]
     assert there(shown.result(by["a"], runs))["against"][0]["judged"]["verdict"] == "better"
 
-    told = shown.compared([by["a"], by["late"]], runs, now)
+    told = shown.compared([by["a"], by["late"]], now)
     assert told["differs"] == [
         {"name": "Video arrives late by", "values": ["20 to 40 ms", "40 to 80 ms"]}
     ]

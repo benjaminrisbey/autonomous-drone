@@ -116,7 +116,8 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 /* A line of a list of runs, to choose that run by. */
 .pick{width:100%;min-height:64px;padding:11px 14px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-faint);text-align:left}
 .pick.on{background:var(--ink);color:var(--panel)} .pick .k{color:inherit} .who{flex:1 1 0;min-width:0} .comes{flex:none;text-align:right}
-.list,.training{padding:14px 0 0} .list>.h,.training>.h{margin-bottom:12px} .list>:is(.h,.note),.training>:is(.h,.note){padding:0 16px} .training>.note{padding-bottom:14px}
+.list,.training{padding:14px 0 0} .list>.h,.training>.h{margin-bottom:12px} .list>.h,.list .note,.training>:is(.h,.note){padding:0 16px} .list .note,.training>.note{padding-bottom:14px}
+.pick .c,.pick.heads{display:none}
 @media (hover:hover){.tab:not(.on):hover{color:var(--ink)} .pick:not(.on):hover,.tr[role=link]:hover,.seg button:not(.on):hover,.mk:hover{background:var(--page)}}
 
 /* Drawings. A box marked data-fit has the room that its panel leaves it. main.js measures it, and
@@ -148,15 +149,22 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .much{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:0 16px} .much .mid{white-space:normal} .far .bar{margin:12px 0 6px} .far .k{margin-bottom:8px}
 .tries{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px} .foot{margin-top:auto;padding-top:8px}
 .measures{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:2px 0 10px} .measures.alone{grid-template-columns:minmax(0,1fr)}
-.curve .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr))} .curve .note{margin-top:6px}
+.curve .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));max-height:68px;overflow:hidden auto} .curve .note{margin-top:6px}
+/* Many trainings at once have a line each. */
+.many .pick{min-height:36px;padding:4px 16px} .many .last{display:none} .many .mid{font-size:16px;line-height:20px;min-width:44px} .left{flex:none;color:var(--quiet)} .on>.left{color:inherit} .every{align-self:flex-start;margin:10px 16px 14px}
+.counted{margin-bottom:8px;font-weight:600}
 .nums .cell{min-height:112px} .nums .say{margin-top:12px} .nums .sparks{margin-top:12px}
 .chk{display:grid;grid-template-columns:22px 160px minmax(0,1fr);gap:0 12px;align-items:center;min-height:36px;padding:6px 0;border-top:1px solid var(--line-faint)} .chk div:last-child{color:var(--quiet)} .chk.ill div:last-child{color:var(--ink);font-weight:700}
 .ev{display:flex;align-items:center;gap:10px;min-height:30px;padding:4px 0;border-top:1px solid var(--line-faint)} .ev .t{flex:none;width:102px;color:var(--quiet)}
 .track+.track{margin-top:14px} .track>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:24px} .track>div:first-child b{margin-right:auto;font-weight:800} .track .cells{margin:6px 0} .track .cell .big{font-size:min(40px,24cqi);line-height:44px;white-space:normal} .big small{white-space:nowrap} .track .big small{font-size:17px} .track .k b{color:var(--ink)}
 .judged{padding:9px 0;border-top:1px solid var(--line-faint)} .than{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:4px} .why{overflow-wrap:anywhere}
 
-/* Runs */
+/* Runs. The list of them is a table where its panel has the room: see the rules by the width of a
+   panel. Its heads put it in order. */
 .back{display:none}
+.sift{flex:none;display:flex;flex-wrap:wrap;gap:8px 16px;padding:0 16px 12px}
+#find{flex:1 1 160px;min-width:0;max-width:420px;height:30px;padding:0 10px;font:inherit;font-size:14px;color:inherit;background:var(--panel);border:2px solid var(--ink);border-radius:0} #find::placeholder{color:var(--quiet)}
+.fig{text-align:right;font-variant-numeric:tabular-nums} .heads>button{align-self:end;font-size:13px;line-height:16px;text-align:left;color:var(--quiet)} .heads>.fig{text-align:right} .heads>.on{color:var(--ink);font-weight:700} .heads>.on::after{content:" ▾"}
 .tests .tr{grid-template-columns:minmax(0,172fr) minmax(0,112fr) minmax(0,84fr) minmax(0,102fr) minmax(0,72fr) minmax(0,84fr) minmax(0,196fr)}
 .tests>.k{margin-top:8px} .tests>.more{margin-top:10px;gap:8px 18px}
 .crashes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px} .crashes>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px} .crashes .strip{align-self:stretch}
@@ -198,6 +206,12 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .stage{padding:10px 0;border-top:1px solid var(--line-faint)} .stage p{margin-top:6px} .word{padding:9px 0;border-top:1px solid var(--line-faint)}
 
 /* What a panel does with the width it has. */
+@container panel (min-width:840px){
+  .list .pick{display:grid;grid-template-columns:10px minmax(160px,5fr) minmax(108px,1fr) minmax(150px,2fr) minmax(64px,1fr) minmax(72px,1fr) minmax(100px,1fr);gap:0 16px;min-height:36px;padding:4px 16px} .list .c{display:block;white-space:nowrap} .list :is(.last,.comes){display:none}
+  .list .heads{z-index:1;min-height:44px;padding-bottom:6px;border-top:0;border-bottom:1px solid var(--line)} .heads>.c{white-space:normal} .heads>:first-child{grid-column:1/3}
+}
+@container panel (min-width:840px) and (max-width:1119px){.list :is(.c-state,.c-reward,.c .q){display:none}}
+@container panel (min-width:1120px){.list .pick{grid-template-columns:10px minmax(180px,5fr) minmax(104px,2fr) minmax(108px,2fr) minmax(160px,2fr) minmax(64px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(200px,3fr);column-gap:24px}}
 @container panel (max-width:760px){
   .tests .hd{display:none} .tests .tr{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding:10px 0} .tests .tr>:first-child{grid-column:1/-1} .tests .tr i{display:block}
   .stands{grid-auto-flow:column;grid-template-rows:repeat(var(--rows),auto);grid-template-columns:minmax(0,1.3fr) repeat(var(--runs),minmax(0,1fr))} .stands>.hd{border-top:1px solid var(--line-faint)} .stands>.named{flex-direction:column;justify-content:center;align-items:flex-start;gap:4px}
@@ -227,8 +241,9 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   :is(.what,.curve,.curves,.happened,.others,.theirs,.earns,.otherwise,.through,.told){flex:1 1 auto}
   :is(.healthy,.tested,.differs,.verdicts)>.scroll{max-height:470px;overflow:hidden auto}
   .training>.scroll{max-height:228px;overflow:hidden auto} .healthy>.scroll{max-height:max(174px,var(--high) - 788px)} .tested>.scroll{max-height:max(334px,var(--high) - 746px)}
+  .many{flex:3 1 auto} .many>.scroll{flex:1 1 0px;min-height:180px;max-height:none} .many~.healthy>.scroll{max-height:max(174px,var(--high) - 858px)}
   .now .one{flex:440 1 0;max-width:480px} .now .two{flex:820 1 0} .now .three{flex:604 1 0;max-width:680px}
-  .runs .list{flex:0 0 440px} .runs .rest{flex:1 1 0} .runs .all{flex:1 1 auto;flex-direction:row} .runs .through{flex:8 1 0} .runs .told{flex:5 1 0}
+  .runs .list{flex:1 1 0} .runs.open .list{flex:0 0 440px} .runs .rest{flex:1 1 0} .runs .all{flex:1 1 auto;flex-direction:row} .runs .through{flex:8 1 0} .runs .told{flex:5 1 0}
   .table,.wide{flex:1 1 0} .side{flex:0 1 604px;min-width:460px} .fast{flex:1 1 auto;max-height:520px}
   .network{flex:572 1 0} .guide>.col{flex:455 1 0} .words{flex:370 1 0}
   .heads{top:0}
@@ -237,7 +252,8 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 @media (min-width:900px) and (max-width:1599px){
   .now{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr)} .now .three{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .now :is(.what,.curve){flex:1 1 auto} .curve>.fit{flex:1 1 0px;height:auto;min-height:300px}
-  .runs{flex-direction:row;align-items:flex-start} .runs .list{position:sticky;top:68px;flex:0 0 clamp(280px,30vw,400px);height:calc(100dvh - 84px)} .list>.scroll{flex:1 1 0px;overflow:hidden auto} .runs .rest{flex:1 1 0}
+  .runs{flex-direction:row;align-items:flex-start} .runs .list{flex:1 1 0} .runs.open .list{position:sticky;top:68px;flex:0 0 clamp(280px,30vw,400px);height:calc(100dvh - 84px)} .open>.list>.scroll{flex:1 1 0px;overflow:hidden auto} .runs .rest{flex:1 1 0}
+  .many>.scroll{flex:1 1 0px;min-height:228px;overflow:hidden auto}
   .curves>.fit{height:380px} .fast>.fit{height:350px}
   .pilots>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr} .fast{grid-row:span 2} .others>.scroll{flex:1 1 0px;min-height:210px;overflow:hidden auto} .others .heads{top:0}
   .compare>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .theirs{grid-column:1/-1}
@@ -248,7 +264,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 @media (max-width:899px){
   .race{display:none}
   .now .col{display:contents} .ban{order:1;min-height:0} .far{order:2} .training{order:3} .tested{order:4} .healthy{order:5} .curve,.nums{order:6} .what{order:7} .happened{order:8} .machine{order:9}
-  .runs:not(.open) .rest,.runs.open .list{display:none}
+  .runs.open .list{display:none} .many .pick:nth-child(n+7){display:none}
   .back{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);font-weight:800} .back::before{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(45deg)}
 }
 @media (max-width:759px){
@@ -263,7 +279,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:759px),(pointer:coarse){
-  .seg button,.mk,.slot select{height:40px} .meta select{min-height:32px} .pl{min-height:40px}
+  .seg button,.mk,.slot select,#find{height:40px} .meta select{min-height:32px} .pl{min-height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
   .play{width:40px;height:40px} .flown .play{height:32px} .blocks .flown{grid-template-columns:minmax(0,1fr) 40px 92px 58px 42px}
   .rows .tr:not(.gr){grid-template-columns:minmax(164px,1fr) 112px repeat(var(--tracks),40px 104px 58px 50px) 104px} .rows.tight .tr:not(.gr){grid-template-columns:minmax(140px,1fr) repeat(var(--tracks),40px 104px 58px) 104px} .title{padding-left:46px}
 }

@@ -49,6 +49,7 @@ SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in th
 # and measures the room that a drawing has.
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
 MARKS |= {"menu", "choose"}  # of the settings
+MARKS |= {"show", "sort"}  # of the list of runs
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the page's own code whether it shows the page dark: by its rule, with what a browser
 # keeps and with one that keeps nothing, and by what index.html does before anything is drawn.
@@ -102,7 +103,8 @@ console.log(JSON.stringify({
 
 
 class Tags(HTMLParser):
-    """Follows a screen's tags: each one that opens is to be closed again, in its turn."""
+    """Follows a screen's tags: each one that opens is to be closed again, in its turn, but for
+    the field to type in, which holds nothing."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -112,7 +114,8 @@ class Tags(HTMLParser):
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.open.append(tag)
+        if tag != "input":
+            self.open.append(tag)
         self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
 
     @override
@@ -141,9 +144,12 @@ def model(
     """What main.js holds when it draws a screen: the state, what was chosen, and the answers
     that the screen needs, each as it reaches the page. With `here` false it is the page of
     another device than the dashboard's own."""
-    chosen = {"tab": tab, "watch": watch, "run": "", "measure": "", "track": "", "across": "update"}
+    picks: dict[str, Any] = {"tab": tab, "watch": watch, "across": "update", "compare": []}
+    picks |= dict.fromkeys(("run", "measure", "track", "show", "find", "sort"), "")
+    if more.get("chosen"):
+        picks["run"] = more["chosen"]["key"]
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "still": False}
-    held |= {"picks": chosen | {"compare": []}, "menu": "", "display": "device"}
+    held |= {"picks": picks, "menu": "", "display": "device"}
     held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
 
@@ -231,13 +237,14 @@ def evening(board, left, stand_in, replay_page, until) -> float:
 @pytest.fixture
 def screens(board, evening, draw) -> dict[str, str]:
     """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
-    and Pilots and Compare. "pilots settings" is Pilots with the settings open."""
+    and Pilots, Compare and all the runs. "pilots settings" is Pilots with the settings open."""
     now = evening
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == set(STATES)
     models = {
         "pilots": model(board, now, "pilots", state["lead"], pilots=board.pilots(now)),
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
+        "runs": model(board, now, "runs", state["lead"]),
     }
     models["pilots settings"] = models["pilots"] | {"menu": "settings"}
     three = board.compare(["sure10", "sure0", "faster"], now)
@@ -251,7 +258,7 @@ def screens(board, evening, draw) -> dict[str, str]:
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 4 + 3 * 12
+    assert len(screens) == 5 + 3 * 12
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         tab = name.split()[0]
@@ -410,7 +417,9 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
     }
     for name, banner in banners.items():
         assert re.search(rf'<div class="st( m)?">{banner}</div>', screens[f"now {name}"]), name
-    assert "5 on the graphics card" in screens["now wild"]
+    assert "<span>1 stalled, 1 levelling off, 1 starting, 1 testing, 1 learning</span>" in there(
+        screens["now wild"]
+    )
     assert "Card in use" in screens["now wild"]
     assert "Is it healthy?" in screens["now wild"]
     assert "It has printed no numbers yet." in screens["now fresh"]
@@ -436,7 +445,7 @@ def test_the_runs_screen_offers_follows_and_shows_a_pilots_flights(screens):
     assert "It is tested when its training is over." in screens["runs wild"]
     assert "Its log has no tests." in screens["runs early"]
     assert "It saved no settings." in screens["runs old"]
-    assert "12 found, newest first" in made  # the log that has tests alone is no run
+    assert "12 found, running first, then the newest" in screens["runs"]  # a log of tests is none
 
 
 def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
@@ -621,7 +630,8 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     assert {tab: faults(screen) for tab, screen in drawn.items() if faults(screen)} == {}
     assert "No trainings found" in drawn["now"]
     assert f"Nothing has been written yet in {left.folder}." in drawn["now"]
-    assert "Runs<span>0 found, newest first</span>" in drawn["runs"]
+    assert "Runs<span>0 found, running first, then the newest</span>" in drawn["runs"]
+    assert "There are no runs yet." in drawn["runs"]
     assert "No pilot has been tested yet." in drawn["pilots"]
     assert "There are no runs to compare yet." in drawn["compare"]
     assert "No run has saved a pilot yet." in drawn["guide"]
@@ -636,7 +646,7 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     models["lost"]["state"]["lost"] = True
     drawn = draw(models)
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
-    assert "Choose a run on the left." in drawn["runs"]
+    assert 'data-run="p"' in drawn["runs"]  # all of them, until one is chosen
     assert "Reading the tests…" in drawn["pilots"]
     assert "Reading the runs…" in drawn["compare"]
     assert "Reading…" in drawn["guide"]

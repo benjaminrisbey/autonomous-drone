@@ -5,9 +5,12 @@ A run NAME is what `air65 train-circuit --out runs/NAME.pt ... >> runs/NAME.log`
 folder: NAME.log, NAME.pt and NAME.progress, and NAME.journal if its training keeps one.
 """
 
+import re
 import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +29,7 @@ LEVEL_LINES = 60  # ten minutes of a pilot's lines, to tell whether it still get
 LEVEL = 0.01  # a best that is no more than this share above the one before is no news
 RECENT_LINES = 6  # a minute of lines: how it is doing now
 SISTERS_DIFFER_IN = 2  # settings at most
+PAIRS = 100_000  # of trainings, for which it is kept what they were told differently
 # A training adds to its journal seconds before it saves its pilot. A journal that is further
 # behind the pilot than this was left there by an earlier training of the same name.
 JOURNAL_BEHIND_S = 120.0
@@ -61,6 +65,7 @@ class Run:
     alive: bool = False  # a program is writing it now
     began: float | None = None  # when that program began
     key: str = ""  # what the page asks for it by: its name, with its place if two share one
+    sisters: list["Run"] = field(default_factory=list, repr=False, compare=False)  # see families()
 
     @property
     def settings(self) -> dict[str, Any]:
@@ -223,8 +228,9 @@ class Runs:
             self.folders.append(folder.resolve())
 
     def look(self, now: float, alive: Mapping[Path, float] | None = None) -> list[Run]:
-        """Every run as it is now: those being written first, then the newest. `alive` are the
-        logs and the pilot files that a program is writing, with when each program began."""
+        """Every run as it is now, each with its sisters: those being written first, by their
+        names, and then the newest. `alive` are the logs and the pilot files that a program is
+        writing, with when each program began."""
         writing = {path.resolve(): began for path, began in (alive or {}).items()}
         runs: list[Run] = []
         elsewhere: dict[str, list[Tested]] = {}
@@ -251,7 +257,11 @@ class Runs:
             for run, place in zip(same, places, strict=True):
                 run.key = f"{name} ({place})" if len(same) > 1 else name
         self.elsewhere = elsewhere  # whole, for whoever reads it while the next look is under way
-        return sorted(runs, key=lambda run: (not run.alive, -run.written))
+        # Those that run are heard from every few seconds, and would change places each time.
+        heard = {id(run): 0.0 if run.alive else -run.written for run in runs}
+        runs.sort(key=lambda run: (not run.alive, heard[id(run)], in_order(run.name)))
+        families(runs)
+        return runs
 
     def _journal(self, pilot: Path, saved_at: float | None) -> journals.Told:
         """What the journal beside a pilot says, if it is this training's own. One that is far
@@ -286,32 +296,48 @@ def _changed(path: Path) -> float | None:
         return None
 
 
+def in_order(name: str) -> tuple[int | str, ...]:
+    """A name as names are put in order: its numbers count as numbers, so that s2 is before s10."""
+    parts = re.split(r"(\d+)", name.lower())
+    return tuple(int(part) if i % 2 else part for i, part in enumerate(parts))
+
+
 def parent(run: Run) -> str | None:
     """The name of the pilot it went on from."""
     start = run.settings.get("carry_on")
     return Path(start).stem if start else None
 
 
-def sisters(run: Run, runs: list[Run]) -> list[Run]:
-    """The trainings that are the same recipe with a setting or two varied: as long as this one,
-    and told the same but for those."""
-    mine = run.settings
-    if not mine or lessons.UNNAMED in mine:
-        return []
-    budget = ("updates", "minutes")
-    return [
-        other
-        for other in runs
-        if other is not run
-        and other.kind == run.kind
-        and other.settings
-        and all(other.settings.get(key) == mine.get(key) for key in budget)
-        and 0 < len(lessons.differing(mine, other.settings)) <= SISTERS_DIFFER_IN
-    ]
+@lru_cache(maxsize=PAIRS)
+def _unshared(one: saved.Progress, other: saved.Progress) -> tuple[str, ...]:
+    return tuple(lessons.differing(one.settings, other.settings))
 
 
-def tried(run: Run, runs: list[Run]) -> list[str]:
-    """The settings that set it apart from its sisters."""
-    mine = run.settings
-    keys = [key for other in sisters(run, runs) for key in lessons.differing(mine, other.settings)]
-    return [key for key in dict.fromkeys(keys) if key in mine]
+def unshared(one: Run, other: Run) -> tuple[str, ...]:
+    """The settings that two trainings do not share. Every look asks it of every two of them, and
+    what a training was told does not change, so it is worked out once."""
+    if not one.progress or not other.progress:
+        return ()
+    first, second = sorted((one.progress, other.progress), key=id)  # one pair, either way round
+    return _unshared(first, second)
+
+
+def families(runs: Sequence[Run]) -> None:
+    """Tells every run its sisters, in the order of `runs`: the trainings that are the same recipe
+    with a setting or two varied, which are as long as it and were told the same but for those."""
+    alike: dict[tuple[Any, ...], list[Run]] = {}
+    for run in runs:
+        told = run.settings
+        if told and lessons.UNNAMED not in told:
+            alike.setdefault((run.kind, told.get("updates"), told.get("minutes")), []).append(run)
+    for family in alike.values():
+        for one, other in combinations(family, 2):
+            if 0 < len(unshared(one, other)) <= SISTERS_DIFFER_IN:
+                one.sisters.append(other)
+                other.sisters.append(one)
+
+
+def tried(run: Run) -> list[str]:
+    """The settings that set it apart from its sisters, in the order that settings are shown."""
+    apart = {key for other in run.sisters for key in unshared(run, other)}
+    return lessons.ordered(key for key in apart if key in run.settings)

@@ -23,7 +23,7 @@ function attributes(old, now) {
 
 // Makes `old`, which is on the page, the same as `now`, which is not. The nodes of `now` that are
 // new are taken from it. A list to choose from that has the keyboard may be open, so it is left
-// as it is until it is let go.
+// as it is until it is let go, and so is what is being typed.
 export function patch(old, now) {
   const waiting = new Map();
   for (const node of now.childNodes) waiting.set(known(node), (waiting.get(known(node)) || 0) + 1);
@@ -42,9 +42,10 @@ export function patch(old, now) {
     else old.insertBefore(same, next);
     if (node.nodeType === TEXT) { if (same.data !== node.data) same.data = node.data; continue; }
     if (node.nodeType !== ELEMENT) continue;
-    if (node.nodeName === "SELECT" && same === same.ownerDocument.activeElement) continue;
+    const chosen = node.nodeName === "SELECT" || node.nodeName === "INPUT";
+    if (chosen && same === same.ownerDocument.activeElement) continue;
     attributes(same, node);
     patch(same, node);
-    if (node.nodeName === "SELECT") same.value = node.value;  // which its marks alone no longer decide once someone chose
+    if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed
   }
 }

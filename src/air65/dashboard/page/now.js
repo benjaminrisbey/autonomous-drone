@@ -53,9 +53,11 @@ function curve(run, picks, sizes) {
     const tries = o.tries.length ? ": " + esc(o.tries.join(", ")) : "";
     return `<div title="${esc(o.name)}${tries}"><i></i><b>${esc(o.name)}</b><span class="cut">${tries}</span></div>`;
   }).join("");
+  // Not every sister run is drawn where there are many.
+  const few = run.sisters > run.beside.length ? ` Behind it are the ${run.beside.length} of its ${count(run.sisters)} sister runs that were told most like it.` : "";
   return `<div class="p curve"><div class="h">${esc(m.name)}<span>${esc(better(m))}</span></div>
 ${switchers(run.measures, m.key)}<div class="fit" data-fit="curve">${chart({...sized(sizes, "curve", 786, 348), lines, xMax, marks, whole: m.whole})}</div>
-<div class="legend"><div><i class="own"></i><b>${esc(run.name)}</b></div>${others}</div><div class="note">${esc(m.says)}</div></div>`;
+<div class="legend scroll" data-keep="legend"><div><i class="own"></i><b>${esc(run.name)}</b></div>${others}</div><div class="note">${esc(m.says)}${few}</div></div>`;
 }
 
 const GOING = {up: "rising", down: "falling", level: "level"};
@@ -87,11 +89,26 @@ export function tested(run) {
   return `<div class="p tested"><div class="h">How its pilot did<span>${count(run.result.tracks[0].drones)} drones it never trained with; green: faster than a time to beat</span></div><div class="scroll" data-keep="tested">${tracks}</div></div>`;
 }
 
+// How many of some runs are in each state, in words: "2 stalled, 41 learning". What is wrong is
+// said first.
+function tally(runs) {
+  const states = new Map();
+  for (const r of runs) states.set(r.banner, {look: r.look, n: ((states.get(r.banner) || {}).n || 0) + 1});
+  const told = [...states].sort(([, a], [, b]) => (b.look === "r") - (a.look === "r") || b.n - a.n);
+  return told.map(([banner, {n}]) => `${n} ${banner.toLowerCase()}`).join(", ");
+}
+
+// More trainings at once than this have one line each, and only the first few of them are shown
+// where the page has one column: all of them are on the Runs screen.
+const FEW = 4;
 function training(state, run) {
-  const alive = state.runs.filter(r => r.alive);
-  const rows = alive.map(r => pick(r, r.key === run.key, "watch", r.name, percent(r.share))).join("");
-  const none = `<div class="note">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>`;
-  return `<div class="p training"><div class="h">Training now<span>${alive.length ? alive.length + " on the graphics card" : "nothing"}</span></div>${alive.length ? `<div class="scroll" data-keep="training">${rows}</div>` : none}</div>`;
+  const alive = state.runs.filter(r => r.alive), many = alive.length > FEW;
+  if (!alive.length) return `<div class="p training"><div class="h">Training now<span>nothing</span></div><div class="note">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div></div>`;
+  const wrong = r => r.look === "r" ? 0 : 1;  // one that is in trouble stands first
+  const line = r => pick(r, r.key === run.key, "watch", r.name, percent(r.share), "", many ? `<div class="left">${esc(r.left || r.banner)}</div>` : "");
+  const rows = [...alive].sort((a, b) => wrong(a) - wrong(b)).map(line).join("");
+  const every = many ? `<button class="mk every" data-tab="runs" data-show="running">All ${alive.length} in a table</button>` : "";
+  return `<div class="p training${many ? " many" : ""}"><div class="h">Training now<span>${many ? tally(alive) : alive.length + " on the graphics card"}</span></div><div class="scroll" data-keep="training">${rows}</div>${every}</div>`;
 }
 
 function healthy(run) {
@@ -107,7 +124,8 @@ export function against(run) {
     return `<div class="judged"><div class="than">${flag(j ? j.look : "n", j ? j.word : "Not comparable")}<div>${esc(j ? j.than : "with")} <b class="nm">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${j ? reasons(j) : `<div class="k">They flew no track in common.</div>`}</div>`;
   }).join("");
   const none = `<div class="note">Neither what it went on from nor a sister run has tests to hold it against.</div>`;
-  return `<div class="p healthy"><div class="h">Is it better?<span>against its sister runs</span></div>${rows ? `<div class="scroll" data-keep="against">${rows}</div>` : none}</div>`;
+  const counted = run.result.counted ? `<div class="counted">${esc(run.result.counted)} These were told most like it:</div>` : "";
+  return `<div class="p healthy"><div class="h">Is it better?<span>against its sister runs</span></div>${counted}${rows ? `<div class="scroll" data-keep="against">${rows}</div>` : none}</div>`;
 }
 
 function waiting(run) {
