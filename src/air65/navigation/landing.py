@@ -44,7 +44,7 @@ def soon(f: Filter, late_s: float) -> _Soon:
 
 
 class Lander:
-    def __init__(self, n: int, like: Tensor):
+    def __init__(self, n: int, like: Tensor) -> None:
         self.down = torch.zeros(n, dtype=torch.bool, device=like.device)  # is landing, or has
         self.off = self.down.clone()  # has stopped its motors
         self.phase, self.stop, self.brake, self.left, self.height = (

@@ -146,7 +146,7 @@ class Filter:
         drone: Drone[Value] = AIR65,
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
         map_m: float = MAP_M,  # typical error of the places it is given
-    ):
+    ) -> None:
         self.n, self._room, self.lens, self.drone = n, room, lens, drone
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
             drone, n, device=device

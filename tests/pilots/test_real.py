@@ -17,7 +17,7 @@ def flying(n: int) -> Race:
     return race
 
 
-@pytest.mark.parametrize("video, stick", [(0, 0), (3, 2)])
+@pytest.mark.parametrize(("video", "stick"), [(0, 0), (3, 2)])
 def test_pictures_and_sticks_arrive_as_late_as_they_should(video, stick):
     race = flying(5)
     link = GateLink(race, Wants(), Conditions((video, video), 0.0, (stick, stick), 0.0, 0.0))

@@ -137,7 +137,7 @@ class Link[R: (Race, CircuitRace)](ABC):
         wants: Wants,
         conditions: Conditions,
         seed: int = 0,
-    ):
+    ) -> None:
         if wants.knows_itself:
             raise ValueError("this policy wants to know its own drone, so it only flies by camera")
         if wants.looks_ahead:
@@ -257,7 +257,7 @@ class LearnedPilot[R: (Race, CircuitRace)]:
         seed: int = 0,
         *,
         link: MakesLink[R],
-    ):
+    ) -> None:
         self.policy = policy.to(race.sim.device, race.sim.dtype)
         self.link = link(race, policy.wants, conditions, seed)
 

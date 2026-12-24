@@ -12,6 +12,7 @@ import argparse
 import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
+from functools import cached_property
 from pathlib import Path
 from typing import override
 
@@ -24,7 +25,8 @@ from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, assorted
-from air65.vision.detector import corners_in
+from air65.tracks.course import Tracks
+from air65.vision.detector import Found, corners_in
 
 from .evaluate import UNSEEN, unseen_race
 
@@ -35,7 +37,7 @@ LONGEST = 3000  # frames
 class Clock:
     """Adds up the time spent on each part of the work, waiting for the GPU to finish."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.spent: dict[str, float] = {}
 
     @contextmanager
@@ -53,19 +55,19 @@ class Clock:
 
 
 class TimedFilter(Filter):
-    def __init__(self, *args, **more):
-        super().__init__(*args, **more)
-        self.clock = Clock()
+    @cached_property
+    def clock(self) -> Clock:
+        return Clock()
 
     @override
-    def predict(self, *args, **more) -> None:
+    def predict(self, sent: Tensor, expected: float, moving: Tensor | None = None) -> None:
         with self.clock.timing("filter, sticks"):
-            super().predict(*args, **more)
+            super().predict(sent, expected, moving)
 
     @override
-    def correct(self, *args, **more) -> None:
+    def correct(self, found: Found, tracks: Tracks | None, mask: Tensor) -> None:
         with self.clock.timing("filter, picture"):
-            super().correct(*args, **more)
+            super().correct(found, tracks, mask)
 
 
 class TimedSight(GateSight):
@@ -75,12 +77,12 @@ class TimedSight(GateSight):
 class TimedDetector(nn.Module):
     """Gets its pictures as they come from a video receiver, so not on the GPU yet."""
 
-    def __init__(self, detector: Callable[[Tensor], Tensor], clock: Clock):
+    def __init__(self, detector: Callable[[Tensor], Tensor], clock: Clock) -> None:
         super().__init__()
         self.detector, self.clock = detector, clock  # the detector as it is, or compiled
 
     @override
-    def forward(self, light: Tensor):
+    def forward(self, light: Tensor) -> Tensor:
         received = (light * 255).byte().permute(0, 2, 3, 1).cpu()
         with self.clock.timing("corners"):
             answer = self.detector(received.cuda().permute(0, 3, 1, 2).float() / 255)
@@ -91,7 +93,7 @@ class TimedDetector(nn.Module):
 class TimedPolicy(nn.Sequential):
     """A policy's layers. Their actions have to reach the CPU, from where the sticks are sent."""
 
-    def __init__(self, layers: nn.Sequential, clock: Clock):
+    def __init__(self, layers: nn.Sequential, clock: Clock) -> None:
         super().__init__(*layers)
         self.clock = clock
 

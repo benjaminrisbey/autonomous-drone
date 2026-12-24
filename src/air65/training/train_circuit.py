@@ -62,7 +62,7 @@ class CircuitEnv(Env[CircuitRace]):
         link: CircuitLink | JointSight,
         first_crash: float,
         unsure: float = 0.0,  # reward a second for each metre of doubt about its position
-    ):
+    ) -> None:
         if unsure and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
@@ -87,7 +87,9 @@ class CircuitEnv(Env[CircuitRace]):
         return (self.race.to_go,)
 
     @override
-    def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome):
+    def reward(
+        self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome
+    ) -> Tensor:
         (to_go,), race = before, self.race
         # Whoever went through the gate has none of that leg left.
         left = torch.where(out.passed, 0.0, race.to_go)

@@ -72,7 +72,7 @@ class Flock[R: (Race, CircuitRace)](ABC):
 
     room: Room
 
-    def __init__(self, race: R, pilot: LearnedPilot[R]):
+    def __init__(self, race: R, pilot: LearnedPilot[R]) -> None:
         self.race, self.pilot, self.track = race, pilot, 0
         sim, drones = race.sim, race.sim.n
         self.flight = torch.zeros(drones, device=sim.device)
@@ -138,7 +138,7 @@ class Flock[R: (Race, CircuitRace)](ABC):
 class Crowd(Flock[Race]):
     """Drones among gates. They know nothing until they are told which policy to fly like."""
 
-    def __init__(self, drones: int, tracks: Tracks, seed: int = 0):
+    def __init__(self, drones: int, tracks: Tracks, seed: int = 0) -> None:
         self.tracks, self.room = tracks, tracks.room
         sim = FastSim(assorted(AIR65, drones, seed), drones)
         one = tracks.pick(torch.zeros(1, dtype=torch.long, device=sim.device))
@@ -179,7 +179,7 @@ class Crowd(Flock[Race]):
 class PipeCrowd(Flock[CircuitRace]):
     """Drones on circuits of pipes."""
 
-    def __init__(self, drones: int, circuits: Circuits, pilot: PipePilot, seed: int = 0):
+    def __init__(self, drones: int, circuits: Circuits, pilot: PipePilot, seed: int = 0) -> None:
         sim = FastSim(assorted(pilot.drone, drones, seed), drones)
         self.circuits, self.room = circuits.to(sim.device), circuits.room()
         starts = Starts(standing=PRACTICE_FLOOR_STARTS)

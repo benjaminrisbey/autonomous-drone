@@ -133,7 +133,7 @@ class Policy(nn.Module):
         judge_sees_truth: bool = True,
         look: int = LOOK,
         knows_itself: bool = False,
-    ):
+    ) -> None:
         super().__init__()
         self.history, self.judge_sees_truth, self.look = history, judge_sees_truth, look
         self.inputs = look + 4 * history + ITSELF * knows_itself

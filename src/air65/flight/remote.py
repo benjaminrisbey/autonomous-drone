@@ -43,7 +43,7 @@ from air65.navigation.sight import OfGates, SeeingPilot, Sight, wanted_by
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
-from air65.physics.sim import Sim
+from air65.physics.sim import STICK_HZ, Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_tune, tuned
 from air65.pilots.policy import LOOK, Policy, Wants, to_sticks
@@ -60,7 +60,7 @@ from . import preflight
 from .rehearsal import HOVER_S, Plan
 from .stand_in import SimulatedAir65, practice_track
 
-DT = 0.01  # s between sticks
+DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
@@ -115,7 +115,7 @@ class Aircraft(Protocol):
 class RealAir65:
     kind = "real"
 
-    def __init__(self, receiver: Receiver, radio: Radio):
+    def __init__(self, receiver: Receiver, radio: Radio) -> None:
         self.receiver, self.radio = receiver, radio
         self.late_s = receiver.source.oldest_s
         self.stamped_late_s = receiver.source.late_s
@@ -165,7 +165,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         *,
         find_gates: bool = False,
         drone: Drone[Value] = AIR65,
-    ):
+    ) -> None:
         expected = max(0.0, wait + sticks_late_s / DT)
         super().__init__(
             race,
@@ -315,7 +315,7 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
         find_gates: bool = False,
         look_on: str | None = None,  # the detector's device, if not the course's
         sticks_late_s: float = STICKS_LATE_S,  # more than the pictures are said to be
-    ):
+    ) -> None:
         pipes, sim = isinstance(race, CircuitRace), race.sim
         flies = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK) if policy else None
         its = Drone(sim.quad, sim.controller.cfg, sim.battery)
@@ -397,7 +397,7 @@ class Guard:
     odd_tilts: int = 0
     low_since: float = math.inf  # the battery
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         self.picture_at = self.known_at = self.passed_at = self.began
 
     @torch.no_grad()
@@ -507,7 +507,7 @@ def fly(
     if pilot.sight.wait > LONGEST_WAIT:
         print(
             f"The video is {aircraft.late_s * 1000:.0f} ms late. The policies learned with at most "
-            f"{LONGEST_WAIT * 10} ms.",
+            f"{LONGEST_WAIT * DT * 1000:.0f} ms.",
             file=sys.stderr,
         )
     recorder = None

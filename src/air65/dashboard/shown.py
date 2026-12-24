@@ -159,7 +159,7 @@ def measure(key: str, counts: str) -> Measure:
 
 def number(value: float | None, digits: int | None) -> str:
     """A number as the training prints it, or a dash where there is none."""
-    if value is None or value != value:
+    if value is None or math.isnan(value):
         return NONE
     return f"{value:.0e}" if digits is None else f"{value:.{digits}f}"
 

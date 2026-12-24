@@ -42,7 +42,7 @@ class TrackEnv(Env[Race]):
 
     def __init__(
         self, race: Race, link: GateLink | GateSight, speed_limit_mps: float, first_crash: float
-    ):
+    ) -> None:
         self.speed_limit = speed_limit_mps
         self._look, self._earn = torch.compile(look), torch.compile(self._earn)
         super().__init__(race, link, first_crash, FLIGHT_S)
@@ -58,10 +58,21 @@ class TrackEnv(Env[Race]):
         return race.sim.position.clone(), race.mine.middles.gather(1, row)[:, 0]
 
     @override
-    def reward(self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome):
+    def reward(
+        self, before: tuple[Tensor, ...], action: Tensor, last: Tensor, out: Outcome
+    ) -> Tensor:
         return self._earn(*before, action, last, out.passed, out.crashed, self.crash)
 
-    def _earn(self, before, gate, action, last, passed, crashed, crash) -> Tensor:
+    def _earn(
+        self,
+        before: Tensor,
+        gate: Tensor,
+        action: Tensor,
+        last: Tensor,
+        passed: Tensor,
+        crashed: Tensor,
+        crash: Tensor,
+    ) -> Tensor:
         sim = self.race.sim
         to_gate = gate - sim.position
         closer = (gate - before).norm(dim=-1) - to_gate.norm(dim=-1)

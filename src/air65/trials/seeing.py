@@ -75,7 +75,7 @@ class Flown:
 class _Errors:
     """How far what the filter believes is from the truth."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.rows: list[Tensor] = []
 
     def note(self, sight: GateSight, which: Tensor) -> None:
@@ -97,7 +97,7 @@ class _Errors:
 class _Judge:
     """Keeps count of who flies all the laps, and who then lands."""
 
-    def __init__(self, race: Race, sight: GateSight, laps: int):
+    def __init__(self, race: Race, sight: GateSight, laps: int) -> None:
         self.race, self.sight, self.laps = race, sight, laps
         self.finished, self.failed, self.crashed, self.landed, self.over = (
             torch.zeros_like(race.sim.crashed) for _ in range(5)
