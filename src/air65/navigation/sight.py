@@ -188,11 +188,11 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
     def _place(self, found: Found, marks: Tensor, taken: Tensor) -> None:
         """Puts a drone that hasn't left the floor yet where its first picture says it is."""
         f = self.filter
-        stands = (f.position[:, 2] > -0.01) & (f.velocity.norm(dim=-1) < 0.1)
-        self.placed = self.placed | ~stands
+        self.placed = self.placed | ~f.model.on_ground
         new = ~self.placed & taken & ((found.sure > SURE).sum(-1) >= NEEDS)
         if new.any():
-            place, attitude = find_place(found, marks, self.lens, f.position, f.attitude)
+            floor = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
+            place, attitude = find_place(found, marks, self.lens, floor, f.attitude)
             known = f.delay
             f.reset(new, place, torch.zeros_like(place), attitude, f.model.charge.clone())
             f.delay = known
