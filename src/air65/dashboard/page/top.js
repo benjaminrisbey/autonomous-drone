@@ -1,7 +1,7 @@
 // The bar along the top of every screen: the page's name, which also opens the settings, where
 // one is, which run is watched, the machine's numbers, and whether the graphics card is in use.
 
-import {RED_TEXT, BLACK, WHITE, esc, hazard} from "./draw.js";
+import {RED_TEXT, BLACK, WHITE, FAINT, esc, hazard} from "./draw.js";
 import {DISPLAYS} from "./display.js";
 
 export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"], ["guide", "Guide"]];
@@ -33,9 +33,11 @@ function brand(model) {
   const pressed = `<button class="brand${open ? " on" : ""}" data-menu="settings" aria-haspopup="dialog" aria-expanded="${open}" title="Settings">Training${WHEEL}</button>`;
   if (!open) return pressed;
   const displays = DISPLAYS.map(([key, name]) => `<button class="${key === model.display ? "on" : ""}" data-choose="${key}" aria-pressed="${key === model.display}">${name}</button>`).join("");
+  // Whoever looks from another device is told why nothing there can be started.
+  const away = model.state.here ? "" : `<div class="note" style="margin-top:12px;border-top:1px solid ${FAINT};padding-top:10px">This is the dashboard seen from another device. It shows everything, and replays are asked for on the computer it runs on.</div>`;
   return `${pressed}<div class="menu" role="dialog" aria-label="Settings"><div class="h">Settings</div>
 <div class="k" style="margin-top:12px">Display</div><div class="seg" style="margin-top:6px">${displays}</div>
-<div class="note" style="margin-top:8px">As this device: dark when the computer or phone is set to dark, and light when it is not.</div></div>`;
+<div class="note" style="margin-top:8px">As this device: dark when the computer or phone is set to dark, and light when it is not.</div>${away}</div>`;
 }
 
 export function top(model) {

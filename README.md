@@ -659,8 +659,21 @@ numbers mean. A run from before there was a journal is shown as it always was.
 
 **It only reads.** Nothing is asked of a training and nothing is written into a folder of runs, so the
 page can be opened and closed while trainings run. It never uses the graphics card: the card is asked
-for its counters through `nvidia-smi` every five seconds, and nothing is computed on it. It answers
-this machine only.
+for its counters through `nvidia-smi` every five seconds, and nothing is computed on it.
+
+**It listens on this machine only.** No other device can connect to it, and a page of another site,
+open in the same browser, is told nothing. A phone can still look at it where a program on the machine
+hands the page on to one's own devices, as Tailscale Serve does, and the dashboard is told the names
+they will use:
+
+```bash
+tailscale serve --bg --http=80 8780           # once: http://my-pc is then port 8780, in the tailnet only
+uv run air65 dashboard --also-as my-pc my-pc.example.ts.net
+```
+
+Under such a name it shows everything and starts nothing: a flight is asked for only on the machine
+itself. That also holds for a request that says it was handed on (`X-Forwarded-For`), whatever name it
+came under.
 
 **It flies a pilot again when asked.** A training's test says how many drones got round, not where the
 others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400

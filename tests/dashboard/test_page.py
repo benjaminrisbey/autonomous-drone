@@ -130,11 +130,14 @@ def faults(screen: str) -> list[str]:
     return [slip for slip in SLIPS if slip in screen] + tags.wrong + tags.open
 
 
-def model(board, now: float, tab: str, watch: str = "", **more: Any) -> dict[str, Any]:
+def model(
+    board, now: float, tab: str, watch: str = "", here: bool = True, **more: Any
+) -> dict[str, Any]:
     """What main.js holds when it draws a screen: the state, what was chosen, and the answers
-    that the screen needs, each as it reaches the page."""
+    that the screen needs, each as it reaches the page. With `here` false it is the page of
+    another device than the dashboard's own."""
     chosen = {"tab": tab, "watch": watch, "run": "", "measure": "", "track": "", "across": "update"}
-    held = {"tab": tab, "state": board.state(now), "watch": watch, "still": False}
+    held = {"tab": tab, "state": board.state(now, here), "watch": watch, "still": False}
     held |= {"picks": chosen | {"compare": []}, "menu": "", "display": "device"}
     held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
@@ -294,6 +297,36 @@ def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board,
     # A screen that is a picture has the name and no settings: nothing can be pressed in it.
     assert drawn["picture"].startswith('<div class="top"><div class="brand">Training</div>')
     assert "data-menu" not in drawn["picture"] and "data-choose" not in drawn["picture"]
+
+
+def test_another_device_is_shown_every_flight_and_offered_none(board, evening, draw):
+    now = evening
+    models = {}
+    for here in (True, False):
+        for key in ("sure0", "sure3", "sure10"):
+            chosen = board.run(key, now)
+            models[f"{key} {here}"] = model(board, now, "runs", key, here, chosen=chosen)
+        models[f"settings {here}"] = model(board, now, "now", here=here) | {"menu": "settings"}
+    drawn = draw(models)
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    for key in ("sure0", "sure3", "sure10"):
+        own, other = drawn[f"{key} True"], drawn[f"{key} False"]
+        # What is made, being made or failed is shown to both alike: only the buttons are not.
+        assert "data-make" not in other, key
+        for shown in ('href="/replay?page=', "Being flown</div>", "Waiting its turn</div>"):
+            assert other.count(shown) == own.count(shown), (key, shown)
+        assert other.count(">Failed</div>") == own.count(">Failed</div>"), key
+    # sure0 has no flight yet: its own machine offers both kinds, another device is told why not.
+    assert drawn["sure0 True"].count('data-make="replay"') == 2
+    assert drawn["sure0 True"].count('data-make="places"') == 2
+    assert drawn["sure0 False"].count("Not made yet") == 4
+    asked_there = "That is asked for on the computer the dashboard runs on."
+    assert asked_there in drawn["sure0 False"] and asked_there not in drawn["sure0 True"]
+    assert ">Try again</button>" in drawn["sure3 True"]
+    assert "Try again" not in drawn["sure3 False"]
+    # The settings say so too, to whoever opens them there.
+    seen_from = "This is the dashboard seen from another device."
+    assert seen_from in drawn["settings False"] and seen_from not in drawn["settings True"]
 
 
 def test_the_page_is_dark_where_that_was_chosen_or_is_left_to_a_dark_device(tmp_path):
