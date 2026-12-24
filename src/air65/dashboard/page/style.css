@@ -55,7 +55,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .tab.on{background:var(--ink);color:var(--panel)}
 .meta{display:flex;flex-direction:column;justify-content:center;padding:0 16px;border-left:1px solid var(--line);white-space:nowrap}
 .meta span,.k{font-size:13px;line-height:16px;color:var(--quiet)} .meta b,.meta select{font-size:16px;line-height:20px;font-weight:700}
-.meta select{margin-left:-4px;max-width:210px;text-overflow:ellipsis}
+.meta select{margin-left:-4px;min-width:0;max-width:210px;text-overflow:ellipsis} .watch{min-width:0}  /* a long name gives way */
 .time.lost b{color:var(--red-text)}
 .chips{position:relative;flex:1 1 auto;display:flex;gap:4px;min-width:0}
 .gauge{flex:1 1 0;min-width:0}
@@ -233,7 +233,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 @media (min-width:760px){.gauge{position:relative} .tip{right:auto;width:360px} .gauge:nth-child(n+4) .tip{left:auto;right:0}}
 @media (min-width:1600px){
   .top{position:sticky;top:0;z-index:10;flex:none;display:flex;height:64px;background:var(--panel);border-bottom:2px solid var(--ink)}
-  .t1{position:static;flex:1 1 auto;height:auto;border:0;background:none} .t2{padding:0;border:0;background:none}
+  .t1{position:static;flex:1 1 auto;min-width:0;height:auto;border:0;background:none} .t2{padding:0;border:0;background:none}
   .chips{flex:none;align-items:center;padding-right:12px} .gauge{flex:none;min-width:98px} .tip{--gap:18px}
   .main{flex-direction:row}
   /* A list, or a drawing, that takes what room its panel has over, and at least so much. */

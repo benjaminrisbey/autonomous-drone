@@ -195,7 +195,9 @@ def test_a_training_there_says_where_it_is_and_how_far(left, cluster):
         None,
     )
     assert late["tag"] == "No word from Cluster for 1 h"
-    assert late["why"].startswith(f"Nothing has come from Cluster since {late['heard']}, when it")
+    assert late["why"].startswith(
+        f"It was running on Cluster when last heard from, {late['heard']}."
+    )
 
     waits = said(left, "q", now)
     assert waits["line"] == "Waiting, no numbers yet: no graphics card is free"

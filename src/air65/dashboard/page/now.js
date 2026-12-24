@@ -108,7 +108,7 @@ function placed(runs) {
 
 // More trainings at once than this have one line each, and only the first few of them are shown
 // where the page has one column: all of them are on the Runs screen.
-const FEW = 4;
+const FEW = 3;
 function training(state, run) {
   const alive = state.runs.filter(r => r.alive), many = alive.length > FEW, waits = state.runs.filter(r => r.waits).length;
   const asks = (show, says) => `<button class="mk" data-tab="runs" data-show="${show}">${says}</button>`;

@@ -638,11 +638,10 @@ WHY = {  # what a state means, where that is the same for every training
 
 def _there(run: Run, far: Fetched, now: float) -> str:
     """What is to be said of one on a machine that is out of touch."""
-    did = "was waiting its turn" if run.queued == WAITING else "was running"
+    did = "waited for its turn" if run.queued == WAITING else "was running"
     return (
-        f"Nothing has come from {far.name} since {when(far.came, now)}, when it {did} there. The "
-        f"fetching has stopped on this machine, or {far.name} cannot be reached. The training "
-        "itself does not depend on that."
+        f"It {did} on {far.name} when last heard from, {when(far.came, now)}. The fetching here "
+        f"has stopped, or {far.name} can't be reached. The training goes on without either."
     )
 
 

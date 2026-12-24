@@ -721,27 +721,27 @@ def test_without_other_machines_nothing_is_said_of_any(board, evening, draw):
 def test_more_trainings_at_once_than_a_few_have_a_line_each_and_the_bad_ones_first(
     board, left, draw
 ):
-    names = [f"p{number}" for number in range(1, 6)]
+    names = [f"p{number}" for number in range(2, 6)]
     for name in names:
         left.run(name, LESSON, upto=20)
     now = left.look()[1]
     logs = [left.folder / f"{name}.log" for name in names]
-    os.utime(logs[3], (now - 900.0, now - 900.0))
+    os.utime(logs[2], (now - 900.0, now - 900.0))
 
     def at_once(count: int) -> dict[str, Any]:
         writing = [Training(1, now - 1e4, log, log.with_suffix(".pt")) for log in logs[-count:]]
         board.machine.seen = Seen(trainings=writing)
         return model(board, now + 2 * FRESH_S * count, "now", "p5", run=board.run("p5", now))
 
-    drawn = draw({"few": at_once(4), "many": at_once(5)})
+    drawn = draw({"few": at_once(3), "many": at_once(4)})
     rows = {name: re.findall(r'data-watch="(\w+)"', drawn[name]) for name in drawn}
-    assert rows == {"few": ["p4", "p2", "p3", "p5"], "many": ["p4", "p1", "p2", "p3", "p5"]}
+    assert rows == {"few": ["p4", "p3", "p5"], "many": ["p4", "p2", "p3", "p5"]}
     assert '<div class="p training">' in drawn["few"]
-    assert "4 on the graphics card" in drawn["few"]
+    assert "3 on the graphics card" in drawn["few"]
     assert '<div class="p training many">' in drawn["many"]
-    assert "<span>1 stalled, 4 learning</span>" in drawn["many"]
+    assert "<span>1 stalled, 3 learning</span>" in drawn["many"]
     # The button leads to all of them in the table.
-    table = 'data-tab="runs" data-show="running">All 5 in a table</button>'
+    table = 'data-tab="runs" data-show="running">All 4 in a table</button>'
     assert [table in drawn[name] for name in ("few", "many")] == [False, True]
 
 
