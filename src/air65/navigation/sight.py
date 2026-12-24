@@ -19,7 +19,7 @@ from air65.vision.detector import SURE, Found
 from .ahead import Ahead
 from .careful import Careful
 from .estimator import Filter
-from .eyes import READOUT_S, Draw, Eyes, State
+from .eyes import READOUT_S, Draw, GateEyes, State
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .standing import NEEDS, find_place
@@ -56,7 +56,7 @@ class Sight:
     rough idea of where it starts."""
 
     link_type: type[GateLink] = GateLink
-    eyes_type: type[Eyes] = Eyes
+    eyes_type: type[GateEyes] = GateEyes
     filter_type: type[Filter] = Filter
 
     def __init__(

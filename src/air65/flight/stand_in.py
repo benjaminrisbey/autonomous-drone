@@ -17,7 +17,7 @@ from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture, Sighting
-from air65.navigation.eyes import Draw, Eyes
+from air65.navigation.eyes import Draw, GateEyes
 from air65.navigation.joint_sight import JointEyes
 from air65.physics import quat
 from air65.physics.params import AIR65, FACTORY_TUNE, Drone
@@ -78,7 +78,7 @@ class SimulatedAir65:
             first = torch.zeros(1, dtype=torch.long, device=sim.device)
             self.race.begin(everyone, first, torch.zeros(1).to(off))
             self.race.next_gate = race.next_gate.clone()
-            self.eyes = Eyes(self.race, seed, drawn, like_that)
+            self.eyes = GateEyes(self.race, seed, drawn, like_that)
         self.draw, self.everyone = draw, everyone
         self.pictures_hz = PICTURES_HZ if draw else None
         self.video_late, self.sticks_late = video_late, sticks_late

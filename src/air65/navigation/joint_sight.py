@@ -38,11 +38,10 @@ INVENTED = 0.33  # answers in each picture that belong to nothing
 JOINT_OFF_M = 0.01  # how far each joint is from where the plan has it
 
 
-class JointEyes(Eyes):
+class JointEyes(Eyes[CircuitRace]):
     """Finds joints in 60 pictures a second."""
 
     detector_path = DETECTOR
-    race: CircuitRace
 
     @override
     def _prepare(self) -> None:
@@ -60,7 +59,6 @@ class JointEyes(Eyes):
         normal = torch.randn(n, j, 2, generator=random, device=random.device)
         return self._stand_in(view, chance, normal)
 
-    @override
     def _stand_in(self, view: View, chance: Tensor, normal: Tensor) -> Found:
         j = self.work.joints.shape[1]
         c = find_joints(self.scene, self.work, view, self.lens)

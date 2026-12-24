@@ -11,7 +11,7 @@ import torch
 
 from air65.hardware.receiver import Picture
 from air65.hardware.setup import Setup
-from air65.navigation.eyes import READOUT_S, Eyes
+from air65.navigation.eyes import READOUT_S, GateEyes
 from air65.navigation.joint_sight import JointEyes, JointSight
 from air65.navigation.sight import SeeingPilot
 from air65.physics.params import AIR65
@@ -117,7 +117,7 @@ def test_it_works_among_gates_too():
     """Someone carries the camera round, looking at two gates."""
     course = placed(SMALL_ROOM, TWO_GATES)
     race = stand(course, Sim(AIR65, 1))
-    eyes, everyone = Eyes(race, 4), torch.ones(1, dtype=torch.bool)
+    eyes, everyone = GateEyes(race, 4), torch.ones(1, dtype=torch.bool)
     eyes.hard = torch.ones_like(eyes.hard)
     times = torch.arange(90).double() / 60
     place, still = torch.zeros(90, 3), torch.zeros(90, 3)
