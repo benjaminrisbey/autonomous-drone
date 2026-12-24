@@ -1,9 +1,10 @@
-"""What one drone's camera sees, drawn while the others fly on: its picture as the computer on the
-ground gets it, and which joints were recognised in it."""
+"""What one drone's camera sees: its picture as the computer on the ground gets it, and which joints
+were recognised in it."""
 
 import math
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import Future
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 
 BADNESS = 0.06  # of the radio link: a good one, or a small picture would show little
 EXPOSURE_S = 0.004
-SHARE = 0.15  # of the time that the pictures may take, so that the drones fly on
+SHARE = 0.15  # of the time that the pictures may take, because the drones wait for them
 SHORTEST_S = 0.03  # from one picture to the next
 FULL_S = 5.0  # until another try, when the graphics card has no room for one
 
@@ -98,6 +99,19 @@ class Picture:
     in_view: np.ndarray  # (joints,), those that nothing hides
 
 
+class Painter:
+    """Draws such pictures of the drones that fly in this very program."""
+
+    def __init__(self) -> None:
+        self.renderer = Renderer(compiled=False)  # quick enough for one picture at a time
+        self.camera: tuple[Crowd | PipeCrowd, int, int, Camera] | None = None
+
+    def draw(self, flock: Crowd | PipeCrowd, drone: int, flying: np.ndarray) -> Picture:
+        if not self.camera or self.camera[:3] != (flock, flock.track, drone):
+            self.camera = flock, flock.track, drone, Camera.of(flock, drone)
+        return self.camera[3].take(self.renderer, flying)
+
+
 @dataclass(frozen=True)
 class Shot:
     """A picture, and what is known about it."""
@@ -108,62 +122,59 @@ class Shot:
     recognised: np.ndarray | None  # numbers of joints, or None if it doesn't fly by camera
 
 
-class Aboard:
-    """Draws the followed drone's pictures, in a thread of its own. It never holds anybody up: while
-    it draws one, those that are asked for in the meantime are left out."""
+@dataclass(frozen=True)
+class Asked:
+    """A picture that is on its way: what it will be of, and since when."""
 
-    def __init__(self) -> None:
-        self.painter = ThreadPoolExecutor(1)
-        self.renderer = Renderer(compiled=False)  # quick enough for one picture at a time
-        self.camera: tuple[Crowd | PipeCrowd, int, int, Camera] | None = None
-        self.coming: Future[Shot] | None = None
+    drone: int
+    taken: float
+    recognised: np.ndarray | None
+    began_s: float
+    picture: Future[tuple[Picture, float]]  # and how long it took to draw, s
+
+
+class Aboard:
+    """Keeps the latest picture of the followed drone. `ask` has one drawn, and says when it is
+    there. Nobody waits for it: those that are wanted in the meantime are left out."""
+
+    def __init__(self, ask: Callable[[int, np.ndarray], Future[tuple[Picture, float]]]) -> None:
+        self.ask = ask
+        self.coming: Asked | None = None
         self.shot: Shot | None = None
         self.full = False  # whether the graphics card had no room for the last one
         self.wait_until_s = 0.0
 
     def forget(self) -> None:
         """Another track, so nothing that was drawn is of use any more."""
-        self.camera = self.coming = self.shot = None
+        self.coming = self.shot = None
 
-    def look(
-        self, flock: Crowd | PipeCrowd, film: Film[RaceMoment], drone: int, moment_s: float
-    ) -> Shot | None:
+    def look(self, film: Film[RaceMoment], drone: int, moment_s: float) -> Shot | None:
         """The latest picture there is of what this drone has seen at the moment that is shown. It
         asks for a newer one if there is one to be had."""
-        if self.coming and self.coming.done():
-            done, self.coming = self.coming, None
-            try:
-                self.shot, self.full = done.result(), False
-            except torch.OutOfMemoryError:  # while something is being trained
-                self.shot, self.full = None, True
-                self.wait_until_s = time.perf_counter() + FULL_S
+        self._collect()
         number = math.floor(film.at)
         age_s = film[number].state[drone, AGE]
         taken = max(number - (0.0 if math.isnan(age_s) else age_s / moment_s), film.first)
         while film[math.floor(taken)].flights[drone] != film[number].flights[drone]:
             taken = math.floor(taken) + 1  # what it saw on the flight before is no longer true
         old = self.shot is None or (self.shot.drone, self.shot.taken) != (drone, taken)
-        if old and self.coming is None and time.perf_counter() > self.wait_until_s:
-            flying = film.flying(drone, taken, moment_s)
-            seen = film[number].recognised(drone)
-            self.coming = self.painter.submit(self._draw, flock, drone, taken, flying, seen)
+        now_s = time.perf_counter()
+        if old and self.coming is None and now_s > self.wait_until_s:
+            picture = self.ask(drone, film.flying(drone, taken, moment_s))
+            self.coming = Asked(drone, taken, film[number].recognised(drone), now_s, picture)
         return self.shot if self.shot and self.shot.drone == drone else None
 
-    def _draw(
-        self,
-        flock: Crowd | PipeCrowd,
-        drone: int,
-        taken: float,
-        flying: np.ndarray,
-        recognised: np.ndarray | None,
-    ) -> Shot:
-        began = time.perf_counter()
-        if not self.camera or self.camera[:3] != (flock, flock.track, drone):
-            self.camera = flock, flock.track, drone, Camera.of(flock, drone)
-        picture = self.camera[3].take(self.renderer, flying)
-        took = time.perf_counter() - began
-        self.wait_until_s = began + max(took / SHARE, SHORTEST_S)
-        return Shot(drone, taken, picture, recognised)
-
-    def close(self) -> None:
-        self.painter.shutdown(cancel_futures=True)
+    def _collect(self) -> None:
+        """Takes the picture that was asked for, if it is there."""
+        asked = self.coming
+        if not asked or not asked.picture.done():
+            return
+        self.coming = None
+        try:
+            picture, took_s = asked.picture.result()
+        except torch.OutOfMemoryError:  # while something is being trained
+            self.shot, self.full = None, True
+            self.wait_until_s = time.perf_counter() + FULL_S
+            return
+        self.shot, self.full = Shot(asked.drone, asked.taken, picture, asked.recognised), False
+        self.wait_until_s = asked.began_s + max(took_s / SHARE, SHORTEST_S)

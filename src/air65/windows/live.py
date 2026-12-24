@@ -16,7 +16,7 @@ import argparse
 import math
 from collections import deque
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -24,7 +24,6 @@ from typing import override
 
 import numpy as np
 import pyray as rl
-import torch
 
 from air65.paths import SAVED
 from air65.tracks.circuit_race import LAPS_TIMED
@@ -34,11 +33,22 @@ from air65.vision.camera import HEIGHT, WIDTH
 
 from . import facts, insight
 from .aboard import Aboard, Shot
+from .airfield import Airfield
 from .causes import Causes, Crash
-from .crowd import AIR, CHARGE, FASTEST_MPS, MOMENT, OFF, Crowd, PipeCrowd, RaceMoment
+from .crowd import AIR, CHARGE, FASTEST_MPS, OFF, RaceMoment
 from .film import Film
 from .glow import MAX_LINES, Glow, Lines, floor_lines, route_lines
-from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds, Place
+from .grounds import (
+    BATCH,
+    CHOICES,
+    GATE_TRACKS,
+    MADE_UP,
+    ON_GATES,
+    ON_PIPES,
+    REAL_TRACKS,
+    Grounds,
+    Place,
+)
 from .insight import FASTEST, MARGIN
 from .margins import ASTRAY_M, CLOSE_M, Margins, nearest_on_pipes, troubles
 from .panels import BAD, FAINT, GOOD, HALL, INK, QUIET, SLOW
@@ -55,6 +65,7 @@ FILM_S = 30.0  # how far it can be wound back
 # The GPU flies this far ahead of what is shown, so that the picture runs on while it is busy with
 # other work. Below the second number, the film slows down until the GPU has caught up.
 AHEAD_S, SHORT_S = 0.4, 0.15
+MOST_ASKED = 2  # batches of moments
 MARKS_LAST_S = 0.7
 AMONG_PIPES = 0.3  # how bright the routes are there, where they lie close together
 
@@ -66,7 +77,6 @@ LABEL_WIDE, LABEL_HIGH = 46, 27  # of a gate's numbers
 CLICK = 6.0  # if the mouse moves further before the button is let go, it was no click
 ENOUGH_CRASHES = 50  # before the worst gates are pointed out
 WAYS = ("around", "behind", "aboard", "above")  # to look at the track, by the key C
-NO_PIPES = np.zeros((0, 2, 3))
 
 
 def duration(seconds: float) -> tuple[str, str]:
@@ -127,22 +137,19 @@ class Show(Scene):
     """The window: what is flying, what it looks like, and what the keys do."""
 
     def __init__(
-        self, grounds: Grounds, choice: str, history: History, stage: int, plays: bool
+        self, airfield: Airfield, choice: str, history: History, stage: int, plays: bool
     ) -> None:
-        self.grounds, self.history = grounds, history
-        # The drones fly in a thread of their own, because the GPU keeps whoever asks it something
-        # waiting while it is busy. Everything that changes the crowd has to happen there.
-        self.pilots = ThreadPoolExecutor(1, initializer=torch.set_grad_enabled, initargs=(False,))
-        self.coming: Future[list[RaceMoment]] | None = None
+        self.airfield, self.history = airfield, history
+        self.coming: deque[Future[list[RaceMoment]]] = deque()
         self.orders: deque[Future[None]] = deque()  # only kept to hear if one goes wrong
         self.stage = min(max(stage, 0), len(history.copies) - 1)
         self.wanted_track = (choice, 0)
         self.arriving: Future[Place] | None = None  # a track that was asked for and isn't ready
         first = self._send_to(*self.wanted_track).result()
-        self.moment_s = MOMENT * first.flock.stick_dt
+        self.moment_s = first.moment_s
         self.film_length = round(FILM_S / self.moment_s)
         points = self.film_length + round(LONGEST_ROUTE_S / self.moment_s) + 1
-        self.swarm = Swarm(len(first.flock), points)
+        self.swarm = Swarm(max(first.drones, ON_GATES, ON_PIPES), points)
         super().__init__()
         self.eye.ways = WAYS
         self.glow, self.lines, self.fastest_lap = Glow(), Lines(), Lines(SMOOTH * MAX_LINES)
@@ -150,7 +157,7 @@ class Show(Scene):
         self.floor = Lines()  # so that whoever looks through a drone's eyes knows where down is
         self.informed, self.filmed = True, True  # whether that is shown, by the keys I and V
         self.marked = False  # whether close calls and lost drones are, by the key K
-        self.aboard = Aboard()
+        self.aboard = Aboard(airfield.look)
         self.shot: Shot | None = None  # that `screen` shows
         blank = rl.gen_image_color(WIDTH, HEIGHT, rl.BLACK)
         self.screen = rl.load_texture_from_image(blank)
@@ -167,13 +174,9 @@ class Show(Scene):
         self._arrive(first)
 
     @property
-    def crowd(self) -> Crowd | PipeCrowd:
-        return self.place.flock
-
-    @property
     def learns(self) -> bool:
         """Whether there are stages of a training to look at."""
-        return isinstance(self.crowd, Crowd)
+        return self.place.learns
 
     @property
     def copy(self) -> Copy:
@@ -186,7 +189,7 @@ class Show(Scene):
     @property
     def knows(self) -> bool:
         """Whether there is more to tell about these drones than how the race stands."""
-        return isinstance(self.crowd, PipeCrowd)
+        return not self.learns
 
     @property
     def crash(self) -> Crash | None:
@@ -199,18 +202,17 @@ class Show(Scene):
         return self.informed and self.knows
 
     def go_to(self, stage: int) -> None:
-        crowd = self.crowd
-        if not isinstance(crowd, Crowd):  # only they are at some stage of a training
+        if not self.learns:
             return
         self.go_live()
         self.stage = min(max(stage, 0), len(self.history.copies) - 1)
         self.shown_s = 0.0
-        self.orders.append(self.pilots.submit(crowd.fly_like, self.copy))
+        self.orders.append(self.airfield.fly_like(self.copy))
         # What has been flown up to now, or is on its way, is still from the stage before.
-        self.counts_from = self.film.last + 1 + BATCH * (self.coming is not None)
+        self.counts_from = self.film.last + 1 + BATCH * len(self.coming)
 
     def _send_to(self, choice: str, number: int) -> Future[Place]:
-        return self.pilots.submit(self.grounds.go, choice, number, self.copy)
+        return self.airfield.go(choice, number, self.copy)
 
     def pick_track(self, choice: str) -> None:
         """Goes there. Choosing the same again gives another one, where there are many."""
@@ -228,18 +230,17 @@ class Show(Scene):
     def _arrive(self, place: Place) -> None:
         """Shows the track that was asked for, now that everybody is there."""
         self.place, self.arriving = place, None
-        self.coming = None  # what was still on its way is of no use now
+        self.coming.clear()  # what was still on its way is of no use now
         self.film = Film(self.place.moments, self.film_length)
         self.counts_from = 0
         self.replay: Replay | None = None
         self.gate: int | None = None  # chosen by a click
         self.drone: int | None = None
-        self.swarm.forget()
+        self.swarm.forget(place.drones)
         self.aboard.forget()
-        self.pipes = place.flock.pipes() if isinstance(place.flock, PipeCrowd) else NO_PIPES
         self.eye.look_at(self.place.spots)
         self.lines.place(self.place.lines)
-        self.floor.place(floor_lines(place.flock.room.length_m, place.flock.room.width_m))
+        self.floor.place(floor_lines(place.room.length_m, place.room.width_m))
         self.shown_s = self.numbers_s = 0.0
         self.rate, self.paused, self.winding = self.speed, False, False
         self._pass(0)
@@ -249,7 +250,7 @@ class Show(Scene):
         moment = self.film[number]
         self.swarm.pass_moment(moment, number * self.moment_s, troubles(moment))
         if number == self.counts_from:
-            drones, gates = len(self.crowd), len(self.crowd.gates())
+            drones, gates = self.place.drones, self.place.gates
             self.tally = Tally(drones, gates)
             self.causes = Causes(drones, gates, self.moment_s)
             self.margins = Margins(drones, gates)
@@ -277,12 +278,13 @@ class Show(Scene):
             if self.arriving.done():
                 self._arrive(self.arriving.result())
             return
-        if self.coming and self.coming.done():
-            self.film.add(self.coming.result())
-            self.coming = None
+        while self.coming and self.coming[0].done():
+            self.film.add(self.coming.popleft().result())
         ready_s = self.film.ahead * self.moment_s
-        if self.coming is None and ready_s < AHEAD_S * max(self.speed, 1.0):
-            self.coming = self.pilots.submit(self.crowd.fly, BATCH)
+        # Asking for some more before the last ones are there leaves nobody idle.
+        wanted_s = AHEAD_S * max(self.speed, 1.0) - ready_s
+        while len(self.coming) < min(wanted_s / (BATCH * self.moment_s), MOST_ASKED):
+            self.coming.append(self.airfield.fly())
         if self.paused or self.winding:
             return
         self._play_stages(dt)
@@ -359,7 +361,7 @@ class Show(Scene):
         number, drone, gate = (int(crash[i]) for i in (NUMBER, DRONE, GATE))
         words = f"Drone {drone + 1} crashes on the way to gate {gate + 1}"
         begin, end = (number + s / self.moment_s for s in (-BEFORE_S, AFTER_S))
-        known = Crash.look(self.film, number, drone, self.pipes, self.moment_s, BEFORE_S)
+        known = Crash.look(self.film, number, drone, self.place.pipes, self.moment_s, BEFORE_S)
         if known:  # its flight may only have begun after that
             begin = max(begin, known.begins)
         self.play_part(drone, begin, end, words, REPLAY_SPEED, known)
@@ -473,7 +475,7 @@ class Show(Scene):
             ),
             ((key.KEY_C,), self.change_view),
             ((key.KEY_R,), self.reset_view),
-            ((key.KEY_N,), lambda: self.follow((self.followed + 1) % len(self.crowd))),
+            ((key.KEY_N,), lambda: self.follow((self.followed + 1) % self.place.drones)),
             ((key.KEY_EQUAL, key.KEY_KP_ADD), lambda: self.change_speed(1)),
             ((key.KEY_MINUS, key.KEY_KP_SUBTRACT), lambda: self.change_speed(-1)),
             ((key.KEY_H,), self.hide_panels),
@@ -586,11 +588,11 @@ class Show(Scene):
         self.swarm.place(poses)
         now, was = poses[drone, 0, :3], film.earlier(drone, BEHIND_S / self.moment_s)
         self.camera = self.eye.camera(now, was, dt, self.camera, poses[drone, 1])
-        every = max(len(self.crowd) // 40, 1) if close else 1  # then a few others are enough
+        every = max(self.place.drones // 40, 1) if close else 1  # then a few others are enough
         every = 0 if self.replay else every  # nobody else
         shown = round(self.route_s / self.moment_s)
         # The more routes lie on top of each other, the fainter each is.
-        strength = 1.0 if close else min(1.5, 24.0 / math.sqrt(len(self.crowd) * self.route_s))
+        strength = 1.0 if close else min(1.5, 24.0 / math.sqrt(self.place.drones * self.route_s))
         if not self.learns and not close:
             strength *= AMONG_PIPES
         picked = drone if close or self.drone is not None else -1
@@ -691,7 +693,7 @@ class Show(Scene):
             return
         here = poses[drone, 0, :3]
         at = self._on_screen(here[0], -here[2], here[1])
-        near = nearest_on_pipes(here, self.pipes)
+        near = nearest_on_pipes(here, self.place.pipes)
         pipe = self._on_screen(near[0], -near[2], near[1])
         if at and pipe and not moment.down[drone]:
             facts.dashes(ui, at, pipe, INK)
@@ -718,7 +720,7 @@ class Show(Scene):
         """The left column, as far as it is wanted."""
         ui, y, drone = self.panels, float(facts.TOP), self.followed
         if self.filmed:
-            shot = self.aboard.look(self.crowd, self.film, drone, self.moment_s)
+            shot = self.aboard.look(self.film, drone, self.moment_s)
             if shot and shot is not self.shot:
                 rl.update_texture(self.screen, pointer(shot.picture.pixels))
             self.shot = shot
@@ -745,7 +747,7 @@ class Show(Scene):
         ui = self.panels
         ui.words("SIMULATION", MARGIN, 62, 20, QUIET, gap=2.6)
         self._choices(MARGIN + 180, 62)
-        crowd = f"{len(self.crowd):,} drones at once"
+        crowd = f"{self.place.drones:,} drones at once"
         if self.learns:
             flown = " ".join(duration(self.history.flown_s(self.copy)))
             title = f"{flown} of practice" if self.copy.updates else "Before any practice"
@@ -787,7 +789,7 @@ class Show(Scene):
             )
             ui.words(words, right, y, 20, FASTEST, 1.0)
         elif not self.paused and self.rate < 0.9 * self.speed:
-            words = f"{self.rate:.1f}x speed: the graphics card is busy"
+            words = f"{self.rate:.1f}x speed, as fast as this computer can fly them now"
             ui.words(words, right, y, 20, SLOW, 1.0)
         elif self.hint_s > 0:
             keys = "Space  pause    Left, Right  wind    X  last crash    C  view    H  hide"
@@ -950,14 +952,18 @@ class Show(Scene):
             self.handle_mouse()
             self.advance(dt)
             self.draw(dt)
-        self.pilots.shutdown(cancel_futures=True)
-        self.aboard.close()
+        self.airfield.close()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--track", choices=CHOICES, default="track1", help="where to start")
-    parser.add_argument("--drones", type=int, default=4000)
+    parser.add_argument(
+        "--drones",
+        type=int,
+        metavar="NUMBER",
+        help=f"how many fly, if not {ON_PIPES} among pipes and {ON_GATES} among gates",
+    )
     parser.add_argument("--history", type=Path, default=LEARNING, help="from train --keep-history")
     parser.add_argument(
         "--trained", action="store_true", help="gates: start with the finished policy"
@@ -971,12 +977,12 @@ def main() -> None:
     )
     parser.add_argument("--seed", type=int, default=0, help="which tracks and drones")
     args = parser.parse_args()
-    torch.set_grad_enabled(False)
     history = History.load(args.history)
     open_window("Drones racing")
     last = len(history.copies) - 1
-    grounds, stage = Grounds(args.drones, args.seed, args.newest), last if args.trained else 0
-    Show(grounds, args.track, history, stage, plays=not args.trained).run()
+    airfield = Airfield(partial(Grounds, args.drones, args.seed, args.newest))
+    stage = last if args.trained else 0
+    Show(airfield, args.track, history, stage, plays=not args.trained).run()
     rl.close_window()
 
 

@@ -2,7 +2,7 @@
 
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +12,8 @@ from air65.vision.camera import TILT_DEG
 
 from .panels import HALL, QUIET, Panels
 
+WIDTH, HEIGHT = 1600, 900  # of the window, on a screen that is
+USUAL_WIDTH, USUAL_HEIGHT = 2560, 1440  # or smaller
 PICTURES_A_SECOND = 60  # more would only take the graphics card from the drones
 BEHIND_S = 0.26  # how far the camera flies behind a drone
 NUMBERS_EVERY_S = 0.25  # quicker than this, nobody could read them
@@ -34,24 +36,41 @@ def use_the_graphics_card() -> None:
             os.environ["XDG_SESSION_TYPE"] = "x11"
 
 
-def open_window(title: str, width: int = 1600, height: int = 900) -> None:
+def open_window(title: str, width: int = 0, height: int = 0) -> None:
+    """As big as fits the screen, unless a size is given."""
     use_the_graphics_card()
     flags = rl.ConfigFlags
     rl.set_trace_log_level(rl.TraceLogLevel.LOG_WARNING)
     rl.set_config_flags(
         flags.FLAG_MSAA_4X_HINT | flags.FLAG_VSYNC_HINT | flags.FLAG_WINDOW_RESIZABLE
     )
-    rl.init_window(width, height, title)
+    rl.init_window(width or WIDTH, height or HEIGHT, title)
+    if not (width or height):
+        _fit_the_screen()
     rl.set_target_fps(PICTURES_A_SECOND)
     ui = Panels()
     for _ in range(2):  # the first picture may be lost while the window opens
         rl.begin_drawing()
         rl.clear_background(HALL)
+        ui.measure()
         ui.begin()
         words = "Getting the drones ready. This can take half a minute."
         ui.words(words, 80, ui.height - 64, 36, QUIET)
         ui.end()
         rl.end_drawing()
+
+
+def _fit_the_screen() -> None:
+    """On a screen with small pixels, makes the window bigger by as much, and everything in it."""
+    screen = rl.get_current_monitor()
+    wide, high = rl.get_monitor_width(screen), rl.get_monitor_height(screen)
+    more = min(wide / USUAL_WIDTH, high / USUAL_HEIGHT)
+    if more > 1:
+        size = round(more * WIDTH), round(more * HEIGHT)
+        rl.set_window_size(*size)
+        corner = rl.get_monitor_position(screen)
+        left, top = (wide - size[0]) // 2, (high - size[1]) // 2
+        rl.set_window_position(int(corner.x) + left, int(corner.y) + top)
 
 
 @dataclass
@@ -67,6 +86,8 @@ class Eye:
     east: float = 0.0
     height: float = 1.0
     drifts: bool = True  # turns slowly until somebody drags
+    # Which way the followed drone flew last, so that the view stays where it is once it lies still.
+    heading: np.ndarray = field(default_factory=lambda: np.array([1.0, 0.0, 0.0]))
 
     def look_at(self, places: np.ndarray) -> None:
         """Goes as near as it can with all these places (k, 3) in the picture."""
@@ -143,8 +164,9 @@ class Eye:
             # It flies the drone's own route a moment later, so it goes through the gates as well.
             way = now - was
             length = float(np.linalg.norm(way))
-            way = way / length if length > 0.05 else np.array([1.0, 0.0, 0.0])
-            behind = now - way * max(length, 0.5)
+            if length > 0.05:
+                self.heading = way / length
+            behind = now - self.heading * max(length, 0.5)
             wanted = rl.Vector3(behind[0], 0.08 - behind[2], behind[1])
             share = 1.0 - math.exp(-20.0 * dt)
             place = rl.vector3_lerp(old.position, wanted, share)

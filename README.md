@@ -47,7 +47,8 @@ The programs run from this checkout, started at its top. The trained pilots are 
 beside the code and not inside the package, so a wheel built from here would have the code and no
 pilots. `runs/`, `logs/` and `labels/` are looked for where a program is started.
 
-Watch 4,000 drones at once in a Raylib window, with what they get wrong and where they lose time:
+Watch a thousand drones at once in a Raylib window, with what they get wrong and where they lose
+time:
 
 ```bash
 uv run --group live air65 live                  # on RaceGOW Track 1, built from pipes
@@ -211,6 +212,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | In `windows/` | What |
 | --- | --- |
 | `live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
+| `airfield.py` | The program of their own that those drones fly in |
 | `tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
 | `causes.py`, `margins.py`, `facts.py` | Why the drones crash, how much they have to spare, and how it draws that |
 | `aboard.py` | What the followed drone's camera sees |
@@ -384,6 +386,12 @@ Among pipes there is more to know, and I shows or hides it:
 V shows or hides what the followed drone's camera sees. The picture is drawn as in training, with a
 made-up room, and has a ring round each joint that the drone recognised. It is drawn only as often as
 leaves the graphics card enough time for the drones.
+
+The drones fly in a program of their own beside the one that draws, because Python does one thing at
+a time and each would keep the other waiting. A thousand fly among pipes, and 4,000 among gates,
+where they fly without a camera and that takes less time. `--drones` sets another number. If the
+computer can't fly them in real time, the window slows down and says so. On a screen with small
+pixels it opens bigger, with everything in it.
 
 | Key | What it does |
 | --- | --- |

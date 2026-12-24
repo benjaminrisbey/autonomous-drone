@@ -6,6 +6,8 @@ whose pixels are numbers, and the shaders look up there where each drone is and 
 The simulator's axes are north, east, down. Raylib's are x, y up, z: north, up, east.
 """
 
+import math
+
 import numpy as np
 import pyray as rl
 from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
@@ -26,7 +28,7 @@ PIPE_WHITE = (0.75, 0.88, 1.0)
 CRASHED = (1.0, 0.42, 0.12)
 CLOSE, ASTRAY = (1.0, 0.95, 0.9), (0.12, 1.0, 0.55)  # to a pipe, and from its own place
 SMOOTH = 4  # straight pieces from one moment to the next, so that routes look round
-MOST_PIECES = 500_000  # of all routes together. With more than that, each is straight
+MOST_PIECES = 130_000  # of all routes together, before the long ones get fewer than that
 FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully
 
 # One instance is one piece of a route.
@@ -38,7 +40,8 @@ ROUTE_VS = (
 uniform sampler2D routes;  // a row for each drone, a column for each moment
 uniform sampler2D poses;
 uniform sampler2D troubles;  // the same, but with how close and how lost it was, from 0 to 1
-uniform int newest, columns, shown, followed, every;
+uniform int newest, columns, shown, followed;
+uniform int first, every;  // which drones: this one, and every so many after it
 uniform int parts;  // straight ones that each piece of the way between two moments is drawn in
 uniform float ahead;  // how long ago the newest moment was, if one moment to the next is 1
 uniform float strength;
@@ -86,7 +89,8 @@ vec3 way(int drone, int age, int part) {
 }
 
 void main() {
-    int drone = gl_InstanceID / (shown * parts), piece = gl_InstanceID % (shown * parts);
+    int drone = first + every * (gl_InstanceID / (shown * parts));
+    int piece = gl_InstanceID % (shown * parts);
     int age = piece / parts, part = piece % parts;
     vec4 a = point(drone, age), b = point(drone, age + 1);
     gl_Position = NOWHERE;
@@ -94,8 +98,6 @@ void main() {
     beyond = vec2(-1.0);
     thin = 1.0;
     tint = vec4(0.0);
-    bool lead = drone == followed;
-    if ((every == 0 || drone % every != 0) && !lead) return;
     if (!together(a, b) || (age == 0 && !begins(drone, 0))) return;
     bvec2 ends = bvec2(part == 0 && begins(drone, age),
                        part == parts - 1 && stops(drone, age + 1));
@@ -107,6 +109,7 @@ void main() {
     float share = (float(part) + CORNERS[gl_VertexID].x) / float(parts);
     float fade = 1.0 - (float(age) + share) / float(shown);
     float fast = 0.35 + 0.65 * min(mix(fract(a.w), fract(b.w), share) * FASTEST / FULL, 1.0);
+    bool lead = drone == followed;
     // Not all alike, so that single drones can be told apart in a dense stream.
     float own = 0.25 + 3.5 * pow(fract(sin(float(drone) * 12.9898) * 43758.5453), 6.0);
     vec4 now = texelFetch(poses, ivec2(0, drone), 0);
@@ -143,7 +146,7 @@ layout(location = 2) in vec3 paint;
 uniform sampler2D poses;
 uniform mat4 mvp;
 uniform float size;
-uniform int followed, every;
+uniform int followed, first, every;  // as for the routes
 uniform vec3 aside;  // how far from its place to draw it, m
 uniform vec3 spirit;  // the light of a drone that isn't there, or black
 out vec4 tint;
@@ -151,18 +154,16 @@ out vec4 tint;
 vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
 
 void main() {
-    gl_Position = NOWHERE;
-    tint = vec4(0.0);
-    if ((every == 0 || gl_InstanceID % every != 0) && gl_InstanceID != followed) return;
-    vec4 place = texelFetch(poses, ivec2(0, gl_InstanceID), 0);
-    vec4 attitude = texelFetch(poses, ivec2(1, gl_InstanceID), 0);
-    vec4 motion = texelFetch(poses, ivec2(2, gl_InstanceID), 0);
+    int drone = first + every * gl_InstanceID;
+    vec4 place = texelFetch(poses, ivec2(0, drone), 0);
+    vec4 attitude = texelFetch(poses, ivec2(1, drone), 0);
+    vec4 motion = texelFetch(poses, ivec2(2, drone), 0);
     vec3 at = place.xyz + aside + turned(attitude, corner * size);
     gl_Position = mvp * vec4(up_is_y(at), 1.0);
     float light = 0.55 + 0.45 * max(0.0, dot(up_is_y(turned(attitude, normal)),
                                              normalize(vec3(0.3, 1.0, 0.4))));
     vec3 base = paint;
-    if (gl_InstanceID == followed) base = mix(paint, vec3(1.0), 0.7);
+    if (drone == followed) base = mix(paint, vec3(1.0), 0.7);
     if (motion.w > 0.0) base = vec3(1.0, 0.18, 0.14);
     bool there = spirit == vec3(0.0);
     tint = vec4(there ? base * light * 1.6 : spirit * light, 1.0);  // light, as in glow.py
@@ -212,6 +213,16 @@ void main() {
 """
 
 
+def rows(drones: int, followed: int, every: int) -> list[tuple[int, int, int]]:
+    """Which of them to draw, as in Swarm.draw(): the first of a row, every how many there is
+    another, and how many that makes. The graphics card is only told of these, because it would
+    spend a lot of time on each that it has to leave out."""
+    some = [(0, every, math.ceil(drones / every))] if every else []
+    if followed >= 0 and not (every and followed % every == 0):
+        some.append((followed, 1, 1))
+    return some
+
+
 class Swarm:
     """Keeps what the graphics card knows about the drones up to date, and draws them."""
 
@@ -238,8 +249,11 @@ class Swarm:
         rl.rl_disable_vertex_array()
         self.no_mesh = no_corners()
 
-    def forget(self) -> None:
-        """Clears the routes and the crash marks."""
+    def forget(self, drones: int | None = None) -> None:
+        """Clears the routes and the crash marks. From then on there may be fewer drones than there
+        is room for."""
+        self.drones = drones or self.drones
+        self.was_down = np.zeros(self.drones, dtype=bool)
         self.marks.fill(-1.0)
         self.known = self.crashes = 0
 
@@ -290,7 +304,9 @@ class Swarm:
             self.draw_bodies(followed, every)
 
         shown = max(1, min(shown, self.points - 1, self.known - back - 1))
-        parts = min(max(MOST_PIECES // (self.drones * shown), 1), SMOOTH)
+        some = rows(self.drones, followed, every)
+        pieces = shown * sum(count for *_, count in some)
+        parts = min(max(MOST_PIECES // max(pieces, 1), 1), SMOOTH)
         with self.route_program.adding_light(self.no_mesh):
             self.route_program.look_up(
                 routes=self.routes.id, poses=self.poses.id, troubles=self.troubles.id
@@ -302,7 +318,6 @@ class Swarm:
                 parts=parts,
                 ahead=ahead,
                 followed=followed,
-                every=every,
                 strength=strength,
                 usual=MAGENTA,
                 bad=CRASHED,
@@ -310,7 +325,9 @@ class Swarm:
                 lost=ASTRAY,
                 marked=int(marked),
             )
-            rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown * parts)
+            for first, step, count in some:
+                self.route_program.set(first=first, every=step)
+                rl.rl_draw_vertex_array_instanced(0, 6, count * shown * parts)
 
         if every:
             self._draw_marks(now_s, marks_last_s, 1.2, 0.05)
@@ -320,14 +337,10 @@ class Swarm:
         self.drone_program.use(self.mesh)
         self.drone_program.look_up(poses=self.poses.id)
         nothing = (0.0, 0.0, 0.0)
-        self.drone_program.set(
-            size=size,
-            followed=followed,
-            every=every,
-            aside=nothing,
-            spirit=nothing,
-        )
-        rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
+        self.drone_program.set(size=size, followed=followed, aside=nothing, spirit=nothing)
+        for first, step, count in rows(self.drones, followed, every):
+            self.drone_program.set(first=first, every=step)
+            rl.rl_draw_vertex_array_instanced(0, self.corners, count)
         put_away()
 
     def draw_spirit(
@@ -337,8 +350,9 @@ class Swarm:
         is. Call it where draw() is called."""
         with self.drone_program.adding_light(self.mesh):
             self.drone_program.look_up(poses=self.poses.id)
-            self.drone_program.set(size=1.0, followed=drone, every=0, aside=aside, spirit=light)
-            rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
+            self.drone_program.set(size=1.0, followed=drone, aside=aside, spirit=light)
+            self.drone_program.set(first=drone, every=1)
+            rl.rl_draw_vertex_array_instanced(0, self.corners, 1)
 
     def draw_crash_map(self) -> None:
         """All the crashes that are remembered, so that places with many of them glow. It is as

@@ -24,8 +24,9 @@ from .shaders import COMMON, STRIP, STRIP_FS, Numbers, Program, no_corners
 MAX_LINES = 512
 HALF_FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
 DEPTHS = 19  # the format that Raylib's own LoadRenderTexture() gives a picture's depths
-FINER = 3  # each pixel of the window is worked out in so many, each way, and then averaged
-MOST_PIXELS = 36_000_000  # that are worked out for one picture. Enough for a 4K screen
+# Each pixel of the window is worked out in so many, each way, and then averaged: in enough to have
+# this many PIXELS in all, but in no more than FINER. A bigger window shows more anyway.
+FINER, PIXELS = 3, 12_900_000
 SMALLER = 4  # the glow is worked out in a picture this many times smaller
 FLOOR_LIGHT = 0.12  # of the lines on the floor
 
@@ -175,7 +176,7 @@ class Glow:
             for canvas in self.canvases:
                 canvas.close()
             self.size = width, height
-            self.finer = min(max(math.isqrt(MOST_PIXELS // (width * height)), 1), FINER)
+            self.finer = min(math.ceil(math.sqrt(PIXELS / (width * height))), FINER)
             small = width // SMALLER, height // SMALLER
             full = Canvas(self.finer * width, self.finer * height)
             self.canvases = [full, Canvas(*small), Canvas(*small)]

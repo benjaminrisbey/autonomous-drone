@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import replace
+from functools import partial
 
 import numpy as np
 import pytest
@@ -29,6 +30,7 @@ from air65.windows.crowd import (
     Moment,
     PipeCrowd,
 )
+from air65.windows.film import Film
 from air65.windows.tally import PASSED, Tally
 
 on_gpu = [
@@ -185,6 +187,47 @@ def test_pipes_are_drawn_from_joint_to_joint():
     np.testing.assert_allclose(lines[len(pipes) :, :, :3].mean(1), joints, atol=1e-6)
 
 
+@pytest.mark.parametrize("every", [0, 1, 25, 40])
+@pytest.mark.parametrize("followed", [-1, 0, 75, 999])
+def test_each_drone_that_is_wanted_is_drawn_once(every, followed):
+    swarm = pytest.importorskip(
+        "air65.windows.swarm", reason="needs the live group", exc_type=ImportError
+    )
+    drawn = [
+        first + step * i
+        for first, step, count in swarm.rows(1000, followed, every)
+        for i in range(count)
+    ]
+    wanted = {i for i in range(1000) if (every and i % every == 0) or i == followed}
+    assert sorted(drawn) == sorted(wanted)
+
+
+def test_the_view_stays_behind_a_drone_that_has_crashed():
+    window = pytest.importorskip(
+        "air65.windows.window", reason="needs the live group", exc_type=ImportError
+    )
+    rl = window.rl
+    eye = window.Eye(way="behind")
+    nowhere = rl.Vector3(0, 0, 0)
+    camera = rl.Camera3D(nowhere, nowhere, rl.Vector3(0, 1, 0), 50.0, 0)
+    here = np.array([1.0, 2.0, -1.0])
+    for was in (here - [0.0, 0.6, 0.0], here, here):  # it flies eastwards, and then lies still
+        camera = eye.camera(here, was, 1.0, camera)
+    place = camera.position
+    np.testing.assert_allclose([place.x, place.y, place.z], [1.0, 1.08, 1.5], atol=1e-5)
+
+
+def test_the_drones_fly_in_a_program_of_their_own():
+    airfield = pytest.importorskip(
+        "air65.windows.airfield", reason="needs the live group", exc_type=ImportError
+    )
+    field = airfield.Airfield(partial(airfield.Grounds, 4, 0))
+    with pytest.raises(RuntimeError, match="go to a track first") as refused:
+        field.fly().result(timeout=120)
+    assert "Traceback" in str(refused.value.__cause__)  # it went wrong in the other program
+    field.close()
+
+
 def test_drones_are_drawn_between_two_moments():
     assert moment(1.0, 7.1).towards(moment(2.0, 7.4), 0.25)[0, 0, 0] == pytest.approx(1.25)
 
@@ -301,3 +344,19 @@ class TestPipeCrowd:
         assert picture.pixels[..., :3].std() > 5
         assert len(picture.spots) == len(picture.in_view) == crowd.circuits.joints.shape[1]
         assert picture.in_view.sum() >= 3
+
+    def test_the_window_gets_all_it_needs_from_the_other_program(self):
+        airfield = pytest.importorskip(
+            "air65.windows.airfield", reason="needs the live group", exc_type=ImportError
+        )
+        field = airfield.Airfield(partial(airfield.Grounds, 8, 0))
+        place = field.go("track1", 0, Copy(updates=0, elapsed_s=0.0, act={})).result(timeout=300)
+        assert (place.drones, place.title) == (8, "Track 1")
+        assert place.moment_s == pytest.approx(0.02)
+        first, second = field.fly(), field.fly()
+        assert len(first.result()) == len(second.result()) == len(place.moments)
+        film = Film(place.moments + first.result() + second.result(), 100)
+        picture, took_s = field.look(3, film.flying(3, 5.5, place.moment_s)).result()
+        assert picture.pixels.shape == (HEIGHT, WIDTH, 4)
+        assert took_s > 0
+        field.close()
