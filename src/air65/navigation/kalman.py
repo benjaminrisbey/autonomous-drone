@@ -16,7 +16,8 @@ def by_beliefs(h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Ten
     info = torch.einsum("nkpi,nkpj->nij", hw, h)
     pull = torch.einsum("nkpi,nkp->ni", hw, off)
     # (P^-1 + info)^-1, without inverting P.
-    new = torch.linalg.solve_ex(torch.eye(cov.shape[1]).to(h) + cov @ info, cov)[0]
+    one = torch.eye(cov.shape[1], dtype=h.dtype, device=h.device)
+    new = torch.linalg.solve_ex(one + cov @ info, cov)[0]
     return (new @ pull[..., None])[..., 0], new
 
 
@@ -25,7 +26,8 @@ def by_points(h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tens
     root = weight.sqrt()[..., None].expand_as(off).flatten(1)
     slopes = h.flatten(1, 2) * root[..., None]
     shared = slopes @ cov
-    both = shared @ slopes.mT + torch.eye(slopes.shape[1]).to(h)
+    one = torch.eye(slopes.shape[1], dtype=h.dtype, device=h.device)
+    both = shared @ slopes.mT + one
     right = torch.cat((shared, (off.flatten(1) * root)[..., None]), -1)
     low = torch.linalg.cholesky_ex(both)[0]
     solved = torch.linalg.solve_triangular(low, right, upper=False)

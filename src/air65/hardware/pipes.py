@@ -23,7 +23,7 @@ class Measured:
     def save(self, path: Path) -> None:
         places = (", ".join(f"{x:.4f}" for x in place) for place in self.joints.tolist())
         path.write_text(
-            "# Written by `air65 measuring`. Metres north, east and down.\n"
+            "# Written by `air65 measuring`, or after a flight. Metres north, east and down.\n"
             f'circuit = "{self.circuit}"\noff_m = {self.off_m:.4f}\njoints = [\n'
             + "".join(f"  [{place}],\n" for place in places)
             + "]\n",

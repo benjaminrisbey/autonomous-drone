@@ -138,7 +138,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `navigation/` | What |
 | --- | --- |
-| `estimator.py` | The filter that works out position, speed and tilt |
+| `estimator.py` | The filter that works out position, speed and tilt, and where a track's joints really stand |
+| `matching.py`, `kalman.py` | Its two steps with each picture: which answer is which joint, and what follows from that |
 | `eyes.py` | Each drone's camera, and a quick stand-in for the detector |
 | `sight.py` | Flying by camera: from what was found in the pictures to the sticks |
 | `joint_sight.py` | Flying round pipes by camera |
@@ -603,8 +604,15 @@ track would tell it. As before, a stand-in for the detector makes the same mista
 draws every picture and uses the real one.
 
 In a hard turn it may see no joint for a fifth of a second, and by then it can be out by as much as
-two joints are apart. So it doesn't take each joint for the nearest one on the plan. It supposes in
-turn that each likely pair is right, and keeps the one under which the whole picture fits best.
+two joints are apart. All joints look alike, and one mistaken for its neighbour puts the drone a pipe's
+length away. So `matching.py` follows up the eight likeliest explanations of everything in the picture:
+if this spot is that joint, the drone is there, and the other spots have to be those joints. It uses a
+spot only if it is the same joint in explanations that together are 99 % likely. Now and then that is
+none, and it waits for the next picture.
+
+**It works out where each joint really stands** as it flies. Pipes are never put up exactly by the plan,
+so the place of every joint is one of the things the filter keeps track of, and each picture improves
+it, along with the drone's own. It only has to be told how far off they typically are.
 
 **It looks ahead.** The last picture is 50 to 90 ms old when it arrives, and the sticks take another
 10 to 30 ms. By then a racing drone is 40 cm further. `ahead.py` flies the filter's model on with

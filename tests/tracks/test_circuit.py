@@ -187,12 +187,12 @@ def test_a_circuit_as_it_really_stands(name):
     plan = load([name])
     by = torch.tensor([0.02, -0.01, 0.03])
     # Everything goes along with joints that all move the same way.
-    all_moved = plan.standing(plan.joints[0] + by)
+    all_moved = plan.standing(plan.joints + by)
     assert torch.allclose(all_moved.pipes, plan.pipes + by, atol=1e-6)
     assert torch.allclose(all_moved.middle, plan.middle + by, atol=1e-6)
     # And only what is at a joint goes along with that one.
-    joints = plan.joints[0].clone()
-    joints[0] += by
+    joints = plan.joints.clone()
+    joints[0, 0] += by
     one_moved = plan.standing(joints)
     moved = (one_moved.pipes - plan.pipes).abs().amax((0, 2, 3)) > 1e-6
     near = (plan.pipes[0] - plan.joints[0, 0]).norm(dim=-1) < 0.05
@@ -200,4 +200,4 @@ def test_a_circuit_as_it_really_stands(name):
     assert (moved == near.any(-1)).all()
     assert (one_moved.middle - plan.middle).norm(dim=-1).max() < by.norm()
     with pytest.raises(ValueError, match="don't belong"):
-        plan.standing(joints[1:])
+        plan.standing(joints[:, 1:])

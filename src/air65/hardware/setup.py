@@ -51,7 +51,7 @@ class Setup:
         of its joints, if that was said."""
         plan = load([circuit])
         if self.measured and self.measured.circuit == circuit:
-            return plan.standing(self.measured.joints), self.measured.off_m
+            return plan.standing(self.measured.joints[None]), self.measured.off_m
         return plan, self.joint_off_m
 
     @classmethod

@@ -1364,10 +1364,17 @@ class Station:
             "plan": choice.plan,
             "setup": self._about_setup(),
         }
+        circuit = about["track"] if isinstance(bench.course, Circuits) else None
         before = {path.name for path in self.logs.glob("*.jsonl")}
         try:
             why = fly(
-                aircraft, bench.pilot, self.logs, choice.limits, telling.asked_to_stop, **about
+                aircraft,
+                bench.pilot,
+                self.logs,
+                choice.limits,
+                telling.asked_to_stop,
+                circuit,
+                **about,
             )
         except (ConnectionError, TimeoutError) as error:  # it didn't start its motors
             why = str(error)

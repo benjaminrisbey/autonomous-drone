@@ -278,6 +278,12 @@ def test_the_filter_works_out_where_each_joint_really_stands():
     typical = left[known].abs().median() / 0.674
     assert typical < 0.5 * off
     assert typical < 1.3 * believed[known].median()  # and it knows how well
+    # So the pilot aims nearer to the middle of each gate than by the plan it was told.
+    told, learnt = (
+        (gates.middle - race.mine.middle)[placed].abs().median()
+        for gates in (sight.map(), sight.standing())
+    )
+    assert learnt < 0.7 * told
 
     f.reset(everyone, f.position, f.velocity, f.attitude, torch.ones(n))
     assert not f.astray.any()  # a new flight may be among other pipes

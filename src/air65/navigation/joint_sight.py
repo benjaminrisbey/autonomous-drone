@@ -84,7 +84,7 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
         how = sim.n, sim.device, None, self.lens, READOUT_S, self.typical()
         joints = mine.joints.shape[1]
         self.filter = self.filter_type(*how, map_m=self._joints_off(), points=joints)
-        self.joints = mine.joints.clone()  # where it takes them to be
+        self.joints = mine.joints.clone()  # where it is told they are
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
 
     def _joints_off(self) -> float:
@@ -101,9 +101,13 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
             self._place(found, self.joints, taken)
         self.filter.correct_by_points(found, self.joints, taken)
 
+    def standing(self) -> Circuits:
+        """The circuit as it really stands, as well as the filter has worked that out by now."""
+        return self.race.mine.standing(self.joints + self.filter.astray)
+
     @override
     def _through(self, before: Tensor, after: Tensor, gates: Circuits, gate: Tensor) -> Tensor:
-        return self._cross(gates, gate, before, after)[0]
+        return self._cross(self.standing(), gate, before, after)[0]
 
     @override
     def gates_in(self, gates: Circuits) -> Tensor:
@@ -111,7 +115,8 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
 
     @override
     def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Circuits) -> Tensor:
-        seen = self._look(gates, belief, next_gate, belief.position, belief.velocity)
+        standing = self.standing()
+        seen = self._look(standing, belief, next_gate, belief.position, belief.velocity)
         return policy_input(seen, self.actions[:, : self.wants.history])
 
 
@@ -136,6 +141,11 @@ class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoi
         return self.conditions.joint_off_m
 
     @override
+    def map(self) -> Circuits:
+        """The plan it is told, which has the pipes and gates as far off as their joints."""
+        return self.told
+
+    @override
     def _set_up(self) -> None:
         super()._set_up()
         self._misplace(torch.ones_like(self.race.sim.crashed))
@@ -152,3 +162,4 @@ class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoi
         self.joints = torch.where(
             mask[:, None, None], joints + self._joints_off() * off, self.joints
         )
+        self.told = self.race.mine.standing(self.joints)

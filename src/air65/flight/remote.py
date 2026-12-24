@@ -33,10 +33,12 @@ import torch
 from torch import Tensor
 
 from air65.hardware.betaflight import CENTRED, Sticks
+from air65.hardware.pipes import Measured
 from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_pressed, never
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
+from air65.navigation.estimator import SIZE
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.navigation.joint_sight import OfJoints
 from air65.navigation.sight import OfGates, SeeingPilot, Sight, wanted_by
@@ -64,6 +66,8 @@ DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
+LANDED = "landed"  # why a flight is over that went as it should
+JOINTS = ".joints.toml"  # what the file is called that says where they stand
 
 
 class Aircraft(Protocol):
@@ -448,7 +452,7 @@ class Guard:
 
         if off:
             self.off_at = self.off_at or now
-            return "landed" if now - self.off_at > 0.3 else None
+            return LANDED if now - self.off_at > 0.3 else None
         if heard.phase is not Phase.FLYING:
             return "the radio has stopped"
         if heard.failsafe or (heard.mode_at > self.began and not heard.armed):
@@ -507,16 +511,24 @@ def tidied() -> Generator[None]:
 
 
 @torch.no_grad()
+def keep_joints(sight: OfJoints, circuit: str, path: Path) -> None:
+    """Writes down where the joints of the pipes stand, as well as the filter knows by now."""
+    f = sight.filter
+    off_m = f.cov[0].diagonal()[SIZE:].mean().sqrt().item()
+    Measured(circuit, (sight.joints + f.astray)[0].cpu(), off_m).save(path)
+
+
 def fly(
     aircraft: Aircraft,
     pilot: RemotePilot,
     logs: Path | None = None,
     limits: Limits | None = None,
     asked_to_stop: Callable[[], bool] = never,
+    circuit: str | None = None,  # which pipes these are, if any
     **about: object,  # for the log
 ) -> str:
     """One flight, from the floor until it says why it is over. The motors are off after it, however
-    it ends."""
+    it ends. If it lands among pipes, a file beside its log says where it found their joints."""
     if pilot.sight.wait > LONGEST_WAIT:
         print(
             f"The video is {aircraft.late_s * 1000:.0f} ms late. The policies learned with at most "
@@ -533,7 +545,14 @@ def fly(
             if logs:
                 source, late = aircraft.kind, aircraft.stamped_late_s
                 recorder = Recorder(
-                    pilot, logs, [0], source, aircraft.pictures_hz, **about, late_s=late
+                    pilot,
+                    logs,
+                    [0],
+                    source,
+                    aircraft.pictures_hz,
+                    circuit=circuit,
+                    **about,
+                    late_s=late,
                 )
             while not why:
                 due = began + frame * DT
@@ -558,6 +577,10 @@ def fly(
                 recorder.end("the program failed")
     if recorder:
         recorder.end(why)
+        if why == LANDED and circuit and isinstance(pilot.sight, OfJoints):
+            kept = recorder.paths[0].with_suffix(JOINTS)
+            keep_joints(pilot.sight, circuit, kept)
+            print(f"Where it found the joints is in {kept}.")
     return why
 
 

@@ -345,7 +345,8 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     aircraft.warm_up()
     pilot = RemotePilot(race, None, 1 if pipes else 0, aircraft.late_s, hover_s=1.0)
     pilot.warm_up()
-    assert fly(aircraft, pilot, tmp_path, policy="none") == "landed"
+    circuit = "track1" if pipes else None
+    assert fly(aircraft, pilot, tmp_path, circuit=circuit, policy="none") == "landed"
     assert aircraft.race.gates_passed.item() == (12 if pipes else 0)
     [log] = tmp_path.glob("*.jsonl")
     flight = read(log)
@@ -353,6 +354,11 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     lap = ["slow lap"] if pipes else []
     assert phases == ["take-off", "hover", *lap, "landing", "motors off"]
     assert flight.events[-1]["what"] == "landed"
+    kept = [Measured.read(path) for path in tmp_path.glob("*.joints.toml")]
+    assert [found.circuit for found in kept] == ([circuit] if pipes else [])
+    for found in kept:  # the stand-in's joints are where the plan has them
+        assert (found.joints - race.mine.joints[0]).abs().mean() < 0.01
+        assert 0 < found.off_m < 0.01
 
 
 @pytest.mark.parametrize(("pipes", "policy"), [(True, None), (True, "pipes.pt"), (False, None)])
