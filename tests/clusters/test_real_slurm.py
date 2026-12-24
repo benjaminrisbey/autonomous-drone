@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -40,8 +41,14 @@ def fetched(far: Far, tmp_path, patience_s: float) -> tuple[Seen, set[str]]:
         states |= set(now)
         if all(state in OVER for state in now):
             return seen, states
-        assert time.monotonic() < end, f"still {now} after {patience_s:.0f} s"
+        assert time.monotonic() < end, f"still {now} after {patience_s:.0f} s\n{told(far, seen)}"
         time.sleep(2)
+
+
+def told(far: Far, seen: Seen) -> str:
+    """What the cluster knows of its trainings, and the last that each of them wrote."""
+    records = "\n".join(str(record) for record in seen.records.values())
+    return f"{records}\n{far.run(f'cd {far.folder()}/{RUNS} && tail -n 15 *.log')}"
 
 
 def test_a_job_that_runs_out_of_time_goes_on_in_the_next(real, code, tmp_path):
@@ -59,6 +66,8 @@ def test_a_job_that_runs_out_of_time_goes_on_in_the_next(real, code, tmp_path):
 
 def test_real_trainings_with_all_that_they_need(real, tmp_path):
     """This checkout's own code, installed there from nothing, and trainings of a few updates."""
+    # Four processors for two trainings take minutes, and a job that is ended starts its test over.
+    real = Far(replace(real.site, job=real.site.job | {"time": "00:20:00"}))
     path = tmp_path / "short.toml"
     path.write_text(
         'program = "train-circuit"\nseeds = [1, 2]\n'
@@ -68,7 +77,8 @@ def test_real_trainings_with_all_that_they_need(real, tmp_path):
     cache = subprocess.run(["uv", "cache", "dir"], capture_output=True, text=True, check=True)
     real.run(f"mkdir -p cache\nln -s '{cache.stdout.strip()}' cache/uv")  # torch is large
     send(real, folder, "short", batch.read(path), Code.here())
-    seen, _ = fetched(real, tmp_path, 600)
+    seen, _ = fetched(real, tmp_path, 900)
+    print(told(real, seen))
     here = tmp_path / "machines" / "real"
     for name in ("short-s1", "short-s2"):
         log = (here / f"{name}.log").read_text(encoding="utf-8")

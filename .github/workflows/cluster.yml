@@ -24,4 +24,4 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends slurm-wlm munge
       - run: sudo tests/clusters/start_slurm.sh
       - run: uv sync --locked
-      - run: uv run pytest -n 3 tests/clusters/test_real_slurm.py
+      - run: uv run pytest -n 3 -rP --durations=0 tests/clusters/test_real_slurm.py
