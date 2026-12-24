@@ -8,11 +8,11 @@ import numpy as np
 from .crowd import Moment
 
 
-class Film:
+class Film[M: Moment]:
     """Moments, numbered from 0 on. `at` is the one that is shown, and may lie between two."""
 
-    def __init__(self, moments: list[Moment], longest: int):
-        self.moments: deque[Moment] = deque(moments, maxlen=longest)
+    def __init__(self, moments: list[M], longest: int):
+        self.moments: deque[M] = deque(moments, maxlen=longest)
         self.last = len(moments) - 1
         self.at = 0.0
         self.seen = 0  # the furthest that was ever shown: from here on it is live
@@ -26,10 +26,10 @@ class Film:
         """How many moments there are after the one that is shown."""
         return self.last - self.at
 
-    def __getitem__(self, number: int) -> Moment:
+    def __getitem__(self, number: int) -> M:
         return self.moments[min(max(number, self.first), self.last) - self.first]
 
-    def add(self, moments: list[Moment]) -> None:
+    def add(self, moments: list[M]) -> None:
         self.moments.extend(moments)
         self.last += len(moments)
         self.at = max(self.at, float(self.first))

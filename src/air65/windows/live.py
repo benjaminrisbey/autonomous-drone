@@ -33,7 +33,7 @@ from air65.training.history import Copy, History
 from air65.trials.pipe_pilots import NEWEST
 
 from . import insight
-from .crowd import FASTEST_MPS, MOMENT, Flock, Moment
+from .crowd import FASTEST_MPS, MOMENT, Flock, RaceMoment
 from .film import Film
 from .glow import MAX_LINES, Glow, Lines, route_lines
 from .grounds import BATCH, CHOICES, GATE_TRACKS, MADE_UP, REAL_TRACKS, Grounds, Place
@@ -118,12 +118,12 @@ class Show(Scene):
         # The drones fly in a thread of their own, because the GPU keeps whoever asks it something
         # waiting while it is busy. Everything that changes the crowd has to happen there.
         self.pilots = ThreadPoolExecutor(1, initializer=torch.set_grad_enabled, initargs=(False,))
-        self.coming: Future[list[Moment]] | None = None
+        self.coming: Future[list[RaceMoment]] | None = None
         self.orders: deque[Future[None]] = deque()  # only kept to hear if one goes wrong
         self.stage = min(max(stage, 0), len(history.copies) - 1)
         self.wanted_track = (choice, 0)
-        self.arriving = self._send_to(*self.wanted_track)
-        first = self.arriving.result()
+        self.arriving: Future[Place] | None = None  # a track that was asked for and isn't ready
+        first = self._send_to(*self.wanted_track).result()
         self.moment_s = MOMENT * first.flock.stick_dt
         self.film_length = round(FILM_S / self.moment_s)
         points = self.film_length + round(LONGEST_ROUTE_S / self.moment_s) + 1
@@ -138,7 +138,7 @@ class Show(Scene):
         self.pressed: rl.Vector2 | None = None  # where the mouse button went down on the track
         self.winding = False  # the mouse holds the film
         self.wanted: list[Callable[[], None]] = []  # by clicks, for when the picture is finished
-        self._arrive()
+        self._arrive(first)
 
     @property
     def crowd(self) -> Flock:
@@ -183,9 +183,9 @@ class Show(Scene):
         names = list(CHOICES)
         self.pick_track(names[(names.index(self.wanted_track[0]) + 1) % len(names)])
 
-    def _arrive(self) -> None:
+    def _arrive(self, place: Place) -> None:
         """Shows the track that was asked for, now that everybody is there."""
-        self.place, self.arriving = self.arriving.result(), None
+        self.place, self.arriving = place, None
         self.coming = None  # what was still on its way is of no use now
         self.film = Film(self.place.moments, self.film_length)
         self.counts_from = 0
@@ -224,7 +224,7 @@ class Show(Scene):
             self.orders.popleft().result()
         if self.arriving:
             if self.arriving.done():
-                self._arrive()
+                self._arrive(self.arriving.result())
             return
         if self.coming and self.coming.done():
             self.film.add(self.coming.result())
@@ -279,15 +279,15 @@ class Show(Scene):
 
     def play_part(self, drone: int, begin: float, end: float, words: str, speed: float) -> None:
         """Shows this drone from one moment to another, from right behind it."""
-        before = self.replay or self
-        way = before.way if self.replay else self.eye.way
-        self.replay = Replay(drone, begin, end, words, way, before.speed)
+        was = self.replay  # one replay after another goes back to what was before the first
+        way, speed_before = (was.way, was.speed) if was else (self.eye.way, self.speed)
+        replay = self.replay = Replay(drone, begin, end, words, way, speed_before)
         self.drone, self.eye.way, self.speed = drone, "behind", speed
-        self._again()
+        self._again(replay)
 
-    def _again(self) -> None:
+    def _again(self, replay: Replay) -> None:
         self.paused = False
-        self.wind_to(self.replay.begin)
+        self.wind_to(replay.begin)
 
     def _stop_replay(self) -> None:
         if self.replay:
@@ -336,7 +336,7 @@ class Show(Scene):
 
     def pause(self) -> None:
         if self.replay and self.paused and self.film.at >= self.replay.end:
-            self._again()
+            self._again(self.replay)
         else:
             self.paused = not self.paused
 
@@ -470,8 +470,9 @@ class Show(Scene):
                 numbers = list(self.place.labels.values())[i]
                 # Where it is flown through more than once, clicks go from one time to the next.
                 after = numbers.index(self.gate) + 1 if self.gate in numbers else 0
-                gate = self.gate if after == len(numbers) else numbers[after]
-                words = "Let go" if gate == self.gate else f"Gate {gate + 1}"
+                again = after == len(numbers)  # the last of them is chosen, and this lets go of it
+                gate = numbers[-1] if again else numbers[after]
+                words = "Let go" if again else f"Gate {gate + 1}"
                 return Found(spot, words, partial(self.choose_gate, gate), ringed=False)
 
         crashes = self._crashes()

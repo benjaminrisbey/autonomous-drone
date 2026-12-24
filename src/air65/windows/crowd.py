@@ -32,13 +32,9 @@ class Moment:
     The poses are (n, 3, 4): position and flight, attitude, velocity and time since a crash. The
     flight's whole part says which of the drone's flights it is, so that no line is drawn from a
     crash to the next start. Its fraction is the speed, as a share of FASTEST_MPS.
-
-    The race is (n, 3), for tally.py: the gate each drone is due at, how many it has passed since
-    its start, and how many seconds after its start it passed the last one.
     """
 
     poses: np.ndarray
-    race: np.ndarray | None = None
 
     @property
     def flights(self) -> np.ndarray:
@@ -57,6 +53,17 @@ class Moment:
             here, there = poses[same, row, :numbers], later.poses[same, row, :numbers]
             poses[same, row, :numbers] = here + share * (there - here)
         return poses
+
+
+@dataclass(frozen=True)
+class RaceMoment(Moment):
+    """A moment that also says how the race stands, for tally.py.
+
+    The race is (n, 3): the gate each drone is due at, how many it has passed since its start, and
+    how many seconds after its start it passed the last one.
+    """
+
+    race: np.ndarray
 
 
 class Flock:
@@ -106,7 +113,7 @@ class Flock:
         return torch.cat((*parts, counts), -1)
 
     @torch.no_grad()
-    def fly(self, moments: int) -> list[Moment]:
+    def fly(self, moments: int) -> list[RaceMoment]:
         """Flies on, and returns every moment on the way. Crashed drones lie still for a while,
         then start again."""
         rows = []
@@ -116,7 +123,7 @@ class Flock:
             rows.append(self._now())
         # All at once, because every trip from the GPU takes a while.
         return [
-            Moment(row[:, :12].reshape(-1, 3, 4), row[:, 12:])
+            RaceMoment(row[:, :12].reshape(-1, 3, 4), row[:, 12:])
             for row in torch.stack(rows).cpu().numpy()
         ]
 

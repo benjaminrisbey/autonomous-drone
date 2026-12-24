@@ -14,7 +14,7 @@ from air65.training.history import Copy
 from air65.trials.evaluate import UNSEEN  # training never uses these seeds
 from air65.trials.pipe_pilots import ANY_PIPE_PILOT, NEWEST, PIPE_PILOT, PipePilot
 
-from .crowd import Crowd, Flock, Moment, PipeCrowd
+from .crowd import Crowd, Flock, PipeCrowd, RaceMoment
 from .glow import gate_lines, pipe_lines
 
 # What can be flown on, by the keys 1 to 4. Of the last two there are many.
@@ -31,7 +31,7 @@ class Place:
     choice: str  # of CHOICES
     number: int  # which of those
     flock: Flock
-    moments: list[Moment]
+    moments: list[RaceMoment]
     lines: np.ndarray  # what stands there, for Lines
     spots: np.ndarray  # (k, 3), all of which should be in the picture
     labels: dict[tuple[float, float, float], list[int]]  # which gates, by where to write it
