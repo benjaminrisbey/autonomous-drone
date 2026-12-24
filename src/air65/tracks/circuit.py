@@ -138,10 +138,14 @@ def names() -> list[str]:
 
 
 def about(name: str) -> dict:
-    """Its title, and its records: the best times known for three laps in a row, s, by who flew
-    them."""
+    """Its title, how many gates a lap has, and its records: the best times known for three laps
+    in a row, s, by who flew them."""
     layout = _layouts()[name]
-    return {"title": layout["title"], "records": layout["records"]}
+    return {
+        "title": layout["title"],
+        "gates": len(layout["gates"]),
+        "records": layout["records"],
+    }
 
 
 def load(chosen: list[str]) -> Circuits:

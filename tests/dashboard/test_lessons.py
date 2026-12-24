@@ -1,0 +1,141 @@
+"""What a training was told, read back from what it saved and said in words."""
+
+from dataclasses import fields
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from air65.dashboard import lessons
+from air65.pilots.real import Conditions
+from air65.training.ppo import Budget
+from air65.training.train_circuit import Lesson
+
+RADIO = Conditions(video_frames=(2, 4), stick_frames=(1, 2), gate_off_m=0.03)
+
+
+def told_by(lesson: Lesson) -> dict[str, Any]:
+    """A lesson as a training saves it, read back."""
+    return lessons.flat(lessons.read(repr(lesson)))
+
+
+def test_what_a_training_saved_is_read_back_by_name():
+    lesson = Lesson(
+        ("track1", "track2"),
+        made_up=500,
+        carry_on=Path("runs/sure3.pt"),
+        conditions=Conditions(video_frames=(3, 6)),
+        by_camera=True,
+        last_crash=-8.0,
+    )
+    told = told_by(lesson)
+    assert told["circuits"] == ["track1", "track2"]
+    assert told["carry_on"] == "runs/sure3.pt"
+    assert told["conditions.video_frames"] == [3, 6]
+    assert told["conditions.measured_to"] is None
+    assert (told["made_up"], told["by_camera"], told["last_crash"]) == (500, True, -8.0)
+    named = {field.name for field in fields(Lesson)} - {"conditions"}
+    assert set(told) == named | {f"conditions.{field.name}" for field in fields(Conditions)}
+
+
+def test_every_setting_of_a_training_has_its_words_for_the_screen():
+    told = told_by(Lesson(("track1",)))
+    assert set(told) <= set(lessons.SAID)
+    for key, value in told.items():
+        name, words = lessons.said(key, value)
+        assert name and words, key
+        assert lessons.brief(key, value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["__import__('os').getcwd()", "Lesson(circuits=open('x'))", "[1, 2", "learn fast"],
+)
+def test_text_that_is_not_settings_is_refused_and_never_run(text):
+    with pytest.raises(ValueError, match="not what repr"):
+        lessons.read(text)
+
+
+def test_an_older_training_saved_a_list_without_names():
+    told = lessons.flat(lessons.read(repr([Budget(updates=1500), ("track1",), RADIO, 16384])))
+    assert told["updates"] == 1500
+    assert "minutes" not in told  # no limit is nothing to tell
+    assert told["circuits"] == ["track1"]
+    assert told["conditions.video_frames"] == [2, 4]
+    assert told[lessons.UNNAMED] == [16384]
+    assert lessons.said(lessons.UNNAMED, [16384, "x"]) == ("Saved without names", "16384, x")
+
+
+def test_a_detectors_training_saves_a_list_that_starts_with_its_minutes():
+    told = lessons.flat([30.0, 256, 0, "Pictures", None, "a.mp4", "b.mp4"])
+    assert told == {
+        "minutes": 30.0,
+        "batch": 256,
+        "seed": 0,
+        "pictures": "Pictures",
+        "carry_on": None,
+        "real": ["a.mp4", "b.mp4"],
+    }
+    assert lessons.said("real", told["real"]) == ("Real pictures as well", "a.mp4 and b.mp4")
+
+
+def test_settings_are_said_in_words():
+    lesson = Lesson(("track1", "track2"), made_up=500, drones=16384, conditions=RADIO)
+    said = dict(lessons.said(key, value) for key, value in told_by(lesson).items())
+    assert said["Tracks"] == "Track 1 and Track 2"
+    assert said["Made-up tracks as well"] == "500"
+    assert said["Drones flying at once"] == "16,384"
+    assert said["Video arrives late by"] == "20 to 40 ms"
+    assert said["Sticks act late by"] == "10 to 20 ms"
+    assert said["Pipes are measured wrong by"] == "3 cm"
+    assert said["Goes on from"] == "nothing: it starts from scratch"
+    assert lessons.said("last_crash", -5.0) == ("A crash costs", "5 points")
+    assert lessons.said("conditions.video_frames", [0, 0])[1] == "not at all"
+    assert lessons.said("standing", 0.1) == ("Flights that start from the floor", "10 %")
+
+
+def test_a_setting_that_is_not_known_here_keeps_its_own_name():
+    assert lessons.said("wind_gusts", 0.4) == ("Wind gusts", "0.4")
+    assert lessons.said("conditions.rain_mm", 2) == ("Conditions: rain mm", "2")
+    assert lessons.brief("wind_gusts", 0.4) == "wind gusts: 0.4"
+
+
+def test_a_setting_that_was_saved_as_something_else_is_shown_as_it_is():
+    assert lessons.said("conditions.video_frames", "soon") == ("Video arrives late by", "soon")
+    assert lessons.brief("conditions.video_frames", None) == "video arrives late by: None"
+
+
+def test_a_setting_in_a_few_words():
+    assert lessons.brief("conditions.video_frames", [3, 6]) == "video 30 to 60 ms late"
+    assert lessons.brief("conditions.stick_frames", [0, 0]) == "sticks on time"
+    assert lessons.brief("carry_on", "runs/sure3.pt") == "goes on from sure3"
+    assert lessons.brief("carry_on", None) == "starts from scratch"
+    assert lessons.brief("last_crash", -8.0) == "a crash costs 8 points"
+    assert lessons.brief("made_up", 2000) == "2,000 made-up tracks"
+    assert lessons.brief("standing", 1.0) == "100 % start from the floor"
+
+
+def test_the_rows_are_in_the_order_of_the_screen_with_what_is_not_known_last():
+    rows = lessons.told({"seed": 1, "wind": 2, "circuits": ["track1"], lessons.UNNAMED: [3]})
+    assert [row["key"] for row in rows] == ["circuits", "seed", "wind", lessons.UNNAMED]
+    assert rows[0] == {"key": "circuits", "name": "Tracks", "value": "Track 1"}
+
+
+def test_two_trainings_differ_in_what_they_were_told_differently():
+    one = told_by(Lesson(("track1",), made_up=500))
+    other = told_by(Lesson(("track1",), made_up=500, last_crash=-8.0, seed=1))
+    assert lessons.differing(one, other) == ["last_crash", "seed"]
+    assert lessons.differing(one, one) == []
+
+
+def test_a_setting_that_only_one_training_knows_counts_if_it_is_switched_on_there():
+    older = {"circuits": ["track1"]}
+    assert lessons.differing(older, older | {"look_ahead": False}) == []
+    assert lessons.differing(older, older | {"look_ahead": True}) == ["look_ahead"]
+    assert lessons.differing(older | {"wind": 2}, older) == ["wind"]
+
+
+def test_a_track_is_called_by_the_end_of_its_title():
+    assert lessons.track("track1") == "Track 1"
+    assert lessons.track(lessons.UNSEEN) == "New made-up tracks"
+    assert lessons.track("somewhere") == "somewhere"

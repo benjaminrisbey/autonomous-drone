@@ -66,6 +66,7 @@ layers = [
     "__main__",
     "cli",
     "windows",
+    "dashboard",
     "flight",
     "training",
     "trials",
@@ -84,6 +85,7 @@ name = "Only the windows need Raylib"
 type = "forbidden"
 source_modules = [
     "air65.cli",
+    "air65.dashboard",
     "air65.flight",
     "air65.training",
     "air65.trials",

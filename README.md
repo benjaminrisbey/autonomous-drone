@@ -66,7 +66,7 @@ Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's lengt
 
 ## What's here
 
-The code is in `src/air65`, in eleven folders. They are in an order, and each uses only the ones
+The code is in `src/air65`, in twelve folders. They are in an order, and each uses only the ones
 before it, which `uv run lint-imports` checks. Every program is started as `uv run air65 <name>`, and
 `uv run air65` lists them all.
 
@@ -82,6 +82,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `trials/` | Trying trained pilots out: on unseen tracks, by camera, against the clock, and on a page |
 | `training/` | Teaching policies and detectors, and marking real video for a detector to learn from |
 | `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
+| `dashboard/` | The page in the browser that shows every training: what runs, its pilots, and how it learns |
 | `windows/` | The Raylib windows: many drones learning and racing, a few by camera, and logged flights |
 
 | In `physics/` | What |
@@ -153,6 +154,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `evaluate.py` | Testing a policy on unseen tracks |
 | `seeing.py` | Testing one that flies by camera |
 | `racers.py` | Racing one round pipes, and how it did |
+| `places.py` | Where on the track its drones ended that did not get round |
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
@@ -174,6 +176,16 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `stand_in.py` | A simulated drone behind the same connections |
 | `preflight.py` | Says what keeps the pilot from flying a drone as it is set |
 | `rehearsal.py` | The same flight by many simulated drones first, from where the real one stands |
+
+| In `dashboard/` | What |
+| --- | --- |
+| `dashboard.py`, `page/` | The program that answers the page, and the page itself |
+| `runs.py`, `logs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
+| `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
+| `shown.py`, `pilots.py`, `guide.py` | What the screens show of a training, of the tested pilots, and of how the learning works |
+| `machine.py` | The graphics card, processor, memory and disk, and which trainings are running |
+| `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
+| `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
 | In `windows/` | What |
 | --- | --- |
@@ -604,6 +616,45 @@ clean laps. No real drone has flown any of this yet. The policy in that table is
 `--random 500` adds made-up tracks: rings and figures of eight with four to eight gates, some with a
 loop over a gate or a box to dive into. A policy that practised on 1,000 of them flew ten clean laps
 with 617 of 1,000 drones on 200 others, told where it was.
+
+## The training dashboard
+
+A page in the browser that shows every training: what is running and how far it is, what each run
+was told, how its pilot did, and how the learning works.
+
+```bash
+uv run air65 dashboard                        # then open http://localhost:8780
+uv run air65 dashboard --runs runs ../other/runs --port 8781
+```
+
+It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a training leaves there
+under one name, its log and the files it saves:
+
+```bash
+uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/mine.log 2>&1
+```
+
+A training that is running is found by itself, wherever it writes, and its folder is shown as well.
+
+| Screen | What it shows |
+| --- | --- |
+| Now | One run: its state, how far it is and when it will end, its curves with those of the runs most like it behind them, whether it is healthy, and what the machine is doing |
+| Runs | Every run, newest first. Of the chosen one: its tests, where its drones crash, a replay, everything it was told, and its files |
+| Pilots | The tested pilots side by side, each held against the pilot in the race window and the times to beat |
+| Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
+| Guide | For someone new to all this: the pilot's network with its real sizes, what one update does, what earns points, and the words the other screens use |
+
+**It only reads.** Nothing is asked of a training and nothing is written into a folder of runs, so the
+page can be opened and closed while trainings run. It never uses the graphics card: the card is asked
+for its counters through `nvidia-smi` every five seconds, and nothing is computed on it. It answers
+this machine only.
+
+**It flies a pilot again when asked.** A training's test says how many drones got round, not where the
+others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400
+drones for ten laps to find where they crash, or eight for a replay. That is done by `air65 fly-again`
+on the processor, at low priority and one flight at a time. Beside a training it took five minutes to
+find the crash places and three to make a replay. What it makes is kept in `~/.cache/air65-dashboard`,
+or where `--kept` says, under the fingerprint of the pilot's file, so that each is made once.
 
 ## Flight logs
 
