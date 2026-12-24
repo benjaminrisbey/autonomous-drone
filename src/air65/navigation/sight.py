@@ -297,10 +297,13 @@ class SeeingPilot:
 
     @torch.no_grad()
     def warm_up(self) -> None:
-        """Compiles the landing now, and not in the middle of the first one."""
-        if isinstance(self.lander, Careful):  # not compiled
-            return
-        self.lander.action(self.sight.filter, self.sight.map(), self.late_s)
+        """Does now what a flight would else have to wait for in the middle: compiling the landing,
+        or planning the careful pilot's line."""
+        sight = self.sight
+        if not isinstance(self.lander, Careful):
+            self.lander.action(sight.filter, sight.map(), self.late_s)
+        elif not sight.explorer:  # whose map isn't made yet
+            self.lander.plan(sight.map(), sight.filter.lens)
 
     @torch.no_grad()
     def sticks(self) -> Tensor:

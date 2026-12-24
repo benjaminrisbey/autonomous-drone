@@ -20,6 +20,7 @@ from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
 from air65.hardware.receiver import Receiver, Source
 from air65.hardware.setup import Setup
+from air65.navigation.careful import Line
 from air65.paths import SAVED
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
@@ -291,6 +292,27 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     lap = ["slow lap"] if pipes else []
     assert phases == ["take-off", "hover", *lap, "landing", "motors off"]
     assert flight.events[-1]["what"] == "landed"
+
+
+@pytest.mark.parametrize("policy", [None, "pipes.pt"])
+def test_the_careful_pilots_line_is_planned_before_the_flight(policy, monkeypatch):
+    """Planning it takes a tenth of a second among pipes, and the sticks can't wait that long: not
+    at take-off, and not when a race is over and the careful pilot takes over to land."""
+    race = put_down(load(["track1"]), "cpu")
+    aircraft = SimulatedAir65(race)
+    # No laps: without a policy it only hovers, and with one it is to land after its first gate.
+    pilot = RemotePilot(race, SAVED / policy if policy else None, 0, aircraft.late_s)
+    pilot.warm_up()
+
+    def too_late(*_: object) -> Line:
+        raise AssertionError("the line was planned in the middle of a flight")
+
+    def took_over() -> bool:
+        return bool(pilot.lander.down.any())
+
+    monkeypatch.setattr(Line, "through", too_late)
+    assert fly(aircraft, pilot, asked_to_stop=took_over) == "stopped by hand"
+    assert took_over()
 
 
 def test_a_policy_that_wants_to_know_is_told_where_the_drone_will_be(tmp_path):
