@@ -12,7 +12,9 @@ function drawing(net, w) {
   const told = net.inputs, hidden = net.layers.slice(1, -1), sticks = net.outputs;
   const all = told.reduce((sum, t) => sum + t.count, 0), spare = HIGH - 4 * (told.length - 1) - 38 * told.length;
   const small = w < 480, widest = Math.max(...hidden);
-  const wide = {told: small ? 148 : 170, layer: small ? 34 : 56, stick: small ? 66 : 90};
+  const wide = {told: small ? 148 : 170, stick: small ? 66 : 90};
+  // On a narrow phone the layers give way, so that the sticks stay in sight.
+  wide.layer = small ? Math.min(34, (w - wide.told - wide.stick) / hidden.length - 6) : 56;
   const gap = Math.max(4, (w - wide.told - wide.stick - wide.layer * hidden.length) / (hidden.length + 1));
   const block = (look, x, y, across, high, holds) => `<div class="${look}" style="left:${x.toFixed(0)}px;top:${(HEADS + y).toFixed(0)}px;width:${across.toFixed(0)}px;height:${high.toFixed(0)}px">${holds}</div>`;
   let boxes = "", funnels = "", y = 0, x = wide.told, from = [0, HIGH];
@@ -34,13 +36,13 @@ function drawing(net, w) {
   funnels += funnel(x, from, x + gap, [top, top + tall]);
   boxes += sticks.map((name, i) => block("stick y", x + gap, top + 44 * i, wide.stick, 40, esc(name))).join("");
   const over = (text, left, across) => `<div class="k" style="left:${left.toFixed(0)}px;top:0;width:${across.toFixed(0)}px">${text}</div>`;
-  const heads = over(`${all} numbers in`, 0, wide.told) + over(`${hidden.length} layers of sums`, wide.told + gap, x - wide.told - gap) + over(`${sticks.length} sticks out`, x + gap - (small ? 12 : 0), wide.stick + (small ? 12 : 0));
+  const heads = over(`${all} numbers in`, 0, wide.told) + over(`${hidden.length} layers${w < 340 ? "" : " of sums"}`, wide.told + gap, x - wide.told - gap) + over(`${sticks.length} sticks out`, x + gap - (small ? 12 : 0), wide.stick + (small ? 12 : 0));
   return `<div class="net${small ? " small" : ""}" style="width:${w}px;height:${HIGH + HEADS}px">${heads}<svg width="${w}" height="${HIGH}" viewBox="0 0 ${w} ${HIGH}" style="left:0;top:${HEADS}px">${funnels}</svg>${boxes}</div>`;
 }
 
 function network(told, sizes) {
   const net = told.network;
-  if (!net) return `<div class="p network"><div class="h">The pilot's network</div><div class="note">${told.name ? esc(told.name) + " has no saved pilot that races round pipes, so there is no network to draw. Choose another run under Watching." : "No run has saved a pilot yet."}</div></div>`;
+  if (!net) return `<div class="p network"><div class="h">The pilot's network</div><div class="note">${told.name ? `The network of ${esc(told.name)} cannot be drawn. Either it has saved no pilot that races round pipes, or its pilot is told something that this page does not know yet. Choose another run under Watching.` : "No run has saved a pilot yet."}</div></div>`;
   const rows = net.inputs.map(t => `<div class="fact"><b>${esc(t.name)}</b><div>${esc(t.says)}</div></div>`).join("");
   return `<div class="p network"><div class="h">The pilot's network<span>${told.name ? "as " + esc(told.name) + " saved it" : ""}</span></div><div class="fit" data-fit="network">${drawing(net, sized(sizes, "network", 540, HIGH + HEADS).w)}</div>
 <div class="say">${esc(net.says)}</div><div class="note">${esc(net.judge.says)} It has ${count(net.judge.numbers)} numbers of its own and is not needed to fly.</div>

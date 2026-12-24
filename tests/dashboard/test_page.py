@@ -504,7 +504,7 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "as sure3 saved it" in screens["guide sure3"]
     assert "a second for each metre of doubt" in screens["guide sure3"]
     assert "a second for each metre of doubt" not in screens["guide sure0"]
-    assert "fresh has no saved pilot that races round pipes" in screens["guide fresh"]
+    assert "The network of fresh cannot be drawn." in screens["guide fresh"]
 
 
 def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
@@ -892,6 +892,19 @@ def test_a_drawing_and_a_table_are_made_to_the_room_they_have(board, evening, dr
         assert f'<div class="scroll {stand}" data-keep="pilots"' in drawn[room]
 
 
+def test_the_drawing_of_a_network_ends_where_its_room_does(board, evening, draw):
+    guide = model(board, evening, "guide", "sure3", guide=board.guide("sure3", evening))
+    rooms = (318, 333, 348, 452, 479, 480, 900)  # the first three on phones 360 to 390 wide
+    drawn = draw({str(w): guide | {"sizes": {"network": {"w": w, "h": 356}}} for w in rooms})
+    block = r'<div class="(?:told n|sums|stick y)" style="left:(\d+)px;top:\d+px;width:(\d+)px;'
+    for w in rooms:
+        ends = [int(left) + int(wide) for left, wide in re.findall(block, drawn[str(w)])]
+        assert len(ends) == 5 + 3 + 4, w
+        assert w - 2 <= max(ends) <= w + 1, w
+        # Where the words over it would run into each other, the shorter ones stand there.
+        assert (">3 layers</div>" in drawn[str(w)]) == (w < 340), w
+
+
 def test_the_words_of_a_line_to_beat_stay_between_the_edges_of_its_chart(tmp_path):
     words = r'<div class="lab s over" style="(left|right):(\d+)px;[^>]*>([^<]+)<'
     charts = answer(tmp_path, BEATS)
@@ -920,6 +933,15 @@ def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screen
     assert patched["value"] == "flat"
     # So is what is being typed, until it is done.
     assert patched["typed"] == {"left": "cra", "rest": True, "cleared": ""}
+
+
+def test_the_mark_of_the_race_windows_pilot_shows_where_the_top_bar_has_no_room_for_it(screens):
+    sheet = (PAGE / "style.css").read_text(encoding="utf-8")
+    hidden = re.findall(r"([^{}]+)\{display:none\}", sheet)
+    # What the bar says of that pilot gives way at three widths. Both are of the class "race".
+    assert [head.strip() for head in hidden if ".race" in head] == [".meta.race"] * 3
+    assert '<div class="meta race">' in screens["pilots"]
+    assert '<div class="flag race">Race window</div>' in screens["pilots"]
 
 
 def test_the_style_sheet_has_rules_only_for_what_the_page_has():

@@ -197,7 +197,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 
 /* Guide */
 .net>*{position:absolute} .net>div{display:flex;flex-direction:column;justify-content:center;overflow:hidden;font-size:13px;line-height:16px} .net>.k{text-align:center;white-space:nowrap}
-.told.n{padding:0 10px} .told.n b{font-weight:800;font-size:14px;line-height:17px} .sums{align-items:center;background:var(--ink);color:var(--panel)} .sums b{font-weight:900;font-size:18px;line-height:20px} .small .told{padding:0 8px} .small .sums b{font-size:14px} .small .sums{font-size:12px} .net>.stick{align-items:center;font-weight:800;font-size:15px}
+.told.n{padding:0 10px} .told.n b{font-weight:800;font-size:14px;line-height:17px} .sums{align-items:center;background:var(--ink);color:var(--panel)} .sums b{font-weight:900;font-size:18px;line-height:20px} .small .told{padding:0 8px} .small .told b{font-size:13px} .small .sums b{font-size:14px} .small .sums{font-size:12px} .net>.stick{align-items:center;font-weight:800;font-size:15px}
 .network .fit{height:356px;margin-top:4px} .network .say{margin:14px 0 10px}
 .fact{display:grid;grid-template-columns:170px minmax(0,1fr);gap:0 12px;padding:8px 0;border-top:1px solid var(--line-faint)} .fact>div:last-child,.fact p,.step p,.stage p,.word p{color:var(--quiet)}
 .earn{grid-template-columns:84px minmax(0,1fr);gap:0 14px;padding:10px 0} .earn>div:last-child{color:inherit}
@@ -249,7 +249,8 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .network{flex:572 1 0} .guide>.col{flex:455 1 0} .words{flex:370 1 0}
   .heads{top:0}
 }
-@media (min-width:1600px) and (max-width:1799px){.race{display:none}}
+/* At these widths the top bar has no room to say which pilot is in the race window. The mark of that pilot in a table stays. */
+@media (min-width:1600px) and (max-width:1799px){.meta.race{display:none}}
 @media (min-width:900px) and (max-width:1599px){
   .now{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr)} .now .three{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .now :is(.what,.curve){flex:1 1 auto} .curve>.fit{flex:1 1 0px;height:auto;min-height:300px}
@@ -260,10 +261,10 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .compare>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .theirs{grid-column:1/-1}
   .guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 }
-@media (min-width:900px) and (max-width:1199px){.race{display:none}}
+@media (min-width:900px) and (max-width:1199px){.meta.race{display:none}}
 @media (min-width:760px) and (max-width:899px){.tab{padding:0 12px} .meta{padding:0 12px} .chip{padding:4px 8px} .chip b{font-size:14px}}
 @media (max-width:899px){
-  .race{display:none}
+  .meta.race{display:none}
   .now .col{display:contents} .ban{order:1;min-height:0} .far{order:2} .training{order:3} .tested{order:4} .healthy{order:5} .curve,.nums{order:6} .what{order:7} .happened{order:8} .machine{order:9}
   .runs.open .list{display:none} .many .pick:nth-child(n+7){display:none}
   .back{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);font-weight:800} .back::before{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(45deg)}
