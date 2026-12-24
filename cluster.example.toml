@@ -1,0 +1,37 @@
+# What air65 cluster has to know about a cluster. Copy it to my-NAME.toml, fill it in, and pass that:
+#
+#     uv run air65 cluster about my-cluster.toml
+#
+# Files called my-*.toml stay out of git, which is right: this repository is public. Your account's
+# name and how you log in go in neither file, but in ~/.ssh/config (see "On a cluster" in the README).
+# All of the values here are examples. `about` prints most of what is needed to correct them.
+
+name = "Cluster"          # as the dashboard shows it
+ssh = "cluster"           # what ~/.ssh/config calls it, after `Host`
+
+# Everything goes in here: code, packages (about 10 GB), and what the trainings write. The cluster's
+# own shell fills in $HOME and $USER. If the home folder there is small, take the large disk that the
+# cluster has for running jobs, often /scratch/$USER or so. Such a disk may delete old files.
+folder = "$HOME/air65"
+
+# Lines that a new terminal there needs before anything works, if any. Its guide says so.
+# before = ["module load slurm"]
+
+at_once = 4              # trainings that may run at the same time
+most_starts = 20         # of one training: each start goes on where the last was cut off
+warn_s = 120             # how many seconds before its time is up a training is stopped and queued again
+
+# Only if the driver of its cards is older than 580 (`nvidia-smi` on a machine with a card says): the
+# project's own torch doesn't run with those. This one needs 525 or newer.
+# torch = "2.14.1+cu126"
+
+# What each training asks the queue for. Every line becomes an option of sbatch, so whatever else the
+# cluster wants, such as an account or a quality of service, is one more line here.
+[job]
+gres = "gpu:1"           # one graphics card. Some clusters want its kind: "gpu:a100:1"
+time = "04:00:00"        # the longest one job may take. A training may take as many jobs as it needs
+cpus-per-task = 4
+mem = "16G"
+# partition = "gpu"
+# account = "..."
+# qos = "..."
