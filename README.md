@@ -1002,9 +1002,9 @@ The motors don't start with less than 20 pictures a second. They stop, and don't
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes.
 - it still stands on the floor after 2 s, because its pictures don't agree with where it was put down. It
-  takes off once 20 things in them were where they should be, and three in four of all it saw, less those that
-  its detector usually makes up. It waits up to a second for a picture of four things or more, to place
-  itself by.
+  takes off once 20 things in them were where they should be, and 65 % of all it saw, less those that its
+  detector usually makes up. It waits up to a second for a picture of four things or more, to place itself
+  by.
 - someone presses Enter.
 
 **Stopping means that it drops.** For the first runs take the propellers off, and later put a net or a

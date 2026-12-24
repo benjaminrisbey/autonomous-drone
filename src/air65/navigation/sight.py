@@ -33,7 +33,7 @@ LOOK_S = 1.0  # a drone waits this long on the floor for a picture with enough i
 # It then takes off once this many of the things it saw from there were where they should be, and
 # this share of them all, less those that its detector usually makes up. Fewer are if it stands
 # somewhere else, or looks another way.
-ENOUGH, SHARE = 20, 0.75
+ENOUGH, SHARE = 20, 0.65
 GIVES_UP_S = 2.0  # and a flight ends if they haven't been by then
 
 
