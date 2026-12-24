@@ -9,6 +9,7 @@ import socket
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,10 @@ import torch
 from air65.flight import preflight
 from air65.flight.rehearsal import Rehearsal
 from air65.flight.remote import Limits
+from air65.flight.stand_in import SimulatedAir65
 from air65.hardware.radio import StoppedByHandError
-from air65.records.flightlog import read
+from air65.records import fit
+from air65.records.flightlog import Flight, FlightLog, read
 from air65.station import station as st
 from air65.station.station import HOVER, PRACTICE, RACE, SLOW, Choice, LapClock, Station
 from air65.vision.camera import HEIGHT, WIDTH
@@ -85,6 +88,29 @@ def test_a_choice_that_cant_be_flown_is_refused():
     ):
         with pytest.raises((ValueError, TypeError)):
             choice.changed(told)
+
+
+def a_flight(folder: Path, seconds: float, video_until: float) -> Flight:
+    """The log of a race with a picture every 20 ms until its video stops."""
+    with FlightLog(folder / "a.jsonl", source="real") as log:
+        for i in range(round(100 * seconds)):
+            t = i / 100
+            if i % 2 == 0 and t < video_until:
+                log.picture(t, [[1.0, 1.0, 2.0, 2.0, 0.9]] * 4, 4)
+            moves = {"position": [0.0, 0.0, -1.0], "velocity": [3.0, 0.0, 0.0]}
+            log.frame(t, "race", 0, **moves, doubt=0.05, volts=3.8)
+        log.event(seconds, "no video")
+    return read(log.path)
+
+
+@pytest.mark.parametrize(
+    ("seconds", "video_until", "longest_ms"), [(5.0, 9.0, 20), (5.0, 4.69, 310), (0.32, 0.0, 310)]
+)
+def test_the_wait_that_ends_a_flight_counts(seconds, video_until, longest_ms, tmp_path):
+    findings = st.diagnosis(a_flight(tmp_path, seconds, video_until))["findings"]
+    said = [found for found in findings if "Longest wait" in found["what"]]
+    waited = f"Longest wait for a picture in the whole flight: {longest_ms} ms."
+    assert said == [{"what": waited, "bad": longest_ms > 100}]
 
 
 def test_every_way_a_flight_ends_has_something_to_say():
@@ -459,6 +485,33 @@ def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatc
         ]
     finally:
         station.close()
+
+
+def test_a_hover_among_pipes_tells_the_delay(tmp_path, monkeypatch):
+    video_late, sticks_late = 4, 4  # frames; the pilot expects 1.5 for the sticks
+    late = partial(SimulatedAir65, video_late=video_late, sticks_late=sticks_late)
+    monkeypatch.setattr(st, "SimulatedAir65", late)
+    monkeypatch.setattr(st, "rehearse", lambda plan, *_, **__: Rehearsal(plan, 60, 60, 60))
+    for name, value in {"COPIES": 40, "THROWS": 5, "KEPT": 8}.items():  # to be quick
+        monkeypatch.setattr(fit, name, value)
+    setup = tmp_path / "my-drone.toml"
+    setup.write_text(EXAMPLE_SETUP.read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "my-drone.txt").write_text(READY, encoding="utf-8")
+    circuits = Choice(track="track1")
+    station = Station(circuits, tmp_path, setup, simulate=True, real_time=False, needs_page=False)
+    station.start()
+    try:
+        fly_one(station)
+        measured = wait_for(
+            station,
+            st.LANDED,
+            300,
+            and_also=lambda v: (v["delay"] or {}).get("state") in ("done", "vague", "failed"),
+        )["delay"]
+    finally:
+        station.close()
+    assert measured["state"] == "done"
+    assert measured["loop_s"] == pytest.approx((video_late + sticks_late) * st.DT, abs=0.008)
 
 
 def test_a_delay_is_only_written_if_the_hover_told_it(tmp_path):
