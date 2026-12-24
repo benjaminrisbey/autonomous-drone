@@ -264,10 +264,12 @@ TYPED = {"Ctrl-Z": "SIGTSTP", "Ctrl-\\": "SIGQUIT"}
 )
 def test_a_pilot_that_ends_loses_the_motors(module, end):
     line = module()
+    # A shell makes what it starts in the background deaf to Ctrl-\, maybe these tests as well.
     program = (
-        "import time\n"
+        "import signal, time\n"
         "from air65.hardware.radio import Radio\n"
         "if __name__ == '__main__':\n"
+        "    signal.signal(signal.SIGQUIT, signal.SIG_DFL)\n"
         f"    radio = Radio({line.port!r}, 400000)\n"
         "    radio.open()\n"
         "    radio.start()\n"
