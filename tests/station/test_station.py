@@ -26,9 +26,23 @@ from air65.records.flightlog import Flight, FlightLog, read
 from air65.station import station as st
 from air65.station.station import HOVER, PRACTICE, RACE, SLOW, Choice, LapClock, Station
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, READY, recording
+from shared import EXAMPLE_SETUP, READY, recording, unless_too_busy
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+
+
+@pytest.fixture
+def asides(monkeypatch) -> list[str]:
+    """Has the station's long calculations done here, so that a test can change them. Says which
+    they were."""
+    done = []
+
+    def here(work, *args):
+        done.append(work.__name__)
+        return work(*args)
+
+    monkeypatch.setattr(st, "aside", here)
+    return done
 
 
 def test_lap_times_come_from_the_gates_it_has_passed():
@@ -159,11 +173,13 @@ def station_for(tmp_path, **told) -> Station:
     return Station(choice, tmp_path, None, simulate=True, real_time=False, needs_page=False)
 
 
-def wait_for(station: Station, state: str, seconds: float = 120.0, and_also=None) -> dict[str, Any]:
+def wait_for(
+    station: Station, state: str | None, seconds: float = 120.0, and_also=None
+) -> dict[str, Any]:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         view = station.look()
-        if view["state"] == state and (and_also is None or and_also(view)):
+        if state in (None, view["state"]) and (and_also is None or and_also(view)):
             return view
         time.sleep(0.02)
     raise AssertionError(f"still {station.look()['state']}: {station.look().get('why')}")
@@ -376,6 +392,7 @@ def row(view: dict[str, Any], name: str) -> dict[str, Any]:
 
 
 @needs_ffmpeg
+@pytest.mark.usefixtures("asides")
 def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monkeypatch):
     """A recording for the video and a serial line with a drone behind it. The recording shows no
     track, so for this test the drone needn't see one; and the rehearsal, which has tests of its
@@ -436,24 +453,31 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monk
 
         # It starts the motors. The recording shows nothing it knows, so it gives up at once,
         # says so, and opens the radio again by itself.
-        station.order("start")
-        over = wait_for(station, st.STOPPED, 60, lambda v: v.get("ended"))
-        last = over["last"]
-        assert last["why"] == "it can't see where it stands"
+        overs = []
+
+        def once(_: Path) -> str:
+            station.order("start")
+            overs.append(wait_for(station, None, 60, lambda v: v.get("ended")))
+            assert not line.drone.armed
+            station.order("clear")
+            station.order("room")
+            wait_for(station, st.READY, 60)
+            return overs[-1]["last"]["why"]
+
+        why, _ = unless_too_busy(once, tmp_path)
+        assert why == "it can't see where it stands"
+        assert overs[-1]["state"] == st.STOPPED
+        last = overs[-1]["last"]
         assert "camera's angle" in last["look_at"]
         assert any(found["bad"] for found in last["findings"])
         assert any(armed for _, armed, _ in line.frames)
-        assert not line.drone.armed
         assert last["film"].endswith(".mkv")
         assert (logs / last["film"]).exists()
-        station.order("clear")
-        station.order("room")
-        wait_for(station, st.READY, 60)
     finally:
         station.close()
 
 
-def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatch):
+def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatch, asides):
     calls = []
 
     def rehearse(plan, _course, _drone, n, conditions, place):
@@ -483,11 +507,12 @@ def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatc
         assert calls == [
             (st.Plan(None, 0, st.HOVER_S), preflight.REHEARSALS, None, (0.0, -2.0, 0.0))
         ]
+        assert asides == ["rehearse"]
     finally:
         station.close()
 
 
-def test_a_hover_among_pipes_tells_the_delay(tmp_path, monkeypatch):
+def test_a_hover_among_pipes_tells_the_delay(tmp_path, monkeypatch, asides):
     video_late, sticks_late = 4, 4  # frames; the pilot expects 1.5 for the sticks
     late = partial(SimulatedAir65, video_late=video_late, sticks_late=sticks_late)
     monkeypatch.setattr(st, "SimulatedAir65", late)
@@ -510,6 +535,7 @@ def test_a_hover_among_pipes_tells_the_delay(tmp_path, monkeypatch):
         )["delay"]
     finally:
         station.close()
+    assert asides[-1] == "delay_in"
     assert measured["state"] == "done"
     assert measured["loop_s"] == pytest.approx((video_late + sticks_late) * st.DT, abs=0.008)
 

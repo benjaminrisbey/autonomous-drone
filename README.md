@@ -1388,6 +1388,8 @@ What it adds is the time on the ground. It can be started before anything is plu
   seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
   map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
   `air65 fit --delay` does, and can write that into the setup file (the file as it was is kept).
+  That takes some minutes. It and the rehearsals run in processes of their own, so the next flight
+  needn't wait for them and isn't held up by them.
 - While it flies, the video says how late the sticks left at worst and how many pictures were dropped
   or came too late to use.
 - **Copy report** puts all of that into the clipboard as text, with the list before take-off and

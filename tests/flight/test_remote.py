@@ -11,6 +11,8 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
+from pathlib import Path
 from typing import override
 
 import numpy as np
@@ -28,6 +30,7 @@ from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
 from air65.navigation.joint_sight import OfJoints
 from air65.paths import SAVED
+from air65.physics.params import AIR65
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.records import footage
@@ -35,7 +38,7 @@ from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, FRAMES, READY, recording
+from shared import EXAMPLE_SETUP, FRAMES, READY, recording, unless_too_busy
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -253,9 +256,12 @@ def ready(what: str = "", laps: int = 1, draw: bool = False) -> tuple[Trouble, R
     return aircraft, RemotePilot(race, SAVED / "seeing.pt", laps, aircraft.late_s)
 
 
-def test_a_flight_from_the_floor_and_back(tmp_path):
+def test_a_flight_from_the_floor_and_back(tmp_path, monkeypatch):
     aircraft, pilot = ready()
     pilot.warm_up()
+    # It would raise an error if the warm-up had left anything to compile.
+    stance = torch.compiler.set_stance
+    monkeypatch.setattr(torch.compiler, "set_stance", lambda _: stance("fail_on_recompile"))
     assert fly(aircraft, pilot, tmp_path, policy="seeing.pt") == "landed"
     assert not aircraft.board.armed
     assert aircraft.race.gates_passed.item() >= pilot.sight.lap_gates.item()
@@ -291,6 +297,47 @@ def test_what_ends_a_flight(what, why, within_s):
     assert not aircraft.board.armed
     # stop() then waits for a second.
     assert aircraft.now() - 1.0 - (aircraft.began + 1.5) < within_s
+
+
+class Compiler:
+    """Takes the place of torch's own. It is quick, and it counts."""
+
+    def __init__(self) -> None:
+        self.compiled = 0
+
+    def __call__(self, graph: torch.fx.GraphModule, _: object) -> Callable[..., object]:
+        self.compiled += 1
+        return graph.forward
+
+
+def test_however_often_the_settings_change_the_pilot_is_compiled(monkeypatch):
+    compiler = Compiler()
+    monkeypatch.setattr(torch, "compile", partial(torch.compile, backend=compiler))
+    drone = AIR65
+    for name in ("motor_idle", "tpa_rate", "d_cutoff_hz", "gyro_cutoff_hz", "i_throttle_min"):
+        changed = {name: 1.1 * getattr(drone.controller, name)}
+        drone = replace(drone, controller=replace(drone.controller, **changed))
+        before = compiler.compiled
+        race = put_down(practice_track(0, "cpu"), "cpu", drone=drone)
+        RemotePilot(race, None, 0, late_s=0.03).warm_up()
+        assert compiler.compiled > before, name
+
+
+def test_nothing_is_compiled_while_the_sticks_wait(monkeypatch):
+    compiler = Compiler()
+    unknown = torch.compile(lambda x: x + 1, backend=compiler)
+    aircraft, pilot = ready("broken radio")
+    sticks = pilot.sticks
+
+    def surprised() -> Tensor:
+        assert unknown(torch.zeros(1)) == 1
+        return sticks()
+
+    monkeypatch.setattr(pilot, "sticks", surprised)
+    assert "radio" in fly(aircraft, pilot)
+    assert not compiler.compiled
+    unknown(torch.zeros(1))
+    assert compiler.compiled
 
 
 def test_a_drone_that_hangs_in_a_gate_stops_its_motors():
@@ -569,26 +616,31 @@ def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module):
     One rule of real time is left, the radio's own: it switches the motors off when it has had no
     sticks for STALE_S, since then the pilot is gone. A frame's work takes a few milliseconds, so
     this only ends the flight, as "the radio has stopped", on a machine that keeps the test waiting
-    for a tenth of a second at a time.
+    for a tenth of a second at a time. Then it flies again.
     """
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
     line = module()
     race = put_down(load(["track1"]), "cpu")
-    with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
-        aircraft = RealAir65(receiver, radio)
-        pilot = RemotePilot(race, SAVED / policy if policy else None, 1, aircraft.late_s)
-        pilot.warm_up()
-        radio.open()
-        detector, on = pilot.sight.detector, pilot.sight.looks_on
-        assert watch(receiver, detector, on, 1.0).things == 0
-        pilot.sight.detector = Remembered(detector, next_picture(receiver))
-        why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
+    pilot = RemotePilot(race, SAVED / policy if policy else None, 1, again.oldest_s)
+    pilot.warm_up()
+    detector, on = pilot.sight.detector, pilot.sight.looks_on
+
+    def once(logs: Path) -> str:
+        with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
+            radio.open()
+            assert watch(receiver, detector, on, 1.0).things == 0
+            pilot.sight.detector = Remembered(detector, next_picture(receiver))
+            why = fly(RealAir65(receiver, radio), pilot, logs, Limits(slow_s=math.inf))
+            pilot.forget(pilot.everyone)
+            return why
+
+    why, logs = unless_too_busy(once, tmp_path)
     assert why == "it can't see where it stands"
     assert {sticks[3] for _, armed, sticks in line.frames if armed} == {0.0}
     assert any(armed for _, armed, _ in line.frames)
     assert not line.drone.armed
-    [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
+    [log] = logs.glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
     assert Limits.look_s < flight.events[-1]["t"] < Limits.look_s + 0.03

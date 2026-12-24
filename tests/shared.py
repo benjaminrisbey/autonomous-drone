@@ -1,7 +1,10 @@
 """What several tests use: files of the checkout, a drone's own listing, a small room, a short
-video, pictures with their marks, and a way to say that something is there."""
+video, pictures with their marks, and ways to say that something is there and to fly again on a
+machine that is too busy."""
 
 import subprocess
+import warnings
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -171,3 +174,19 @@ def there[T](value: T | None) -> T:
     an error of Python's."""
     assert value is not None, "there is nothing where the test takes something to be"
     return value
+
+
+def unless_too_busy(flight: Callable[[Path], str], folder: Path) -> tuple[str, Path]:
+    """Why a flight through the real sending process ended, and the folder it was given for its log.
+
+    That process switches the motors off when the pilot keeps it waiting for a tenth of a second,
+    as it should. If a busy machine did that, the test hasn't seen what it is about, so it flies
+    again, and pytest's summary says so. A pilot that is always late still fails the test."""
+    why, logs = "", folder
+    for i in range(5):
+        logs = folder / f"flight {i}"
+        why = flight(logs)
+        if why != "the radio has stopped":
+            break
+        warnings.warn("the pilot kept the radio waiting, so it flew again", stacklevel=2)
+    return why, logs
