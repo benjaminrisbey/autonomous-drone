@@ -1,6 +1,8 @@
 """The scanned rooms that the playback window can put round any flight. Nothing is drawn here.
 
-They are the files that `air65 rooms` makes. They are large, so only what is looked at is read."""
+They are the files that `air65 rooms` makes. They are large, so only what is looked at is read.
+Most are photos on a box. A file in the folder deep beside them can have the same rooms again, by
+the same names, with an estimate of how far away everything is."""
 
 import math
 from dataclasses import dataclass
@@ -14,6 +16,7 @@ from torch.nn import functional
 from air65.vision.real_rooms import RealRooms
 
 KEPT = "rooms"  # in a folder of runs: where the files of rooms are
+DEEP = "rooms/deep"  # and those of the same rooms with depth
 SMALL = 3  # pixels of a panorama, each way, become one of its small picture
 GAIN = 0.8  # of the light before it is developed, as best_film.py has it
 LARGEST = 4.0  # times as large as it is, for a flight that needs more room
@@ -43,10 +46,10 @@ class Scan:
     height_m: float  # of the spot above the floor
 
 
-def rooms(folders: list[Path]) -> list[Room]:
+def rooms(folders: list[Path], kept: str = KEPT) -> list[Room]:
     """Every room beside the runs in these folders, by name."""
     found: dict[str, Room] = {}
-    for path in sorted(path for folder in folders for path in folder.glob(f"{KEPT}/*.pt")):
+    for path in sorted(path for folder in folders for path in folder.glob(f"{kept}/*.pt")):
         for i, name in enumerate(_file(path)["names"]):
             found.setdefault(name, Room(name, path.resolve(), i))
     return sorted(found.values(), key=lambda room: room.name)

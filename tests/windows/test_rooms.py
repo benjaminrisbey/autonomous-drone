@@ -10,15 +10,15 @@ from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.real_rooms import RealRooms
 from air65.windows import pick
 from air65.windows.again import Again, Camera, Shot, turning
-from air65.windows.rooms import LARGEST, Scan, real, rooms, scan, small, stand
+from air65.windows.rooms import DEEP, LARGEST, Scan, real, rooms, scan, small, stand
 from air65.windows.take import taken
 
 FAR_M = 3.0
 
 
-def a_file(folder, *names):
+def a_file(folder, *names, kept="rooms"):
     """Rooms that are 3 m away everywhere, each lighter than the one before."""
-    path = folder / "rooms" / "some.pt"
+    path = folder / kept / "some.pt"
     path.parent.mkdir(parents=True)
     k = len(names)
     light = torch.arange(1, k + 1)[:, None, None, None].expand(k, 60, 120, 3) / 10
@@ -36,6 +36,13 @@ def test_the_rooms_beside_the_runs_are_found_and_read(tmp_path):
     dark, bright = small(hall), small(attic)
     assert dark.shape == (12, 20, 3) and dark.dtype == np.uint8
     assert dark.mean() < bright.mean()
+
+
+def test_the_same_rooms_with_depth_are_not_listed_twice(tmp_path):
+    a_file(tmp_path, "attic")
+    a_file(tmp_path, "attic", kept=DEEP)
+    (flat,), (deep,) = rooms([tmp_path]), rooms([tmp_path], DEEP)
+    assert flat.name == deep.name and flat.path != deep.path
 
 
 def test_a_room_is_as_large_as_the_flight_needs():

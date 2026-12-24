@@ -31,7 +31,7 @@ from .glow import Glow, Lines, route_lines
 from .hall import Hall
 from .look import Look
 from .pick import pick
-from .rooms import Room, real, rooms, scan, small, stand
+from .rooms import DEEP, Room, real, rooms, scan, small, stand
 from .shaders import pointer
 from .sheet import (
     BLACK,
@@ -228,6 +228,8 @@ class Playback(Scene):
         self.again: Again | None = None  # what the network gets in a chosen room
         self.places, self.rooms = places or [], None
         self.room: Room | None = None  # that was chosen, instead of the flight's own
+        self.deep: dict[str, Room] = {}  # the same rooms with depth, by name
+        self.solid = True  # they are shown with it, and not as photos on a box
         self.painter = ThreadPoolExecutor(2)
         self.paintings: dict[Room, Future[np.ndarray]] = {}
         self.cards: dict[Room, rl.Texture] = {}
@@ -281,13 +283,14 @@ class Playback(Scene):
             self.again.close()
         self.hall, self.again, take = None, None, self.take
         if take and self.room:
+            room = self.deep.get(self.room.name, self.room) if self.solid else self.room
             flown = np.concatenate([flyer.place[::10] for flyer in take.flyers])
             track = np.array(take.track["pipes"]).reshape(-1, 3) if take.track else np.zeros((0, 3))
-            there = scan(self.room)
+            there = scan(room)
             spot, size = stand(there, flown, track)
             self.hall = Hall(there, spot, 0.0, size)
             if take.track:
-                self.again = Again(take, partial(_camera, take, self.room, spot, size))
+                self.again = Again(take, partial(_camera, take, room, spot, size))
         elif take and take.room:
             self.hall = Hall.of(take.room)
 
@@ -301,6 +304,13 @@ class Playback(Scene):
             except (OSError, RuntimeError) as error:
                 self.room = None
                 self.tell(f"This room can't be read: {error}")
+
+    def make_solid(self, solid: bool) -> None:
+        """Photo rooms with the estimated depth, or flat on a box as they were."""
+        if solid != self.solid:
+            self.solid = solid
+            if self.room and self.room.name in self.deep:
+                self.furnish()
 
     def collect(self) -> None:
         """Takes the flight that was asked for, once it is read."""
@@ -321,6 +331,7 @@ class Playback(Scene):
             self.shown = self.shelf.all()
         elif page == "Rooms" and self.rooms is None:
             self.rooms = rooms(self.places)
+            self.deep = {room.name: room for room in rooms(self.places, DEEP)}
             self.paintings = {room: self.painter.submit(small, room) for room in self.rooms}
 
     def show(self, page: str) -> None:
@@ -723,6 +734,10 @@ class Playback(Scene):
         x, y, wide = EDGE, TOP + GAP, ui.width - 2 * EDGE
         said = f"{len(there)}, the wheel shows more. What the network gets is drawn again in yours"
         ui.panel(x, y, wide, ui.height - y - EDGE, "Rooms", said)
+        if self.deep:
+            _, clicked = ui.choices(x + 84, y + 7, ["Photos in 3D", "Flat"], 1 - self.solid)
+            if clicked is not None:
+                self.make_solid(clicked == 0)
         across = int((wide - 34 + 12) // CARD)
         left, top = x + (wide + 12 - across * CARD) / 2, y + 50
         kinds: list[Room | str] = [*(["The flight's own"] if own else []), "No room", *there]

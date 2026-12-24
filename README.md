@@ -859,6 +859,10 @@ camera, and the real detector looks for the joints in it. The flight itself stay
 doesn't fly again by those pictures. They are drawn as fast as they play on a graphics card, and slowly
 without one.
 
+Most of these rooms are photos, shown on the inside of a box. If the same rooms are also in
+`runs/rooms/deep`, by the same names but with an estimate of how far away everything is, their furniture
+stands in the room. **Flat**, above the list, goes back to the box. The files for that aren't made here.
+
 **The best run** is looked for first:
 
 ```bash
