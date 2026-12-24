@@ -20,7 +20,7 @@ from air65.hardware.receiver import Picture
 from air65.navigation.eyes import Draw, Eyes
 from air65.navigation.joint_sight import JointEyes
 from air65.physics import quat
-from air65.physics.params import AIR65, FACTORY_TUNE, ControllerParams
+from air65.physics.params import AIR65, FACTORY_TUNE, Drone
 from air65.physics.sim import Sim
 from air65.pilots.real import REAL, assorted
 from air65.tracks.circuit_race import CircuitRace
@@ -30,6 +30,7 @@ from air65.vision.detector import Found
 
 PICTURES_HZ = 60
 SAYS_EVERY = 20  # frames between two words from the drone
+USUAL = replace(AIR65, controller=FACTORY_TUNE)
 
 
 def practice_track(number: int, device: str) -> Tracks:
@@ -53,14 +54,13 @@ class SimulatedAir65:
         off_m: float = 0.03,  # typical error in where it was put down, each way
         off_deg: float = 2.0,
         has_computers_rates: bool = True,  # else an Air65 II Racing's own, whatever is asked
-        controller: ControllerParams = FACTORY_TUNE,
+        drone: Drone = USUAL,  # and it is a little unlike this one
         camera_deg: float = REAL.camera_deg,
     ):
         told = race.sim
         random = torch.Generator().manual_seed(seed)
         off = torch.randn(3, generator=random).to(told.position)
-        drone = replace(assorted(AIR65, 1, seed), controller=controller)
-        sim = Sim(drone, 1, device=told.device)
+        sim = Sim(assorted(drone, 1, seed), 1, device=told.device)
         flat = torch.tensor([1.0, 1.0, 0.0]).to(off)
         turn = math.radians(off_deg) * off * (1 - flat)
         sim.reset(

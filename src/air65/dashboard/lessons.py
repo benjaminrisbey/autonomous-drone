@@ -151,6 +151,7 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
     "conditions.gate_off_m": ("Pipes are measured wrong by", lambda v: f"{100 * v:g} cm"),
     "conditions.gate_turned_deg": ("and turned by", lambda v: f"{v:g}°"),
     "conditions.camera_deg": ("Camera looks up by", lambda v: f"{v:g}°"),
+    "conditions.camera_off_deg": ("and that is known to", lambda v: f"{v:g}°"),
     "conditions.measured_to": (
         "Its own delay is known to",
         lambda v: "not measured" if v is None else f"{v * FRAME_MS:g} ms",

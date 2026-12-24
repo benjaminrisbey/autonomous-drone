@@ -30,15 +30,19 @@ def _tune(told: str) -> str:
     return told
 
 
-def add_drone_options(parser: argparse.ArgumentParser) -> None:
-    """What the drone is like, and what stands between it and the policy."""
+def add_tune(parser: argparse.ArgumentParser, usual: str = "simulator") -> None:
     parser.add_argument(
         "--tune",
         type=_tune,
-        default="simulator",
+        default=usual,
         help=f"whose flight controller settings: {', '.join(TUNES)}, or a file with what a "
         "drone's `diff all` printed",
     )
+
+
+def add_drone_options(parser: argparse.ArgumentParser) -> None:
+    """What the drone is like, and what stands between it and the policy."""
+    add_tune(parser)
     parser.add_argument("--exact", action="store_true", help="no delays, errors or differences")
     for name, usual in (("--video", REAL.video_frames), ("--sticks", REAL.stick_frames)):
         parser.add_argument(
@@ -58,6 +62,13 @@ def add_drone_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--camera-deg", type=float, default=REAL.camera_deg, help="how far up its camera looks"
     )
+    parser.add_argument(
+        "--camera-off",
+        type=float,
+        default=REAL.camera_off_deg,
+        metavar="DEG",
+        help="how far from that it may really look, without the pilot knowing",
+    )
 
 
 def conditions_from(args: argparse.Namespace) -> Conditions:
@@ -68,5 +79,6 @@ def conditions_from(args: argparse.Namespace) -> Conditions:
         video_frames=tuple(args.video),
         stick_frames=tuple(args.sticks),
         camera_deg=args.camera_deg,
+        camera_off_deg=args.camera_off,
         measured_to=args.measured_to,
     )
