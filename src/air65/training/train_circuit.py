@@ -33,7 +33,7 @@ from air65.navigation.joint_sight import JointSight
 from air65.physics.fast import FastSim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.options import add_drone_options, conditions_from, tuned
-from air65.pilots.policy import HISTORY, Policy
+from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, names, together
 from air65.tracks.circuit_race import CircuitRace, Starts
@@ -41,6 +41,7 @@ from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import Given, test
+from air65.vision.real_rooms import RealRooms
 
 from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
 from .saving import new_name
@@ -215,6 +216,15 @@ def train(
     return policy
 
 
+def in_real_rooms(
+    race: CircuitRace, wants: Wants, conditions: Conditions, seed: int, rooms: RealRooms
+) -> JointSight:
+    """Flying by camera, with every picture drawn in one of these rooms."""
+    sight = JointSight(race, wants, conditions, seed, Draw.ALL)
+    sight.eyes.move_to(rooms)
+    return sight
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     usual = Lesson(tuple(names()))
@@ -288,6 +298,9 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--out", type=Path, default=Path("runs/circuit.pt"))
     parser.add_argument("--test", type=Path, help="only test this saved policy")
     parser.add_argument("--draw", action="store_true", help="test by drawing, with 64 drones")
+    parser.add_argument(
+        "--rooms", type=Path, help="and draw real rooms, from this file that air65 rooms made"
+    )
     return parser
 
 
@@ -324,6 +337,8 @@ def main() -> None:
         parser.error("--unsure needs --by-camera: else it is told where it is")
     if args.know_itself and not args.by_camera:
         parser.error("--know-itself needs --by-camera: only then is there a filter")
+    if args.rooms and not args.draw:
+        parser.error("--rooms needs --draw: only drawn pictures show a room")
     lesson = _lesson(args)
     if not args.test:
         try:
@@ -335,6 +350,9 @@ def main() -> None:
     if args.by_camera or args.draw:
         by_camera = partial(JointSight, draw=Draw.ALL if args.draw else Draw.NONE)
         given = replace(given, link=by_camera)
+        if args.rooms:
+            rooms = RealRooms.load(args.rooms, given.device)
+            given = replace(given, link=partial(in_real_rooms, rooms=rooms))
     for circuit in lesson.circuits:
         print(test(path, circuit, n, given=given), flush=True)
     if lesson.made_up:

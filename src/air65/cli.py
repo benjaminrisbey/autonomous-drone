@@ -37,6 +37,7 @@ COMMANDS = {
     "rehearsal": "air65.flight.rehearsal",
     "remote": "air65.flight.remote",
     "replay": "air65.trials.replay",
+    "rooms": "air65.training.rooms",
     "seeing": "air65.trials.seeing",
     "solo": "air65.windows.solo",
     "speed": "air65.physics.speed",
