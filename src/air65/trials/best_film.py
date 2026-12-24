@@ -22,8 +22,9 @@ from air65.vision.render import Renderer, Scene
 
 FILM = "run.mp4"
 LINES = 180  # of the camera's own HEIGHT that the sharp picture shows, the middle ones
-EXPOSURE_S = 0.003
-GAIN = 1.2  # of the light, before it is developed
+EXPOSURE_S = 0.0012
+GOLDEN = 0.618034  # its multiples spread evenly, whatever their number
+GAIN = 0.8  # of the light, before it is developed
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class Look:
     hz: int = 60
     wide: int = 1536
     high: int = 768
-    samples: int = 6  # rays for each pixel
+    samples: int = 4  # rays for each pixel
     crf: int = 19  # how much the encoder leaves out, less for a lower number
 
     @property
@@ -87,7 +88,6 @@ class Sharp:
         self.scene, self.work, self.lens = kept(folder, device)
         self.look, self.device = look, device
         self.renderer = Renderer(compiled=device != "cpu")
-        self.random = torch.Generator(device=device).manual_seed(1)
         y, x = torch.meshgrid(
             torch.arange(look.high, device=device),
             torch.arange(look.wide, device=device),
@@ -104,9 +104,13 @@ class Sharp:
         view = View(*state, torch.zeros(1, device=self.device))
         total = torch.zeros(1, k, 3, device=self.device)
         for i in range(samples):
-            chance = torch.rand(1, k, 3, generator=self.random, device=self.device)
-            pixels = (self.corner + chance[..., :2]) * self.look.step + self.off
-            moment = ((i + chance[..., 2]) / samples - 0.5) * EXPOSURE_S
+            # Every pixel is looked through at the same places and moments: chance would leave
+            # grain in the picture, which a film has to spend most of its bytes on.
+            within = torch.tensor([(i + 0.5) / samples, (i * GOLDEN + 0.5) % 1], device=self.device)
+            pixels = (self.corner + within) * self.look.step + self.off
+            moment = torch.full(
+                (1, k), ((i + 0.5) / samples - 0.5) * EXPOSURE_S, device=self.device
+            )
             start, way = view.looking(self.lens.rays(pixels), moment)
             total += self.renderer.light(self.scene, self.work, start, way)
         return (total / samples).view(self.look.high, self.look.wide, 3)

@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 const RATES = [[.25, "¼"], [.5, "½"], [1, "1×"], [2, "2×"]];
 const [SLOW, FAST] = [3, 8.5];  // m/s, the two ends of the colours of the trail
 const TRAIL_S = 2.9;
-const NARROW = 1000;  // px: in a window less wide the parts stand under each other
+const NARROW = matchMedia("(max-width: 999px)");  // the parts stand under each other then, as best.html has it too
 const signed = x => `${x < -.5 ? "−" : ""}${Math.abs(x).toFixed(0)}`;
 const seconds = x => x === null ? "–" : x.toFixed(2);
 const say = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
@@ -84,6 +84,7 @@ const meta = (name, value) => `<div class="meta"><span>${esc(name)}</span><b>${e
 
 function still() {
   const {told} = run;
+  $("scr").classList.remove("empty");
   $("metas").innerHTML = meta("Track", told.track.title) + meta("Pilot", `${told.pilot}, by camera`)
     + meta("Why this run", `Fastest clean run of ${told.drones.toLocaleString("en")}`) + meta("Best three laps in a row", `${told.best_s.toFixed(2)} s`);
   $("records").innerHTML = Object.entries(told.track.records).sort((a, b) => a[1] - b[1]).map(([name, s]) => kv(name, s.toFixed(2))).join("");
@@ -97,17 +98,17 @@ function still() {
   $("none").hidden = filmed();
   if (!filmed()) say("none", "This run's camera pictures have not been drawn yet. Everything else plays.");
   $("seen").getContext("2d").clearRect(0, 0, 320, 240);
-  line();
 }
 
 // The bar to jump in: the run's speed, its laps, and yellow under the best three.
 let playhead = null;
 function line() {
-  const [wide, high] = [1370, 56], x = t => t / run.seconds * wide, y = v => high - 6 - v / run.fastest * (high - 24);
+  const wide = $("line").clientWidth || 1370, high = $("line").clientHeight || 56, x = t => t / run.seconds * wide, y = v => high - 6 - v / run.fastest * (high - 24);
   const curve = run.speeds.map((v, i) => i % 3 ? "" : `${x(i * run.told.dt).toFixed(1)} ${y(Math.min(v, run.fastest)).toFixed(1)}`).filter(Boolean).join("L");
   const n = run.told.laps.length, [from, to] = run.told.best_laps;
-  const laps = run.crossings.slice(0, n + 1).map((t, i) => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--line)"/>` + (i < n ? `<text data-lap="${i + 1}" x="${(x(t) + 6).toFixed(1)}" y="14" font-size="13" font-weight="500" fill="var(--quiet)">Lap ${i + 1}</text>` : "")).join("");
+  const laps = run.crossings.slice(0, n + 1).map((t, i) => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--line)"/>` + (i < n ? `<text data-lap="${i + 1}" x="${(x(t) + 6).toFixed(1)}" y="14" font-size="13" font-weight="500" fill="var(--quiet)">${wide < 700 ? "" : "Lap "}${i + 1}</text>` : "")).join("");
   const best = `<rect x="${x(run.crossings[from - 1]).toFixed(1)}" y="${high - 4}" width="${(x(run.crossings[to]) - x(run.crossings[from - 1])).toFixed(1)}" height="4" fill="var(--yellow)"/>`;
+  $("line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
   $("line").innerHTML = `${laps}${best}<path d="M${curve}" stroke="var(--grey)" stroke-width="2" fill="none"/><clipPath id="flown"><rect height="${high}" width="0"/></clipPath><path d="M${curve}" stroke="var(--ink)" stroke-width="3" fill="none" clip-path="url(#flown)"/><path id="hand" stroke="var(--ink)" stroke-width="2"/><circle id="knob" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2"/>`;
   $("line").setAttribute("aria-valuemax", run.seconds.toFixed(1));
   playhead = {x, y, flown: $("line").querySelector("clipPath rect"), hand: $("hand"), knob: $("knob"), laps: [...$("line").querySelectorAll("[data-lap]")]};
@@ -332,7 +333,7 @@ function gets(picture, i, next, off) {
 function timeline({lap: now}) {
   const x = playhead.x(time);
   playhead.flown.setAttribute("width", x.toFixed(1));
-  playhead.hand.setAttribute("d", `M${x.toFixed(1)} 0V56`);
+  playhead.hand.setAttribute("d", `M${x.toFixed(1)} 0V60`);
   playhead.knob.setAttribute("cx", x.toFixed(1));
   playhead.knob.setAttribute("cy", playhead.y(Math.min(run.fastest, run.speeds[run.frame(time)])).toFixed(1));
   for (const [i, name] of playhead.laps.entries()) {
@@ -373,8 +374,7 @@ async function open(chosenKey) {
   }
   history.replaceState(null, "", `?run=${encodeURIComponent(key)}`);
   play(false);
-  sized();
-  paint();
+  fit();
 }
 
 function settings(on) {
@@ -394,9 +394,11 @@ function lit() {
 // A wide window shows the whole page at once, made as large as it fits. A narrow one has a layout
 // of its own.
 function fit() {
-  const narrow = innerWidth < NARROW, page = $("scr"), scale = Math.min(innerWidth / 1920, innerHeight / 1080);
-  document.documentElement.classList.toggle("narrow", narrow);
-  page.style.transform = narrow ? "" : `translate(${((innerWidth - 1920 * scale) / 2).toFixed(1)}px,${((innerHeight - 1080 * scale) / 2).toFixed(1)}px) scale(${scale})`;
+  const narrow = NARROW.matches, page = $("scr"), root = document.documentElement;
+  root.classList.toggle("narrow", narrow);
+  const [wide, high] = [root.clientWidth, root.clientHeight], scale = Math.min(wide / 1920, high / 1080);
+  page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,${((high - 1080 * scale) / 2).toFixed(1)}px) scale(${scale})`;
+  if (run) line();
   sized();
   paint();
 }
@@ -433,6 +435,7 @@ document.fonts.ready.then(() => paint());
 
 function trouble(error) {
   run = null;
+  $("scr").classList.add("empty");
   $("none").hidden = false;
   say("none", `The run could not be read (${error.message}). Reload the page to try again.`);
 }
