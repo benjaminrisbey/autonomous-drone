@@ -13,8 +13,8 @@ from torch import Tensor
 
 from air65.paths import SAVED
 from air65.pilots.circuit_link import CircuitLink, circuit_look
-from air65.pilots.policy import policy_input
-from air65.pilots.real import Conditions
+from air65.pilots.policy import Wants, policy_input
+from air65.pilots.real import REAL, Conditions
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
 from air65.vision.camera import View
@@ -37,7 +37,7 @@ OFF = (0.46, 0.40, 0.50, 0.68, 1.06)
 WILD = 0.07  # share of errors that are five times as large
 INVENTED = 0.33  # answers in each picture that belong to nothing
 
-JOINT_OFF_M = 0.01  # how far each joint is from where the plan has it
+JOINT_OFF_M = REAL.joint_off_m  # how far each joint is taken to be from where the plan has it
 
 
 class JointEyes(Eyes[CircuitRace]):
@@ -82,10 +82,14 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
             raise ValueError("only gates can be found, not pipes")
         mine, sim = self.race.mine, self.race.sim
         self.filter = self.filter_type(
-            sim.n, sim.device, None, self.lens, READOUT_S, self.typical(), map_m=JOINT_OFF_M
+            sim.n, sim.device, None, self.lens, READOUT_S, self.typical(), map_m=self._joints_off()
         )
         self.joints = mine.joints.clone()  # where it takes them to be
         self._look, self._cross = torch.compile(circuit_look), torch.compile(Circuits.through)
+
+    def _joints_off(self) -> float:
+        """The typical error in where the plan has each joint, in metres."""
+        return JOINT_OFF_M
 
     @override
     def map(self) -> Circuits:
@@ -108,7 +112,7 @@ class OfJoints(Sight[CircuitRace, Circuits], ABC):
     @override
     def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Circuits) -> Tensor:
         seen = self._look(gates, belief, next_gate, belief.position, belief.velocity)
-        return policy_input(seen, self.actions[:, : self.history])
+        return policy_input(seen, self.actions[:, : self.wants.history])
 
 
 class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoints):
@@ -117,9 +121,9 @@ class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoi
 
     @override
     def _new_link(
-        self, race: CircuitRace, history: int, conditions: Conditions, seed: int
+        self, race: CircuitRace, wants: Wants, conditions: Conditions, seed: int
     ) -> CircuitLink:
-        return CircuitLink(race, history, conditions, seed)
+        return CircuitLink(race, wants, conditions, seed)
 
     @override
     def _new_eyes(
@@ -128,9 +132,23 @@ class JointSight(Simulated[CircuitRace, Circuits, CircuitLink, JointEyes], OfJoi
         return JointEyes(race, seed, draw, conditions)
 
     @override
+    def _joints_off(self) -> float:
+        return self.conditions.joint_off_m
+
+    @override
+    def _set_up(self) -> None:
+        super()._set_up()
+        self._misplace(torch.ones_like(self.race.sim.crashed))
+
+    @override
     def forget(self, mask: Tensor) -> None:
         """They also get new errors in where the plan has each joint."""
         super().forget(mask)
+        self._misplace(mask)
+
+    def _misplace(self, mask: Tensor) -> None:
         joints = self.race.mine.joints
         off = torch.randn(joints.shape, generator=self.eyes.random, device=joints.device)
-        self.joints = torch.where(mask[:, None, None], joints + JOINT_OFF_M * off, self.joints)
+        self.joints = torch.where(
+            mask[:, None, None], joints + self._joints_off() * off, self.joints
+        )

@@ -1,5 +1,8 @@
 """What a training on circuits is made of, and that an interrupted one can go on."""
 
+import math
+from dataclasses import replace
+
 import pytest
 import torch
 
@@ -9,14 +12,21 @@ from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.options import tuned
-from air65.pilots.policy import HISTORY, Policy
+from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import train_circuit
 from air65.training.history import History
-from air65.training.ppo import load_progress, save_policy, save_progress
+from air65.training.ppo import (
+    LAST_SPREAD,
+    SPREADS,
+    load_progress,
+    most_spread,
+    save_policy,
+    save_progress,
+)
 from air65.training.train_circuit import CircuitEnv, Lesson, _lesson, _parser, train
 from air65.trials import racers
 
@@ -70,11 +80,37 @@ def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
     assert Lesson(("track1",), carry_on=tmp_path / "p.pt", remember=12).policy().history == 12
 
 
+def test_how_much_it_tries_things_out_can_shrink_until_the_steps_fade():
+    assert [most_spread(spent, LAST_SPREAD) for spent in (0.0, 0.3, 1.0)] == [0.0] * 3
+    falling = [math.exp(most_spread(spent, 0.16)) for spent in (0.0, 0.25, 0.5, 1.0)]
+    assert falling == pytest.approx([1.0, 0.4, 0.16, 0.16])
+    assert most_spread(1.0, 0.01) == SPREADS[0]
+
+
+def test_a_training_ends_with_as_little_chance_as_it_was_told(monkeypatch, tmp_path):
+    monkeypatch.setattr(train_circuit, "FastSim", Sim)
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    lesson = lesson_for("--circuits track1 --drones 8 --updates 2 --last-spread 0.2")
+    train(lesson, tmp_path / "p.pt")
+    spread = Policy.load(tmp_path / "p.pt", CIRCUIT_LOOK).log_std.exp()
+    torch.testing.assert_close(spread, torch.full((4,), 0.2))
+
+
+def test_it_can_be_told_about_its_own_drone_only_by_camera(monkeypatch, capsys):
+    lesson = lesson_for("--by-camera --know-itself")
+    assert lesson.policy().wants == Wants(knows_itself=True)
+    assert not lesson_for("--by-camera").policy().knows_itself
+    monkeypatch.setattr("sys.argv", ["train-circuit", "--know-itself"])
+    with pytest.raises(SystemExit):
+        train_circuit.main()
+    assert "--know-itself needs --by-camera" in capsys.readouterr().err
+
+
 def test_being_unsure_of_its_position_costs(monkeypatch):
     monkeypatch.setattr(torch, "compile", lambda function: function)
     assert lesson_for("--by-camera --unsure -3").unsure == -3.0
     race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
-    env = CircuitEnv(race, JointSight(race, HISTORY), first_crash=-5.0, unsure=-3.0)
+    env = CircuitEnv(race, JointSight(race, Wants()), first_crash=-5.0, unsure=-3.0)
     doubts = torch.tensor([0.0, 0.1, 20.0])
     env.sight.filter.cov[:] = 0.0
     env.sight.filter.cov.diagonal(dim1=1, dim2=2)[:, PLACE] = (doubts**2 / 3)[:, None]
@@ -88,10 +124,27 @@ def test_being_unsure_of_its_position_costs(monkeypatch):
     torch.testing.assert_close(paid, torch.tensor([0.0, -0.003, -0.015]), atol=1e-6, rtol=0)
 
 
+def test_flying_above_its_pace_costs(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--pace 4").pace == 4.0
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    envs = [CircuitEnv(race, CircuitLink(race, Wants(), REAL), -5.0, pace=p) for p in (4.0, None)]
+    before, still = envs[0].before(), torch.zeros(3, 4)
+    out = race.step(still)
+    race.sim.velocity = torch.tensor([[1.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 3.0, 4.0]])
+    paced, free = (env.reward(before, still, still, out) for env in envs)
+    torch.testing.assert_close(paced - free, torch.tensor([0.0, 0.0, -0.03]), atol=1e-6, rtol=0)
+
+
+def test_options_for_a_rougher_simulator():
+    rough = lesson_for("--joints-off 0.03 --weak-motor 0.15 --freezes 0.2").conditions
+    assert rough == replace(REAL, joint_off_m=0.03, weak_motor=0.15, freezes=0.2)
+
+
 def test_a_policy_that_is_told_where_it_is_cannot_be_made_to_pay_for_doubt():
     race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
     with pytest.raises(ValueError, match="only a policy that flies by camera is unsure"):
-        CircuitEnv(race, CircuitLink(race, HISTORY, REAL), first_crash=-5.0, unsure=-3.0)
+        CircuitEnv(race, CircuitLink(race, Wants(), REAL), first_crash=-5.0, unsure=-3.0)
 
 
 @pytest.mark.xdist_group("gpu")

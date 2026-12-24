@@ -14,8 +14,8 @@ be, in training and in tests alike. The longer the delays, the more it has to re
 
     ... --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12 --camera-deg 35
 
-There is no speed limit. Start again from a saved policy with --carry-on to go on getting faster,
-and if it is interrupted, run the same command again with --resume.
+There is no speed limit, unless --pace sets one. Start again from a saved policy with --carry-on to
+go on getting faster, and if it is interrupted, run the same command again with --resume.
 """
 
 import argparse
@@ -41,13 +41,14 @@ from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random
 from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import Given, test
 
-from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
 SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
 JERKY = -0.002  # per unit^2 the action changes, each frame
 MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
+TOO_FAST = -3.0  # a second, for each m/s above its pace. Each m/s quicker earns about 1.5
 NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
@@ -62,11 +63,13 @@ class CircuitEnv(Env[CircuitRace]):
         link: CircuitLink | JointSight,
         first_crash: float,
         unsure: float = 0.0,  # reward a second for each metre of doubt about its position
+        pace: float | None = None,  # m/s: flying faster costs reward
     ) -> None:
         if unsure and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         self.unsure = unsure * race.sim.stick_dt
+        self.pace, self.too_fast = pace, TOO_FAST * race.sim.stick_dt
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     @property
@@ -96,6 +99,9 @@ class CircuitEnv(Env[CircuitRace]):
         earned = self._earn(to_go - left, race.sim.rate, action - last, out, self.crash)
         if self.unsure:
             earned = earned + self.unsure * self.sight.filter.doubt.clamp(max=MOST_DOUBT_M)
+        if self.pace is not None:
+            speed = race.sim.velocity.norm(dim=-1)
+            earned = earned + self.too_fast * (speed - self.pace).clamp(min=0.0)
         return earned
 
 
@@ -125,10 +131,13 @@ class Lesson:
     conditions: Conditions = REAL
     by_camera: bool = False  # it knows only what the filter works out from the joints it sees
     look_ahead: bool = False  # tell it where it will be when its actions take effect
+    know_itself: bool = False  # and what the filter works out about its own drone
     last_crash: float = LAST_CRASH
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
+    pace: float | None = None  # m/s: flying faster than this costs reward
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
+    last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
     discount: float = DISCOUNT  # what a reward is worth a frame later
 
     def policy(self) -> Policy:
@@ -139,7 +148,7 @@ class Lesson:
         else:
             policy = Policy(self.remember or HISTORY, look=CIRCUIT_LOOK)
         policy.looks_ahead |= self.look_ahead
-        return policy
+        return policy.knowing_itself() if self.know_itself else policy
 
     @property
     def kind(self) -> Kind:
@@ -172,14 +181,14 @@ def train(
     torch.manual_seed(seed)
     policy, race = lesson.policy(), lesson.race(seed)
     policy = policy.to(race.sim.device)
-    link = (JointSight if lesson.by_camera else CircuitLink)(
-        race, policy.history, lesson.conditions, seed, looks_ahead=bool(policy.looks_ahead)
-    )
+    kind = JointSight if lesson.by_camera else CircuitLink
+    link = kind(race, policy.wants, lesson.conditions, seed)
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    env = CircuitEnv(race, link, crashes.first, lesson.unsure)
-    learner = Learner(env, policy, out, settings, saved, lesson.entropy, lesson.discount)
+    env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace)
+    how = lesson.entropy, lesson.discount, lesson.last_spread
+    learner = Learner(env, policy, out, settings, saved, *how)
     budget = Budget(updates=lesson.updates)
     if keep_history:
         learner.learn_and_keep(budget, crashes, keep_history)
@@ -205,6 +214,12 @@ def _parser() -> argparse.ArgumentParser:
         help="tell it where it will be when its actions take effect; without --by-camera, that is "
         "the same as no delays",
     )
+    parser.add_argument(
+        "--know-itself",
+        action="store_true",
+        help="tell it what the filter works out about its own drone, such as how strong it is; "
+        "only with --by-camera",
+    )
     add_drone_options(parser)
     parser.add_argument("--crash", type=float, default=usual.last_crash, help="reward for a crash")
     parser.add_argument(
@@ -215,6 +230,13 @@ def _parser() -> argparse.ArgumentParser:
         "only with --by-camera",
     )
     parser.add_argument(
+        "--pace",
+        type=float,
+        default=usual.pace,
+        metavar="MPS",
+        help="make flying faster than this cost reward, for a pilot that is easier on its drone",
+    )
+    parser.add_argument(
         "--standing",
         type=float,
         default=usual.standing,
@@ -222,6 +244,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
+    )
+    parser.add_argument(
+        "--last-spread",
+        type=float,
+        default=usual.last_spread,
+        help="how far its sticks may be from what it means to do, by chance, in the second half: "
+        "0.1 is little, so that it practises flying as it will in a race",
     )
     parser.add_argument(
         "--discount",
@@ -251,10 +280,13 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         conditions=conditions_from(args),
         by_camera=args.by_camera,
         look_ahead=args.look_ahead,
+        know_itself=args.know_itself,
         last_crash=args.crash,
         unsure=args.unsure,
+        pace=args.pace,
         standing=args.standing,
         entropy=args.entropy,
+        last_spread=args.last_spread,
         discount=args.discount,
     )
 
@@ -264,6 +296,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.unsure and not args.by_camera:
         parser.error("--unsure needs --by-camera: else it is told where it is")
+    if args.know_itself and not args.by_camera:
+        parser.error("--know-itself needs --by-camera: only then is there a filter")
     lesson = _lesson(args)
     if not args.test:
         train(lesson, args.out, args.resume, args.keep_history)

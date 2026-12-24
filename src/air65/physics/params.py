@@ -85,6 +85,8 @@ class Drone[V: Value]:
     quad: QuadParams[V]
     controller: ControllerParams = field(default_factory=ControllerParams)
     battery: BatteryParams[V] | None = None  # None: the supply never sags
+    # Each motor's thrust as a share of max_thrust_n, in the mixer's order. None: all alike.
+    motors: tuple[V, V, V, V] | None = None
 
 
 @overload

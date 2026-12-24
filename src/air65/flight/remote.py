@@ -46,7 +46,7 @@ from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import STICK_HZ, Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_tune, tuned
-from air65.pilots.policy import LOOK, Policy, to_sticks
+from air65.pilots.policy import LOOK, Policy, Wants, to_sticks
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import Circuits, load, names
 from air65.tracks.circuit_race import CircuitRace
@@ -157,7 +157,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
     def __init__(
         self,
         race: R,
-        history: int,
+        wants: Wants,
         look_on: torch.device | str,  # where the detector looks at the pictures
         lens: Lens,
         wait: int,  # frames until every picture is here
@@ -165,12 +165,11 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         *,
         find_gates: bool = False,
         drone: Drone[Value] = AIR65,
-        looks_ahead: bool = False,
     ) -> None:
         expected = max(0.0, wait + sticks_late_s / DT)
         super().__init__(
             race,
-            history,
+            wants,
             lens,
             wait,
             expected,
@@ -178,9 +177,8 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             find_gates=find_gates,
             look_first=True,
             drone=drone,
-            looks_ahead=looks_ahead,
         )
-        self._actions = torch.zeros(1, history, 4).to(race.sim.position)  # newest first
+        self._actions = torch.zeros(1, wants.history, 4).to(race.sim.position)  # newest first
         detector = Detector.load(self.detector_path).to(look_on)
         self.looks_on = next(detector.parameters()).device
         # The detector as it is, or compiled, which is quicker on a graphics card.
@@ -189,6 +187,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             self.detector = torch.compile(detector)
         self.waiting: deque[Picture | Sighting] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
+        self.latest: np.ndarray | None = None  # the last picture's pixels
         self.too_late = 0
 
     @property
@@ -202,9 +201,17 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         return to_sticks(self._actions[:, 0])
 
     def tell(self, now: float, pictures: Sequence[Picture | Sighting], volts: float) -> None:
-        """What has come in. Call it before each see()."""
+        """What has come in. Call it before each see().
+
+        A receiver that gets no video may repeat its last picture. Such a repeat is left out: it
+        shows where the drone was, and not where it is."""
         self.now, self.volts = now, volts
-        self.waiting.extend(pictures)
+        for picture in pictures:
+            if isinstance(picture, Picture):
+                if self.latest is not None and np.array_equal(picture.seen, self.latest):
+                    continue
+                self.latest = picture.seen
+            self.waiting.append(picture)
 
     def _begin(self) -> None:
         sim, f = self.race.sim, self.filter
@@ -216,6 +223,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         self.next_gate = self.race.next_gate.clone()
         self.passed = torch.zeros_like(self.passed)
         self.waiting.clear()
+        self.latest = None
         if self.explorer:
             w, _, _, z = sim.attitude.unbind(-1)
             self.explorer.begin(self.fresh, sim.position, 2 * torch.atan2(z, w))
@@ -320,14 +328,13 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
     ) -> None:
         pipes, sim = isinstance(race, CircuitRace), race.sim
         flies = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK) if policy else None
-        history, ahead = wanted_by(flies)
         its = Drone(sim.quad, sim.controller.cfg, sim.battery)
         wait = max(3, math.ceil(late_s / DT - 1e-6))
-        how = history, look_on or sim.device, lens or Lens(), wait, sticks_late_s
+        how = wanted_by(flies), look_on or sim.device, lens or Lens(), wait, sticks_late_s
         if isinstance(race, CircuitRace):
-            sight = LiveJointSight(race, *how, find_gates=find_gates, drone=its, looks_ahead=ahead)
+            sight = LiveJointSight(race, *how, find_gates=find_gates, drone=its)
         else:
-            sight = LiveSight(race, *how, find_gates=find_gates, drone=its, looks_ahead=ahead)
+            sight = LiveSight(race, *how, find_gates=find_gates, drone=its)
         super().__init__(sight, flies, laps, hover_s)
 
     @property

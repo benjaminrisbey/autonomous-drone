@@ -9,7 +9,7 @@ from typing import Any
 
 from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK, GATES_TOLD, GUIDE_TOLD_M, PIPES_TOLD
-from air65.pilots.policy import MOTION
+from air65.pilots.policy import ITSELF, MOTION
 from air65.tracks.circuit_race import LAPS_TIMED
 from air65.training import ppo, train_circuit
 
@@ -35,7 +35,8 @@ def numbers(shapes: Shapes, part: str) -> int:
 
 def told(inputs: int) -> list[dict[str, Any]]:
     """What a pilot that races round pipes is told, in the order of its inputs."""
-    sticks, points = inputs - CIRCUIT_LOOK, len(GUIDE_TOLD_M)
+    itself = _itself(inputs)
+    sticks, points = inputs - CIRCUIT_LOOK - itself, len(GUIDE_TOLD_M)
     near, far = GUIDE_TOLD_M[0], GUIDE_TOLD_M[-1]
     rows = (
         (
@@ -62,15 +63,29 @@ def told(inputs: int) -> list[dict[str, Any]]:
             3 * points,
             f"{points} points of the line through the gates, {near:g} to {far:g} m ahead.",
         ),
+        (
+            "Its own drone",
+            itself,
+            (
+                "What it has worked out in flight: how strong this drone is, how late it obeys, "
+                "how much the air slows it, and how sure it is of where it is."
+            ),
+        ),
     )
-    return [{"name": name, "count": count, "says": says} for name, count, says in rows]
+    return [{"name": name, "count": count, "says": says} for name, count, says in rows if count]
+
+
+def _itself(inputs: int) -> int:
+    """How many of a pilot's inputs are about its own drone: ITSELF or none. What the others leave
+    over is its last sticks, and those come in fours."""
+    return ITSELF if (inputs - CIRCUIT_LOOK) % 4 == ITSELF % 4 else 0
 
 
 def network(shapes: Shapes | None) -> dict[str, Any] | None:
     """The network of a saved pilot that races round pipes. None if the file is not one."""
     shapes = shapes or {}
     act = layers(shapes, "act.")
-    if len(act) < 2 or act[0] < CIRCUIT_LOOK or (act[0] - CIRCUIT_LOOK) % 4:
+    if len(act) < 2 or act[0] < CIRCUIT_LOOK or (act[0] - CIRCUIT_LOOK - _itself(act[0])) % 4:
         return None
     learnt, judge = numbers(shapes, "act."), layers(shapes, "judge.")
     judged = "A second network, the judge, is used only in training."

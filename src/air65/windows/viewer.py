@@ -184,15 +184,13 @@ class Flight:
             sim = FastSim(self.drone(), self.drones)
             race = Race(sim, tracks, patience_s=LOOP_PATIENCE_S if finding else PATIENCE_S)
             policy = Policy.load(POLICIES[self.who])
-            history, ahead = wanted_by(policy)
             sight = GateSight(
                 race,
-                history,
+                wanted_by(policy),
                 REAL if self.real else EXACT,
                 draw=Draw.FIRST,
                 find_gates=finding,
                 loop=finding,
-                looks_ahead=ahead,
             )
             pilot = SeeingPilot(sight, policy, LAPS)
             self.by_camera[self.who, self.real] = race, pilot

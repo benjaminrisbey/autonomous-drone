@@ -10,7 +10,7 @@ from torch import Tensor
 
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
-from air65.pilots.policy import Body, Policy, look, policy_input
+from air65.pilots.policy import Body, Policy, Wants, look, policy_input
 from air65.pilots.real import REAL, Conditions, GateLink, Link
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
@@ -21,13 +21,14 @@ from air65.vision.detector import SURE, Found
 
 from .ahead import Ahead
 from .careful import Careful
-from .estimator import Filter
+from .estimator import PLACE, SPEED, Filter
 from .eyes import READOUT_S, Draw, Eyes, GateEyes, State, filmed
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .standing import NEEDS, find_place
 
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
+FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
 
 
 @dataclass
@@ -69,7 +70,7 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
     def __init__(
         self,
         race: R,
-        history: int,
+        wants: Wants,  # what its policy is told: see wanted_by()
         lens: Lens,  # as the filter believes it is
         wait: float,  # every picture has arrived after this many frames, even the latest ones
         expected: float,  # the action in force at the moment of a picture was sent so many ago
@@ -79,16 +80,14 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         loop: bool = False,  # and before that, fly round the room rather than turn on the spot
         look_first: bool = False,  # work out from the first picture where it stands
         drone: Drone[Value] = AIR65,  # what the filter takes each one to be, but for its settings
-        looks_ahead: bool = False,  # tell the policy where it will be when its action takes effect
     ) -> None:
         self.race, sim, self.drone = race, race.sim, drone
-        self.history, self.lens = history, lens
+        self.wants, self.lens = wants, lens
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
         self.look_first = look_first
         self.placed = torch.zeros(sim.n, dtype=torch.bool, device=sim.device)
         self._set_up()
         self.wait, self.expected = wait, expected
-        self.looks_ahead = looks_ahead
         self._keep_sent(latest)
         self.age = torch.zeros(sim.n, device=sim.device)
         self.next_gate = race.next_gate.clone()
@@ -130,7 +129,7 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         a picture yet, and a few more, as the filter can be wrong."""
         like = self.race.sim.position
         self.sent = like.new_zeros(len(like), latest + 5, 4)
-        self.ahead = Ahead(self.filter, latest) if self.looks_ahead else None
+        self.ahead = Ahead(self.filter, latest) if self.wants.looks_ahead else None
 
     # What depends on the kind of track.
 
@@ -194,7 +193,21 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
             f.delay = known
             self.placed = self.placed | new
 
+    def itself(self) -> Tensor:
+        """What the filter has worked out about its drone (n, ITSELF): how much stronger than usual
+        it is, how much later it obeys, how much more the air slows it, how unsure the filter is of
+        its place and speed, and how little the pictures fit. Each is roughly between -1 and 1."""
+        f = self.filter
+        unsure = 10 * f.doubt_of(PLACE).clamp(max=0.5), 2 * f.doubt_of(SPEED).clamp(max=2.0)
+        return torch.stack((5 * f.strength, 0.5 * f.delay, 3 * f.drag, *unsure, f.unfit), -1)
+
     def _told(self, gates: M) -> Tensor:
+        race = self._race_told(gates)
+        return torch.cat((race, self.itself()), -1) if self.wants.knows_itself else race
+
+    def _race_told(self, gates: M) -> Tensor:
+        """The race as it was at the last picture, or for a policy that looks ahead, as it will be
+        when its action takes effect."""
         if self.ahead is None:
             return self._seen(self.filter, self.next_gate, gates)
 
@@ -263,7 +276,8 @@ class OfGates(Sight[Race, Tracks], ABC):
 
     @override
     def _seen(self, belief: Filter | Ahead, next_gate: Tensor, gates: Tracks) -> Tensor:
-        return self._tell(_Belief(belief, next_gate), gates, self.actions[:, : self.history])
+        actions = self.actions[:, : self.wants.history]
+        return self._tell(_Belief(belief, next_gate), gates, actions)
 
 
 type AnyLink = Link[Race] | Link[CircuitRace]
@@ -279,7 +293,7 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
     def __init__(
         self,
         race: R,
-        history: int,
+        wants: Wants,
         conditions: Conditions = REAL,
         seed: int = 0,
         draw: Draw = Draw.NONE,
@@ -288,17 +302,19 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         loop: bool = False,
         look_first: bool = False,
         drone: Drone[Value] = AIR65,
-        looks_ahead: bool = False,
     ) -> None:
-        self.link = self._new_link(race, history, conditions, seed)
+        if on_truth and wants.knows_itself:
+            raise ValueError("what is told of the truth says nothing about the drone itself")
+        self.link = self._new_link(race, Wants(wants.history), conditions, seed)
         self.eyes = self._new_eyes(race, seed, draw, conditions)
-        self.on_truth, self.measured_to = on_truth, conditions.measured_to
+        self.on_truth, self.conditions = on_truth, conditions
         self.tick = 0
+        self.frozen = race.sim.position.new_zeros(race.sim.n)  # frames until its video goes on
         video, sticks = conditions.video_frames, conditions.stick_frames
         wait = video[1] / 2 + video[0] / 2 + 1
         super().__init__(
             race,
-            history,
+            wants,
             Lens(tilt_deg=conditions.camera_deg),
             wait,
             wait + sum(sticks) / 2,
@@ -307,13 +323,12 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
             loop=loop,
             look_first=look_first,
             drone=drone,
-            looks_ahead=looks_ahead,
         )
 
     @abstractmethod
-    def _new_link(self, race: R, history: int, conditions: Conditions, seed: int) -> L:
-        """The link for this kind of race. A policy that looks ahead has this sight make up for
-        the delays, so the link keeps them."""
+    def _new_link(self, race: R, wants: Wants, conditions: Conditions, seed: int) -> L:
+        """The link for this kind of race. It is only asked for the last actions: this sight makes
+        up for the delays itself, so the link keeps them."""
 
     @abstractmethod
     def _new_eyes(self, race: R, seed: int, draw: Draw, conditions: Conditions) -> E:
@@ -353,17 +368,29 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
             sim.charge.clone(),
         )
         self.filter.reset(some, *self._began)
-        if self.measured_to is not None:
+        if (measured_to := self.conditions.measured_to) is not None:
             off = 2 * torch.rand(sim.n, generator=random, device=sim.device) - 1
-            own = self.link.video_delay + 1 + self.link.stick_delay + self.measured_to * off
+            own = self.link.video_delay + 1 + self.link.stick_delay + measured_to * off
             self.filter.delay = torch.where(some, own - self.expected, self.filter.delay)
         self.sent = self.sent.masked_fill(some[:, None, None], 0.0)
         self.age = self.age.masked_fill(some, 0.0)
+        self.frozen = self.frozen.masked_fill(some, 0.0)
         self.next_gate = torch.where(some, self.race.next_gate, self.next_gate)
         self.passed = self.passed.masked_fill(some, 0)
         if self.explorer:
             w, _, _, z = sim.attitude.unbind(-1)
             self.explorer.begin(some, sim.position, 2 * torch.atan2(z, w))
+
+    def freeze(self) -> Tensor:
+        """Whose video stands still in this frame, so that nothing new is in it."""
+        dt, (short, long) = self.race.sim.stick_dt, FROZEN_S
+        chance = torch.rand(
+            2, len(self.frozen), generator=self.eyes.random, device=self.frozen.device
+        )
+        begins = (self.frozen <= 0) & (chance[0] < self.conditions.freezes * dt)
+        lasts = (short + (long - short) * chance[1]) / dt
+        self.frozen = torch.where(begins, lasts, self.frozen - 1)
+        return self.frozen > 0
 
     @override
     @torch.no_grad()
@@ -380,6 +407,8 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         self.age = self.age + 1
 
         taken = filmed(self.tick - delay)
+        if self.conditions.freezes:
+            taken = taken & ~self.freeze()
         self.tick += 1
         self.found = None
         if taken.any():
@@ -398,8 +427,8 @@ class GateSight(Simulated[Race, Tracks, GateLink, GateEyes], OfGates):
     """Flies through gates by camera, in the simulator."""
 
     @override
-    def _new_link(self, race: Race, history: int, conditions: Conditions, seed: int) -> GateLink:
-        return GateLink(race, history, conditions, seed)
+    def _new_link(self, race: Race, wants: Wants, conditions: Conditions, seed: int) -> GateLink:
+        return GateLink(race, wants, conditions, seed)
 
     @override
     def _new_eyes(self, race: Race, seed: int, draw: Draw, conditions: Conditions) -> GateEyes:
@@ -413,11 +442,10 @@ class GateSight(Simulated[Race, Tracks, GateLink, GateEyes], OfGates):
 type AnySight = Sight[Race, Tracks] | Sight[CircuitRace, Circuits]
 
 
-def wanted_by(policy: Policy | None) -> tuple[int, bool]:
-    """What a sight has to be made with for this policy to fly on it: how many of its last actions
-    the policy is told, and whether it is told where it will be when its action takes effect.
-    Without a policy the careful pilot flies, which asks for neither."""
-    return (policy.history, bool(policy.looks_ahead)) if policy else (1, False)
+def wanted_by(policy: Policy | None) -> Wants:
+    """What a sight has to be made for if this policy is to fly on it. Without a policy the careful
+    pilot flies, which asks for nothing."""
+    return policy.wants if policy else Wants(1)
 
 
 def lander_for(race: Race | CircuitRace, policy: Policy | None) -> Lander | Careful:
@@ -435,11 +463,10 @@ class SeeingPilot[S: AnySight]:
     def __init__(
         self, sight: S, policy: Policy | None, laps: int | None = None, hover_s: float = 0.0
     ) -> None:
-        made, wanted = (sight.history, sight.looks_ahead), wanted_by(policy)
-        if made != wanted:
+        if sight.wants != (wanted := wanted_by(policy)):
             raise ValueError(
-                f"the sight was made with history and looks_ahead of {made}, and this policy "
-                f"wants {wanted}: see wanted_by()"
+                f"the sight was made for {sight.wants}, and this policy wants {wanted}: "
+                "see wanted_by()"
             )
         sim = sight.race.sim
         self.sight, self.laps, self.hover_s = sight, laps, hover_s

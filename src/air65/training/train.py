@@ -130,7 +130,7 @@ def train(
     race = lesson.race(seed)
     policy = policy.to(race.sim.device)
     kind = GateSight if lesson.by_camera else GateLink
-    link = kind(race, policy.history, lesson.conditions, seed)
+    link = kind(race, policy.wants, lesson.conditions, seed)
     crashes = Crashes()
     if lesson.carry_on:
         crashes = Crashes(first=crashes.last)

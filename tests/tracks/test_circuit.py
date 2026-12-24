@@ -9,6 +9,7 @@ from air65.physics import quat
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
+from air65.pilots.policy import Wants
 from air65.pilots.real import REAL
 from air65.tracks.circuit import (
     LAYOUTS,
@@ -161,7 +162,7 @@ def test_what_it_is_told_does_not_depend_on_where_north_is():
 
 def test_the_link_tells_the_truth_a_little_late_and_wrong():
     race = racing("track1", n=500, standing=0.0)
-    link = CircuitLink(race, 8, REAL)
+    link = CircuitLink(race, Wants(), REAL)
     link.forget(torch.ones(500, dtype=torch.bool))
     seen = link.see()
     assert seen.shape == (500, CIRCUIT_LOOK + 32)

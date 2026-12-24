@@ -37,11 +37,20 @@ SAID_IF_APART = (
     "conditions.camera_deg",
     "conditions.camera_off_deg",
     "conditions.measured_to",
+    "conditions.joint_off_m",
+    "conditions.weak_motor",
+    "conditions.freezes",
 )
 TESTED_WITH = (*SAID_OF_ALL, *SAID_IF_APART)
 # Of these, the ones that count only for a pilot that flies by its camera. One that is told
 # where it is has no use for its camera, nor for the filter that needs to know its delay.
-ONLY_BY_CAMERA = ("conditions.camera_deg", "conditions.camera_off_deg", "conditions.measured_to")
+ONLY_BY_CAMERA = (
+    "conditions.camera_deg",
+    "conditions.camera_off_deg",
+    "conditions.measured_to",
+    "conditions.joint_off_m",
+    "conditions.freezes",
+)
 # Each verdict: its word, its colour as in runs.STATES, and the word that leads on to the name
 # of the pilot it was held against. The last two stand where there can be no verdict.
 VERDICTS = {
@@ -295,7 +304,7 @@ def held_against(run: Run, other: Run) -> dict[str, Any] | None:
     if apart := unlike(mine, theirs):
         kind = "unlike"
         why = [(name, ", ".join(lessons.briefly(told, apart))) for name, told in both]
-    elif not any(condition in theirs for condition in mine):
+    elif not any(key in run.settings and key in other.settings for key in TESTED_WITH):
         kind = "unknown"
         silent = [(name, UNSAVED) for name, told in both if not told]
         why = silent or [(name, NONE_SHARED) for name, _ in both]

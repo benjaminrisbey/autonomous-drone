@@ -191,3 +191,16 @@ def test_turns_as_fast_as_full_stick_asks(tune, axis):
     for _ in range(25):
         sim.step(command)
     assert math.degrees(sim.rate[0, axis].abs().item()) == pytest.approx(670, rel=0.1)
+
+
+def test_a_weak_motor_tips_the_drone_and_equal_ones_change_nothing():
+    motors = None, (1.0, 1.0, 1.0, 1.0), (0.8, 1.0, 1.0, 1.0)
+    plain, equal, weak = (Sim(replace(AIR65, motors=shares), 1) for shares in motors)
+    for sim in (plain, equal, weak):
+        sim.reset(position=torch.tensor([[0.0, 0.0, -2.0]]))
+        for _ in range(100):  # straight at the motors: no controller makes up for it
+            sim.step_physics(torch.full((1, 4), 0.4))
+    assert torch.equal(plain.attitude, equal.attitude)
+    assert torch.equal(plain.position, equal.position)
+    assert plain.rate.norm() < 1e-4
+    assert weak.rate.norm() > 0.1

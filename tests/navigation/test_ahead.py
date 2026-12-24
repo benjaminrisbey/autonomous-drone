@@ -14,7 +14,7 @@ from air65.paths import SAVED
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
-from air65.pilots.policy import Policy, to_sticks
+from air65.pilots.policy import Policy, Wants, to_sticks
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
@@ -111,8 +111,9 @@ def test_by_camera_it_foresees_where_the_drone_will_be():
     race = CircuitRace(Sim(AIR65, n), load(["track1"]))
     race.restart(torch.ones(n, dtype=torch.bool))
     policy = Policy.load(PIPES, CIRCUIT_LOOK)
-    sight = JointSight(race, policy.history, late, 5, looks_ahead=True)
-    truth = CircuitLink(race, policy.history, REAL, looks_ahead=True)
+    wants = replace(policy.wants, looks_ahead=True)
+    sight = JointSight(race, wants, late, 5)
+    truth = CircuitLink(race, wants, REAL)
     alive, past, told = torch.ones(n, dtype=torch.bool), [], []
     ahead = sight.ahead
     assert ahead is not None
@@ -133,7 +134,7 @@ def test_by_camera_it_foresees_where_the_drone_will_be():
 
 def test_told_where_it_is_there_is_no_delay_to_look_past():
     race = CircuitRace(Sim(AIR65, 4), load(["track1"]))
-    link = CircuitLink(race, 8, REAL, looks_ahead=True)
+    link = CircuitLink(race, Wants(looks_ahead=True), REAL)
     assert link.conditions.video_frames == link.conditions.stick_frames == (0, 0)
     assert link.conditions.gate_off_m == REAL.gate_off_m
 

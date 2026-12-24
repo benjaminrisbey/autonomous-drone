@@ -156,7 +156,9 @@ def test_a_setting_is_the_same_however_it_was_written_down():
 
 
 # What is said of the camera of a pilot that is told where it is, as far from the usual as can be.
-ODD_CAMERA = replace(RADIO, camera_deg=20.0, camera_off_deg=5.0, measured_to=1.0)
+ODD_CAMERA = replace(
+    RADIO, camera_deg=20.0, camera_off_deg=5.0, measured_to=1.0, joint_off_m=0.03, freezes=0.2
+)
 
 
 def test_what_is_said_of_its_camera_is_no_condition_of_a_pilot_that_is_told_where_it_is():
@@ -165,7 +167,7 @@ def test_what_is_said_of_its_camera_is_no_condition_of_a_pilot_that_is_told_wher
     assert not set(usual) & set(pilots.ONLY_BY_CAMERA)
     assert set(usual) == set(pilots.TESTED_WITH) - set(pilots.ONLY_BY_CAMERA)
     by_camera = pilots.conditions(saved_by(replace(BY_CAMERA, conditions=ODD_CAMERA)))
-    assert [by_camera[key] for key in pilots.ONLY_BY_CAMERA] == [20.0, 5.0, 1.0]
+    assert [by_camera[key] for key in pilots.ONLY_BY_CAMERA] == [20.0, 5.0, 1.0, 0.03, 0.2]
 
 
 @pytest.mark.xdist_group("cpu")  # with the other flights on the processor: see test_fly_again.py
@@ -218,7 +220,8 @@ def test_it_cannot_be_told_of_pilots_whose_trainings_saved_no_condition_in_commo
         save_progress(left.folder / f"{name}.pt", Progress(saved, {}, {}, 1e-4, 100, 200.0))
     runs = {run.name: run for run in left.look()[0]}
     assert pilots.conditions(runs["old"].settings) == {}
-    assert set(pilots.conditions(runs["tuned"].settings)) == {"tune"}
+    # and for the rest, what every training did before it could be told otherwise
+    assert set(pilots.conditions(runs["tuned"].settings)) == {"tune", "conditions.weak_motor"}
 
     # Far fewer of the old one's drones finished. Whether in harder conditions, nobody knows.
     told = there(pilots.held_against(runs["old"], runs["sure10"]))

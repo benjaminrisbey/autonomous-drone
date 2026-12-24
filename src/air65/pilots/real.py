@@ -21,7 +21,7 @@ from air65.tracks.course import Tracks
 from air65.tracks.race import Race
 from air65.vision.camera import TILT_DEG
 
-from .policy import LOOK, Policy, look, policy_input, to_sticks
+from .policy import LOOK, Policy, Wants, look, policy_input, to_sticks
 
 
 @dataclass(frozen=True)
@@ -38,6 +38,10 @@ class Conditions:
     # How far out a drone's own delay may have been measured, from the sticks to the video, in
     # frames either way. None: nobody measured it, and the filter takes it to be the middling one.
     measured_to: float | None = None
+    joint_off_m: float = 0.01  # typical error in where the plan has each pipe joint, each way
+    # What the simulator is kinder about than a real drone, unless told otherwise:
+    weak_motor: float = 0.0  # up to this share of its thrust is missing from one motor
+    freezes: float = 0.0  # how often a second the video stands still, by camera
 
 
 REAL = Conditions()
@@ -83,8 +87,17 @@ def assorted(drone: Drone[Value], n: int, seed: int) -> Drone[Value]:
 
 def fleet(drone: Drone[Value], n: int, conditions: Conditions, seed: int) -> Drone[Value]:
     """The n drones that fly in these conditions: all like `drone` if those are exact, and
-    assorted if not."""
-    return drone if conditions == EXACT else assorted(drone, n, seed)
+    assorted if not. One motor of each may be weaker than its others."""
+    if conditions == EXACT:
+        return drone
+    drones = assorted(drone, n, seed)
+    if not conditions.weak_motor:
+        return drones
+    random = torch.Generator().manual_seed(seed + 1)
+    which = torch.randint(4, (n,), generator=random)
+    left = 1 - conditions.weak_motor * torch.rand(n, generator=random)
+    a, b, c, d = (torch.where(which == motor, left, 1.0) for motor in range(4))
+    return replace(drones, motors=(a, b, c, d))
 
 
 class GoBetween(Protocol):
@@ -112,9 +125,7 @@ class MakesLink[R](Protocol):
     """Makes what stands between a policy and the drones of a race of kind R: a kind of Link or of
     Sight, as it is or with some of its settings filled in by functools.partial."""
 
-    def __call__(
-        self, race: R, history: int, conditions: Conditions, seed: int, *, looks_ahead: bool
-    ) -> GoBetween: ...
+    def __call__(self, race: R, wants: Wants, conditions: Conditions, seed: int) -> GoBetween: ...
 
 
 class Link[R: (Race, CircuitRace)](ABC):
@@ -127,7 +138,8 @@ class Link[R: (Race, CircuitRace)](ABC):
     look_size, _look(), _start_errors() and _draw_errors().
 
     A policy that looks ahead makes up for the delays before it is told anything. Nothing here
-    works that out, so for such a policy there are none.
+    works that out, so for such a policy there are none. Nor does anything here work out what a
+    drone is like, so a policy that wants to know that can't fly on a link.
     """
 
     look_size: ClassVar[int]
@@ -135,17 +147,18 @@ class Link[R: (Race, CircuitRace)](ABC):
     def __init__(
         self,
         race: R,
-        history: int,
+        wants: Wants,
         conditions: Conditions,
         seed: int = 0,
-        looks_ahead: bool = False,
     ) -> None:
-        if looks_ahead:
+        if wants.knows_itself:
+            raise ValueError("this policy wants to know its own drone, so it only flies by camera")
+        if wants.looks_ahead:
             conditions = replace(conditions, video_frames=(0, 0), stick_frames=(0, 0))
-        self.race, self.history, self.conditions = race, history, conditions
+        self.race, self.history, self.conditions = race, wants.history, conditions
         n, sim = race.sim.n, race.sim
         self.random = torch.Generator(device=sim.device).manual_seed(seed)
-        kept = max(history, conditions.stick_frames[1] + 1)
+        kept = max(self.history, conditions.stick_frames[1] + 1)
         self.actions = sim.position.new_zeros(n, kept, 4)  # newest first
         self.looks = sim.position.new_zeros(n, conditions.video_frames[1] + 2, self.look_size)
         self.video_delay = torch.zeros(n, dtype=torch.long, device=sim.device)
@@ -259,8 +272,7 @@ class LearnedPilot[R: (Race, CircuitRace)]:
         link: MakesLink[R],
     ) -> None:
         self.policy = policy.to(race.sim.device, race.sim.dtype)
-        ahead = bool(policy.looks_ahead)
-        self.link = link(race, policy.history, conditions, seed, looks_ahead=ahead)
+        self.link = link(race, policy.wants, conditions, seed)
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""

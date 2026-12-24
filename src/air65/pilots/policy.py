@@ -6,6 +6,7 @@ where in the room it is. It also gets the last few actions it sent, because with
 already on their way when it decides. real.py makes what it is told old and slightly wrong.
 """
 
+from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -19,6 +20,7 @@ from air65.tracks.course import Tracks
 GATES_SEEN = 3
 MOTION = 11  # numbers about the drone itself, before those about the gates
 LOOK = MOTION + 6 * GATES_SEEN
+ITSELF = 6  # numbers about the drone that only a filter can work out: Sight.itself()
 HISTORY = 8  # actions: 80 ms, a little longer than the longest delay
 HOVER_THROTTLE = 0.33
 
@@ -103,47 +105,82 @@ def _layers(into: int, out: int, last_gain: float) -> nn.Sequential:
     return nn.Sequential(*layers, linear[-1])
 
 
+@dataclass(frozen=True)
+class Wants:
+    """What a policy is told besides a look at the race. Whatever stands between it and the drones
+    has to be made for this."""
+
+    history: int = HISTORY  # how many of its last actions
+    # Where the drone will be when its action takes effect, and not where it was when the last
+    # picture was taken.
+    looks_ahead: bool = False
+    # What a filter has worked out about its own drone, such as how strong it is: Sight.itself().
+    knows_itself: bool = False
+
+
 class Policy(nn.Module):
     """`act` picks the action. `judge` guesses the reward to come; only training needs it, so it may
     also be shown a second look, the true one as it is now.
 
-    `looks_ahead` is saved with it: whether it wants to be told where the drone will be when its
-    action takes effect, and not where it was when the last picture was taken."""
+    Two of its `wants` are saved with it."""
 
-    looks_ahead: Tensor  # one boolean, kept with the weights
+    looks_ahead: Tensor  # each of these is one boolean, kept with the weights
+    knows_itself: Tensor
 
     def __init__(
-        self, history: int = HISTORY, judge_sees_truth: bool = True, look: int = LOOK
+        self,
+        history: int = HISTORY,
+        judge_sees_truth: bool = True,
+        look: int = LOOK,
+        knows_itself: bool = False,
     ) -> None:
         super().__init__()
-        self.history = history
-        self.inputs = look + 4 * history
+        self.history, self.judge_sees_truth, self.look = history, judge_sees_truth, look
+        self.inputs = look + 4 * history + ITSELF * knows_itself
         self.act = _layers(self.inputs, 4, 0.01)
         self.judge = _layers(self.inputs + look * judge_sees_truth, 1, 1.0)
         self.log_std = nn.Parameter(torch.full((4,), -0.7))
         self.register_buffer("looks_ahead", torch.tensor(False))
+        self.register_buffer("knows_itself", torch.tensor(knows_itself))
 
     @classmethod
     def load(cls, path: Path | BinaryIO, look: int = LOOK) -> "Policy":
         """Reads a saved policy that is told `look` numbers, working out the rest from the file."""
         saved = torch.load(path, map_location="cpu", weights_only=True)
-        saved.setdefault("looks_ahead", torch.tensor(False))  # older files don't say
+        for name in ("looks_ahead", "knows_itself"):
+            saved.setdefault(name, torch.tensor(False))  # older files don't say
         inputs, judged = saved["act.0.weight"].shape[1], saved["judge.0.weight"].shape[1]
-        policy = cls((inputs - look) // 4, judged > inputs, look)
+        itself = bool(saved["knows_itself"])
+        policy = cls((inputs - look - ITSELF * itself) // 4, judged > inputs, look, itself)
         policy.load_state_dict(saved)
         return policy
 
+    @property
+    def wants(self) -> Wants:
+        return Wants(self.history, bool(self.looks_ahead), bool(self.knows_itself))
+
     def remembering(self, history: int) -> "Policy":
-        """A copy that is told more of its last actions, for longer delays. It flies the same at
-        first, because the new inputs count for nothing until it learns to use them."""
+        """A copy that is told more of its last actions, for longer delays."""
         if history < self.history:
             raise ValueError(f"it already remembers {self.history} actions, more than {history}")
-        weights, oldest = self.state_dict(), MOTION + 4 * self.history
-        judge_sees_truth = weights["judge.0.weight"].shape[1] > self.inputs
-        longer = Policy(history, judge_sees_truth, self.inputs - 4 * self.history)
+        itself = bool(self.knows_itself)
+        longer = Policy(history, self.judge_sees_truth, self.look, itself)
+        return self._as(longer, MOTION + 4 * self.history)
+
+    def knowing_itself(self) -> "Policy":
+        """A copy that is told what the filter has worked out about its own drone."""
+        if self.knows_itself:
+            return self
+        return self._as(Policy(self.history, self.judge_sees_truth, self.look, True), self.inputs)
+
+    def _as(self, wider: "Policy", at: int) -> "Policy":
+        """`wider`, which has more inputs from number `at` on, made to fly as this one does. The new
+        inputs count for nothing until it learns to use them."""
+        weights = self.state_dict()
         for name in ("act.0.weight", "judge.0.weight"):
             old = weights[name]
-            blank = old.new_zeros(len(old), 4 * (history - self.history))
-            weights[name] = torch.cat((old[:, :oldest], blank, old[:, oldest:]), 1)
-        longer.load_state_dict(weights)
-        return longer
+            blank = old.new_zeros(len(old), wider.inputs - self.inputs)
+            weights[name] = torch.cat((old[:, :at], blank, old[:, at:]), 1)
+        weights["knows_itself"] = wider.knows_itself
+        wider.load_state_dict(weights)
+        return wider

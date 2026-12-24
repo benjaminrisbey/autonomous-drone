@@ -128,8 +128,7 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
     race = Race(sim, random_tracks(Room(), n, 5, oval_share=0.0), patience_s=30.0)
     race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
     policy = Policy.load(SAVED / "seeing.pt")
-    history, ahead = wanted_by(policy)
-    sight = GateSight(race, history, REAL, 5, find_gates=find_gates, looks_ahead=ahead)
+    sight = GateSight(race, wanted_by(policy), REAL, 5, find_gates=find_gates)
     pilot = SeeingPilot(sight, policy, laps=1)
     recorder = Recorder(pilot, folder, list(range(n)), policy="seeing.pt") if folder else None
     with torch.no_grad():
@@ -149,8 +148,7 @@ def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, 
 
 def test_simulated_flights_among_pipes_are_not_logged_yet(tmp_path):
     race = CircuitRace(Sim(AIR65, 1), load(["track1"]))
-    history, ahead = wanted_by(None)
-    pilot = SeeingPilot(JointSight(race, history, looks_ahead=ahead), None)
+    pilot = SeeingPilot(JointSight(race, wanted_by(None)), None)
     with pytest.raises(TypeError, match="only those through gates are logged"):
         Recorder(pilot, tmp_path, [0])
 
