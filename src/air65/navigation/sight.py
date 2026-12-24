@@ -19,7 +19,7 @@ from air65.vision.detector import SURE, Found
 from .ahead import Ahead
 from .careful import Careful
 from .estimator import Filter
-from .eyes import READOUT_S, Draw, Eyes
+from .eyes import READOUT_S, Draw, Eyes, State
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .standing import NEEDS, find_place
@@ -93,12 +93,26 @@ class Sight:
         self.next_gate = race.next_gate.clone()
         self.passed = torch.zeros_like(self.next_gate)  # gates it believes it has flown through
         self.fresh = torch.ones(sim.n, dtype=torch.bool, device=sim.device)
-        self.truth: tuple[Tensor, ...] | None = None  # at the time of what the filter believes
-        # For the flight log: what the filter was last started from (position, velocity, attitude
-        # and charge), and what was found in the pictures that have just arrived, and for which
+        self._truth: State | None = None
+        self._began: tuple[Tensor, Tensor, Tensor, Tensor] | None = None
+        # For the flight log: what was found in the pictures that have just arrived, and for which
         # drones.
-        self.began: tuple[Tensor, ...] | None = None
         self.found: tuple[Found, Tensor] | None = None
+
+    @property
+    def truth(self) -> State:
+        """Where the drones really were at the time of what the filter believes."""
+        if self._truth is None:
+            raise ValueError("only a simulated flight knows the truth, and only once it has seen")
+        return self._truth
+
+    @property
+    def began(self) -> tuple[Tensor, Tensor, Tensor, Tensor]:
+        """What the filter was last started from: position, velocity, attitude and charge. The
+        flight log keeps it."""
+        if self._began is None:
+            raise ValueError("the filter has not been started yet: see() does that")
+        return self._began
 
     def typical(self) -> Drone[Value]:
         """What the filter flies between two pictures."""
@@ -178,13 +192,13 @@ class Sight:
         flying = (~sim.on_ground)[:, None]
         flat = torch.tensor([1.0, 1.0, 0.0], device=sim.device)
         turn = math.radians(3) * wrong(1.0) * torch.where(flying, 1.0, 1 - flat)
-        self.began = (
+        self._began = (
             sim.position + wrong(0.05) * torch.where(flying, 1.0, flat),
             sim.velocity + wrong(0.05) * flying,
             quat.integrate(sim.attitude, turn, 1.0),
             sim.charge.clone(),
         )
-        self.filter.reset(some, *self.began)
+        self.filter.reset(some, *self._began)
         if self.measured_to is not None:
             off = 2 * torch.rand(sim.n, generator=random, device=sim.device) - 1
             own = self.link.video_delay + 1 + self.link.stick_delay + self.measured_to * off
@@ -215,7 +229,7 @@ class Sight:
         if self.fresh.any():
             self._begin()
         delay = self.link.video_delay + 1
-        self.truth = self.eyes.then(delay, self.fresh)
+        truth = self._truth = self.eyes.then(delay, self.fresh)
         self.fresh = torch.zeros_like(self.fresh)
         gates, f = self.map(), self.filter
 
@@ -227,7 +241,7 @@ class Sight:
         self.tick += 1
         self.found = None
         if taken.any():
-            self.found = self.eyes.picture(self.truth, taken), taken
+            self.found = self.eyes.picture(truth, taken), taken
             self._take_in(self.found[0], gates, taken)
         self._count(before, gates)
 

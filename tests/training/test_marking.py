@@ -47,7 +47,12 @@ def flown():
     for frame in range(round(SECONDS / sim.stick_dt)):
         race.step(pilot.sticks())
         if 3 * frame % 5 < 3:
-            state = tuple(x.clone() for x in (sim.position, sim.attitude, sim.velocity, sim.rate))
+            state = (
+                sim.position.clone(),
+                sim.attitude.clone(),
+                sim.velocity.clone(),
+                sim.rate.clone(),
+            )
             times.append(frame * sim.stick_dt)
             found.append(eyes.picture(state, everyone))
             true.append(Poses(*(x.double() for x in state)))
@@ -121,8 +126,8 @@ def test_it_works_among_gates_too():
     level = torch.tensor([[1.0, 0.0, 0.0, 0.0]]).expand(90, -1)
     found = []
     for i in range(90):
-        state = tuple(x[i : i + 1] for x in (place, level, speed, still))
-        found.append(eyes.picture(state, everyone))
+        one = slice(i, i + 1)
+        found.append(eyes.picture((place[one], level[one], speed[one], still[one]), everyone))
     seen = Found(*(torch.cat([getattr(f, n) for f in found]) for n in ("spot", "middle", "sure")))
     traces = Tracer(Scenery.of(course), Lens(), READOUT_S).trace(
         times, seen, torch.tensor([-2.0, 0.0, 0.0])

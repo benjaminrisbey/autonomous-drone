@@ -132,7 +132,7 @@ class Filter:
         own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
         map_m: float = MAP_M,  # typical error of the places it is given
     ):
-        self.n, self.room, self.lens, self.drone = n, room, lens, drone
+        self.n, self._room, self.lens, self.drone = n, room, lens, drone
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
             drone, n, device=device
         )
@@ -178,6 +178,13 @@ class Filter:
     velocity = property(lambda self: self.model.velocity)
     attitude = property(lambda self: self.model.attitude)
     rate = property(lambda self: self.model.rate)
+
+    @property
+    def room(self) -> Room:
+        """The room, with the size of its gates. Only what deals with gates asks for it."""
+        if self._room is None:
+            raise ValueError("this filter was given no room: it flies by points, not by gates")
+        return self._room
 
     @property
     def doubt(self) -> Tensor:

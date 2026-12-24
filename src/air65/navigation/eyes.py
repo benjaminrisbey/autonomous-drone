@@ -36,6 +36,9 @@ INVENTED = 0.21  # answers in each picture that belong to nothing
 UNSEEABLE = 0.015  # gates that it hardly ever finds, such as those in front of an orange wall
 
 
+type State = tuple[Tensor, Tensor, Tensor, Tensor]  # position, attitude, velocity and rate
+
+
 class Draw(Enum):
     """Which pictures are really drawn, for the real detector. The rest are left to the stand-in."""
 
@@ -122,7 +125,7 @@ class Eyes:
         mine = self.race.mine
         return self._stand_in(view, mine.middles, mine.headings, mine.count, chance, normal)
 
-    def then(self, delay: Tensor, fresh: Tensor) -> tuple[Tensor, ...]:
+    def then(self, delay: Tensor, fresh: Tensor) -> State:
         """Position, attitude, velocity and rate `delay` frames ago, also keeping today's."""
         sim = self.race.sim
         now = torch.cat((sim.position, sim.attitude, sim.velocity, sim.rate), -1)[:, None]
@@ -134,7 +137,7 @@ class Eyes:
         return old[:, :3], old[:, 3:7], old[:, 7:10], old[:, 10:]
 
     @torch.no_grad()
-    def picture(self, state: tuple[Tensor, ...], mask: Tensor) -> Found:
+    def picture(self, state: State, mask: Tensor) -> Found:
         """What is found in a picture taken from this state, for the drones in `mask`."""
         view = View(*state, self.readout)
         if self.draw is Draw.ALL:

@@ -155,7 +155,7 @@ class SimulatedAir65:
 
     def _picture(self) -> Picture:
         sim = self.race.sim
-        state = tuple(x.clone() for x in (sim.position, sim.attitude, sim.velocity, sim.rate))
+        state = sim.position.clone(), sim.attitude.clone(), sim.velocity.clone(), sim.rate.clone()
         found: Found = self.eyes.picture(state, self.everyone)
         if self.draw and self.eyes.latest:
             pixels = self.eyes.latest[0]  # (3, HEIGHT, WIDTH), 0 to 1

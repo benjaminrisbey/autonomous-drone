@@ -201,8 +201,8 @@ class Live(Sight):
     def _begin(self) -> None:
         sim, f = self.race.sim, self.filter
         charge = torch.ones_like(sim.charge)
-        self.began = (sim.position, sim.velocity, sim.attitude, charge)
-        f.reset(self.fresh, *self.began)
+        self._began = (sim.position, sim.velocity, sim.attitude, charge)
+        f.reset(self.fresh, *self._began)
         self.sent = torch.zeros_like(self.sent)
         self.age = torch.zeros_like(self.age)
         self.next_gate = self.race.next_gate.clone()
