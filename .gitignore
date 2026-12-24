@@ -2,7 +2,10 @@
 __pycache__/
 .pytest_cache/
 .ruff_cache/
+.import_linter_cache/
 build/
 runs/
 logs/
+/labels/
 my-*.toml
+target/

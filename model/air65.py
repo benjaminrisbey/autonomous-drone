@@ -2,8 +2,9 @@
 
     blender --background --factory-startup --python model/air65.py -- OUT_DIR
 
-writes OUT_DIR/air65.blend, and the two forms that the viewers load: src/air65/air65.glb for the
-browser and src/air65/air65.npy, a few thousand triangles, for the thousand drones in Raylib.
+writes OUT_DIR/air65.blend, and the two forms that the viewers load, in src/air65/assets:
+air65.glb for the browser and air65.npy, a few thousand triangles, for the thousand drones in
+Raylib.
 
 All sizes are in mm, from the bottom of the frame up: x forward, y left, z up. Where each came from
 is in model/README.md. PUBLISHED sizes are BETAFPV's; the others were measured in its pictures.
@@ -69,8 +70,11 @@ PAINTS = {
 
 
 def linear(code: str) -> tuple[float, float, float]:
-    parts = [int(code[i : i + 2], 16) / 255 for i in (1, 3, 5)]
-    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    def part(at: int) -> float:
+        c = int(code[at : at + 2], 16) / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    return part(1), part(3), part(5)
 
 
 def material(name: str):
@@ -991,10 +995,10 @@ def main():
 
     far = build("Air65 for the swarm", 0)
     mesh = triangles(far.collection)
-    np.save(REPO / "src/air65/air65.npy", mesh)
+    np.save(REPO / "src/air65/assets/air65.npy", mesh)
     print("SWARM triangles", len(mesh) // 3)
     near = build("Air65 for the browser", 1)
-    path = REPO / "src/air65/air65.glb"
+    path = REPO / "src/air65/assets/air65.glb"
     print("BROWSER triangles", export_browser(near.collection, path), path.stat().st_size)
     for b in (far, near):
         for thing in list(b.collection.objects):

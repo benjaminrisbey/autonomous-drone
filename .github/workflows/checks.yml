@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand, for a branch without a pull request: gh workflow run checks.yml --ref BRANCH
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,10 +15,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-      - run: uv sync --locked
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      # The tests of video need ffmpeg.
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
+      # The windows' library is in the group `live`. The type checker reads it, and the tests of
+      # the single-drone window import it.
+      - run: uv sync --locked --group live
       - run: uv run ruff format --check .
       - run: uv run ruff check .
+      - run: uv run lint-imports
+      - run: uv run --group live ty check
       # The GPU tests and the comparison with C++ skip themselves here.
-      - run: uv run pytest -n auto
+      - run: uv run --group live pytest -n auto

@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Ground station</title>
+<style>
+@font-face{font-family:Archivo;font-weight:100 900;src:url(/font) format("woff2")}
+:root{--ink:#15181C;--paper:#FFFFFF;--ground:#EDEFF2;--line:#C6CBD2;--hair:#E1E4E8;--soft:#5A626C;--faint:#DFE3E8;--mute:#DCE0E5;--floor:#F3F5F7;--edge:#8A929C;--behind:#15181C;color-scheme:light}
+:root[data-theme=dark]{--ink:#ECEFF3;--paper:#181C21;--ground:#0E1013;--line:#343A43;--hair:#2A3038;--soft:#9AA3AE;--faint:#2A3038;--mute:#2E343C;--floor:#1F242A;--edge:#6B747F;--behind:#000000;color-scheme:dark}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--behind)}
+body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:20px;font-weight:500}
+.scr{width:1920px;height:1080px;background:var(--ground);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:0;transform-origin:0 0}
+.top{height:64px;background:var(--paper);border-bottom:2px solid var(--ink);display:flex;align-items:stretch;padding-left:16px}
+.top>*{flex-shrink:0} .top>.grow{flex-shrink:1} .brand{font-weight:900;font-size:20px;line-height:24px;width:176px;display:flex;align-items:center}
+.tab{width:96px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--soft);cursor:pointer;border:0;background:none;font-family:inherit}
+.tab.on{background:var(--ink);color:var(--paper)}
+.meta{padding:0 14px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid var(--line);white-space:nowrap}
+.meta span,.k{font-size:13px;line-height:16px;color:var(--soft)} .meta b{font-size:16px;line-height:20px;font-weight:700}
+.grow{flex:1 1 0;min-width:0} .row{display:flex} .col{display:flex;flex-direction:column}
+.chips{display:flex;gap:4px;align-items:center;padding-right:10px}
+.chip{width:102px;height:44px;padding:4px 10px;display:flex;flex-direction:column;justify-content:center;white-space:nowrap;overflow:hidden}
+.chip span{font-size:13px;line-height:16px;font-weight:500} .chip b{font-size:15px;line-height:18px;font-weight:800}
+.g{background:#0E8F63;color:#fff} .y{background:#F7BE00;color:#15181C} .r{background:#CF1322;color:#fff} .b{background:#1677D2;color:#fff} .n{background:var(--mute);color:var(--ink)} .w{background:var(--paper);color:var(--ink);border:4px solid var(--ink)}
+.main{height:1016px;padding:12px 16px 16px;display:flex;gap:12px}
+.p{background:var(--paper);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;overflow:hidden}
+.h{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:space-between;align-items:center;white-space:nowrap} .h span{font-weight:500;font-size:14px;color:var(--soft)}
+.ban{height:188px;padding:16px 20px;display:flex;flex-direction:column;justify-content:space-between}
+.ban .st{font-weight:900;font-size:60px;line-height:60px;letter-spacing:-1px;white-space:nowrap;text-transform:uppercase} .ban .st.m{font-size:41px;line-height:46px} .ban .d{font-size:17px;line-height:23px;font-weight:600}
+.tag{display:flex;align-items:center;height:28px;padding:0 10px;border:2px solid currentColor;font-weight:800;font-size:14px;white-space:nowrap}
+.btn{display:flex;align-items:center;justify-content:space-between;padding:0 18px;font-weight:800;font-size:20px;line-height:24px;white-space:nowrap;border:0;font-family:inherit;cursor:pointer;width:100%;position:relative;overflow:hidden;text-align:left}
+.btn.off{background:var(--mute);color:var(--soft);cursor:default}
+.btn>span{position:relative} .btn i{position:absolute;left:0;top:0;bottom:0;width:0;background:#15181C;opacity:.28}
+.btn:focus-visible,.tab:focus-visible,.sbtn:focus-visible,.in:focus-visible,.pick:focus-visible{outline:3px solid #1677D2;outline-offset:2px}
+.key{display:flex;align-items:center;justify-content:center;height:30px;padding:0 10px;border:2px solid currentColor;font-size:14px;line-height:16px;font-weight:800;white-space:nowrap}
+.big{font-weight:900;font-size:44px;line-height:46px;letter-spacing:-.5px;white-space:nowrap} .big small{font-size:20px;font-weight:700;letter-spacing:0}
+.mid{font-weight:800;font-size:24px;line-height:28px;white-space:nowrap}
+.kv{display:flex;justify-content:space-between;align-items:center;height:28px;border-top:1px solid var(--hair);white-space:nowrap} .kv span{color:var(--soft)} .kv b{font-weight:700}
+.bar{height:14px;background:var(--mute);position:relative} .bar i{position:absolute;left:0;top:0;height:14px;background:var(--ink)} .bar u{position:absolute;top:-4px;width:3px;height:22px;background:#CF1322}
+.vid{position:relative;width:820px;height:615px;background:#000;overflow:hidden} .vid canvas{position:absolute;left:0;top:0;width:820px;height:615px;image-rendering:pixelated} .vid svg{position:absolute;left:0;top:0}
+.vt{position:absolute;height:30px;padding:0 10px;display:flex;align-items:center;background:#15181C;color:#fff;font-weight:700;font-size:14px;white-space:nowrap}
+.gate{flex:1 1 0;height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0} .gate b{font-weight:900;font-size:18px;line-height:20px} .gate span{font-size:13px;line-height:16px;font-weight:600}
+.ev{display:flex;height:30px;align-items:center;border-top:1px solid var(--hair);white-space:nowrap} .ev .t{width:84px;color:var(--soft);flex-shrink:0} .dot{width:10px;height:10px;margin-right:10px;flex-shrink:0}
+.chk{display:flex;align-items:center;gap:12px;height:44px;border-top:1px solid var(--hair);white-space:nowrap} .box{width:22px;height:22px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.in{height:44px;border:1px solid var(--edge);background:var(--paper);padding:0 12px;font:inherit;font-weight:600;color:inherit;width:100%}
+.sbtn{height:44px;display:flex;align-items:center;justify-content:center;padding:0 16px;border:2px solid var(--ink);font:inherit;font-weight:800;white-space:nowrap;background:var(--paper);color:inherit;cursor:pointer}
+.sbtn:disabled{border-color:var(--line);color:var(--edge);cursor:default}
+.pick{display:flex;height:64px;align-items:center;padding:0 14px;border:0;border-top:1px solid var(--hair);background:none;font:inherit;color:inherit;width:100%;text-align:left;cursor:pointer}
+.pick.on{background:var(--ink);color:var(--paper)}
+.lim{display:flex;align-items:center;height:62px;border-top:1px solid var(--hair);gap:14px}
+.view{display:none} .view.on{display:flex}
+label b{font-weight:700}
+.chk{height:auto;min-height:30px;padding:4px 0;align-items:flex-start;white-space:normal} .chk .box{margin-top:1px}
+.spin{width:22px;height:22px;border:3px solid var(--mute);border-top-color:var(--ink);border-radius:50%;animation:turn 1s linear infinite;flex-shrink:0} @keyframes turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.sel{font:inherit;font-weight:700;font-size:16px;line-height:20px;border:0;background:none;color:inherit;margin-left:-4px;cursor:pointer;max-width:230px}
+.sel option{background:var(--paper);color:var(--ink)}
+.gear{width:64px;display:flex;align-items:center;justify-content:center;border:0;border-left:1px solid var(--line);background:none;color:inherit;cursor:pointer}
+.gear:focus-visible,.sel:focus-visible{outline:3px solid #1677D2;outline-offset:-3px}
+.shade{position:absolute;left:0;top:64px;width:1920px;height:1016px;background:#000;opacity:.35;display:none}
+.menu{position:absolute;right:0;top:64px;width:640px;height:1016px;background:var(--paper);border-left:2px solid var(--ink);padding:18px 22px;overflow:auto;display:none}
+.menu.on,.shade.on{display:block}
+.menu h3{font-weight:800;font-size:16px;line-height:20px;margin:22px 0 6px} .menu h3:first-child{margin-top:0}
+.find{display:flex;gap:10px;padding:5px 0;border-top:1px solid var(--hair);line-height:20px}
+</style>
+<div class="scr" id="scr">
+  <div class="top">
+    <div class="brand">Ground station</div>
+    <button class="tab on" data-tab="fly">Fly</button><button class="tab" data-tab="flights">Flights</button>
+    <label class="meta"><span>Track</span><select id="m-track" class="sel"></select></label>
+    <label class="meta"><span>Next flight</span><select id="m-plan" class="sel"><option value="hover">Hover</option><option value="slow">Slow lap</option><option value="race">Race</option></select></label>
+    <label class="meta" id="m-laps-box"><span>Laps</span><input id="m-laps" class="sel" type="number" min="1" max="50" style="width:56px;cursor:text"></label>
+    <div class="meta"><span>Pilot</span><b id="m-pilot">–</b></div>
+    <div class="meta"><span>Flight</span><b id="m-flight">–</b></div>
+    <div class="grow"></div>
+    <div class="chips" id="chips"></div>
+    <div id="motors" style="width:112px;height:62px"></div>
+    <button class="gear" id="gear" title="Settings" aria-label="Settings"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7H23M3 13H23M3 19H23"/><circle cx="9" cy="7" r="2.6" fill="var(--paper)"/><circle cx="17" cy="13" r="2.6" fill="var(--paper)"/><circle cx="11" cy="19" r="2.6" fill="var(--paper)"/></svg></button>
+  </div>
+
+  <div class="main view on" id="fly">
+    <div class="col" style="width:440px;gap:12px">
+      <div class="ban n" id="ban"><div class="col" style="align-items:flex-start;gap:8px"><div class="st" id="b-st">Connecting</div><div class="tag" id="b-tag">Motors off</div></div><div class="d" id="b-d"></div></div>
+      <div class="col" style="height:248px;gap:8px">
+        <button class="btn r" id="stop" style="height:96px;font-size:30px"><span>STOP MOTORS</span><span class="key">Esc</span></button>
+        <div class="row" style="gap:8px">
+          <div class="grow"><button class="btn off" id="land" style="height:60px"><span>Land</span><span class="key">L</span></button></div>
+          <div class="grow"><button class="btn off" id="go" style="height:60px;font-size:18px"><i id="go-fill"></i><span id="go-text">Start</span><span class="key" id="go-key">Hold Space</span></button></div>
+        </div>
+        <div style="height:76px;padding-top:4px;color:var(--soft);font-size:14px;line-height:20px" id="note"></div>
+      </div>
+      <div class="p" style="height:262px" id="power"></div>
+      <div class="p" style="height:254px" id="att"></div>
+    </div>
+    <div class="col" style="width:820px;gap:12px">
+      <div class="vid"><canvas id="pic" width="320" height="240"></canvas><svg id="marks" width="820" height="615" viewBox="0 0 820 615"></svg><div class="vt" style="left:0;top:0" id="v-tl"></div><div id="cover" style="position:absolute;left:0;right:0;top:0;height:120px;padding:44px 150px 0;text-align:center;color:#fff;pointer-events:none"><div style="font-weight:900;font-size:30px;line-height:34px" id="cover-title"></div><div style="font-weight:600;font-size:16px;line-height:24px;margin-top:6px" id="cover-says"></div></div><div class="vt" style="right:0;top:0" id="v-tr"></div><div class="vt" style="right:0;bottom:0" id="v-br"></div></div>
+      <div class="p" style="height:361px;overflow:auto" id="under"></div>
+    </div>
+    <div class="col" style="width:604px;gap:12px">
+      <div class="p" style="height:634px" id="map"></div>
+      <div class="p" style="height:342px" id="log"></div>
+    </div>
+  </div>
+
+  <div class="main view" id="flights">
+    <div class="p" style="width:440px;padding:14px 0 0"><div class="h" style="padding:0 16px 12px">Flights<span id="f-count"></span></div><div id="f-list" style="overflow:auto"></div></div>
+    <div class="col grow" style="gap:12px" id="f-detail"></div>
+  </div>
+
+  <div class="shade" id="shade"></div>
+  <div class="menu" id="menu"></div>
+</div>
+<script>
+"use strict";
+const DARK = "#15181C", INK = "var(--ink)", PAPER = "var(--paper)", FLOOR = "var(--floor)", YEL = "#F7BE00", RED = "#CF1322", GRN = "#0E8F63", BLU = "#1677D2", MAG = "#C2187A";
+const LINE = "var(--line)", SOFT = "var(--soft)", FAINT = "var(--faint)", HAIR = "var(--hair)", MUTE = "var(--mute)", EDGE = "var(--edge)";
+const HOLD_MS = 1000;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fix = (v, d = 1) => v == null || !isFinite(v) ? "–" : v.toFixed(d);
+const TICK = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7.5L5.5 11L12 3.5" stroke="#fff" stroke-width="2.6" fill="none"/></svg>';
+const CROSS = '<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3L11 11M11 3L3 11" stroke="#fff" stroke-width="2.6" fill="none"/></svg>';
+const LOOKS = {  // how each state is shown: colour, and whether its name needs the smaller size
+  "getting ready": "n", "not ready": "w", "ready": "g", "taking off": "y", "hovering": "y", "looking round": "b",
+  "slow lap": "b", "racing": "y", "landing": "y", "landed": "g", "motors stopped": "r", "link lost": "r", "not started": "r"};
+const LIMITS = {
+  video_s: ["No picture", "The video has stopped arriving.", "s"],
+  unsure_s: ["Lost, while racing", "No picture agrees with where it believes it is.", "s"],
+  unsure_slowly_s: ["Lost, while flying slowly", "The same, when no racing pilot flies.", "s"],
+  stuck_s: ["Stuck", "It gets through no gate while racing.", "s"],
+  fit: ["What counts as agreeing", "The share of the corners it sees that are where its map says.", ""],
+  silent_s: ["Drone silent", "Nothing heard from the drone over the radio.", "s"],
+  slow_s: ["Computer too slow", "The sticks leave later than they should.", "s"],
+  outside_m: ["Outside the room", "It believes it is beyond the walls by this much.", "m"],
+  tilt_deg: ["Crashed, by its tilt", "What the drone says about its tilt differs from what the pilot believes.", "°"],
+  volts: ["Battery empty", "The battery's voltage with the motors running.", "V"],
+  volts_s: ["for this long", "A moment of full throttle pulls the voltage down without the battery being empty.", "s"],
+  flight_s: ["Out of time", "The longest a flight may last.", "s"]};
+
+let state = {}, scene = {}, sceneVersion = -1, pictureNumber = -1, lastAnswer = 0, tab = "fly", menuOpen = false;
+let chosenFlight = null, flightList = [], holdFrom = null;
+
+function fit() {
+  const k = Math.min(innerWidth / 1920, innerHeight / 1080);
+  $("scr").style.transform = `translate(${(innerWidth - 1920 * k) / 2}px,${(innerHeight - 1080 * k) / 2}px) scale(${k})`;
+}
+addEventListener("resize", fit); fit();
+
+async function ask(path) { const r = await fetch(path); if (!r.ok) throw new Error(path); return r.json(); }
+function order(what, told) {
+  return fetch("/" + what, {method: "POST", headers: {"X-Ground-Station": "page"}, body: told ? JSON.stringify(told) : ""}).catch(() => {});
+}
+const can = what => (state.can || []).includes(what);
+
+// The top bar.
+function hazard(w, h) {
+  let s = "";
+  for (let x = -h; x < w; x += 28) s += `<path d="M${x} ${h}L${x + h} 0L${x + h + 14} 0L${x + 14} ${h}Z" fill="${DARK}"/>`;
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${YEL}"/>${s}</svg>`;
+}
+function chips() {
+  const s = state, v = s.video || {}, lim = (scene.choice || {}).limits || {}, none = ["–", "n"];
+  const flying = s.motors, joints = scene.pipes ? "joints" : "corners";
+  const rows = [
+    ["Radio", ...(s.link == null ? none : [fix(s.link, 0) + " %", s.link >= 70 ? "g" : s.link >= 40 ? "y" : "r"])],
+    ["Video", ...(v.rate == null ? none : [v.rate + " a second", v.rate > 40 ? "g" : v.rate > 20 ? "y" : "r"])],
+    [scene.pipes ? "Joint finder" : "Gate finder", ...(v.things == null ? none : [v.things.length + " " + joints, v.things.length >= 3 ? "g" : v.things.length ? "y" : "r"])],
+    ["Position", ...(s.doubt_cm == null ? none : ["± " + fix(s.doubt_cm, 0) + " cm", s.doubt_cm < 15 ? "g" : s.doubt_cm < 30 ? "y" : "r"])],
+    ["Battery", ...(s.volts == null ? none : [fix(s.volts, 2) + " V", s.volts > (lim.volts || 3) + 0.4 ? "g" : s.volts > (lim.volts || 3) + 0.15 ? "y" : "r"])],
+    ["Flight log", flying ? "Recording" : s.state === "ready" ? "Ready" : "–", flying ? "g" : "n"]];
+  $("chips").innerHTML = rows.map(([k, val, c]) => `<div class="chip ${c}"><span>${k}</span><b>${esc(val)}</b></div>`).join("");
+  $("motors").innerHTML = s.motors ? hazard(112, 62)
+    : '<div class="n" style="width:112px;height:62px;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;white-space:nowrap">Motors off</div>';
+  const pick = $("m-track"), free = can("choose"), c = scene.choice || {};
+  const title = n => n === "practice" ? "Practice gates " + c.number : n === "gates" ? "Gates in the setup file" : n === c.track && scene.title ? scene.title : "Pipes: " + n;
+  if (pick.dataset.version !== String(sceneVersion) && document.activeElement !== pick) {
+    pick.innerHTML = (scene.tracks || []).map(n => `<option value="${esc(n)}" ${n === c.track ? "selected" : ""}>${esc(title(n))}</option>`).join("");
+    pick.dataset.version = sceneVersion;
+    if (c.plan) { $("m-plan").value = c.plan; $("m-laps").value = c.laps; }
+  }
+  pick.disabled = $("m-plan").disabled = $("m-laps").disabled = !free;
+  $("m-laps-box").style.display = $("m-plan").value === "hover" ? "none" : "flex";
+  $("m-pilot").textContent = scene.pilot ? (scene.pilot === "careful" ? "Careful, no racing" : scene.pilot) + (scene.real ? "" : ", stand-in") : "–";
+  $("m-flight").textContent = s.flight ? String(s.flight).padStart(4, "0") : "–";
+}
+
+// The left column.
+function banner() {
+  const s = state, gone = performance.now() - lastAnswer > 1500;
+  const name = gone ? "no answer" : s.state || "getting ready";
+  $("ban").className = "ban " + (gone ? "r" : LOOKS[name] || "n");
+  $("b-st").textContent = name;
+  $("b-st").className = "st" + (name.length > 11 ? " m" : "");
+  $("b-tag").textContent = s.motors && !gone ? "Motors on" : gone ? "Motors unknown" : "Motors off";
+  $("b-d").textContent = gone ? "The ground station program has stopped answering. If a flight was on, it ends by itself." : s.why || "";
+}
+function controls() {
+  const ended = can("clear"), start = can("start"), held = holdFrom == null ? 0 : Math.min(1, (performance.now() - holdFrom) / HOLD_MS);
+  $("land").className = "btn " + (can("land") ? "b" : "off");
+  $("go").className = "btn " + (ended ? "w" : start ? "g" : "off");
+  $("go").style.border = ended ? "2px solid " + INK : "0";
+  $("go-text").textContent = ended ? "Next flight" : "Start";
+  $("go-key").textContent = ended ? "Enter" : "Hold Space";
+  $("go-fill").style.width = start ? held * 100 + "%" : "0";
+  $("note").textContent = "Esc only works while this window is in front, so keep it in front during a flight. "
+    + "If this page closes or the radio link drops, the motors stop by themselves, and the drone drops.";
+}
+function power() {
+  const s = state, c = scene.choice || {}, lim = (c.limits || {}).volts || 3, lo = 2.8, hi = 4.35;
+  const share = s.volts == null ? 0 : Math.max(0, Math.min(1, (s.volts - lo) / (hi - lo)));
+  const colour = s.volts != null && s.volts < lim + 0.15 ? RED : INK;
+  $("power").innerHTML = `<div class="h">Battery and radio<span>from the drone</span></div>
+<div class="row" style="margin-top:8px;align-items:flex-end;justify-content:space-between"><div class="big" style="color:${colour}">${fix(s.volts, 2)} <small>V</small></div><div class="mid">${s.charge == null ? "" : fix(100 * s.charge, 0) + " % left"}</div></div>
+<div class="bar" style="margin:12px 0 6px"><i style="width:${share * 100}%;background:${colour}"></i><u style="left:${(lim - lo) / (hi - lo) * 100}%"></u></div><div class="k" style="margin-bottom:8px">Red mark: motors stop at ${fix(lim, 2)} V</div>
+<div class="kv"><span>Used, by the pilot's reckoning</span><b>${s.used_mah == null ? "–" : s.used_mah + " mAh"}</b></div><div class="kv"><span>Link quality</span><b>${s.link == null ? "–" : fix(s.link, 0) + " %"}</b></div><div class="kv"><span>Tilt, as the drone says it</span><b>${s.said_tilt == null ? "–" : fix(s.said_tilt, 0) + "°"}</b></div>`;
+}
+function horizon(roll, pitch) {
+  const d = Math.max(-57, Math.min(57, pitch * 0.8)), q = Math.sqrt(58 * 58 - d * d);
+  return `<svg width="118" height="118" viewBox="-59 -59 118 118"><circle r="58" fill="${BLU}"/><g transform="rotate(${-roll})"><path d="M${-q} ${d}L${q} ${d}A58 58 0 ${d < 0 ? 1 : 0} 1 ${-q} ${d}Z" fill="#8A6A45"/><path d="M${-q} ${d}H${q}" stroke="#fff" stroke-width="2"/></g><path d="M-34 0H-12M12 0H34M0 -4V4" stroke="${YEL}" stroke-width="5"/><circle r="58" fill="none" stroke="${INK}" stroke-width="2"/></svg>`;
+}
+function stick(x, y) {
+  const c = v => Math.max(-1, Math.min(1, v));
+  return `<svg width="84" height="84" viewBox="0 0 84 84"><rect x="1" y="1" width="82" height="82" fill="${PAPER}" stroke="${INK}" stroke-width="2"/><path d="M42 2V82M2 42H82" stroke="${LINE}"/><circle cx="${42 + c(x) * 34}" cy="${42 - c(y) * 34}" r="8" fill="${MAG}"/></svg>`;
+}
+function attitude() {
+  const s = state, [roll, pitch, yaw, throttle] = s.sticks || [0, 0, 0, 0];
+  $("att").innerHTML = `<div class="h">Tilt and sticks<span>${fix(s.roll || 0, 0)}° roll, ${fix(s.pitch || 0, 0)}° pitch</span></div><div class="row" style="margin-top:10px;gap:18px;align-items:center">${horizon(s.roll || 0, s.pitch || 0)}<div class="col" style="gap:4px;align-items:center">${stick(yaw, 2 * throttle - 1)}<div class="k">Yaw, throttle</div></div><div class="col" style="gap:4px;align-items:center">${stick(roll, pitch)}<div class="k">Roll, pitch</div></div></div>
+<div class="row" style="margin-top:14px;justify-content:space-between"><div><div class="k">Speed</div><div class="mid">${fix(s.speed)} m/s</div></div><div><div class="k">Height</div><div class="mid">${fix(s.height, 2)} m</div></div><div><div class="k">Position error</div><div class="mid">${s.doubt_cm == null ? "–" : fix(s.doubt_cm, 0) + " cm"}</div></div></div>`;
+}
+
+// The middle.
+async function picture() {
+  if (state.picture === pictureNumber || !scene.camera) return;
+  pictureNumber = state.picture;
+  const [w, h] = scene.camera, bytes = new Uint8Array(await (await fetch("/picture")).arrayBuffer());
+  const canvas = $("pic"), to = canvas.getContext("2d");
+  if (bytes.length !== w * h * 3) { to.clearRect(0, 0, w, h); return; }
+  const image = to.createImageData(w, h);
+  for (let i = 0, j = 0; i < bytes.length; i += 3, j += 4) {
+    image.data[j] = bytes[i]; image.data[j + 1] = bytes[i + 1]; image.data[j + 2] = bytes[i + 2]; image.data[j + 3] = 255;
+  }
+  to.putImageData(image, 0, 0);
+}
+function video() {
+  const v = state.video || {}, h = state.health || {}, things = v.things || [], k = 820 / ((scene.camera || [320])[0]);
+  $("marks").innerHTML = things.map(([x, y]) => `<rect x="${x * k - 9}" y="${y * k - 9}" width="18" height="18" fill="none" stroke="${state.picture ? "#fff" : YEL}" stroke-width="${state.picture ? 2 : 3}"/>`).join("");
+  const word = scene.pipes ? "joints" : "corners", row = (state.checks || []).find(c => c.name === "Video");
+  const blind = !state.picture;
+  $("cover").style.display = blind ? "block" : "none";
+  $("cover-title").textContent = scene.real === false ? "NO PICTURES FROM A STAND-IN" : "NO VIDEO YET";
+  $("cover-says").textContent = scene.real === false ? "A stand-in only says what it found. The squares are the " + word + "."
+    : row && row.fix ? row.fix : "The camera's pictures appear here as soon as the setup file is read and the receiver gives some.";
+  $("v-tl").textContent = (scene.real === false ? "From the stand-in" : "Live from the drone") + (v.late_ms == null ? "" : ", " + v.late_ms + " ms old when they arrive");
+  const parts = [];
+  if (h.worst_ms != null) parts.push("Sticks " + fix(h.loop_ms, 0) + " ms late, " + fix(h.worst_ms, 0) + " at worst");
+  if (h.dropped != null) parts.push(h.dropped + " pictures dropped");
+  if (h.too_late) parts.push(h.too_late + " came too late to use");
+  $("v-tr").textContent = parts.join(". ");
+  $("v-tr").style.display = parts.length ? "flex" : "none";
+  $("v-br").textContent = things.length + " " + word + " found" + (state.motors ? ", " + (v.used || 0) + " match the map" : "");
+}
+function checks() {
+  const rows = state.checks || [], bad = rows.filter(c => !c.ok).length;
+  const mark = c => c.ok ? `<div class="box" style="background:${GRN}">${TICK}</div>` : c.waits ? '<div class="spin"></div>' : `<div class="box" style="background:${RED}">${CROSS}</div>`;
+  return `<div class="h" style="margin-bottom:6px">Before take-off<span>${bad ? bad + " still to do" : "all there"}</span></div>`
+    + rows.map(c => `<div class="chk">${mark(c)}<b style="width:150px;font-weight:700;flex-shrink:0">${esc(c.name)}</b><div style="color:${c.ok || c.waits ? SOFT : INK};font-weight:${c.ok || c.waits ? 500 : 700}">${esc(c.ok || c.waits || !c.fix ? c.says : c.fix)}</div></div>`).join("");
+}
+function ended() {
+  const l = state.last || {}, d = state.delay, rows = state.laps || [];
+  let delay = "";
+  if (d && d.state === "working") delay = `<div class="find"><div class="spin"></div><div>Working out from this hover how late the drone obeys. That takes a minute.</div></div>`;
+  if (d && d.state === "failed") delay = `<div class="find"><b style="color:${RED}">!</b><div>How late it obeys couldn't be worked out: ${esc(d.why)}</div></div>`;
+  if (d && d.state === "done") delay = `<div class="find" style="align-items:center"><div class="grow">It obeys <b>${fix(1000 * d.loop_s, 0)} ms</b> after the sticks are sent, to about ${fix(d.unsure_ms, 0)} ms${d.was_s == null ? "" : ". The setup file says " + fix(1000 * d.was_s, 0) + " ms"}.</div><button class="sbtn" data-do="save-delay" style="height:34px">Write it to the setup file</button></div>`;
+  if (d && d.state === "saved") delay = `<div class="find"><div>loop_s = ${d.loop_s} is in the setup file now. The file as it was is kept beside it, ending in .before.</div></div>`;
+  return `<div class="h" style="margin-bottom:6px">Why it ended<span>${l.name ? fix(l.seconds, 1) + " s in the air" : "no log was written"}</span></div>
+<div style="font-weight:800;font-size:18px;line-height:24px">${esc(l.happened || "")}</div>
+${l.look_at ? `<div style="margin-top:4px">${esc(l.look_at)}</div>` : ""}
+${rows.length ? `<div class="find"><div>Laps: <b>${rows.map(t => t.toFixed(2)).join(", ")}</b> s${state.best_three == null ? "" : ". Best three in a row: <b>" + state.best_three.toFixed(2) + "</b> s"}</div></div>` : ""}
+${(l.findings || []).map(f => `<div class="find"><b style="width:10px;color:${RED}">${f.bad ? "!" : ""}</b><div style="font-weight:${f.bad ? 700 : 500}">${esc(f.what)}</div></div>`).join("")}
+${l.film ? `<div class="find"><b style="width:10px"></b><div>Its video is kept as ${esc(l.film)}, beside the log. The Flights tab has the whole flight.</div></div>` : ""}
+${delay}
+<div class="find"><b style="width:10px;color:${BLU}">&gt;</b><div style="font-weight:700">${esc(l.next || "")}</div></div>`;
+}
+function laps() {
+  const s = state, rows = s.laps || [], want = (scene.choice || {}).laps || rows.length, shown = Math.max(want, rows.length);
+  const flying = s.motors && s.this_lap != null, best = rows.length ? Math.min(...rows) : null;
+  const top = Math.max(...rows, 0.1), low = Math.min(...rows, top) * 0.8;
+  let bars = "";
+  for (let i = 0; i < shown; i++) {
+    const t = rows[i], width = Math.min(44, 600 / shown);
+    bars += t == null
+      ? `<div class="col grow" style="align-items:center;justify-content:flex-end;height:136px"><div style="width:${width}px;height:3px;background:${i === rows.length && flying ? YEL : MUTE}"></div><div class="k" style="line-height:20px">${i + 1}</div></div>`
+      : `<div class="col grow" style="align-items:center;justify-content:flex-end;height:136px"><div style="font-weight:700;font-size:14px;line-height:20px">${shown > 14 ? "" : t.toFixed(2)}</div><div style="width:${width}px;height:${(t - low) / (top - low || 1) * 86 + 10}px;background:${t === best ? GRN : INK}"></div><div class="k" style="line-height:20px">${i + 1}</div></div>`;
+  }
+  const cell = (k, v, cl, st = "") => `<div class="grow ${cl}" style="padding:10px 14px;height:92px;border-width:0;${st}"><div class="k" style="${cl ? "color:inherit" : ""}">${k}</div><div class="big">${v}</div></div>`;
+  const edge = `border:1px solid ${LINE}`, three = s.best_three, records = Object.entries(scene.records || {});
+  const mapping = s.own_map && !s.own_map.whole
+    ? `Finding gates: ${s.own_map.gates.length} found, ${s.own_map.sure.filter(Boolean).length} of them sure` : `${want} to fly`;
+  return `<div class="h">Laps<span>${mapping}</span></div><div class="row" style="margin-top:10px;gap:6px">${cell(flying ? "This lap, lap " + (rows.length + 1) : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", rows.length ? rows[rows.length - 1].toFixed(2) : "–", "", edge)}${cell("Best lap", best == null ? "–" : best.toFixed(2), "", edge)}${cell("Best three in a row", three == null ? "–" : three.toFixed(2), three == null ? "n" : "b")}</div>
+<div class="row" style="margin-top:12px;height:136px">${bars}</div><div class="row" style="margin-top:14px;gap:28px;border-top:1px solid ${HAIR};padding-top:12px;white-space:nowrap">${records.length ? `<div style="color:${SOFT}">Three-lap times to beat</div>` + records.map(([who, t]) => `<div>${esc(who)} <b>${(+t).toFixed(2)}</b></div>`).join("") : `<div style="color:${SOFT}">No times to beat are known for this track</div>`}</div>`;
+}
+
+// The right column.
+function projection(w, h, pad) {
+  const [n0, n1, e0, e1] = scene.view || [-5, 5, -3.5, 3.5], turned = n1 - n0 > e1 - e0;
+  const across = turned ? n1 - n0 : e1 - e0, down = turned ? e1 - e0 : n1 - n0;
+  const k = Math.min((w - 2 * pad) / across, (h - 2 * pad) / down), cx = w / 2, cy = h / 2, nm = (n0 + n1) / 2, em = (e0 + e1) / 2;
+  const at = (n, e) => turned ? [cx + (n - nm) * k, cy + (e - em) * k] : [cx + (e - em) * k, cy - (n - nm) * k];
+  const [w0, w1, w2, w3] = scene.walls || scene.view || [-5, 5, -3.5, 3.5], a = at(w0, turned ? w2 : w3), b = at(w1, turned ? w3 : w2);
+  const room = `x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}"`;
+  return {at, k, turned, across, down, cx, cy, room, left: cx - across * k / 2, top: cy - down * k / 2};
+}
+const path = (points, at) => points.length < 2 ? "" : "M" + points.map(p => at(p[0], p[1]).map(v => v.toFixed(1)).join(" ")).join("L");
+function gateMarks(gates, pr, sure) {
+  const half = (scene.board_m || 0.6) / 2;
+  return gates.map((g, i) => {
+    const [n, e, , heading] = g, sn = -Math.sin(heading) * half, se = Math.cos(heading) * half;
+    const a = pr.at(n - sn, e - se), b = pr.at(n + sn, e + se), m = pr.at(n, e), ahead = pr.at(n + Math.cos(heading) * 0.45, e + Math.sin(heading) * 0.45);
+    const firm = !sure || sure[i];
+    return `<path d="M${a[0]} ${a[1]}L${b[0]} ${b[1]}" stroke="${firm ? INK : EDGE}" stroke-width="5"/><path d="M${m[0]} ${m[1]}L${ahead[0]} ${ahead[1]}" stroke="${firm ? INK : EDGE}" stroke-width="2"/><circle cx="${a[0]}" cy="${a[1]}" r="5" fill="${MAG}"/><circle cx="${b[0]}" cy="${b[1]}" r="5" fill="${MAG}"/>`;
+  }).join("");
+}
+function labels(gates, pr) {
+  const places = new Map();  // gates of a circuit can share an opening
+  gates.forEach((g, i) => {
+    const key = g[0].toFixed(1) + " " + g[1].toFixed(1);
+    places.set(key, {g, names: [...(places.get(key) || {names: []}).names, i + 1]});
+  });
+  const all = [...places.values()], mid = all.reduce((m, {g}) => { const [x, y] = pr.at(g[0], g[1]); return [m[0] + x / all.length, m[1] + y / all.length]; }, [0, 0]);
+  return all.map(({g, names}) => {
+    const text = names.join(", "), w = 9 * text.length + 8, [gx, gy] = pr.at(g[0], g[1]);
+    const away = Math.hypot(gx - mid[0], gy - mid[1]) || 1, x = gx + (gx - mid[0]) / away * (w / 2 + 14), y = gy + (gy - mid[1]) / away * 24 + 20;
+    const next = names.includes((state.next_gate ?? -1) + 1) && state.motors;
+    return `<rect x="${x - w / 2}" y="${y - 30}" width="${w}" height="20" fill="${next ? YEL : PAPER}"/><text x="${x}" y="${y - 15}" font-family="Archivo" font-weight="800" font-size="14" text-anchor="middle" fill="${next ? DARK : INK}">${text}</text>`;
+  }).join("");
+}
+function fromAbove(w, h, trail, drone, gates, sure) {
+  const pr = projection(w, h, 14), {left, top, k, across, down} = pr;
+  let o = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect ${pr.room} fill="${FLOOR}"/>`;
+  for (let m = Math.ceil(-across / 2); m <= across / 2; m++) o += `<path d="M${pr.cx + m * k} ${top}V${top + down * k}" stroke="${FAINT}"/>`;
+  for (let m = Math.ceil(-down / 2); m <= down / 2; m++) o += `<path d="M${left} ${pr.cy + m * k}H${left + across * k}" stroke="${FAINT}"/>`;
+  o += `<rect ${pr.room} fill="none" stroke="${INK}" stroke-width="2"/>`;
+  if (scene.line) o += `<path d="${path(scene.line, pr.at)}Z" fill="none" stroke="${BLU}" stroke-width="3" stroke-opacity=".55"/>`;
+  for (const p of scene.pipes || []) o += `<path d="${path(p, pr.at)}" stroke="${INK}" stroke-width="5"/>`;
+  for (const j of scene.joints || []) { const [x, y] = pr.at(j[0], j[1]); o += `<circle cx="${x}" cy="${y}" r="6" fill="${MAG}"/>`; }
+  if (!scene.pipes) o += gateMarks(gates, pr, sure);
+  if (trail && trail.length > 1) o += `<path d="${path(trail, pr.at)}" fill="none" stroke="${scene.pipes ? YEL : BLU}" stroke-width="3"/>`;
+  o += labels(gates, pr);
+  if (drone) {
+    const [x, y] = pr.at(drone[0], drone[1]), rad = drone[2] * Math.PI / 180, to = pr.at(drone[0] + Math.cos(rad), drone[1] + Math.sin(rad));
+    const turn = Math.atan2(to[0] - x, -(to[1] - y)) * 180 / Math.PI, bad = LOOKS[state.state] === "r";
+    o += `<g transform="translate(${x} ${y}) rotate(${turn})"><circle r="19" fill="${YEL}" fill-opacity="0.45"/><path d="M0 -17L12 13L0 6L-12 13Z" fill="${bad ? RED : INK}" stroke="${PAPER}" stroke-width="2"/></g>`;
+  }
+  return o + "</svg>";
+}
+function fromSide(w, h, trail, drone, gates) {
+  const pr = projection(w, 384, 14), ceiling = scene.ceiling_m || 2.5, floor = h - 10, k = Math.min(pr.k, (h - 16) / ceiling);
+  const x = p => pr.at(p[0], p[1])[0], y = p => floor + p[2] * k;
+  let o = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="M${pr.left} ${floor}H${pr.left + pr.across * pr.k}" stroke="${INK}" stroke-width="2"/><path d="M${pr.left} ${floor - k}H${pr.left + pr.across * pr.k}" stroke="${FAINT}"/><text x="${pr.left + 4}" y="${floor - k - 5}" font-family="Archivo" font-weight="500" font-size="13" fill="${SOFT}">1 m</text>`;
+  const line = points => points.length < 2 ? "" : "M" + points.map(p => x(p).toFixed(1) + " " + y(p).toFixed(1)).join("L");
+  for (const p of scene.pipes || []) o += `<path d="${line(p)}" stroke="${INK}" stroke-width="4"/>`;
+  for (const j of scene.joints || []) o += `<circle cx="${x(j)}" cy="${y(j)}" r="5" fill="${MAG}"/>`;
+  if (!scene.pipes) for (const g of gates) o += `<rect x="${x(g) - 4}" y="${y(g) - 4}" width="8" height="8" fill="${MAG}"/>`;
+  if (trail && trail.length > 1) o += `<path d="${line(trail)}" fill="none" stroke="${scene.pipes ? YEL : BLU}" stroke-width="3"/>`;
+  if (drone) o += `<circle cx="${x(drone)}" cy="${floor - drone[3] * k}" r="8" fill="${INK}" stroke="${YEL}" stroke-width="4"/>`;
+  return o + "</svg>";
+}
+function gateStrip() {
+  const s = state, n = s.gates || (scene.gates || []).length;
+  if (!n) return '<div class="row" style="margin-top:10px;height:52px;align-items:center;color:' + SOFT + '">No gates are known yet.</div>';
+  const done = s.passed ? (s.passed - 1) % n + 1 : 0, now = s.splits || [], before = s.last_splits || [];
+  let cells = "";
+  for (let i = 0; i < n; i++) {
+    const next = s.motors && i === s.next_gate, flown = s.passed && i >= 1 && i <= now.length;
+    const text = next ? "next" : flown ? now[i - 1].toFixed(2) : before[i - 1] != null && i >= 1 ? before[i - 1].toFixed(2) : "–";
+    cells += `<div class="gate ${next ? "y" : flown || (i === 0 && done) ? "g" : "n"}" style="border-width:0"><b>${i + 1}</b><span>${n > 14 ? "" : text}</span></div>`;
+  }
+  return `<div class="row" style="gap:3px;margin-top:10px">${cells}</div>`;
+}
+function map() {
+  const s = state, own = s.own_map, gates = own ? own.gates : scene.gates || [];
+  const drone = s.place ? [s.place[0], s.place[1], s.heading || 0, s.height || 0] : null;
+  const sub = own ? (own.whole ? "its own map, finished" : "its own map, so far") : (scene.gates || []).length + " gates, map given";
+  $("map").innerHTML = `<div class="h">Track from above<span>${sub}</span></div><div style="margin-top:8px;height:384px">${fromAbove(570, 384, s.trail, drone, gates, own && own.sure)}</div><div class="k" style="margin-top:4px">From the side</div><div style="height:112px">${fromSide(570, 112, s.trail, drone, gates)}</div>${gateStrip()}`;
+}
+function log() {
+  const colour = {good: GRN, bad: RED, live: YEL, plain: EDGE};
+  $("log").innerHTML = '<div class="h" style="margin-bottom:10px">What happened<button class="sbtn" id="copy" style="height:30px;font-size:14px;padding:0 10px">Copy report</button></div>'
+    + (state.events || []).slice(0, 9).map(e => `<div class="ev"><div class="t">${e.at}</div><div class="dot" style="background:${colour[e.kind]}"></div><div style="overflow:hidden;text-overflow:ellipsis">${esc(e.what)}</div></div>`).join("");
+}
+
+// Flights that are over.
+function spark(values, w, h, colour, marks, total) {
+  const ok = values.filter(v => v != null);
+  if (ok.length < 2) return `<svg width="${w}" height="${h}"></svg>`;
+  const lo = Math.min(...ok), hi = Math.max(...ok), span = hi - lo || 1;
+  const d = values.map((v, i) => v == null ? null : `${(i / (values.length - 1) * w).toFixed(1)} ${(h - 4 - (v - lo) / span * (h - 8)).toFixed(1)}`).filter(Boolean).join("L");
+  const ticks = marks.map(t => `<path d="M${t / total * w} 0V${h}" stroke="${FAINT}"/>`).join("");
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${FLOOR}"/>${ticks}<path d="M${d}" fill="none" stroke="${colour}" stroke-width="2"/></svg>`;
+}
+const when = f => new Date(f.written).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const ending = f => f.good ? `${f.laps.length} laps, ${f.ended}` : f.ended.charAt(0).toUpperCase() + f.ended.slice(1);
+async function flights() {
+  flightList = await ask("/flights");
+  $("f-count").textContent = flightList.length + " in the log folder";
+  $("f-list").innerHTML = flightList.length ? flightList.map(f => `<button class="pick ${f.name === chosenFlight ? "on" : ""}" data-name="${esc(f.name)}"><div class="dot" style="background:${f.good ? GRN : f.ended === "stopped by hand" ? YEL : RED}"></div><div class="col grow"><b style="font-weight:800">${when(f)}, ${f.source === "real" ? "real drone" : "stand-in"}${f.plan ? ", " + f.plan : ""}</b><div>${esc(ending(f))}</div></div><div class="mid">${f.laps.length ? Math.min(...f.laps).toFixed(2) : "–"}</div></button>`).join("")
+    : `<div style="padding:16px;color:${SOFT}">No flights yet. Every flight started from the Fly tab is written here.</div>`;
+  if (!chosenFlight && flightList.length) showFlight(flightList[0].name);
+}
+async function showFlight(name) {
+  chosenFlight = name;
+  for (const b of $("f-list").children) b.classList.toggle("on", b.dataset.name === name);
+  const f = await ask("/flight?" + encodeURIComponent(name)), total = f.seconds || 1, best = f.laps.length ? Math.min(...f.laps) : null;
+  const stat = (k, v) => `<div class="grow" style="padding:10px 14px;height:92px;border:1px solid ${LINE}"><div class="k">${k}</div><div class="big">${v}</div></div>`;
+  const strip = (title, now, values, colour) => `<div class="row" style="align-items:center;gap:16px;margin-top:12px"><div style="width:150px"><b style="font-weight:700">${title}</b><div class="k">${now}</div></div>${spark(values, 640, 64, colour, f.lap_starts, total)}</div>`;
+  const pr = projection(520, 384, 14), was = scene;
+  const rows = f.rows.map((r, i) => `<div class="kv" style="height:35px"><div style="width:60px">${i + 1}</div><b style="width:90px;color:${r.s === best ? GRN : INK}">${r.s.toFixed(2)} s</b><div style="width:110px">${r.speed.toFixed(1)} m/s</div><div style="width:80px;text-align:right">${r.doubt_cm} cm</div></div>`).join("");
+  $("f-detail").innerHTML = `<div class="p" style="height:150px"><div class="h">${when(f)}<span>${esc(f.name)}</span></div><div class="row" style="margin-top:10px;gap:6px"><div style="flex:2 1 0;padding:10px 14px;height:92px;border:1px solid ${LINE}"><div class="k">How it ended</div><div style="font-weight:900;font-size:22px;line-height:26px;margin-top:6px">${esc(ending(f))}</div></div>${stat("Best lap", best == null ? "–" : best.toFixed(2))}${stat("Best three in a row", f.best_three == null ? "–" : f.best_three.toFixed(2))}${stat("In the air", fix(f.seconds, 1) + " <small>s</small>")}</div></div>
+<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:860px"><div class="h">The whole flight<span>grey lines are the starts of laps</span></div>${strip("Speed", "up to " + fix(Math.max(...f.speed, 0)) + " m/s", f.speed, INK)}${strip("Position error", "up to " + fix(Math.max(...f.doubt_cm, 0), 0) + " cm", f.doubt_cm, MAG)}${strip("Battery", "down to " + fix(Math.min(...f.volts.filter(v => v != null)), 2) + " V", f.volts, GRN)}
+<div class="h" style="margin-top:22px;margin-bottom:8px">Lap by lap<span>time, typical speed, typical position error</span></div><div style="overflow:auto">${rows || `<div style="color:${SOFT}">It didn't finish a lap.</div>`}</div></div>
+<div class="p grow"><div class="h">Where it flew<span>by its own reckoning</span></div><div style="margin-top:8px">${pathOnly(f, 520, 384)}</div><div class="h" style="margin-top:14px;margin-bottom:6px">Why it ended</div><div style="overflow:auto"><div style="font-weight:700">${esc(f.diagnosis.happened)}</div><div>${esc(f.diagnosis.look_at)}</div>${f.diagnosis.findings.map(x => `<div class="find"><b style="width:10px;color:${RED}">${x.bad ? "!" : ""}</b><div style="font-weight:${x.bad ? 700 : 500}">${esc(x.what)}</div></div>`).join("")}${f.diagnosis.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${f.film ? `<div class="find"><div>Video: ${esc(f.film)}</div></div>` : ""}</div></div></div>`;
+}
+function pathOnly(f, w, h) {
+  const pr = projection(w, h, 14);
+  let o = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect ${pr.room} fill="${FLOOR}" stroke="${INK}" stroke-width="2"/>`;
+  if (f.map.length) o += gateMarks(f.map, pr, null);
+  return o + `<path d="${path(f.path, pr.at)}" fill="none" stroke="${BLU}" stroke-width="2"/></svg>`;
+}
+
+// The menu: what is rarely changed, out of sight until it is asked for.
+const THEMES = {auto: "As the computer has it", light: "Light", dark: "Dark"};
+function theme() {
+  const want = localStorage.getItem("theme") || "auto", dark = want === "dark" || (want === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", theme); theme();
+function menu() {
+  const c = scene.choice || {limits: {}}, about = scene.setup || {}, want = localStorage.getItem("theme") || "auto";
+  const field = (k, body, hint) => `<label class="col" style="gap:4px;margin-top:10px"><b>${k}</b>${body}${hint ? `<div class="k">${hint}</div>` : ""}</label>`;
+  const gates = c.track === "gates" || c.track === "practice", facts = [
+    ["Setup file", about.file], ["Video from", about.video], ["Radio on", about.port ? about.port + " at " + about.baud + " baud" : null],
+    ["Video is late by", about.late_ms == null ? null : about.late_ms + " ms, as the setup file says"],
+    ["It obeys after", about.file ? (about.loop_ms == null ? "not measured yet: fly a hover" : about.loop_ms + " ms, measured") : null],
+    ["Camera looks up by", about.camera_deg == null ? null : about.camera_deg + "°"],
+    ["It starts at", about.place ? about.place[0] + " m north, " + about.place[1] + " m east, facing " + about.place[2] + "°" : about.file ? "the track's own start place" : null],
+    ["Room", about.room ? about.room.join(" × ") + " m" : null]].filter(f => f[1] != null);
+  $("menu").innerHTML = `<div class="h" style="font-size:20px;margin-bottom:14px">Settings<button class="sbtn" data-do="close" style="height:34px">Close</button></div>
+<h3>How it looks</h3><div class="row" style="gap:8px">${Object.entries(THEMES).map(([k, v]) => `<button class="sbtn" data-theme-is="${k}" style="height:38px;${k === want ? "background:var(--ink);color:var(--paper)" : ""}">${v}</button>`).join("")}</div>
+<h3>The next flight</h3>
+${field("Pilot for a race", `<select class="in" id="c-policy"><option value="">The usual one for this track</option>${(scene.policies || []).map(n => `<option ${n === c.policy ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`, "Hovers and slow laps are flown by the careful pilot, which has no file.")}
+${field("Battery needed to start, V", `<input class="in" id="c-start" type="number" step="0.05" min="3" max="4.4" value="${c.start_volts}">`)}
+${scene.real === false ? field("Which practice track and stand-in", `<input class="in" id="c-number" type="number" min="0" max="999" value="${c.number}">`, "Each number is another track and a slightly different drone.") : ""}
+<label class="row" style="gap:10px;align-items:center;margin-top:12px;${gates ? "" : "color:var(--edge)"}"><input type="checkbox" id="c-find" ${c.find_gates ? "checked" : ""} ${gates ? "" : "disabled"} style="width:22px;height:22px"><b>Before a race, find the gates on a slow lap</b></label>
+<h3>When the motors are stopped</h3><div class="k">Every limit switches the motors off: a 25 g drone that falls does less harm than one that is lost.</div>
+${Object.entries(LIMITS).map(([k, [name, says, unit]]) => `<div class="row" style="align-items:center;gap:12px;padding:6px 0;border-top:1px solid ${HAIR}"><div class="grow"><b style="font-weight:700">${name}</b><div class="k">${says}${c.limits[k] === (scene.limits || {})[k] ? "" : " Tested with " + (scene.limits || {})[k] + "."}</div></div><input class="in" data-limit="${k}" type="number" step="any" min="0" value="${c.limits[k]}" style="width:100px;height:36px"><div style="width:22px;font-weight:700">${unit}</div></div>`).join("")}
+<div class="row" style="gap:12px;align-items:center;margin-top:12px"><button class="sbtn" data-do="use" ${can("choose") ? "" : "disabled"}>Use these</button><div class="k" id="c-say">${can("choose") ? "The pilot is loaded again with the new choice." : "Not during a flight."}</div></div>
+<h3>This drone</h3>${facts.length ? facts.map(([k, v]) => `<div class="kv" style="height:auto;min-height:28px;white-space:normal;gap:16px"><span>${k}</span><b style="text-align:right">${esc(v)}</b></div>`).join("") : `<div class="k">${scene.real === false ? "A stand-in, with no setup file." : "No setup file is read yet."}</div>`}
+${(state.settings || []).length ? `<h3>What doesn't fit in the drone's settings</h3>${state.settings.map(w => `<div class="find"><b style="color:${RED}">!</b><div>${esc(w)}</div></div>`).join("")}` : ""}
+<h3>Keys</h3>${[["Esc", "Stop the motors, at any time"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"]].map(([k, v]) => `<div class="row" style="align-items:center;gap:14px;height:40px;border-top:1px solid ${HAIR}"><span class="key" style="width:110px">${k}</span><div>${v}</div></div>`).join("")}`;
+}
+function openMenu(open) {
+  menuOpen = open;
+  $("menu").classList.toggle("on", open); $("shade").classList.toggle("on", open);
+  if (open) menu();
+}
+$("gear").onclick = () => openMenu(!menuOpen);
+$("shade").onclick = () => openMenu(false);
+$("menu").onclick = e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if (b.dataset.do === "close") openMenu(false);
+  if (b.dataset.themeIs) { localStorage.setItem("theme", b.dataset.themeIs); theme(); menu(); }
+  if (b.dataset.do === "use") {
+    const limits = {};
+    for (const i of document.querySelectorAll("[data-limit]")) limits[i.dataset.limit] = +i.value;
+    const told = {policy: $("c-policy").value, start_volts: +$("c-start").value, find_gates: $("c-find").checked && $("m-plan").value === "race", limits};
+    if ($("c-number")) told.number = +$("c-number").value;
+    order("choose", told);
+    $("c-say").textContent = "Sent. What happened, on the Fly tab, says so if it was refused.";
+  }
+};
+async function copyReport() {
+  const text = await (await fetch("/report")).text();
+  try { await navigator.clipboard.writeText(text); $("copy").textContent = "Copied"; }
+  catch { open("/report", "_blank"); }
+}
+
+// Tabs, keys and the clock.
+function show(name) {
+  tab = name;
+  for (const t of document.querySelectorAll(".tab")) t.classList.toggle("on", t.dataset.tab === name);
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === name);
+  if (name === "flights") flights();
+}
+for (const t of document.querySelectorAll(".tab")) t.onclick = () => show(t.dataset.tab);
+$("f-list").onclick = e => { const b = e.target.closest(".pick"); if (b) showFlight(b.dataset.name); };
+const stop = () => { holdFrom = null; order("stop"); };
+const startHold = () => { if (can("start") && holdFrom == null) holdFrom = performance.now(); };
+const endHold = () => { holdFrom = null; };
+$("m-track").onchange = e => { order("choose", {track: e.target.value, find_gates: false, policy: ""}); e.target.blur(); };
+$("m-plan").onchange = e => { const plan = e.target.value, laps = plan === "race" ? 3 : 1; $("m-laps").value = laps; order("choose", {plan, laps, find_gates: false}); e.target.blur(); };
+$("m-laps").onchange = e => order("choose", {laps: +e.target.value});
+$("log").onpointerdown = e => { if (e.target.closest("#copy")) copyReport(); };
+$("under").onpointerdown = e => { const b = e.target.closest("[data-do]"); if (b) order(b.dataset.do); };
+$("stop").onclick = stop;
+$("land").onclick = () => can("land") && order("land");
+$("go").onpointerdown = () => can("clear") ? order("clear") : startHold();
+$("go").onpointerup = $("go").onpointerleave = endHold;
+addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.preventDefault(); stop(); return; }
+  if (e.target.matches("input,select") || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === " ") { e.preventDefault(); if (tab === "fly") startHold(); }
+  else if (e.key === "l" || e.key === "L") { if (can("land")) order("land"); }
+  else if (e.key === "r" || e.key === "R") order("room");
+  else if (e.key === "Enter" && can("clear")) { e.preventDefault(); order("clear"); }
+});
+addEventListener("keyup", e => { if (e.key === " ") endHold(); });
+addEventListener("blur", endHold);
+
+function draw() {
+  chips(); banner(); controls();
+  if (tab !== "fly") return;
+  power(); attitude(); video(); map(); log();
+  $("under").innerHTML = state.ended ? ended() : state.checks && !state.motors ? checks() : laps();
+}
+async function poll() {
+  try {
+    state = await ask("/state");
+    lastAnswer = performance.now();
+    if (state.scene !== sceneVersion) {
+      scene = await ask("/scene"); sceneVersion = scene.version; pictureNumber = -1;
+      if (menuOpen) menu();
+    }
+    picture();
+  } catch { /* the banner says so once the answers stay away */ }
+}
+function tick() {
+  if (holdFrom != null && performance.now() - holdFrom >= HOLD_MS) { holdFrom = null; if (can("start")) order("start"); }
+  draw();
+}
+setInterval(poll, 100); setInterval(tick, 100); poll();
+</script>
+</html>

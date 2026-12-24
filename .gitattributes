@@ -1,0 +1,5 @@
+# Text has Unix line ends in every checkout, so that one made on Windows still runs in WSL.
+* text=auto eol=lf
+*.pt binary
+*.glb binary
+*.npy binary

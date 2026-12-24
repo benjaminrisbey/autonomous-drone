@@ -9,9 +9,9 @@ blender --background --factory-startup --python model/air65.py -- OUT_DIR
 blender --background OUT_DIR/air65.blend --python model/render.py -- OUT_DIR
 ```
 
-The first makes `OUT_DIR/air65.blend`, and the two files the viewers load:
-`src/air65/air65.glb` (31,442 triangles, for the browser) and `src/air65/air65.npy` (2,718, for the
-thousand drones in Raylib). The second makes pictures, on the processor. Made with Blender 5.3.
+The first makes `OUT_DIR/air65.blend`, and two files with the model in `src/air65/assets/`:
+`air65.glb` (31,442 triangles, for web pages) and `air65.npy` (2,718, for the Raylib windows). The
+second makes pictures, on the processor. Made with Blender 5.3.
 
 ## Sizes that are published
 
