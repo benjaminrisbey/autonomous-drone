@@ -17,6 +17,7 @@ const fill = (id, html) => { const node = $(id); if (node.said !== html) node.in
 const ask = async path => { const answer = await fetch(path); if (!answer.ok) throw new Error(`${answer.status}`); return answer.json(); };
 
 const film = $("film");
+const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
 let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, wanted = null, last = 0, sky = null, display = chosen();
 
 // ---- The clock. With a film it is the picture that is on the screen, without one it runs by itself.
@@ -85,8 +86,15 @@ const meta = (name, value) => `<div class="meta"><span>${esc(name)}</span><b>${e
 function still() {
   const {told} = run;
   $("scr").classList.remove("empty");
-  $("metas").innerHTML = meta("Track", told.track.title) + meta("Pilot", `${told.pilot}, by camera`)
-    + meta("Why this run", `Fastest clean run of ${told.drones.toLocaleString("en")}`) + meta("Best three laps in a row", `${told.best_s.toFixed(2)} s`);
+  $("metas").innerHTML = meta("Track", told.track.title) + meta("Pilot", run.logged ? told.pilot : `${told.pilot}, by camera`)
+    + (run.logged ? meta("Flight log", new Date(told.written * 1000).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"})) : meta("Why this run", `Fastest clean run of ${told.drones.toLocaleString("en")}`))
+    + meta("Best three laps in a row", told.best_s === null ? "–" : `${told.best_s.toFixed(2)} s`);
+  say("made", run.logged ? told.source : "Simulated");
+  say("n-fits", run.logged ? "Of them, fit the track" : "Mistaken for a joint");
+  say("n-cross", run.knows ? "Cross: where it really is" : "Its own estimate, no cross");
+  say("n-off", run.knows ? " cm off" : " cm unsure");
+  say("n-key", run.logged ? "Yellow: found." : "Yellow: found. Dashed: missed. Red cross: mistaken.");
+  say("n-eye", run.logged ? "From the drone's camera, as it came" : "From the drone's camera, drawn sharp");
   $("records").innerHTML = Object.entries(told.track.records).sort((a, b) => a[1] - b[1]).map(([name, s]) => kv(name, s.toFixed(2))).join("");
   say("gates", `${run.gates} gates`);
   say("fastest", `Full bar: ${run.fastest.toFixed(1)} m/s, its fastest`);
@@ -96,7 +104,8 @@ function still() {
   say("fast", String(FAST));
   say("total", ` of ${run.seconds.toFixed(1)} s`);
   $("none").hidden = filmed();
-  if (!filmed()) say("none", "This run's camera pictures have not been drawn yet. Everything else plays.");
+  film.hidden = !filmed();
+  if (!filmed()) say("none", run.logged ? "No video was kept of this flight, or it was not made ready on the drone's computer. Everything else plays." : "This run's camera pictures have not been drawn yet. Everything else plays.");
   $("seen").getContext("2d").clearRect(0, 0, 320, 240);
 }
 
@@ -105,9 +114,9 @@ let playhead = null;
 function line() {
   const wide = $("line").clientWidth || 1370, high = $("line").clientHeight || 56, x = t => t / run.seconds * wide, y = v => high - 6 - v / run.fastest * (high - 24);
   const curve = run.speeds.map((v, i) => i % 3 ? "" : `${x(i * run.told.dt).toFixed(1)} ${y(Math.min(v, run.fastest)).toFixed(1)}`).filter(Boolean).join("L");
-  const n = run.told.laps.length, [from, to] = run.told.best_laps;
+  const n = run.told.laps.length, [from, to] = run.told.best_laps || [];
   const laps = run.crossings.slice(0, n + 1).map((t, i) => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--line)"/>` + (i < n ? `<text data-lap="${i + 1}" x="${(x(t) + 6).toFixed(1)}" y="14" font-size="13" font-weight="500" fill="var(--quiet)">${wide < 700 ? "" : "Lap "}${i + 1}</text>` : "")).join("");
-  const best = `<rect x="${x(run.crossings[from - 1]).toFixed(1)}" y="${high - 4}" width="${(x(run.crossings[to]) - x(run.crossings[from - 1])).toFixed(1)}" height="4" fill="var(--yellow)"/>`;
+  const best = !from ? "" : `<rect x="${x(run.crossings[from - 1]).toFixed(1)}" y="${high - 4}" width="${(x(run.crossings[to]) - x(run.crossings[from - 1])).toFixed(1)}" height="4" fill="var(--yellow)"/>`;
   $("line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
   $("line").innerHTML = `${laps}${best}<path d="M${curve}" stroke="var(--grey)" stroke-width="2" fill="none"/><clipPath id="flown"><rect height="${high}" width="0"/></clipPath><path d="M${curve}" stroke="var(--ink)" stroke-width="3" fill="none" clip-path="url(#flown)"/><path id="hand" stroke="var(--ink)" stroke-width="2"/><circle id="knob" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2"/>`;
   $("line").setAttribute("aria-valuemax", run.seconds.toFixed(1));
@@ -119,16 +128,13 @@ function line() {
 function paint() {
   if (!run) return;
   const {rows, told} = run, i = run.frame(time), state = run.state(time), laps = run.laps(time), next = rows.gate[i], picture = run.picture(time);
-  const speed = length(state.velocity), air = Math.max(0, rows.air[i]) * 100, off = length(run.error(i)) * 100;
+  const speed = length(state.velocity), air = Math.max(0, rows.air[i]) * 100, off = run.knows ? length(run.error(i)) * 100 : null, unsure = rows.doubt ? rows.doubt[i] * 100 : null;
 
-  $("ban").className = `ban ${laps.over ? "g" : laps.lap ? "y" : "n"}`;
-  say("b-state", laps.over ? "Finished" : laps.lap ? "Racing" : "Starting");
-  say("b-lap", laps.over ? `${told.laps.length} clean laps` : laps.lap ? `Lap ${laps.lap} of ${told.laps.length}` : "Before lap 1");
-  say("b-says", laps.over ? "No pipe was touched." : `Gate ${next + 1} is next.`);
+  banner(laps, i, next);
   const cell = (name, value, look = "") => `<div class="lapc ${look}"><div class="k">${name}</div><div class="big">${seconds(value)}</div></div>`;
   fill("four", cell(laps.over ? "Last lap flown" : laps.lap ? `This lap, lap ${laps.lap}` : "This lap", laps.now, "y") + cell("Last lap", laps.last) + cell("Best lap", laps.best) + cell("Best three in a row", laps.three, "n"));
   bars(laps);
-  chips(picture, off, rows.volts[i]);
+  chips(picture, off, unsure, rows.volts[i]);
   ahead(state, next, laps.over);
   say("into", `${time.toFixed(2)} s into the run`);
 
@@ -149,11 +155,24 @@ function paint() {
 
   strip(laps, next);
   above(i, state, next);
-  gets(picture, i, next, off);
+  gets(picture, i, next, off, unsure);
   timeline(laps);
 }
 
+// What it is doing. A logged flight says that itself, and how it ended.
+function banner(laps, i, next) {
+  const {told} = run, phase = run.logged ? told.rows.phase[i] : null, last = run.logged && time >= run.seconds - .05;
+  const state = last ? told.crashed ? "Crashed" : "Ended" : phase ? PHASES[phase] || phase : laps.over ? "Finished" : laps.lap ? "Racing" : "Starting";
+  const look = last ? told.crashed ? "r" : "g" : phase ? phase === "race" || phase === "slow lap" ? "y" : "n" : laps.over ? "g" : laps.lap ? "y" : "n";
+  $("ban").className = `ban ${look}`;
+  $("b-state").classList.toggle("m", state.length > 8);
+  say("b-state", state);
+  say("b-lap", laps.over ? `${told.laps.length} clean laps` : laps.lap ? run.logged ? `Lap ${laps.lap}` : `Lap ${laps.lap} of ${told.laps.length}` : "Before lap 1");
+  say("b-says", last ? `It ended with: ${told.ended}.` : laps.over ? "No pipe was touched." : `Gate ${next + 1} is next.`);
+}
+
 function bars({lap}) {
+  if (!run.told.laps.length) return fill("bars", `<text x="0" y="60" font-size="14" fill="var(--quiet)">No whole lap was flown.</text>`);
   const all = run.told.laps, wide = 336 / all.length, least = Math.min(...all), spread = Math.max(.05, Math.max(...all) - least);
   fill("bars", all.map((s, i) => {
     const high = 18 + (s - least) / spread * 54, now = i + 1 === lap;
@@ -161,11 +180,11 @@ function bars({lap}) {
   }).join(""));
 }
 
-function chips(picture, off, volts) {
+function chips(picture, off, unsure, volts) {
   const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`, found = picture ? picture.found : 0;
   fill("chips", chip("Joint finder", `${found} joint${found === 1 ? "" : "s"}`, found >= 3 ? "g" : found ? "y" : "r")
-    + chip("Position", `${off.toFixed(1)} cm off`, off < 10 ? "g" : off < 20 ? "y" : "r")
-    + chip("Battery", `${volts.toFixed(2)} V`, volts > 3.3 ? "g" : volts > 3 ? "y" : "r") + chip("Crashes", "0", "g"));
+    + (off === null ? chip("Unsure by", `${unsure.toFixed(1)} cm`, unsure < 10 ? "g" : unsure < 20 ? "y" : "r") : chip("Position", `${off.toFixed(1)} cm off`, off < 10 ? "g" : off < 20 ? "y" : "r"))
+    + chip("Battery", `${volts.toFixed(2)} V`, volts > 3.3 ? "g" : volts > 3 ? "y" : "r") + (run.told.crashed ? chip("Crashes", "1", "r") : chip("Crashes", "0", "g")));
 }
 
 // The next gate and the one after it, over the camera's picture.
@@ -306,7 +325,7 @@ function above(i, state, next) {
 
 // ---- What the network gets: its picture with what was found in it, and where it thinks it is.
 
-function gets(picture, i, next, off) {
+function gets(picture, i, next, off, unsure) {
   const canvas = $("seen"), {film: cut} = run.told;
   if (cut && film.readyState >= 2) {
     // The picture stands under the sharp one, at the film's own size.
@@ -317,16 +336,17 @@ function gets(picture, i, next, off) {
     ? `<rect x="${x - 7.4}" y="${y - 7.4}" width="14.8" height="14.8" fill="none" stroke-width="2.8" ${kind === FOUND ? 'stroke="#F7BE00"' : 'stroke="#fff" stroke-dasharray="3.7 2.8"'}/>`
     : `<path d="M${x - 6.5} ${y - 6.5}l13 13m0 -13l-13 13" stroke="#CF1322" stroke-width="3.7"/>`).join(""));
   const found = picture ? picture.found : 0, there = picture ? found + picture.missed : 0;
-  say("found", `${found} of ${there} joints found`);
-  say("joints", `${found} of ${there}`);
-  say("mistaken", String(picture ? picture.mistaken : 0));
+  // Which joints there were to find, only a simulator knows. A log says how many fit the track.
+  say("found", run.logged ? `${found} joint${found === 1 ? "" : "s"} found` : `${found} of ${there} joints found`);
+  say("joints", run.logged ? String(found) : `${found} of ${there}`);
+  say("mistaken", String(!picture ? 0 : run.logged ? picture.fitted : picture.mistaken));
   say("late", `${(run.rows.video_frames[i] * run.told.dt * 1000).toFixed(0)} ms`);
-  say("obeys", `${(run.rows.stick_frames[i] * run.told.dt * 1000).toFixed(0)} ms`);
-  say("off", off.toFixed(1));
+  say("obeys", run.rows.stick_frames ? `${(run.rows.stick_frames[i] * run.told.dt * 1000).toFixed(0)} ms` : "–");
+  say("off", (off ?? unsure).toFixed(1));
   // North is up and 6 cm is the edge. What is further off stays at the edge.
   const spot = k => { const [n, e] = run.error(k), far = Math.max(1, Math.hypot(n, e) * 100 / 5.6); return [86 + e / far * 100 * 86 / 6, 86 - n / far * 100 * 86 / 6].map(x => x.toFixed(1)); };
-  const trail = Array.from({length: Math.min(26, i + 1)}, (_, k) => spot(i - k).join(" ")).join("L"), [x, y] = spot(i);
-  fill("thinks", `<rect width="172" height="172" fill="var(--ground)"/><g fill="none" stroke="var(--line)"><circle cx="86" cy="86" r="28.7"/><circle cx="86" cy="86" r="71.7"/></g><text x="90" y="28" fill="var(--quiet)" font-size="13">5 cm</text><path d="M${trail}" stroke="var(--yellow)" stroke-width="3" fill="none"/><path d="M79 86h14M86 79v14" stroke="var(--ink)" stroke-width="3"/><circle cx="${x}" cy="${y}" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2"/>`);
+  const known = run.knows, trail = known ? Array.from({length: Math.min(26, i + 1)}, (_, k) => spot(i - k).join(" ")).join("L") : "", [x, y] = known ? spot(i) : [86, 86];
+  fill("thinks", `<rect width="172" height="172" fill="var(--ground)"/><g fill="none" stroke="var(--line)"><circle cx="86" cy="86" r="28.7"/><circle cx="86" cy="86" r="71.7"/></g><text x="90" y="28" fill="var(--quiet)" font-size="13">5 cm</text>${known ? `<path d="M${trail}" stroke="var(--yellow)" stroke-width="3" fill="none"/><path d="M79 86h14M86 79v14" stroke="var(--ink)" stroke-width="3"/>` : `<circle cx="86" cy="86" r="${Math.min(84, unsure * 86 / 6).toFixed(1)}" fill="var(--yellow)" fill-opacity=".25" stroke="var(--yellow)" stroke-width="3"/>`}<circle cx="${x}" cy="${y}" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2"/>`);
   fill("next", ["next", "then", "then"].map((word, k) => `<div class="gate ${k ? "n" : "y"}"><b>${(next + k) % run.gates + 1}</b><span>${word}</span></div>`).join(""));
 }
 
@@ -347,8 +367,11 @@ function timeline({lap: now}) {
 // ---- Which run, and how the page is shown.
 
 function list() {
-  const heads = `<div class="run heads"><span>Pilot</span><span>Track</span><span>Best three in a row</span><span>Clean laps</span><span>Finished ten laps</span><span>Saved</span></div>`;
-  $("runs").innerHTML = `<section class="p"><h2>Saved runs<span>choose one to play it</span></h2>${heads}${runs.map(r => `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><b>${esc(r.pilot)}</b><span>${esc(r.track)}</span><b>${r.best_s.toFixed(2)} s</b><span>${r.laps}</span><span>${r.finished.toLocaleString("en")} of ${r.drones.toLocaleString("en")} drones</span><span>${esc(r.written)}</span></button>`).join("")}</section>`;
+  const row = (r, ...cells) => `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><b>${esc(r.pilot)}</b><span>${esc(r.track)}</span><b>${r.best_s === null ? "–" : `${r.best_s.toFixed(2)} s`}</b><span>${r.laps}</span>${cells.map(cell => `<span>${esc(cell)}</span>`).join("")}</button>`;
+  const part = (title, note, heads, rows) => !rows.length ? "" : `<section class="p"><h2>${title}<span>${note}</span></h2><div class="run heads">${heads.map(h => `<span>${h}</span>`).join("")}</div>${rows.join("")}</section>`;
+  const four = ["Pilot", "Track", "Best three in a row", "Laps"];
+  $("runs").innerHTML = part("Best runs", "simulated, choose one to play it", [...four, "Finished ten laps", "Saved"], runs.filter(r => r.kind === "run").map(r => row(r, `${r.finished.toLocaleString("en")} of ${r.drones.toLocaleString("en")} drones`, r.written)))
+    + part("Flight logs", "of the real drone, and of practice", [...four, "Ended with", "Flown"], runs.filter(r => r.kind === "log").map(r => row(r, r.ended, `${r.written}, ${r.source.toLowerCase()}, ${r.seconds.toFixed(0)} s`)));
 }
 
 function tab(name) {
@@ -363,6 +386,7 @@ async function open(chosenKey) {
   const told = await ask(`/best/run?run=${encodeURIComponent(chosenKey)}`);
   film.pause();
   film.removeAttribute("src");
+  film.load();  // or its last picture would stay
   run = new Run(told);
   key = chosenKey;
   time = 0;
@@ -449,6 +473,6 @@ async function start() {
   fit();
   if (first) return open(first.key);
   $("none").hidden = false;
-  say("none", "No best run is kept yet. The command air65 best-run finds one and keeps it.");
+  say("none", "There is no run to play yet. The command air65 best-run finds the best one of a pilot, and every logged flight shows up here too.");
 }
 start().catch(trouble);

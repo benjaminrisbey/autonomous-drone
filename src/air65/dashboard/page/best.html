@@ -26,7 +26,7 @@
     <nav class="tabs"><button class="tab on" data-tab="replay">Replay</button><button class="tab" data-tab="runs">Runs</button><a class="tab" href="/">Training</a></nav>
     <div class="metas" id="metas"></div>
     <div class="chips" id="chips"></div>
-    <div class="made">Simulated</div>
+    <div class="made" id="made">Simulated</div>
   </header>
 
   <main class="replay" id="replay">
@@ -36,7 +36,7 @@
       <video id="film" muted playsinline preload="auto"></video>
       <svg id="ahead" viewBox="0 0 1152 576" aria-hidden="true"></svg>
       <div class="gatename y" id="gatename"></div>
-      <div class="vt tl">From the drone's camera, drawn sharp</div><div class="vt tr" id="into"></div>
+      <div class="vt tl" id="n-eye"></div><div class="vt tr" id="into"></div>
       <div class="none" id="none" hidden></div>
     </section>
     <section class="p tilt"><h2>Tilt and sticks<span id="t-says"></span></h2>
@@ -48,10 +48,10 @@
     <section class="p above"><h2>Bird's-eye view<span id="gates"></span></h2><div class="sky"><canvas id="sky"></canvas><div class="ramp"><i id="ramp"></i><div class="k"><span id="slow"></span><span>speed, m/s</span><span id="fast"></span></div></div></div><div class="strip" id="strip"></div></section>
     <section class="p gets"><h2>What the network gets<span id="age"></span></h2><div class="parts">
       <div class="vid seen"><canvas id="seen" width="320" height="240"></canvas><svg id="marks" viewBox="0 0 320 240" aria-hidden="true"></svg><div class="vt br" id="found"></div></div>
-      <div class="thinks"><div class="k">Where it thinks it is</div><svg id="thinks" viewBox="0 0 172 172" role="img" aria-label="How far from the truth it believes it is"></svg><div class="k">Cross: where it really is</div><div class="big less"><b id="off"></b><small> cm off</small></div></div>
+      <div class="thinks"><div class="k">Where it thinks it is</div><svg id="thinks" viewBox="0 0 172 172" role="img" aria-label="How far from the truth it believes it is"></svg><div class="k" id="n-cross"></div><div class="big less"><b id="off"></b><small id="n-off"></small></div></div>
       <div class="told"><div class="k">Next gates</div><div class="strip" id="next"></div>
-        <div class="kv"><span>Joints recognised</span><b id="joints"></b></div><div class="kv"><span>Mistaken for a joint</span><b id="mistaken"></b></div><div class="kv"><span>Picture arrives after</span><b id="late"></b></div><div class="kv"><span>Sticks arrive after</span><b id="obeys"></b></div>
-        <div class="k key">Yellow: found. Dashed: missed. Red cross: mistaken.</div></div></div></section>
+        <div class="kv"><span>Joints recognised</span><b id="joints"></b></div><div class="kv"><span id="n-fits"></span><b id="mistaken"></b></div><div class="kv"><span>Picture arrives after</span><b id="late"></b></div><div class="kv"><span>Sticks arrive after</span><b id="obeys"></b></div>
+        <div class="k key" id="n-key"></div></div></div></section>
     <section class="p play"><div class="seg"><button data-do="back" aria-label="One lap back" title="One lap back"><svg width="16" height="16"><path d="M2 2v12M14 2L6 8l8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button><button class="on" id="go" data-do="go" aria-label="Play" title="Play or pause: space"></button><button data-do="on" aria-label="One lap on" title="One lap on"><svg width="16" height="16"><path d="M14 2v12M2 2l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button></div>
       <div class="seg" id="rates"></div><div class="time"><b id="now"></b><span id="total"></span></div>
       <svg class="line" id="line" role="slider" tabindex="0" aria-label="Where in the run" aria-valuemin="0"></svg></section>

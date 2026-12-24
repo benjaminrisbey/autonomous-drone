@@ -25,10 +25,13 @@ export class Run {
     this.speeds = told.rows.velocity.map(length);
     this.gates = told.track.gates;
     this.crossings = told.crossings;  // when each lap began, and the last one ended
-    this.finish = told.crossings[told.laps.length];
-    const end = Math.min(this.frames, Math.ceil(this.finish / told.dt) + 1), off = Math.floor(told.crossings[0] / told.dt);
+    this.logged = told.kind === "log";
+    // The laps end before the run does, but a logged flight is looked at from the ground to its end.
+    this.finish = this.logged ? this.seconds : told.crossings[told.laps.length];
+    const end = Math.min(this.frames, Math.ceil(this.finish / told.dt) + 1), off = this.logged ? 0 : Math.floor(told.crossings[0] / told.dt);
     this.fastest = Math.max(...this.speeds.slice(0, end));
     this.least = Math.max(0, Math.min(...told.rows.air.slice(off, end)));
+    this.knows = Boolean(told.rows.was);  // whether where it really was is known
     this.passes = [];  // which gate was flown through, and when
     for (let i = 1; i < this.frames; i++) if (told.rows.gate[i] !== told.rows.gate[i - 1]) this.passes.push({gate: told.rows.gate[i - 1], at: i * told.dt});
   }
@@ -51,13 +54,14 @@ export class Run {
   laps(t) {
     const all = this.told.laps, lap = this.lap(t), done = all.slice(0, Math.max(0, lap - 1)), threes = done.slice(2).map((_, i) => done[i] + done[i + 1] + done[i + 2]);
     const least = times => times.length ? Math.min(...times) : null;
-    const now = lap === 0 ? null : lap > all.length ? done.at(-1) : t - this.crossings[lap - 1];
-    return {lap, now, last: done.at(-1) ?? null, best: least(done), three: least(threes), over: lap > all.length};
+    // A flight that was logged may end within a lap, so its last crossing is no finish.
+    const over = !this.logged && lap > all.length, now = lap === 0 ? null : over ? done.at(-1) : t - this.crossings[lap - 1];
+    return {lap, now, last: done.at(-1) ?? null, best: least(done), three: least(threes), over};
   }
 
   // What became of each gate in this lap: when it was passed, in seconds of the lap, or null.
   passed(t) {
-    const lap = this.lap(t), over = lap > this.told.laps.length, from = lap ? this.crossings[Math.min(lap, this.told.laps.length) - 1] : 0, out = Array(this.gates).fill(null);
+    const lap = this.lap(t), over = !this.logged && lap > this.told.laps.length, from = lap ? this.crossings[over ? this.told.laps.length - 1 : lap - 1] : 0, out = Array(this.gates).fill(null);
     if (lap) for (const {gate, at} of this.passes) if (at > from + 2 * this.told.dt && at <= t && (gate || !over)) out[gate] = at - from;
     return out;
   }
@@ -71,7 +75,7 @@ export class Run {
   }
 
   // How far what it believes is from the truth, m, north and east and down.
-  error(i) { return add(this.rows.believed[i], this.rows.was[i], -1); }
+  error(i) { return !this.knows ? null : add(this.rows.believed[i], this.rows.was[i], -1); }
 
   // Its tilt in degrees: roll to the right, and pitch up.
   tilt(t) {

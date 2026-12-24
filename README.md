@@ -168,6 +168,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
 | `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
+| `logged_run.py` | Turns a flight log into what the same page plays |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
@@ -210,7 +211,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
-| `best_runs.py` | The best runs that are kept, for the page that plays them |
+| `best_runs.py` | The best runs that are kept and the flights that are logged, for the page that plays them |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 
 | In `windows/` | What |
@@ -819,6 +820,13 @@ With `--rooms` it flies in one of the [real rooms](#teaching-the-joint-detector-
 kept in `runs/best`, which stays out of the repository: `run.json` has all its numbers, a hundred
 times a second, and `run.mp4` its pictures. `--device cpu` does without a graphics card, slowly: a run
 takes an hour or two.
+
+**Logged flights play there too.** Its screen Runs lists the kept runs and, under them, every flight
+round pipes that is logged in the folder `logs` beside `runs`: those of the real drone and those of
+practice. Nobody knows where a real drone truly was, so it is drawn where it believed it was, with how
+unsure it was of that, and its joints are not marked as missed or mistaken. If the flight's video was
+kept, it plays in the large view as it came. A browser can't play that file as it is, so the dashboard
+makes a film of it the first time it is asked for on its own machine, and keeps that beside its replays.
 
 ## On a cluster
 

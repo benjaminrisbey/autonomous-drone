@@ -14,6 +14,7 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from air65.hardware.receiver import piped
 from air65.records.footage import RAW, ffmpeg_with
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.pipework import Pipework
@@ -123,6 +124,22 @@ def developed(light: Tensor, gain: float) -> Tensor:
     return (x.clamp(0, 1) ** (1 / 2.2) * 255).round().byte()
 
 
+def encoder(path: Path, wide: int, high: int, hz: int, crf: int) -> subprocess.Popen[bytes]:
+    """An ffmpeg that makes a film for browsers of the raw pictures it is given."""
+    return subprocess.Popen(
+        ffmpeg_with(
+            *("-y", *RAW, "-video_size", f"{wide}x{high}", "-framerate", str(hz), "-i", "pipe:0"),
+            *("-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709"),
+            *("-color_primaries", "bt709", "-color_trc", "bt709"),
+            *("-c:v", "libx264", "-preset", "medium", "-crf", str(crf), "-pix_fmt", "yuv420p"),
+            # Any place in it is soon found: every quarter of a second can be begun from.
+            *("-g", str(hz // 4), "-bf", "0", "-threads", "4", "-movflags", "+faststart"),
+            str(path),
+        ),
+        stdin=subprocess.PIPE,
+    )
+
+
 def draw(
     folder: Path,
     poses: tuple[Tensor, Tensor, Tensor, Tensor],
@@ -136,21 +153,8 @@ def draw(
     came, dt = told["rows"]["picture"], told["dt"]
     k, started = len(poses[0]), time.monotonic()
     unfinished = folder / f"unfinished-{FILM}"
-    encoder = subprocess.Popen(
-        ffmpeg_with(
-            *("-y", *RAW, "-video_size", f"{look.wide}x{look.high + HEIGHT}"),
-            *("-framerate", str(look.hz), "-i", "pipe:0"),
-            *("-vf", "scale=out_color_matrix=bt709:out_range=tv", "-colorspace", "bt709"),
-            *("-color_primaries", "bt709", "-color_trc", "bt709"),
-            *("-c:v", "libx264", "-preset", "medium", "-crf", str(look.crf), "-pix_fmt", "yuv420p"),
-            # Any place in it is soon found: every quarter of a second can be begun from.
-            *("-g", str(look.hz // 4), "-bf", "0", "-threads", "4", "-movflags", "+faststart"),
-            str(unfinished),
-        ),
-        stdin=subprocess.PIPE,
-    )
-    if encoder.stdin is None:
-        raise OSError("ffmpeg takes no pictures")
+    writer = encoder(unfinished, look.wide, look.high + HEIGHT, look.hz, look.crf)
+    sink = piped(writer.stdin)
     for i in range(k):
         state = tuple(x[i : i + 1].to(device) for x in poses)
         sheet = np.zeros((look.high + HEIGHT, look.wide, 3), np.uint8)
@@ -158,11 +162,11 @@ def draw(
         number = int(came[min(int(i / look.hz / dt), len(came) - 1)])
         if number >= 0:
             sheet[look.high :, :WIDTH] = seen[number]
-        encoder.stdin.write(sheet.tobytes())
+        sink.write(sheet.tobytes())
         if i % (5 * look.hz) == 0:
             print(f"  {i} of {k} pictures, after {time.monotonic() - started:.0f} s", flush=True)
-    encoder.stdin.close()
-    if encoder.wait():
+    sink.close()
+    if writer.wait():
         raise OSError("ffmpeg could not make the film")
     unfinished.replace(folder / FILM)
     return {"hz": look.hz, "wide": look.wide, "high": look.high, "lines": LINES, "pictures": k}

@@ -36,8 +36,10 @@ from pathlib import Path
 from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
+from air65.trials import logged_run
+
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
-from .best_runs import RUN, BestRun, best_runs
+from .best_runs import RUN, Films, Playable, any_to_play, best_runs, flights
 from .flights import Flights, pilot_of
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
@@ -100,6 +102,7 @@ class Dashboard:
 
     def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs) -> None:
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
+        self.films = Films(jobs.kept)
         self._lock = threading.Lock()
         self._runs: list[Run] = []
         self._at = 0.0
@@ -155,7 +158,7 @@ class Dashboard:
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
             "flown": airtime.together(runs, now),
-            "best": bool(self.best_runs()),
+            "best": any_to_play(self.book.folders),
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -184,12 +187,12 @@ class Dashboard:
         """The replay page that a screen links to by that key, if there is one."""
         return keyed(key, replays(self.book.folders, self.jobs.kept))
 
-    def best_runs(self) -> list[BestRun]:
-        """The runs that the page of the best run can play, the quickest first."""
-        return best_runs(self.book.folders)
+    def playable(self) -> list[Playable]:
+        """What the page of the best run can play: the kept runs, and then the logged flights."""
+        return best_runs(self.book.folders) + flights(self.book.folders)
 
-    def best_run(self, key: str) -> BestRun | None:
-        return next((run for run in self.best_runs() if run.key == key), None)
+    def to_play(self, key: str) -> Playable | None:
+        return next((run for run in self.playable() if run.key == key), None)
 
     def make(self, kind: str, key: str, circuit: str, now: float) -> bool:
         """Has a flight made of a run's pilot on a track, unless there is one. False if there is
@@ -281,9 +284,9 @@ class Handler(BaseHTTPRequestHandler):
             case "/best":
                 self._file(PAGE / "best.html")
             case "/best/runs":
-                self._json([run.told() for run in board.best_runs()])
+                self._json([run.told() for run in board.playable()])
             case "/best/run" | "/best/film":
-                self._best(board.best_run(asked.get("run", "")), film=url.path == "/best/film")
+                self._best(board.to_play(asked.get("run", "")), film=url.path == "/best/film")
             case path if path.startswith("/page/"):
                 self._file(PAGE / path.removeprefix("/page/"))
             case _:
@@ -345,13 +348,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(path.read_bytes(), KINDS[path.suffix])
 
-    def _best(self, run: BestRun | None, *, film: bool) -> None:
-        """A kept run, or its film."""
+    def _best(self, run: Playable | None, *, film: bool) -> None:
+        """A run that can be played, or its film. Only a page on this machine has the film of a
+        logged flight made, as with every other thing that takes work."""
+        films, here = self.serving.dashboard.films, self._here()
         try:
             if run and film:
-                self._film(run.film)
+                self._film(films.film(run, may_make=here))
+            elif run and run.logged:
+                shape = films.shape(run, may_make=here)
+                self._json(logged_run.told(run.path) | {"film": shape})
             elif run:
-                self._send((run.folder / RUN).read_bytes(), "application/json")
+                self._send((run.path / RUN).read_bytes(), "application/json")
         except FileNotFoundError:
             run = None
         if run is None:

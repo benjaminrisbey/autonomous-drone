@@ -16,6 +16,7 @@ import torch
 from air65.dashboard.best_runs import best_runs
 from air65.dashboard.dashboard import PAGE, Server
 from air65.physics import quat
+from air65.records.flightlog import FlightLog
 from air65.tracks.circuit import about
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 
@@ -41,7 +42,7 @@ console.log(JSON.stringify({
 """
 
 
-def a_run(best_s: float = 8.1, **changed) -> dict[str, Any]:
+def a_run(best_s: float | None = 8.1, **changed) -> dict[str, Any]:
     """Two laps of two gates, a second each, along a line."""
     k = 260
     gate = [0 if i < 10 or 60 <= i < 110 or i >= 160 else 1 for i in range(k)]
@@ -111,7 +112,7 @@ def test_the_quickest_run_comes_first_and_half_a_run_not_at_all(left, keep):
     keep("quick", a_run(8.0))
     (keep("being-written", a_run()) / "run.json").write_text('{"pilot": "sw', encoding="utf-8")
     keep("of-another-kind", {"pilot": "swift"})
-    assert [run.folder.name for run in best_runs([left.folder])] == ["quick", "slow"]
+    assert [run.path.name for run in best_runs([left.folder])] == ["quick", "slow"]
 
 
 def test_the_page_is_told_of_the_runs_and_not_where_they_are(ask, keep, left):
@@ -260,3 +261,96 @@ def test_the_pages_style_has_rules_only_for_what_it_has():
     files = ("best.html", "best.js")
     used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
     assert classes - used == set()
+
+
+@pytest.fixture
+def log(left):
+    """A log beside the runs of a drone that flies from gate 1 on, and what else is changed."""
+
+    def written(name: str = "one", **changed: Any):
+        about = {"source": "real", "circuit": "track1", "policy": "swift", "stick_dt": 0.01}
+        told = {"wait": 4, "expected": 5.5}
+        with FlightLog(
+            left.folder.parent / "logs" / f"{name}.jsonl", filter=told, **about | changed
+        ) as log:
+            for i in range(100):
+                if i % 2:
+                    seen = [[100.0, 90.0, 0, 0, 0.9], [1.0, 2.0, 0, 0, 0.2]]
+                    log.picture(i / 100, seen, 1, taken=i / 100 - 0.04)
+                log.frame(
+                    i / 100,
+                    "race",
+                    int(i >= 50),
+                    position=[i / 100, 0.0, -1.0],
+                    velocity=[1.0, 0.0, 0.0],
+                    attitude=[1.0, 0.0, 0.0, 0.0],
+                    sticks=[0.0, 0.0, 0.0, i / 100],
+                    charge=0.9,
+                    volts=4.0,
+                    doubt=0.02,
+                    next_gate=int(i >= 50),
+                )
+            log.event(1.0, "landed")
+        return log.path
+
+    return written
+
+
+def test_a_logged_flight_is_played_from_where_it_believed_it_was(ask, log):
+    log()
+    (listed,) = json.loads(ask("/best/runs")[2])
+    assert (listed["kind"], listed["source"], listed["ended"]) == ("log", "Real", "landed")
+    told = json.loads(ask(f"/best/run?run={listed['key']}")[2])
+    rows = told["rows"]
+    # What it believed in a frame was so 40 ms before, and its sticks are those of that moment.
+    assert rows["position"][20][0] == pytest.approx(0.24)
+    assert rows["sticks"][20][3] == pytest.approx(0.2)
+    assert told["crossings"] == [pytest.approx(0.46)]
+    assert rows["gate"][45:47] == [0, 1]
+    assert "was" not in rows  # nobody knows where a real drone was
+    picture = told["pictures"][rows["picture"][20]]
+    assert (picture["at"], picture["came"], picture["fitted"]) == (15, 19, 1)
+    assert picture["marks"] == [[100.0, 90.0, 0]]
+    assert told["film"] is None
+    assert ask(f"/best/film?run={listed['key']}")[0] == 404
+
+
+def test_logs_that_the_page_cannot_play_are_left_out(ask, log, left):
+    log("gates", circuit=None)
+    (left.folder.parent / "logs" / "half.jsonl").write_text('{"kind": "sta', encoding="utf-8")
+    assert json.loads(ask("/best/runs")[2]) == []
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_the_video_of_a_flight_is_made_ready_only_for_this_machine(ask, log):
+    path = log()
+    raw = ("-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", "60")
+    pictures = b"".join(bytes([10 * i]) * (WIDTH * HEIGHT * 3) for i in range(20))
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", *raw, "-i", "-", str(path.with_suffix(".mkv"))],
+        input=pictures,
+        check=True,
+    )
+    with path.open("a", encoding="utf-8") as more:
+        for i in range(20):
+            more.write(json.dumps({"kind": "film", "number": i, "taken": i / 60}) + "\n")
+    (listed,) = json.loads(ask("/best/runs")[2])
+    run, film = (f"/best/{what}?run={listed['key']}" for what in ("run", "film"))
+    away = {"X-Forwarded-For": "somewhere"}
+    assert json.loads(ask(run, **away)[2])["film"] is None
+    assert ask(film, **away)[0] == 404
+    assert json.loads(ask(run)[2])["film"]["lines"] == 160
+    status, _, body = ask(film)
+    assert status == 200
+    assert body[4:8] == b"ftyp"
+    assert ask(film, **away)[2] == body  # once it is there, everybody may look
+    assert sorted(file.suffix for file in path.parent.iterdir()) == [".jsonl", ".mkv"]
+
+
+@needs_node
+def test_a_logged_flight_that_ends_within_a_lap_has_not_finished(work_out):
+    run = a_run(kind="log", crossings=[0.1, 1.1], laps=[1.0], best_laps=None, best_s=None)
+    told = work_out(told=run, times=[2.0], points=[], pose=LOOKING)
+    (laps,) = told["laps"]
+    assert (laps["lap"], laps["over"], laps["last"]) == (2, False, 1.0)
+    assert laps["now"] == pytest.approx(0.9)

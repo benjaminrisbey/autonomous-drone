@@ -190,14 +190,20 @@ class Book:
         return [i for i in order if math.isfinite(times[i])]
 
 
-def air_m(race: CircuitRace, who: Tensor) -> Tensor:
-    """How much air there is between these drones and the nearest pipe or joint."""
-    mine, here = race.mine, race.sim.position[who][:, None]
-    pipes, joints = mine.pipes[who], mine.joints[who]
+def air_between(place: Tensor, pipes: Tensor, joints: Tensor, radius_m: float = 0.05) -> Tensor:
+    """How much air there is between drones at these places (n, 3) and the nearest pipe or joint,
+    of pipes (n or 1, p, 2, 3) and joints (n or 1, j, 3)."""
+    here = place[:, None]
     near, _ = nearest_on(here, pipes[:, :, 0], pipes[:, :, 1])
     pipe = (near - here).norm(dim=-1).amin(-1) - PIPE_RADIUS_M
     joint = (joints - here).norm(dim=-1).amin(-1) - JOINT_RADIUS_M
-    return torch.minimum(pipe, joint) - race.radius
+    return torch.minimum(pipe, joint) - radius_m
+
+
+def air_m(race: CircuitRace, who: Tensor) -> Tensor:
+    """The same for these drones of a race."""
+    pipes, joints = race.mine.pipes[who], race.mine.joints[who]
+    return air_between(race.sim.position[who], pipes, joints, race.radius)
 
 
 @torch.no_grad()
@@ -366,7 +372,8 @@ def told_of(tape: Tape) -> dict[str, list[list[float]]]:
     return out
 
 
-def _track(circuits: Circuits, circuit: str) -> dict[str, Any]:
+def track_of(circuits: Circuits, circuit: str) -> dict[str, Any]:
+    """What the page draws of a track, and how well it is known to have been flown."""
     pipes, joints = circuits.pipes[0], circuits.joints[0]
     gates = int(circuits.gates[0])
     return about(circuit) | {
@@ -431,7 +438,7 @@ def best_run(
     told = {
         "pilot": json.loads((pilot_folder / "pipes.json").read_text(encoding="utf-8"))["name"],
         "circuit": circuit,
-        "track": _track(circuits, circuit),
+        "track": track_of(circuits, circuit),
         "hall": hall.rooms.names[0] if hall else None,
         "drones": drones,
         "finished": len(clean),
