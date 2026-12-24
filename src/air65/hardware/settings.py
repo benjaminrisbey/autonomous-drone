@@ -121,7 +121,8 @@ class Settings:
             return int(self.tuning[name])
 
         def three(name: str, unit: float) -> tuple[float, float, float]:
-            return tuple(unit * number(f"{name}_{axis}") for axis in AXES)
+            roll, pitch, yaw = (unit * number(f"{name}_{axis}") for axis in AXES)
+            return roll, pitch, yaw
 
         most, rest = three("d", D_UNIT), three("d_min", D_UNIT)
         i = three("i", I_UNIT)

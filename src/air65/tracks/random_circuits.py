@@ -12,11 +12,11 @@ import math
 import random
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from torch import Tensor
 
-from .circuit import PIPE_M, Circuits, build, smooth_loop, together, world
+from .circuit import PIPE_M, Circuits, Layout, build, smooth_loop, together, world
 
 CLEAR_M = 0.16  # between the guide and every pipe
 MOST_TRIES = 1000
@@ -28,7 +28,7 @@ Line = Callable[[float], tuple[float, float, tuple[float, float]]]  # angle to x
 class Part(NamedTuple):
     """What stands in one place."""
 
-    gates: list[dict]
+    gates: list[dict[str, Any]]  # as a Layout has them
     guide: list[Place]
     pipes: set[tuple[Place, Place]]
     spots: list[Place]  # to keep the other places away from
@@ -84,8 +84,8 @@ def _one(chance: random.Random, kind: Kind) -> dict[str, Tensor]:
     raise RuntimeError("no random circuit worked out")
 
 
-def _layout(chance: random.Random, kind: Kind) -> dict | None:
-    """In the form of circuits.json, or None if two gates would be too near each other."""
+def _layout(chance: random.Random, kind: Kind) -> Layout | None:
+    """A made-up circuit, or None if two of its gates would be too near each other."""
     count = chance.randint(kind.fewest, kind.most)
     line = _figure_of_eight(chance) if chance.random() < kind.eights else _ring(chance)
     if kind.small < 1:
@@ -212,7 +212,7 @@ def _post(middle: Place, faces: str, way: tuple[float, float], chance: random.Ra
     x, y, z = middle
     side = chance.choice((-0.5, 0.5))
     foot = (x + side * abs(way[1]), y + side * abs(way[0]))
-    pipes = {((*foot, k), (*foot, k + 1)) for k in (0, 1)}
+    pipes: set[tuple[Place, Place]] = {((*foot, k), (*foot, k + 1)) for k in (0, 1)}
     gate = {"middle": (x, y, 1), "faces": faces, "size": [1, 2]}
     guide = [(x + off * way[0], y + off * way[1], z) for off in (-0.45, 0, 0.45)]
     return Part([gate], guide, pipes, [middle])
@@ -246,7 +246,7 @@ def _frame(middle: Place, faces: str) -> set[tuple[Place, Place]]:
     return uprights | {((*left, k), (*right, k)) for k in range(1, top + 1)}
 
 
-def _is_clear(layout: dict) -> bool:
+def _is_clear(layout: Layout) -> bool:
     """Whether the guide keeps away from the pipes and the floor."""
     line = smooth_loop(world(layout["guide"]), 24)
     start, end = world(layout["pipes"]).unbind(1)

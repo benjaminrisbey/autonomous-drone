@@ -10,7 +10,7 @@ second.
 
 import argparse
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import override
@@ -39,7 +39,7 @@ class Clock:
         self.spent: dict[str, float] = {}
 
     @contextmanager
-    def timing(self, part: str) -> Iterator[None]:
+    def timing(self, part: str) -> Generator[None]:
         torch.cuda.synchronize()
         start = time.perf_counter()
         yield

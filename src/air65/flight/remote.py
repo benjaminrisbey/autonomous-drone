@@ -21,7 +21,7 @@ import math
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -460,7 +460,7 @@ class Guard:
 
 
 @contextmanager
-def tidied() -> Iterator[None]:
+def tidied() -> Generator[None]:
     """Keeps Python from looking through its whole memory in the meantime.
 
     It does that whenever enough new objects have lasted. A warmed-up pilot has made half a million,

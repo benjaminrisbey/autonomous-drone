@@ -91,7 +91,8 @@ class Recorder:
         self.row = torch.tensor(which, device=pilot.sight.race.sim.device)
         self.logs: dict[int, FlightLog] = {}  # those still being written
         self.paths: list[Path] = []
-        self.maps: dict[int, list] = {}
+        # Each drone's map as it was last written: the places, and what it knows of them.
+        self.maps: dict[int, tuple[list[list[float]], list[bool]]] = {}
         self.video_delay: dict[int, float] = {}  # s, for each drone
         self.folder, self.about = folder, about
         self.film_hz, self.film = film_hz, None
@@ -259,7 +260,9 @@ class Recorder:
         used = slots < told.count[:, None]
         return torch.cat((told.middles, told.headings[..., None]), -1), used
 
-    def _note_map(self, drone: int, log: FlightLog, t: float, places: list, marks: list) -> None:
+    def _note_map(
+        self, drone: int, log: FlightLog, t: float, places: list[list[float]], marks: list[bool]
+    ) -> None:
         g = len(places)
         old = self.maps.get(drone)
         if (
@@ -272,7 +275,7 @@ class Recorder:
             )
         ):
             return
-        self.maps[drone] = [places, marks]
+        self.maps[drone] = places, marks
         # By their slots, with nothing in the empty ones.
         gates = [p if there else None for p, there in zip(places, marks, strict=False)]
         if self.pilot.sight.explorer:

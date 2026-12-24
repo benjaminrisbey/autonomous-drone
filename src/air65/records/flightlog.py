@@ -154,8 +154,9 @@ class FlightLog:
             self._no_gates_since = fit
             self.event(t, "no gates seen")
 
-    def map(self, t: float, gates: list[list[float]], **more: Any) -> None:
-        """Where it thinks the gates are: x, y, z and heading of each."""
+    def map(self, t: float, gates: list[list[float] | None], **more: Any) -> None:
+        """Where it thinks the gates are: x, y, z and heading of each. A map that it makes itself
+        has None where it has found no gate yet."""
         self._put("map", t=t, gates=gates, **more)
 
     def event(self, t: float, what: str, **more: Any) -> None:

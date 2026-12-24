@@ -12,6 +12,7 @@ three.js from a CDN, so the browser needs the internet.
 import argparse
 import base64
 from pathlib import Path
+from typing import Any
 
 import torch
 from torch import Tensor
@@ -34,8 +35,8 @@ FINER = (1000.0,) * 3 + (32767.0,) * 4  # millimetres, and quaternions, as 16-bi
 
 
 @torch.no_grad()
-def fly(policy: Path, circuits: Circuits, drones: int, seconds: float, **more) -> dict:
-    """One team's flight, from a standstill. `more` is for Racers."""
+def fly(policy: Path, circuits: Circuits, drones: int, seconds: float, **more) -> dict[str, Any]:
+    """One team's flight, from a standstill, as the page takes it. `more` is for Racers."""
     racers = Racers(policy, circuits, drones, **more)
     sim, race = racers.race.sim, racers.race
     poses, laps, ended = [], [[] for _ in range(drones)], [None] * drones
