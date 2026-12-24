@@ -281,7 +281,9 @@ def test_a_drone_that_hangs_in_a_gate_stops_its_motors():
             hung.append(aircraft.now())
         return False
 
-    why = fly(aircraft, pilot, limits=Limits(unsure_s=math.inf), asked_to_stop=hangs)
+    # Either of the other two would often notice sooner.
+    limits = Limits(unsure_s=math.inf, outside_m=math.inf)
+    why = fly(aircraft, pilot, limits=limits, asked_to_stop=hangs)
     assert why == "lost: it gets through no more gates"
     # In its imagination it may get through one more gate first.
     assert hung[-1] - hung[0] < 2 * Limits.stuck_s
