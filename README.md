@@ -175,6 +175,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `train_detector.py`, `train_joints.py` | Teaching the detectors of gate corners and of joints, and testing them |
 | `detector_figures.py` | Measures a detector's mistakes, for the stand-in that makes the same ones |
 | `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
+| `measuring.py` | Measures from a video where a track's joints really stand |
 | `history.py` | Copies of a policy as it learns, and how well each flies |
 | `journal.py` | What a training notes beside its pilot: where it came from, and how its learning went |
 | `saving.py` | Saves a whole file or none of it |
@@ -922,6 +923,25 @@ Build the pipes as exactly as you can, measure how far some joints are from the 
 setup file, as `joint_off_m`. In the simulator, with joints typically 3 cm off in each direction, 110 of
 300 racing drones finished ten laps of Track 1 instead of 290, and only 13 if the program still took them
 to be 1 cm off.
+
+Better, let the camera measure them. Take the propellers off, put the drone on the floor, start the
+recording, and carry the drone once round the track. Walk slowly, a metre or so outside the pipes, with the
+camera towards them:
+
+```bash
+uv run air65 footage --setup my-drone.toml --log logs
+uv run air65 measuring logs/2026-..._by-hand.jsonl --setup my-drone.toml --circuit track1
+```
+
+`measuring.py` works out together where the camera was and where the joints are, and writes a small file. Name
+it in the setup file, as `measured`, and pilots go by it instead of the plan. Pictures can't tell how large
+everything is, so cut the pipes to length. It was tried on six simulated laps with drawn pictures, each
+25 s round a track whose joints were typically 2.3 to 3.3 cm off the plan in each direction. In four of them
+they came out within 0.3 to 0.4 cm, and the worst joint 1.2 cm off. The other two it now refuses, because it
+was clear where the camera was in fewer than half of the pictures. From one of those the joints would have
+come out up to 14 cm wrong. By the joints as those four laps measured them, 295 and 291 of 300 simulated
+drones landed after three slow laps of Tracks 1 and 2, and by the plans 78 and 20. Of the steadiest racing
+pilot's, 298 and 295 of 300 finished ten laps, and by the plans 94 and 68. No real video was tried yet.
 
 `remote.py` flies anything that gives pictures and takes sticks. There are two such things:
 

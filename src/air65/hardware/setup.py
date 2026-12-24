@@ -6,10 +6,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from air65.physics.params import Drone
+from air65.tracks.circuit import Circuits, load
 from air65.tracks.course import Room, Tracks, placed
 from air65.tracks.ground import Place
 from air65.vision.camera import Lens
 
+from .pipes import Measured
 from .receiver import Source
 from .settings import Settings, built
 
@@ -33,6 +35,7 @@ class Setup:
     loop_s: float | None = None  # from sending sticks to seeing what they did, once fit.py says
     numbers: Mapping[str, float] = field(default_factory=dict)  # and what it found of the drone
     joint_off_m: float | None = None  # typical error in where the plan has each pipe joint
+    measured: Measured | None = None  # where the joints really are, once that was measured
 
     @property
     def drone(self) -> Drone[float]:
@@ -43,6 +46,14 @@ class Setup:
         """What the loop takes beyond the video, or the usual if nobody has measured it."""
         return STICKS_LATE_S if self.loop_s is None else self.loop_s - self.source.late_s
 
+    def pipes(self, circuit: str) -> tuple[Circuits, float | None]:
+        """This circuit as it stands in the room, as well as anyone knows, and the typical error
+        of its joints, if that was said."""
+        plan = load([circuit])
+        if self.measured and self.measured.circuit == circuit:
+            return plan.standing(self.measured.joints), self.measured.off_m
+        return plan, self.joint_off_m
+
     @classmethod
     def read(cls, path: Path) -> "Setup":
         told = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -50,7 +61,8 @@ class Setup:
         video = dict(told["video"])
         loop_s = video.pop("loop_s", None)
         room = Room(**told.get("room", {}))
-        off = told.get("pipes", {}).get("joint_off_m")
+        pipes = told.get("pipes", {})
+        off, measured = pipes.get("joint_off_m"), pipes.get("measured")
         if off is not None and not 0 < off <= WORST_JOINT_M:
             raise ValueError(
                 f"joint_off_m is {off}: it is in metres, more than 0 and at most {WORST_JOINT_M}"
@@ -67,4 +79,5 @@ class Setup:
             loop_s,
             told.get("drone", {}),
             off,
+            Measured.read(path.parent / measured) if measured else None,
         )
