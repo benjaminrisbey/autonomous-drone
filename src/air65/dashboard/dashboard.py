@@ -2,6 +2,7 @@
 
     air65 dashboard                        # then open http://localhost:8780
     air65 dashboard --runs runs ../elsewhere/runs
+    air65 dashboard --also-as my-pc        # for a phone to look at it too: the last lines here
 
 Now is what is running and how far it is, Runs every run with its settings, Pilots the pilots they
 made with their tests, Compare some runs side by side, and Guide how the learning works.
@@ -10,6 +11,10 @@ It only reads what trainings write and never uses the graphics card, so it can b
 closed while they run. A training that is running is found by itself, wherever it writes. Asked
 to, it flies a finished pilot again on the processor, for a replay or to find where its drones
 crash, and keeps that in a folder of its own.
+
+It listens on this machine only. Another device sees it where a program on this machine hands the
+page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
+such a device is shown everything, and can start nothing.
 """
 
 import argparse
@@ -18,6 +23,7 @@ import os
 import signal
 import threading
 import time
+from collections.abc import Iterable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -44,6 +50,8 @@ KINDS = {
 }
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 MOST_COMPARED = 3
+# What a program adds to a request that it hands on from another device. A browser adds none.
+HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 
 
 def kept() -> Path:
@@ -85,8 +93,9 @@ class Dashboard:
         """The replays there are and the flights being made, as they are now."""
         return Flights(self.jobs, replays(self.book.folders, self.jobs.kept), now)
 
-    def state(self, now: float) -> dict[str, Any]:
-        """What every screen shows: the machine, and each run in a line."""
+    def state(self, now: float, here: bool = True) -> dict[str, Any]:
+        """What every screen shows: the machine, and each run in a line. `here` is whether the
+        page that asks is open on this machine itself, where a flight can be asked for."""
         runs, seen = self.runs(now), self.machine.seen
         lead, race = self.lead(runs), pilots.race_window(self.book.folders, runs)
         machine = rows(seen)
@@ -103,6 +112,7 @@ class Dashboard:
             "runs": [shown.summary(run, runs, now) for run in runs],
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
+            "here": here,
         }
 
     def find(self, key: str, now: float) -> tuple[Run | None, list[Run]]:
@@ -160,13 +170,17 @@ class Dashboard:
 
 
 class Server(ThreadingHTTPServer):
-    """Serves a dashboard to this machine only."""
+    """Serves a dashboard on this machine only. `also_as` are the names under which a program on
+    this machine hands its page on to other devices: `my-pc`, or `my-pc:8443` where that is on
+    another port than a browser's own."""
 
     daemon_threads = True
 
-    def __init__(self, port: int, dashboard: Dashboard):
+    def __init__(self, port: int, dashboard: Dashboard, also_as: Iterable[str] = ()) -> None:
         self.dashboard = dashboard  # first: a port that cannot be had closes the server at once
         super().__init__(("127.0.0.1", port), Handler)
+        self.here = frozenset(f"{name}:{self.server_port}" for name in ("localhost", "127.0.0.1"))
+        self.also_as = frozenset(name.lower() for name in also_as)
 
     @override
     def server_close(self) -> None:
@@ -176,7 +190,7 @@ class Server(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     """Answers the page's questions with GET. The one thing it does when asked, with POST, is to
-    have a flight made."""
+    have a flight made, and that only for a page that is open on this machine itself."""
 
     @property
     def serving(self) -> Server:
@@ -195,7 +209,7 @@ class Handler(BaseHTTPRequestHandler):
             case "/":
                 self._file(PAGE / "index.html")
             case "/state":
-                self._json(board.state(now))
+                self._json(board.state(now, self._here()))
             case "/run":
                 self._json(board.run(asked.get("name", ""), now))
             case "/pilots":
@@ -218,6 +232,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._ours():
             return
+        if not self._here():
+            self.send_error(  # which ends what it is given to explain with a full stop itself
+                HTTPStatus.FORBIDDEN,
+                explain="Only a page that is open on the dashboard's own machine has flights made",
+            )
+            return
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         wanted = (asked.get(name, "") for name in ("kind", "run", "circuit"))
@@ -227,15 +247,29 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
 
     def _ours(self) -> bool:
-        """Whether the request came to this machine under its own name and, if a page sent it,
-        from this dashboard's page. Otherwise a page of another site, open in the same browser,
-        could read the runs or have flights made. Answers 403 if not."""
-        here = {f"{name}:{self.serving.server_port}" for name in ("localhost", "127.0.0.1")}
+        """Whether the request came to the dashboard under a name of its own and, if a page sent
+        it, from the dashboard's page under such a name. Otherwise a page of another site, open
+        in the same browser, could read the runs or have flights made. Answers 403 if not."""
+        server, host = self.serving, self.headers.get("Host", "").lower()
+        if host in server.here:
+            names, schemes = server.here, ("http",)
+        else:  # handed on, and that perhaps as https
+            names, schemes = server.also_as, ("http", "https")
+        pages = {f"{scheme}://{name}" for scheme in schemes for name in names}
         origin = self.headers.get("Origin")
-        if self.headers.get("Host") in here and (origin is None or origin[7:] in here):
+        if host in names and (origin is None or origin.lower() in pages):
             return True
-        self.send_error(HTTPStatus.FORBIDDEN)
+        self.send_error(
+            HTTPStatus.FORBIDDEN,
+            explain="The dashboard answers to localhost and to the names given it with --also-as",
+        )
         return False
+
+    def _here(self) -> bool:
+        """Whether the request came from this machine itself: under the machine's own name, and
+        not handed on by a program that lets other devices in."""
+        local = self.headers.get("Host", "").lower() in self.serving.here
+        return local and not any(mark in self.headers for mark in HANDED_ON)
 
     def _json(self, told: Any) -> None:
         if told is None:
@@ -264,11 +298,12 @@ class Handler(BaseHTTPRequestHandler):
         """Says nothing: the page asks every two seconds."""
 
 
-def serve(folders: list[Path], port: int, kept: Path) -> Server:
-    """A server for the dashboard of these folders, which keeps the flights it makes in `kept`.
-    Not yet serving. Raises OSError if the port cannot be had."""
+def serve(folders: list[Path], port: int, kept: Path, also_as: Iterable[str] = ()) -> Server:
+    """A server for the dashboard of these folders, which keeps the flights it makes in `kept`
+    and also answers, to look at only, under the names `also_as`. Not yet serving. Raises OSError
+    if the port cannot be had."""
     machine = Machine(disk=next((folder for folder in folders if folder.exists()), Path.home()))
-    server = Server(port, Dashboard(folders, machine, Jobs(kept)))
+    server = Server(port, Dashboard(folders, machine, Jobs(kept)), also_as)
     machine.start()
     return server
 
@@ -284,12 +319,20 @@ def main() -> None:
     parser.add_argument(
         "--kept", type=Path, default=kept(), help="where to keep the flights it makes"
     )
+    parser.add_argument(
+        "--also-as",
+        nargs="+",
+        default=[],
+        metavar="NAME",
+        help="names under which a program on this machine hands the page on to other devices, "
+        "as Tailscale Serve does. They are shown everything and can start nothing",
+    )
     args = parser.parse_args()
     # The card belongs to the trainings. Nothing here asks torch for it, and with this torch
     # could not have it either.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     try:
-        server = serve(args.runs, args.port, args.kept)
+        server = serve(args.runs, args.port, args.kept, args.also_as)
     except OSError as error:
         parser.error(
             f"port {args.port} cannot be had: {error.strerror or error}. If a dashboard is "
@@ -297,6 +340,10 @@ def main() -> None:
         )
     signal.signal(signal.SIGTERM, _asked_to_go)  # so that kill ends it as Ctrl-C does
     print(f"http://localhost:{server.server_port} shows the trainings. Ctrl-C ends it.", flush=True)
+    if server.also_as:
+        names = ", ".join(sorted(server.also_as))
+        told = f"Other devices may look at it under these names, and can start nothing: {names}"
+        print(told, flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

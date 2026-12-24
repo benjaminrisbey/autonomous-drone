@@ -54,13 +54,14 @@ const CRASHES = 404;  // the width of one track's crashes: two tracks side by si
 const THROUGH = 826;  // the width of all that is known of the run: of a curve, the tests, the crashes
 const in100 = (some, all) => Math.round(100 * some / all);
 
-function tests(run) {
+// `here` is whether a flight can be asked for: on the dashboard's own computer.
+function tests(run, here) {
   if (!run.result) return `<div class="h" style="margin-top:22px;margin-bottom:8px">Tested</div><div class="note">${run.alive ? "It is tested when its training is over." : "Its log has no tests."}</div>`;
   const flights = run.flights || {};
   const head = `<div class="tr hd"><div style="width:${WIDE.track}px">Track</div><div style="width:${WIDE.clean}px">Flew clean</div><div style="width:${WIDE.laps}px">Three laps</div><div style="width:${WIDE.best}px">The best three</div><div style="width:${WIDE.lap}px">Best lap</div><div style="width:${WIDE.top}px">Top speed</div><div style="width:${WIDE.replay}px">Replay</div></div>`;
   const rows = run.result.tracks.map(t => {
     const told = flights[t.circuit] && flights[t.circuit].replay;
-    const replay = !told ? "" : told.state === "made" ? play({page: told.page, track: t.full}, "Play") : asking("replay", t.circuit, told, "Make one");
+    const replay = !told ? "" : told.state === "made" ? play({page: told.page, track: t.full}, "Play") : asking("replay", t.circuit, told, "Make one", here);
     return `<div class="tr"><div style="width:${WIDE.track}px"><b style="font-weight:700">${esc(t.full)}</b></div><div style="width:${WIDE.clean}px"><b style="font-weight:700">${count(t.finished)}</b> of ${count(t.drones)}</div><div style="width:${WIDE.laps}px"><b style="font-weight:700;color:${t.beats.length ? GRN_TEXT : INK}">${fix(t.run_s, 2)} s</b></div><div style="width:${WIDE.best}px">${fix(t.best_run_s, 2)} s</div><div style="width:${WIDE.lap}px">${fix(t.best_lap_s, 2)} s</div><div style="width:${WIDE.top}px">${fix(t.fastest_mps, 1)} m/s</div><div style="width:${WIDE.replay}px;overflow:visible">${replay}</div></div>`;
   }).join("");
   const beaten = run.result.tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)} s${t.beats.includes(r.who) ? ", beaten" : ""}`).join("; ")).join(" &nbsp;·&nbsp; ");
@@ -70,12 +71,13 @@ function tests(run) {
 }
 
 // Where its drones crashed in its test, flown again: a bar for each gate they were on the way to.
-function crashes(run) {
+function crashes(run, here) {
   const flights = run.flights || {}, tracks = run.result ? run.result.tracks.filter(t => flights[t.circuit]) : [];
   if (!tracks.length) return "";
+  const how = here ? "Its test is flown again on the processor, for some minutes. The graphics card is not used." : "That is asked for on the computer the dashboard runs on.";
   const blocks = tracks.map(t => {
     const p = flights[t.circuit].places, name = `<b style="font-weight:800">${esc(t.title)}</b>`;
-    if (p.state !== "made") return `<div class="col" style="width:${CRASHES}px;gap:8px">${name}${asking("places", t.circuit, p, "Find where they crash")}<div class="k">${p.state === "failed" ? "" : "Its test is flown again on the processor, for some minutes. The graphics card is not used."}</div></div>`;
+    if (p.state !== "made") return `<div class="col" style="width:${CRASHES}px;gap:8px">${name}${asking("places", t.circuit, p, "Find where they crash", here)}<div class="k">${p.state === "failed" ? "" : how}</div></div>`;
     const most = Math.max(...p.gates), worst = p.gates.indexOf(most);
     const says = p.crashed ? `${count(p.crashed)} of ${count(p.drones)} crashed${most ? `, most on the way to gate ${worst + 1}` : ""}.` : `None of ${count(p.drones)} crashed.`;
     // Beside its own test's count: the two agree if the pilot is flown here as it was there.
@@ -99,5 +101,5 @@ export function runs(model) {
   const run = model.chosen;
   if (!run) return `<div class="main">${list(model)}<div class="p grow"><div class="note">Choose a run on the left.</div></div></div>`;
   return `<div class="main">${list(model)}<div class="col grow" style="gap:12px">${head(run)}
-<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:${THROUGH + BAR + 34}px"><div class="scroll" data-keep="through">${through(run)}${tests(run)}${crashes(run)}${learnt(run)}</div></div>${told(run)}</div></div></div>`;
+<div class="row grow" style="gap:12px;min-height:0"><div class="p" style="width:${THROUGH + BAR + 34}px"><div class="scroll" data-keep="through">${through(run)}${tests(run, model.state.here)}${crashes(run, model.state.here)}${learnt(run)}</div></div>${told(run)}</div></div></div>`;
 }
