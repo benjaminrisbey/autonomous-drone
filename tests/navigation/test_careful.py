@@ -18,7 +18,7 @@ from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_action
 from air65.pilots.real import REAL
-from air65.tracks.circuit import load, nearest_on
+from air65.tracks.circuit import load, names, nearest_on
 from air65.tracks.course import Room, placed
 from air65.tracks.ground import stand
 from air65.vision.camera import Lens
@@ -29,7 +29,7 @@ from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
 LATE = replace(REAL, video_frames=(5, 7), stick_frames=(1, 3), camera_deg=35)
 
 
-@pytest.mark.parametrize("name", ["track1", "track2"])
+@pytest.mark.parametrize("name", names())
 def test_the_slow_line_goes_through_every_gate_with_room_to_spare(name):
     course = load([name])
     line = Line.through(course, Lens())
