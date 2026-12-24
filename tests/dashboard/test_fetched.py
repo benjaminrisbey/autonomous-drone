@@ -228,14 +228,18 @@ def test_what_was_fetched_by_hand_says_when_that_was(left, cluster):
         (
             STOPPED,
             "the cluster ended it",
-            "It ended before it was through: the cluster ended it. Its batch, sent again, goes on "
-            "with it.",
+            (
+                "It ended before it was through: the cluster ended it. Its batch, sent again, "
+                "goes on with it."
+            ),
         ),
         (
             GONE,
             "",
-            "It ended before it was through: it was running, and the cluster no longer knows it. "
-            "Send the batch again.",
+            (
+                "It ended before it was through: it was running, and the cluster no longer knows "
+                "it. Send the batch again."
+            ),
         ),
     ],
 )

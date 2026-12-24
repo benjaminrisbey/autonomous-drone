@@ -253,8 +253,10 @@ def otherwise() -> list[dict[str, str]]:
         ("waiting", "It is on another machine, in the queue for a graphics card there."),
         (
             "out of touch",
-            "It is on another machine, of which nothing has come for a while: see whether "
-            "`air65 cluster fetch` still runs here. The training does not need it.",
+            (
+                "It is on another machine, of which nothing has come for a while: see whether "
+                "`air65 cluster fetch` still runs here. The training does not need it."
+            ),
         ),
     )
     return [{"name": STATES[key][0], "look": STATES[key][1], "says": says} for key, says in rows]
