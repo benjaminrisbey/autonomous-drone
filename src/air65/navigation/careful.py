@@ -35,7 +35,8 @@ FREE_M = 0.25  # from the drone's middle to the nearest pipe, all the way down
 PASS_M, MOVES = 0.3, 200  # how near its line passes a pipe, and steps to move it so far away
 GATE_FREE_M = 0.6  # and to the middle of a gate, seen from above
 CALM = 4.0  # 1/s: how quickly it gets onto its line
-TURN_RPS = 2.5
+# After a race it may face away from the pipes, and half as quickly it saw none for over a second.
+TURN_RPS = 5.0
 POINTS = 512  # in a lap
 
 # Which way it faces: wherever its camera sees most of what it knows its place by.

@@ -127,11 +127,12 @@ class Judge(Filter):
         self.likely = torch.zeros(n)
 
     @override
-    def _suppose(
-        self, found: Found, spot: Tensor, inside: Tensor, h: Tensor, noise: Tensor
+    def whose(
+        self, found: Found, spot: Tensor, usable: Tensor, h: Tensor, noise: Tensor
     ) -> tuple[Tensor, Tensor]:
-        """Where it foresaw the points: to suppose anything else would excuse a bad guess."""
-        return spot, self._spread(h, noise)
+        """By where it foresaw the points: to suppose anything else would excuse a bad guess."""
+        inside = ((spot >= 0) & (spot < spot.new_tensor([WIDTH, HEIGHT]))).all(-1)
+        return self.pair(found, spot, spot, inside & usable, self._spread(h, noise))
 
     @override
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:

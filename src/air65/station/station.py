@@ -1369,14 +1369,19 @@ class Station:
         about = {
             "policy": bench.plan.policy.name if bench.plan.policy else "none",
             "track": track,
-            "circuit": track if isinstance(bench.course, Circuits) else None,  # what fit.py asks
+            "circuit": track if isinstance(bench.course, Circuits) else None,
             "plan": choice.plan,
             "setup": self._about_setup(),
         }
         before = {path.name for path in self.logs.glob("*.jsonl")}
         try:
             why = fly(
-                aircraft, bench.pilot, self.logs, choice.limits, telling.asked_to_stop, **about
+                aircraft,
+                bench.pilot,
+                self.logs,
+                choice.limits,
+                telling.asked_to_stop,
+                **about,
             )
         except (ConnectionError, TimeoutError) as error:  # it didn't start its motors
             why = str(error)
