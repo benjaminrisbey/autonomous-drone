@@ -77,6 +77,21 @@ def test_a_day_is_said_in_words_while_it_is_near():
     assert words.when(at(23, 23, 55), at(24, 0, 5)) == "yesterday 23:55"  # ten minutes ago
 
 
+@pytest.mark.parametrize(
+    ("years", "said"),
+    [
+        (0, "December 2026"),
+        (0.1, "November 2026"),
+        (24.3, "September 2002"),
+        (2025, "December 1"),
+        (2026, "1 BC"),
+        (5000, "2975 BC"),
+    ],
+)
+def test_the_month_that_something_so_long_began_in(years, said):
+    assert words.month_ago(years * words.YEAR, at(24, 12, 0)) == said
+
+
 def test_what_is_no_number_is_sent_as_nothing():
     told = {"reward": math.nan, "curve": [1.0, math.inf, -math.inf], "pair": (2, "x"), "none": None}
     sent = words.clean(told)

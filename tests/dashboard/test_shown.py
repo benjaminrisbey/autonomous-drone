@@ -91,7 +91,7 @@ def test_how_far_a_training_is_and_how_long_it_has_left(left):
     assert rows["Training for"] == "33 min"
     assert rows["Time left"] == "about 1 h 7 min"
     assert rows["Ends at about"].startswith(words.clock(now + 4010))
-    assert rows["Flown so far"] == "60 days of flying, 522 million frames"
+    assert rows["Flown so far"] == "61 days of flying, 523 million frames"  # by now
     assert rows["Speed"] == "0.5 million frames a second"
     over = [row["name"] for row in shown.progress(left.one("p")[0], "stopped", now)]
     assert over == ["Training for", "Last heard from", "Flown so far", "Speed"]

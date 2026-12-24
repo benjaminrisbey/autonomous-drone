@@ -189,13 +189,19 @@ class Run:
         costing_more = not self.settings.get("carry_on") and start <= share <= end
         return not costing_more and levelling(self.log.steps)
 
-    def left_s(self) -> float | None:
-        """Seconds of training still to go at the pace of its last lines."""
+    def pace(self) -> float | None:
+        """Updates in a second of training, over its last lines."""
         steps = self.log.steps[-LEVEL_LINES:]
         if len(steps) < 2 or steps[-1].elapsed_s <= steps[0].elapsed_s:
             return None
         first, last = steps[0], steps[-1]
-        pace = (last.update - first.update) / (last.elapsed_s - first.elapsed_s)
+        return (last.update - first.update) / (last.elapsed_s - first.elapsed_s)
+
+    def left_s(self) -> float | None:
+        """Seconds of training still to go at the pace of its last lines."""
+        pace, last = self.pace(), self.last
+        if pace is None or last is None:
+            return None
         told, left = self.settings, []
         if told.get("updates") and pace > 0:
             left.append((told["updates"] - last.update) / pace)

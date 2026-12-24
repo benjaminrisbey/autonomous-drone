@@ -16,6 +16,7 @@ from air65.training import journal as journals
 from air65.training.ppo import CLIP, FADES_FROM, FRAMES, KL_TARGET, Crashes
 
 from . import lessons, pilots
+from .airtime import flown
 from .fetched import Fetched
 from .flights import Flights
 from .logs import Step
@@ -284,19 +285,6 @@ def plain(run: Run) -> str:
     return told + (", and none crashed in the last minute." if crashes == 0 else ".")
 
 
-def experience(run: Run) -> dict[str, Any] | None:
-    """How much its drones have flown, all of them together."""
-    drones, last = run.settings.get("drones"), run.last
-    if run.kind != "pilot" or not drones or not last:
-        return None
-    frames = run.update * FRAMES * drones
-    return {
-        "frames": frames,
-        "says": f"{roughly(frames / STICK_HZ)} of flying",
-        "counted": big(frames),
-    }
-
-
 def _left_s(run: Run, state: str, now: float) -> float | None:
     """Seconds of training still to go while it learns. One that was fetched from another machine
     has gone on since then. If it should be through by now, that is known once it is fetched
@@ -330,8 +318,9 @@ def progress(run: Run, state: str, now: float) -> list[dict[str, str]]:
         ]
     elif not run.alive or state == "out of touch":
         rows.append(("Last heard from", _heard(run, state, now)))
-    if flown := experience(run):
-        rows.append(("Flown so far", f"{flown['says']}, {flown['counted']} frames"))
+    if told := flown(run, now):
+        frames = big(told.s * STICK_HZ)
+        rows.append(("Flown so far", f"{roughly(told.s)} of flying, {frames} frames"))
     rows.append(("Speed", f"{last.speed:g} {last.counts.replace('M ', 'million ')} a second"))
     if state in LEARNING and run.kind == "pilot":
         rows.append(("After that", "tested with 1,000 new drones"))
@@ -726,7 +715,7 @@ def _tries(run: Run) -> list[str]:
 def summary(run: Run, now: float) -> dict[str, Any]:
     """What the lists and the banner show of a run."""
     state, last, share = run.state(now), run.last, run.share
-    left = _left_s(run, state, now)
+    left, airtime = _left_s(run, state, now), flown(run, now)
     word, look = STATES[state]
     tests = pilots.by_circuit(run.tests())
     return {
@@ -749,6 +738,8 @@ def summary(run: Run, now: float) -> dict[str, Any]:
         "left_s": left,
         "heard": _heard(run, state, now),
         "heard_at": run.written,
+        "flown": roughly(airtime.s) if airtime else None,
+        "flown_s": airtime.s if airtime else None,
         "now": (run.journal.now | last.values | {"speed": last.speed}) if last else {},
         "tries": _tries(run),
         "parent": parent(run),

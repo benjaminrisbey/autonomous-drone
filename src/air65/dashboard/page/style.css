@@ -116,7 +116,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 /* A line of a list of runs, to choose that run by. */
 .pick{width:100%;min-height:64px;padding:11px 14px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-faint);text-align:left}
 .pick.on{background:var(--ink);color:var(--panel)} .pick .k{color:inherit} .who{flex:1 1 0;min-width:0} .comes{flex:none;text-align:right}
-.list,.training{padding:14px 0 0} .list>.h,.training>.h{margin-bottom:12px} .list>.h,.list .note,.training>:is(.h,.note){padding:0 16px} .list .note,.training>.note{padding-bottom:14px}
+.list,.training{padding:14px 0 0} .list .h,.training>.h{margin-bottom:12px} .list .h,.list .note,.training>:is(.h,.note){padding:0 16px} .list .note,.training>.note{padding-bottom:14px}
 .pick .c,.pick.heads{display:none}
 @media (hover:hover){.tab:not(.on):hover{color:var(--ink)} .pick:not(.on):hover,.tr[role=link]:hover,.seg button:not(.on):hover,.mk:hover{background:var(--page)}}
 
@@ -162,6 +162,12 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 /* Runs. The list of them is a table where its panel has the room: see the rules by the width of a
    panel. Its heads put it in order. */
 .back{display:none}
+/* Over the list stands its head, and how long all drones have flown: above that, or right of it
+   where a panel has the room for both. */
+.atop{flex:none;display:flex;flex-direction:column-reverse}
+.air{display:grid;grid-template:"name" "clock" "says"/minmax(0,1fr);gap:6px 14px;padding:0 16px 14px} .air>.nm{grid-area:name} .air>.k{grid-area:says}
+.clock{grid-area:clock;display:flex;gap:4px} .clock>div{flex:1 1 0;padding:5px 2px;background:var(--ink);color:var(--panel);text-align:center}
+.clock :is(b,span){display:block} .clock b{font-weight:900;font-size:min(40px,9cqi);line-height:42px;font-variant-numeric:tabular-nums} .clock span{font-size:13px;line-height:16px}
 .sift{flex:none;display:flex;flex-wrap:wrap;gap:8px 16px;padding:0 16px 12px} .sift i{font-style:normal} .open .both i{display:none}
 #find{flex:1 1 160px;min-width:0;max-width:420px;height:30px;padding:0 10px;font:inherit;font-size:14px;color:inherit;background:var(--panel);border:2px solid var(--ink);border-radius:0} #find::placeholder{color:var(--quiet)}
 .fig{text-align:right;font-variant-numeric:tabular-nums} .heads>button{align-self:end;font-size:13px;line-height:16px;text-align:left;color:var(--quiet)} .heads>.fig{text-align:right} .heads>.on{color:var(--ink);font-weight:700} .heads>.on::after{content:" ▾"}
@@ -206,12 +212,16 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .stage{padding:10px 0;border-top:1px solid var(--line-faint)} .stage p{margin-top:6px} .word{padding:9px 0;border-top:1px solid var(--line-faint)}
 
 /* What a panel does with the width it has. */
-@container panel (min-width:840px){
-  .list .pick{display:grid;grid-template-columns:10px minmax(160px,5fr) minmax(108px,1fr) minmax(150px,2fr) minmax(64px,1fr) minmax(72px,1fr) minmax(100px,1fr);gap:0 16px;min-height:36px;padding:4px 16px} .list .c{display:block;white-space:nowrap} .list :is(.last,.comes){display:none}
+@container panel (min-width:520px){.air{grid-template:"clock name" 1fr "clock says"/auto minmax(0,1fr);gap:0 14px} .clock>div{min-width:86px}}
+@container panel (min-width:890px){
+  .list .pick{display:grid;grid-template-columns:10px minmax(160px,5fr) minmax(108px,1fr) minmax(150px,2fr) minmax(72px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(100px,1fr);gap:0 16px;min-height:36px;padding:4px 16px} .list .c{display:block;white-space:nowrap} .list :is(.last,.comes){display:none}
   .list .heads{z-index:1;min-height:44px;padding-bottom:6px;border-top:0;border-bottom:1px solid var(--line)} .heads>.c{white-space:normal} .heads>:first-child{grid-column:1/3}
 }
-@container panel (min-width:840px) and (max-width:1119px){.list :is(.c-state,.c-reward,.c .q){display:none}}
-@container panel (min-width:1120px){.list .pick{grid-template-columns:10px minmax(180px,9fr) minmax(104px,2fr) minmax(108px,2fr) minmax(160px,2fr) minmax(64px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(200px,3fr);column-gap:24px}}
+@container panel (min-width:890px) and (max-width:1289px){.list :is(.c-state,.c-reward,.c .q){display:none}}
+@container panel (min-width:1290px){
+  .atop{flex-direction:row;align-items:flex-start} .atop>:first-child{flex:1 1 0;min-width:0} .atop .h{justify-content:flex-start} .air{flex:none;padding-bottom:8px} .air>.k{min-width:336px}
+  .list .pick{grid-template-columns:10px minmax(180px,9fr) minmax(104px,2fr) minmax(108px,2fr) minmax(160px,2fr) minmax(72px,1fr) minmax(64px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(200px,3fr);column-gap:24px}
+}
 @container panel (max-width:439px){.sift .seg button{padding:0 8px}}
 @container panel (max-width:760px){
   .tests .hd{display:none} .tests .tr{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding:10px 0} .tests .tr>:first-child{grid-column:1/-1} .tests .tr i{display:block}

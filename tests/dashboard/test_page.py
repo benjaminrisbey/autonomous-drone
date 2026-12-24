@@ -122,6 +122,22 @@ console.log(JSON.stringify(drawn));
 """
 
 
+# Asks it for how the clock over the runs goes on, and for how it shows a time.
+CLOCK = """
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const {reads, faces} = await import(pathToFileURL(`${page}/airtime.js`).href);
+const told = {s: 1000, a_second: 100}, year = 365.25 * 86400;
+console.log(JSON.stringify({
+  goes: [0, 1500, 60000].map(since => reads(told, since)),
+  showed: [900, 1100, 90000].map(showed => reads(told, 0, showed)),
+  over: reads({s: 1000, a_second: 0}, 5000, 1100),
+  faces: [86400 + 5, year, 24 * year + 102 * 86400 + 7 * 3600 + 41 * 60 + 59].map(faces),
+}));
+"""
+
+
 class Tags(HTMLParser):
     """Follows a screen's tags: each one that opens is to be closed again, in its turn, but for
     the field to type in, which holds nothing."""
@@ -721,6 +737,45 @@ def test_the_list_of_runs_can_be_of_one_machine(board, machines, draw):
         ("", "here", "This machine", "0"),
         ("on", "on Cluster", "Cluster", "1"),
         ("", "on Laptop", "Laptop", "0"),
+    ]
+
+
+def test_a_clock_over_the_runs_says_how_long_all_their_drones_have_flown(
+    board, machines, screens, draw
+):
+    every = model(board, machines, "runs")
+    told, older = every["state"]["flown"], json.loads(json.dumps(every))
+    del older["state"]["flown"]  # a program from before it could tell that
+    for run in older["state"]["runs"]:
+        del run["flown"], run["flown_s"]
+    drawn = draw({"now": every, "later": every | {"flown": told["s"] + 86400}, "older": older})
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    units = r"<div><b>([\d,]+)</b><span>(days|hours|minutes|seconds)</span></div>"
+    shown = {name: re.findall(units, screen) for name, screen in drawn.items()}
+    assert [unit for _, unit in shown["now"]] == ["days", "hours", "minutes", "seconds"]
+    assert int(shown["later"][0][0]) == int(shown["now"][0][0]) + 1  # it goes on by itself
+    assert f"{told['drones']:,} drones in the air add {told['adds']} every second" in drawn["now"]
+    assert "Simulated flying time" not in drawn["older"] and shown["older"] == []
+    # Beside a run that is open there is the list alone, and what is said is of that run.
+    assert "Simulated flying time" not in screens["runs sure0"]
+    assert '<div class="k">Flown, all drones together</div>' in screens["runs sure0"]
+    # The table has it of each run, and so has the line of one that is over where there is none.
+    assert '<div class="c c-flown fig">6 days</div>' in drawn["now"]
+    assert '<div class="cut last">Flew 6 days, finished ' in drawn["now"]
+    in_order = draw({"most": every | {"picks": every["picks"] | {"sort": "flown"}}})["most"]
+    assert re.findall(r'class="pick" data-run="(\w+)"', in_order)[0] == "flat"
+
+
+def test_the_clock_goes_on_between_two_answers_and_never_back_by_a_little(tmp_path):
+    clock = answer(tmp_path, CLOCK)
+    assert clock["goes"] == [1000, 1150, 2000]  # and stands ten seconds after the last answer
+    # Where it showed a little more it waits. A lot more was of runs that are gone.
+    assert clock["showed"] == [1000, 1100, 1000]
+    assert clock["over"] == 1000
+    assert clock["faces"] == [
+        [["1", "day"], ["00", "hours"], ["00", "minutes"], ["05", "seconds"]],
+        [["1", "year"], ["0", "days"], ["00", "hours"], ["00", "minutes"]],
+        [["24", "years"], ["102", "days"], ["07", "hours"], ["41", "minutes"]],
     ]
 
 

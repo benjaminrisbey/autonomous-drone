@@ -200,6 +200,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `runs.py`, `logs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
 | `fetched.py` | The trainings of other machines, as `air65 cluster fetch` brings them here |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
+| `airtime.py` | How long the simulated drones have flown in training |
 | `shown.py`, `pilots.py`, `guide.py` | What the screens show of a training, of the tested pilots, and of how the learning works |
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
@@ -662,6 +663,11 @@ a second press puts them back; the buttons show only those that are running, wai
 short; and the field finds the runs of which all the words typed into it are said. The address of the
 page keeps what was asked for, so that a bookmark brings it back.
 
+Over that table a clock says how long the simulated drones have flown in all, counted as if they flew
+one after the other. Tens of thousands fly at once and faster than the clock, so an hour of training
+comes to months of flying. The clock goes on while trainings run, and the table says the same of each
+run.
+
 The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
 page is light or dark, or as the device is. A page that is left open starts anew by itself once there
 is a newer version of it, and shows what it showed before.
@@ -696,7 +702,7 @@ numbers mean. A run from before there was a journal is shown as it always was.
 | Screen | What it shows |
 | --- | --- |
 | Now | One run: its state, how far it is and when it will end, its curves with those of the runs most like it behind them, whether it is healthy, and what the machine is doing |
-| Runs | Every run in a table, to search and to put in order. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
+| Runs | Every run in a table, to search and to put in order, and how long all their drones have flown. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
 | Pilots | The tested pilots side by side, each held against the pilot in the race window and the times to beat |
 | Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
 | Guide | For someone new to all this: the pilot's network with its real sizes, what one update does, what earns points, and the words the other screens use |
