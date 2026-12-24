@@ -12,6 +12,7 @@ from typing import Any
 
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
+from air65.training.ppo import LAST_SPREAD
 
 from .words import listed, percent
 
@@ -25,6 +26,7 @@ _DETECTOR = ("minutes", "batch", "seed", "pictures", "carry_on")
 # does not say. These are what was, and do not follow what a training does today if not told.
 BEFORE: dict[str, Any] = {
     "standing": 0.1,
+    "last_spread": 1.0,
     "conditions.camera_deg": 32.0,
     "conditions.camera_off_deg": 0.5,
     "conditions.measured_to": None,
@@ -172,6 +174,10 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
         lambda v: f"{_points(-v)} a second" if v else "nothing",
     ),
     "entropy": ("Reward for trying things out", lambda v: f"{v:g}"),
+    "last_spread": (
+        "Most chance in its sticks by the end",
+        lambda v: f"{v:g}" if v < LAST_SPREAD else "as much as it likes",
+    ),
     "discount": ("A reward one frame later counts", lambda v: f"{v:g} as much"),
     "seed": ("Seed for its chances", str),
 }
@@ -245,6 +251,7 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "last_crash": lambda v: f"a crash costs {_points(-v)}",
     "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
     "entropy": lambda v: f"{v:g} for trying things out",
+    "last_spread": lambda v: f"chance falls to {v:g}" if v < LAST_SPREAD else "chance as it likes",
     "discount": lambda v: f"later rewards count {v:g}",
     "seed": lambda v: f"seed {v}",
 }

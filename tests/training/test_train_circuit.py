@@ -1,5 +1,7 @@
 """What a training on circuits is made of, and that an interrupted one can go on."""
 
+import math
+
 import pytest
 import torch
 
@@ -16,7 +18,14 @@ from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import train_circuit
 from air65.training.history import History
-from air65.training.ppo import load_progress, save_policy, save_progress
+from air65.training.ppo import (
+    LAST_SPREAD,
+    SPREADS,
+    load_progress,
+    most_spread,
+    save_policy,
+    save_progress,
+)
 from air65.training.train_circuit import CircuitEnv, Lesson, _lesson, _parser, train
 from air65.trials import racers
 
@@ -68,6 +77,22 @@ def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
     same = Lesson(("track1",), carry_on=tmp_path / "p.pt").policy()
     torch.testing.assert_close(same.state_dict(), saved.state_dict())
     assert Lesson(("track1",), carry_on=tmp_path / "p.pt", remember=12).policy().history == 12
+
+
+def test_how_much_it_tries_things_out_can_shrink_until_the_steps_fade():
+    assert [most_spread(spent, LAST_SPREAD) for spent in (0.0, 0.3, 1.0)] == [0.0] * 3
+    falling = [math.exp(most_spread(spent, 0.16)) for spent in (0.0, 0.25, 0.5, 1.0)]
+    assert falling == pytest.approx([1.0, 0.4, 0.16, 0.16])
+    assert most_spread(1.0, 0.01) == SPREADS[0]
+
+
+def test_a_training_ends_with_as_little_chance_as_it_was_told(monkeypatch, tmp_path):
+    monkeypatch.setattr(train_circuit, "FastSim", Sim)
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    lesson = lesson_for("--circuits track1 --drones 8 --updates 2 --last-spread 0.2")
+    train(lesson, tmp_path / "p.pt")
+    spread = Policy.load(tmp_path / "p.pt", CIRCUIT_LOOK).log_std.exp()
+    torch.testing.assert_close(spread, torch.full((4,), 0.2))
 
 
 def test_it_can_be_told_about_its_own_drone_only_by_camera(monkeypatch, capsys):

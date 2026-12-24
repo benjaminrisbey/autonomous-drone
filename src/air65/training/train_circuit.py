@@ -41,7 +41,7 @@ from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random
 from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import Given, test
 
-from .ppo import DISCOUNT, ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
@@ -128,6 +128,7 @@ class Lesson:
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
+    last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
     discount: float = DISCOUNT  # what a reward is worth a frame later
 
     def policy(self) -> Policy:
@@ -177,7 +178,8 @@ def train(
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
     env = CircuitEnv(race, link, crashes.first, lesson.unsure)
-    learner = Learner(env, policy, out, settings, saved, lesson.entropy, lesson.discount)
+    how = lesson.entropy, lesson.discount, lesson.last_spread
+    learner = Learner(env, policy, out, settings, saved, *how)
     budget = Budget(updates=lesson.updates)
     if keep_history:
         learner.learn_and_keep(budget, crashes, keep_history)
@@ -228,6 +230,13 @@ def _parser() -> argparse.ArgumentParser:
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
     parser.add_argument(
+        "--last-spread",
+        type=float,
+        default=usual.last_spread,
+        help="how far its sticks may be from what it means to do, by chance, in the second half: "
+        "0.1 is little, so that it practises flying as it will in a race",
+    )
+    parser.add_argument(
         "--discount",
         type=float,
         default=usual.discount,
@@ -260,6 +269,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         unsure=args.unsure,
         standing=args.standing,
         entropy=args.entropy,
+        last_spread=args.last_spread,
         discount=args.discount,
     )
 

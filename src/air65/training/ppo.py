@@ -34,6 +34,7 @@ ENTROPY = 0.01  # reward for trying things out; fades to nothing by the end, as 
 FADES_FROM = 0.5  # share of the training
 FIRST_STEP, LEAST_STEP, MAX_STEP = 1e-3, 1e-5, 2e-3
 SPREADS = (-2.3, 0.0)  # logarithms of the least and the most it may try things out
+LAST_SPREAD = 1.0  # the most by the end, not as a logarithm: as much as at any other time
 SHOW_EVERY_S = 10.0
 
 
@@ -148,6 +149,13 @@ def load_progress(out: Path, settings: str) -> Progress | None:
     return saved
 
 
+def most_spread(spent: float, last: float) -> float:
+    """The logarithm of the most it may try things out when this share of the training is over. It
+    falls evenly to that of `last`, and is there when the steps begin to fade."""
+    least, most = SPREADS
+    return max(least, most + (math.log(last) - most) * min(1.0, spent / FADES_FROM))
+
+
 def log_likelihood(action: Tensor, mean: Tensor, log_std: Tensor) -> Tensor:
     z = (action - mean) * torch.exp(-log_std)
     return (-0.5 * z.square() - log_std - 0.5 * math.log(2 * math.pi)).sum(-1)
@@ -183,9 +191,10 @@ class Learner:
         saved: Progress | None = None,
         entropy: float = ENTROPY,
         discount: float = DISCOUNT,
+        last_spread: float = LAST_SPREAD,
     ):
         self.env, self.policy, self.out, self.settings = env, policy, out, settings
-        self.entropy, self.discount = entropy, discount
+        self.entropy, self.discount, self.last_spread = entropy, discount, last_spread
         self.updates, self.rate, self.resumed = 0, FIRST_STEP, saved is not None
         self.adam = torch.optim.Adam(policy.parameters(), lr=self.rate, fused=True)
         elapsed = 0.0
@@ -229,7 +238,7 @@ class Learner:
             fade = 1.0 - max(0.0, (spent - FADES_FROM) / (1.0 - FADES_FROM))
             self.env.crash.fill_(crashes.at(spent))
             self.fly()
-            self.improve(fade)
+            self.improve(fade, most_spread(spent, self.last_spread))
             self.updates, since = self.updates + 1, since + 1
             if time.perf_counter() - shown > SHOW_EVERY_S:
                 self.show(since, time.perf_counter() - shown)
@@ -305,8 +314,9 @@ class Learner:
         targets = (better + self.values).flatten()
         return ((better - better.mean()) / (better.std() + 1e-8)).flatten(), targets
 
-    def improve(self, fade: float) -> None:
-        """Learns from the frames that fly() remembered, and keeps for the journal how that went."""
+    def improve(self, fade: float, most: float) -> None:
+        """Learns from the frames that fly() remembered, and keeps for the journal how that went.
+        `most` is the logarithm of the most it may try things out from now on."""
         policy = self.policy
         better, targets = self.judged()
         # What the last batch leaves for the journal stands under these names: nothing, before one.
@@ -335,7 +345,7 @@ class Learner:
                 pull = torch.nn.utils.clip_grad_norm_(policy.parameters(), 1.0)
                 self.adam.step()
                 with torch.no_grad():
-                    policy.log_std.clamp_(*SPREADS)
+                    policy.log_std.clamp_(SPREADS[0], most)
                     change = _divergence(means[pick], old_std, mean, policy.log_std)
             self._set_rate(change.mean().item(), fade)
         with torch.no_grad():  # for the journal: its NUMBERS in order, as the last batch left them
