@@ -27,8 +27,10 @@ def lesson_for(command: str) -> Lesson:
 
 def test_options_for_a_real_drone():
     lesson = lesson_for(
-        "--circuits track2 --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12"
+        "--circuits track2 --tune air65-ii-racing --video 3 6 --sticks 1 3 --remember 12 "
+        "--camera-off 1.5"
     )
+    assert lesson.conditions.camera_off_deg == 1.5
     assert lesson.circuits == ("track2",)
     assert tuned(lesson.tune).controller == RACING_II_TUNE
     assert tuned(lesson.tune).quad == AIR65.quad

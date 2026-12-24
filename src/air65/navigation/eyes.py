@@ -83,7 +83,7 @@ class Eyes:
             near(0, 0.005),
             near(WIDTH / 2, 1),
             near(HEIGHT / 2, 1),
-            near(conditions.camera_deg, 0.5),
+            near(conditions.camera_deg, conditions.camera_off_deg),
         )
         self.readout = near(READOUT_S, 0.002)
         self.scene = random_scenes(n, race.room, self.random, testing=True)

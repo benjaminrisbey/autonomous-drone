@@ -1,6 +1,7 @@
 """Flies one drone from the computer, real or simulated: its pictures in, sticks out.
 
     air65 remote policies/seeing.pt --simulate            practise without a drone
+    air65 remote runs/mine.pt --circuit track1 --simulate --tune air65-ii-racing --camera-deg 35
     air65 remote --setup my-drone.toml --video-only       look at the real one's video
     air65 remote --setup my-drone.toml --log logs         take off, hover and land
     air65 fit logs/*_real_*.jsonl --setup my-drone.toml   how late it obeys, and more
@@ -15,11 +16,13 @@ radio, and stand_in.py has a simulated one. Everything else here is the same for
 """
 
 import argparse
+import gc
 import math
 import sys
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
@@ -41,6 +44,7 @@ from air65.physics import quat
 from air65.physics.params import AIR65, Drone
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
+from air65.pilots.options import add_tune, tuned
 from air65.pilots.policy import LOOK, Policy, to_sticks
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import Circuits, load, names
@@ -318,14 +322,17 @@ class Limits:
     video_s: float = 0.3  # without a picture
     # Without a picture that agrees with where it believes it is: one in which at least `fit` of the
     # corners it sees, and no fewer than two, are where they should be. After a crash the pilot
-    # flies on in its imagination, and this is what gives it away. In 11 simulated crashes among
-    # pipes it took 0.4 s typically and 2.3 s at worst. Of 28 flights, it ended one that hadn't
-    # crashed.
+    # flies on in its imagination, and mostly this gives it away within 0.5 s. Of 160 simulated
+    # flights among pipes, by pilots that knew the drone, it ended one that hadn't crashed.
     unsure_s: float = 0.5
     # The same while no policy flies. Slowly, it takes longer to get past a place where there is
     # little to see: in 236 good simulated laps up to 0.82 s.
     unsure_slowly_s: float = 1.2
     fit: float = 0.35
+    # Without getting through a gate, while a policy flies. A drone that hangs still in a pipe
+    # sees just what it expects there. Good flights took up to 0.6 s from gate to gate among
+    # pipes, and 1.1 s round larger gates.
+    stuck_s: float = 2.0
     silent_s: float = 2.0  # without a word from the drone
     slow_s: float = 0.08  # behind with the sticks
     outside_m: float = 0.5  # beyond the walls, by its own belief
@@ -343,6 +350,8 @@ class Guard:
     began: float
     picture_at: float = field(init=False)
     known_at: float = field(init=False)
+    passed: float = 0.0  # gates
+    passed_at: float = field(init=False)
     off_at: float | None = None  # when it switched its motors off after landing
     tilts: deque = field(default_factory=lambda: deque(maxlen=60))
     tilt_at: float = -math.inf
@@ -350,7 +359,7 @@ class Guard:
     low_since: float = math.inf  # the battery
 
     def __post_init__(self):
-        self.picture_at = self.known_at = self.began
+        self.picture_at = self.known_at = self.passed_at = self.began
 
     @torch.no_grad()
     def why_stop(self, now: float, late: float, pilot: RemotePilot, heard: Heard) -> str | None:
@@ -360,7 +369,10 @@ class Guard:
         up = f.attitude.new_tensor([[0.0, 0.0, -1.0]])
         tilt = -quat.rotate(f.attitude, up)[:, 2]
         seen = (sight.found[0].sure > SURE).sum()[None] if sight.found else f.used
-        north, east, down, cosine, used, seen, slowly, off = torch.cat(
+        racing = ~pilot.lander.down
+        if sight.explorer:  # it first flies a loop, or stands, and counts no gates
+            racing = racing & sight.explorer.done
+        north, east, down, cosine, used, seen, slowly, off, races, passed = torch.cat(
             (
                 f.position[0],
                 tilt,
@@ -368,12 +380,16 @@ class Guard:
                 seen.float(),
                 pilot.lander.down.float(),
                 pilot.lander.off.float(),
+                racing.float(),
+                sight.passed.float(),
             )
         ).tolist()
         if sight.found:
             self.picture_at = now
             if used >= max(2, limits.fit * seen):
                 self.known_at = now
+        if passed != self.passed or not races:
+            self.passed, self.passed_at = passed, now
         if not all(math.isfinite(v) for v in (north, east, down, cosine)):
             return "lost: its position makes no sense"
         self.tilts.append(math.degrees(math.acos(max(-1.0, min(1.0, cosine)))))
@@ -397,6 +413,8 @@ class Guard:
             return "no video"
         if now - self.known_at > (limits.unsure_slowly_s if slowly else limits.unsure_s):
             return "lost: its pictures aren't what it expects"
+        if now - self.passed_at > limits.stuck_s:
+            return "lost: it gets through no more gates"
         walls = room.length_m / 2 + limits.outside_m, room.width_m / 2 + limits.outside_m
         if abs(north) > walls[0] or abs(east) > walls[1]:
             return "lost: it believes it is outside the room"
@@ -418,6 +436,24 @@ class Guard:
         return "crashed, by its tilt" if self.odd_tilts >= 2 else None
 
 
+@contextmanager
+def tidied() -> Iterator[None]:
+    """Keeps Python from looking through its whole memory in the meantime.
+
+    It does that whenever enough new objects have lasted. A warmed-up pilot has made half a million,
+    which take 0.2 s to look through: more than `Limits.slow_s`, and than the radio waits for
+    sticks. The warm-up also makes it due, so it came in the first frames of a flight. Here it is
+    done at once, and all that is alive is then set aside. Until this is over Python only looks
+    through what has been made since, which takes a millisecond.
+    """
+    gc.collect()
+    gc.freeze()
+    try:
+        yield
+    finally:
+        gc.unfreeze()
+
+
 @torch.no_grad()
 def fly(
     aircraft: Aircraft,
@@ -436,36 +472,37 @@ def fly(
             file=sys.stderr,
         )
     recorder = None
-    try:
-        aircraft.start(asked_to_stop)
-        aircraft.pictures()  # those from before the start are of no use
-        began = pilot.sight.start = aircraft.now()
-        guard, frame, why = Guard(limits or Limits(), began), 0, None
-        if logs:
-            film_hz = aircraft.pictures_hz
-            about |= {"source": aircraft.kind, "late_s": aircraft.stamped_late_s}
-            recorder = Recorder(pilot, logs, [0], film_hz=film_hz, **about)
-        while not why:
-            due = began + frame * DT
-            aircraft.wait_until(due)
-            heard = aircraft.heard()
-            pictures = aircraft.pictures()
-            pilot.tell(due, pictures, heard.volts)
-            sticks = tuple(pilot.sticks()[0].tolist())
-            aircraft.send(sticks)
-            if recorder:
-                recorder.frame()
-                recorder.show(pictures, began)
-            frame += 1
-            why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
-            if asked_to_stop():
-                why = "stopped by hand"
-    except StoppedByHandError:
-        why = "stopped by hand"
-    finally:
-        aircraft.stop()
-        if recorder and sys.exc_info()[0]:
-            recorder.end("the program failed")
+    with tidied():  # before the motors start: from then on the sticks can't wait
+        try:
+            aircraft.start(asked_to_stop)
+            aircraft.pictures()  # those from before the start are of no use
+            began = pilot.sight.start = aircraft.now()
+            guard, frame, why = Guard(limits or Limits(), began), 0, None
+            if logs:
+                film_hz = aircraft.pictures_hz
+                about |= {"source": aircraft.kind, "late_s": aircraft.stamped_late_s}
+                recorder = Recorder(pilot, logs, [0], film_hz=film_hz, **about)
+            while not why:
+                due = began + frame * DT
+                aircraft.wait_until(due)
+                heard = aircraft.heard()
+                pictures = aircraft.pictures()
+                pilot.tell(due, pictures, heard.volts)
+                sticks = tuple(pilot.sticks()[0].tolist())
+                aircraft.send(sticks)
+                if recorder:
+                    recorder.frame()
+                    recorder.show(pictures, began)
+                frame += 1
+                why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
+                if asked_to_stop():
+                    why = "stopped by hand"
+        except StoppedByHandError:
+            why = "stopped by hand"
+        finally:
+            aircraft.stop()
+            if recorder and sys.exc_info()[0]:
+                recorder.end("the program failed")
     if recorder:
         recorder.end(why)
     return why
@@ -516,6 +553,10 @@ def main() -> None:
     parser.add_argument("--log", type=Path, metavar="FOLDER", help="keep a log and the video there")
     parser.add_argument("--device", help="cpu or cuda. For one drone the processor is much quicker")
     parser.add_argument("--set", type=int, default=0, help="another simulated drone and track")
+    add_tune(parser, "air65")
+    parser.add_argument(
+        "--camera-deg", type=float, default=Lens.tilt_deg, help="how far up its camera looks"
+    )
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--simulate", action="store_true", help="fly a simulated drone")
     which.add_argument("--setup", type=Path, help="fly the real one that this file describes")
@@ -534,9 +575,11 @@ def main() -> None:
     if args.simulate:
         torch.set_num_threads(1)  # with one drone, more only get in each other's way
         course = load([args.circuit]) if args.circuit else practice_track(args.set, args.device)
-        race = put_down(course, args.device)
-        aircraft = SimulatedAir65(race, args.set, draw=args.draw)
-        pilot = RemotePilot(race, plan.policy, laps, aircraft.late_s, hover_s=plan.hover_s)
+        drone, lens = tuned(args.tune), Lens(tilt_deg=args.camera_deg)
+        race = put_down(course, args.device, drone=drone)
+        like_that = {"drone": drone, "camera_deg": args.camera_deg}
+        aircraft = SimulatedAir65(race, args.set, args.draw, **like_that)
+        pilot = RemotePilot(race, plan.policy, laps, aircraft.late_s, lens, plan.hover_s)
         pilot.warm_up()
         aircraft.warm_up()
         print(fly(aircraft, pilot, args.log, **about))

@@ -8,7 +8,7 @@ import torch
 
 from air65.flight.rehearsal import Plan, rehearse
 from air65.hardware.setup import Setup
-from air65.navigation.careful import PASS_M, Line
+from air65.navigation.careful import PASS_M, Careful, Line
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
@@ -49,6 +49,21 @@ def test_it_never_turns_quickly_to_look():
     look = Line.through(load(["track1"]), Lens()).look[0]
     turn = torch.remainder(look.roll(-1) - look + math.pi, 2 * math.pi) - math.pi
     assert turn.abs().max() < math.radians(16)
+
+
+def test_a_line_is_planned_once_for_a_course_and_a_lens():
+    """Planning takes too long for the middle of a flight, so it isn't done again for nothing."""
+    track1, lens = load(["track1"]), Lens()
+    careful = Careful(1, track1.guide)
+    line = careful.plan(track1, lens)
+    assert careful.plan(load(["track1"]), Lens()) is line  # the same numbers in other objects
+    other = careful.plan(load(["track2"]), lens)
+    assert not torch.equal(other.points, line.points)
+    assert careful.plan(load(["track2"]), replace(lens, tilt_deg=20.0)) is not other
+    again = careful.plan(track1, lens)
+    assert torch.equal(again.points, line.points)
+    track1.joints.add_(0.5)  # the same object with other numbers
+    assert careful.plan(track1, lens) is not again
 
 
 def test_what_is_on_its_way_is_foreseen():

@@ -13,6 +13,7 @@ import traceback
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
 import pyray as rl
@@ -98,7 +99,10 @@ class Poses:
 
 class Pilots(threading.Thread):
     """Flies a little ahead of what is shown. Only this thread asks anything of the simulator. It
-    only ever adds to `shots`, and only the window takes from them."""
+    only ever adds to `shots`, and only the window takes from them.
+
+    It flies for as long as a `with` lasts.
+    """
 
     def __init__(self, make: Callable[[], Flight]):
         super().__init__(daemon=True)
@@ -107,6 +111,16 @@ class Pilots(threading.Thread):
         self.changes: deque[Callable[[Flight], None]] = deque()
         self.settling = True  # getting a pilot ready, which takes a while
         self.failed = self.stopped = False
+
+    def __enter__(self) -> Self:
+        self.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        """Waits until it has stopped, however long that takes. Getting a pilot ready takes some
+        seconds and can't be broken off, and a program that ended in the meantime crashed."""
+        self.stopped = True
+        self.join()
 
     def run(self) -> None:
         try:
@@ -118,6 +132,8 @@ class Pilots(threading.Thread):
     def _fly(self) -> None:
         torch.set_grad_enabled(False)
         flight = self.flight = self.make()
+        if self.stopped:  # while its pilot was got ready: then there is nothing left to do
+            return
         feed = None
         if DETECTOR.exists() and torch.cuda.is_available():
             feed = Feed(DETECTOR)
@@ -479,8 +495,6 @@ class Solo(Scene):
             self.eye.handle_mouse(on_panel=False)
             self.advance(dt)
             self.draw(dt)
-        self.pilots.stopped = True
-        self.pilots.join(timeout=5.0)
 
 
 def main() -> None:
@@ -489,12 +503,13 @@ def main() -> None:
     args = parser.parse_args()
     torch.set_num_threads(1)
     torch.set_grad_enabled(False)
-    open_window("One drone racing by camera")
-    pilots = Pilots(lambda: flight_from(args))
-    pilots.start()
     room = Room(*args.room, clearance_m=0.0) if args.room else Room()
-    Solo(pilots, room, args.drones).run()
-    rl.close_window()
+    open_window("One drone racing by camera")
+    with Pilots(lambda: flight_from(args)) as pilots:
+        try:
+            Solo(pilots, room, args.drones).run()
+        finally:
+            rl.close_window()  # at once, though the pilots may take a while to stop
 
 
 if __name__ == "__main__":

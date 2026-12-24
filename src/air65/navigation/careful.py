@@ -5,6 +5,7 @@ takes over from a racing policy after the last lap among pipes: it slows down al
 there is free air all the way to the floor, and lands there.
 """
 
+import copy
 import math
 from dataclasses import dataclass
 
@@ -192,6 +193,19 @@ def best_views(points: Tensor, marks: Tensor, lens: Lens) -> Tensor:
     return ways[torch.stack(chosen[::-1][STOPS : 2 * STOPS], 1)]
 
 
+def _alike(one: object, other: object) -> bool:
+    """Whether two courses, two lenses, or two pairs of them hold the same numbers."""
+    if isinstance(one, Tensor) and isinstance(other, Tensor):
+        return one.device == other.device and one.dtype == other.dtype and torch.equal(one, other)
+    if type(one) is not type(other):
+        return False
+    if isinstance(one, tuple):
+        return len(one) == len(other) and all(map(_alike, one, other))
+    if isinstance(one, Tracks | Circuits | Lens):
+        return all(map(_alike, vars(one).values(), vars(other).values()))
+    return one == other
+
+
 class Careful:
     """Stands where Lander does, for circuits. It can also do the whole of a slow flight."""
 
@@ -211,6 +225,19 @@ class Careful:
         self.down = zeros(dtype=torch.bool)  # whether this flies the drone, and no policy
         self.off = zeros(dtype=torch.bool)  # has landed and stopped its motors
         self.line: Line | None = None
+        self._planned_for: tuple[Tracks | Circuits, Lens] | None = None
+
+    def plan(self, course: Tracks | Circuits, lens: Lens) -> Line:
+        """The line round `course`, for a camera with this lens.
+
+        Working it out takes a tenth of a second among pipes, and a real drone's sticks can't wait
+        that long. So it is kept, and worked out again only for a course or a lens with other
+        numbers. Ask for it before a flight, and no take-off or landing in it has to wait.
+        """
+        if self.line is None or not _alike(self._planned_for, (course, lens)):
+            self.line = Line.through(course, lens)
+            self._planned_for = copy.deepcopy((course, lens))  # they may change where they are
+        return self.line
 
     def forget(self, mask: Tensor) -> None:
         self.down, self.off = self.down & ~mask, self.off & ~mask
@@ -232,8 +259,8 @@ class Careful:
     ) -> None:
         """Has the drones in `new`, which stand on the floor, rise and hover. Then they fly this
         many slow laps and land, or land at once."""
-        self.line = Line.through(course, f.lens)
-        start = self.line.nearest(f.position, flat=True)
+        line = self.plan(course, f.lens)
+        start = line.nearest(f.position, flat=True)
         spot = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
         self._put(
             new,
@@ -241,20 +268,20 @@ class Careful:
             time=0.0,
             hover_s=hover_s,
             along=start,
-            goal=self.line.landing_after(start + laps * self.line.length),
+            goal=line.landing_after(start + laps * line.length),
             pace=0.0,
             on_line=laps > 0,
             spot=spot,
-            high=-self.line.at(start)[:, 2],
+            high=-line.at(start)[:, 2],
             facing=self._heading(f),
             down=True,
         )
 
     def begin(self, new: Tensor, f: Filter, course: Tracks | Circuits, _last_gate: Tensor) -> None:
         """Has the drones in `new`, which are racing, slow down and land."""
-        self.line = Line.through(course, f.lens)
-        along = self.line.nearest(f.position)
-        here, way, _ = self.line.motion(along)
+        line = self.plan(course, f.lens)
+        along = line.nearest(f.position)
+        here, way, _ = line.motion(along)
         pace = (f.velocity * way).sum(-1).clamp(min=0.3)
         needs = (pace**2 - SLOW_MPS**2).clamp(min=0.0) / (2 * BRAKE_MPS2)
         needs = needs + SLOW_MPS**2 / (2 * STOP_MPS2) + 0.2
@@ -264,7 +291,7 @@ class Careful:
             phase=FLYING,
             time=0.0,
             along=along,
-            goal=self.line.landing_after(along + needs),
+            goal=line.landing_after(along + needs),
             pace=pace,
             on_line=True,
             off_by=off_by,
