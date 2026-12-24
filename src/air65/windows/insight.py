@@ -34,15 +34,18 @@ def percent(share: float) -> str:
     return f"{whole:.0f} %"
 
 
-def stage_area(ui: Panels) -> tuple[float, float, float, float]:
+def stage_area(ui: Panels, left: float = 0.0) -> tuple[float, float, float, float]:
     """Where the track is drawn, between the numbers: left, top, width, height."""
-    return 0, 80, ui.width - MARGIN - COLUMN - 20, ui.height - ROWS - 130
+    return left, 80, ui.width - MARGIN - COLUMN - 20 - left, ui.height - ROWS - 130
 
 
 def edges(ui: Panels, area: tuple[float, float, float, float]) -> None:
     """Darkens the picture outside this area, so that the numbers there can be read."""
-    _, top, wide, high = area
-    none, right, below = (0, 0, 0, 0), round(wide), round(top + high)
+    left, top, wide, high = area
+    none, right, below = (0, 0, 0, 0), round(left + wide), round(top + high)
+    if left:
+        ui.fill(0, 0, round(left), ui.height, HALL)
+        rl.draw_rectangle_gradient_h(round(left), 0, SOFT, round(ui.height), HALL, none)
     ui.fill(right, 0, ui.width - right, ui.height, HALL)
     ui.fill(0, below, ui.width, ui.height - below, HALL)
     rl.draw_rectangle_gradient_h(right - SOFT, 0, SOFT, round(ui.height), none, HALL)

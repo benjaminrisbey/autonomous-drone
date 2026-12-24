@@ -212,6 +212,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | --- | --- |
 | `live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
 | `tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
+| `causes.py`, `margins.py`, `facts.py` | Why the drones crash, how much they have to spare, and how it draws that |
+| `aboard.py` | What the followed drone's camera sees |
 | `film.py` | Its last half minute, for winding back and replays |
 | `crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
 | `solo.py` | The Raylib window with a few that fly by camera |
@@ -363,6 +365,25 @@ The last half minute can be wound back by dragging the line at the bottom. Click
 it in slow motion from behind the drone, clicking a gate shows its numbers, and clicking a drone
 follows it.
 
+Among pipes there is more to know, and I shows or hides it:
+
+- Why they crash, as far as the simulator can tell. The first of these that is true counts. It lost
+  its place: in the last half second it was 10 cm or more from where it took itself to be. It was a
+  few cm off: it took itself to have at least 1 cm of air left. It flew too close, and knew. Or it
+  missed a gate and found none for three seconds. Crashes before a flight's second gate are left
+  out, because everybody starts by being thrown into the air.
+- For each gate, how close to a pipe a typical drone comes on the way there, and how far it is from
+  where it takes itself to be.
+- For the followed drone, its speed, the nearest pipe and how wrong it is about its place, over the
+  last three seconds. From behind it, a second drone made of green light flies where it takes itself
+  to be.
+- For a crash that is replayed, what went wrong, how many joints the drone had to steer by, and both
+  ways: the one it flew and, dashed, the one it took itself to fly.
+
+V shows or hides what the followed drone's camera sees. The picture is drawn as in training, with a
+made-up room, and has a ring round each joint that the drone recognised. It is drawn only as often as
+leaves the graphics card enough time for the drones.
+
 | Key | What it does |
 | --- | --- |
 | Space | Pause, or go on |
@@ -372,7 +393,10 @@ follows it.
 | X | Replay the last crash, at the chosen gate if there is one. Again: the one before |
 | F | Replay the fastest three laps of the last half minute |
 | 1 to 4, T | The track |
-| C | The view: from around, from behind a drone, or from above |
+| C | The view: from around, from behind a drone, through its eyes, or from above |
+| I | Show or hide why they crash and how much they have to spare |
+| V | Show or hide the picture of the followed drone's camera |
+| K | Mark where drones come closer than 6 cm to a pipe, in white, or are more than 5 cm wrong about their place, in green |
 | W, A, S, D, Q, E | Move the view. Dragging turns it, or moves it with the right button |
 | R | Put the view back |
 | N | Follow the next drone |

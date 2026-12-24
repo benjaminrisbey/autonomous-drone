@@ -1,6 +1,7 @@
 """Many drones on one track, for live.py to draw: on gates, flown by a policy at any stage of its
 training, or on circuits of pipes, flown by a finished pilot."""
 
+import math
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
 from typing import override
@@ -9,8 +10,10 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from air65.navigation.joint_sight import JointSight
 from air65.physics.fast import FastSim
 from air65.physics.params import AIR65
+from air65.pilots.circuit_link import PLACE_WANDERS_M, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted, fleet
 from air65.tracks.circuit import Circuits
@@ -19,10 +22,14 @@ from air65.tracks.course import FAR_BELOW_M, Room, Tracks
 from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Race
 from air65.training.history import Copy
 from air65.trials.pipe_pilots import PipePilot
+from air65.vision.detector import SURE
 
 DOWN_S = 1.0  # how long a crashed drone lies there before it starts again
 
 MOMENT = 2  # radio frames from one Moment to the next: 20 ms
+# The columns of RaceMoment.state.
+OFF, AIR, AIR_BELIEVED, USED, AGE, SEEN, CHARGE = slice(0, 3), 3, 4, 5, 6, slice(7, 9), 9
+BITS = 24  # whole numbers with this many are exact in a float
 FASTEST_MPS = 32.0  # that fits in Moment.poses
 
 
@@ -62,9 +69,32 @@ class RaceMoment(Moment):
 
     The race is (n, 3): the gate each drone is due at, how many it has passed since its start, and
     how many seconds after its start it passed the last one.
+
+    The state is (n, 10), nan where something is not known: how far from its place a drone takes
+    itself to be (north, east, down), how much air there is between it and the nearest pipe, and
+    how much there would be if it were where it takes itself to be, all in metres. Then, of one that
+    flies by camera, what it made of its last picture: how many joints it steered by, how old that
+    picture is, in seconds, and which joints it recognised, for recognised(). The last is how full
+    its battery is.
     """
 
     race: np.ndarray
+    state: np.ndarray
+
+    def recognised(self, drone: int) -> np.ndarray | None:
+        """The numbers of the joints that it recognised in its last picture. None if it doesn't fly
+        by camera."""
+        words = self.state[drone, SEEN]
+        if np.isnan(words).any():
+            return None
+        bits = words.astype(np.int64)[:, None] >> np.arange(BITS) & 1
+        return np.nonzero(bits.ravel())[0]
+
+    def news(self, was: "RaceMoment") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Three masks of what has happened since the moment before, which was `was`: who is on a
+        new flight, who has crashed, and whose flight ended without a crash."""
+        new = self.flights != was.flights
+        return new, self.down & (~was.down | new), new & ~was.down
 
 
 class Flock[R: (Race, CircuitRace)](ABC):
@@ -112,7 +142,11 @@ class Flock[R: (Race, CircuitRace)](ABC):
         flight = self.flight % 1024 + speed
         parts = (sim.position, flight[:, None], sim.attitude, sim.velocity, self.down_s[:, None])
         counts = torch.stack((race.next_gate, race.gates_passed, race.last_pass), -1)
-        return torch.cat((*parts, counts), -1)
+        return torch.cat((*parts, counts, self._state(), sim.charge[:, None]), -1)
+
+    def _state(self) -> Tensor:
+        """All columns of RaceMoment.state but the last."""
+        return self.race.sim.position.new_full((len(self), CHARGE), math.nan)
 
     @torch.no_grad()
     def fly(self, moments: int) -> list[RaceMoment]:
@@ -125,7 +159,7 @@ class Flock[R: (Race, CircuitRace)](ABC):
             rows.append(self._now())
         # All at once, because every trip from the GPU takes a while.
         return [
-            RaceMoment(row[:, :12].reshape(-1, 3, 4), row[:, 12:])
+            RaceMoment(row[:, :12].reshape(-1, 3, 4), row[:, 12:15], row[:, 15:])
             for row in torch.stack(rows).cpu().numpy()
         ]
 
@@ -186,6 +220,10 @@ class PipeCrowd(Flock[CircuitRace]):
         race = CircuitRace(sim, self.circuits, starts=starts, seed=seed)
         self._show(race, 0)
         flies = LearnedPilot(race, pilot.policy, pilot.conditions, seed, link=pilot.link)
+        # Of each drone's last picture: how many frames old it is, how many joints it steered by,
+        # and which it recognised.
+        self.age, self.used = torch.zeros(2, drones, device=sim.device)
+        self.seen = torch.zeros(drones, 2, device=sim.device)
         super().__init__(race, flies)
 
     def _show(self, race: CircuitRace, track: int) -> None:
@@ -212,3 +250,53 @@ class PipeCrowd(Flock[CircuitRace]):
         """The middle of each gate, in the order they are flown. Some come up more than once."""
         used = int(self.circuits.gates[self.track])
         return self.circuits.middle[self.track, :used].tolist()
+
+    @override
+    def _state(self) -> Tensor:
+        off, position = self._off(), self.race.sim.position
+        air = self.race.air(position), self.race.air(position + off)
+        return torch.cat((off, torch.stack(air, -1), self._pictures()), -1)
+
+    def _off(self) -> Tensor:
+        """How far from its place each drone takes itself to be, or is told that it is."""
+        link = self.pilot.link
+        if isinstance(link, JointSight):
+            off = link.filter.position - link.truth[0]
+        elif isinstance(link, CircuitLink):
+            off = link.off + PLACE_WANDERS_M * link.wander[:, :3]
+        else:
+            return torch.full_like(self.race.sim.position, math.nan)
+        # Who was put back a moment ago has not looked yet.
+        return torch.where((self.race.time > 0)[:, None], off, 0.0)
+
+    @override
+    def _restart(self, mask: Tensor) -> None:
+        super()._restart(mask)
+        # Nothing has been seen on this flight yet.
+        self.age, self.used = self.age.masked_fill(mask, 0.0), self.used.masked_fill(mask, 0.0)
+        self.seen = self.seen.masked_fill(mask[:, None], 0.0)
+
+    @override
+    def _step(self) -> None:
+        super()._step()
+        self.age = self.age + 1
+        link = self.pilot.link
+        if not isinstance(link, JointSight) or link.found is None:
+            return
+        found, taken = link.found
+        taken = taken & (self.race.time > 0)  # who has just started again saw it before that
+        # The stand-in for the detector answers in the order of the joints, and then makes some up.
+        joints = link.joints.shape[1]
+        recognised = found.sure[:, :joints] > SURE
+        bits = 2.0 ** torch.arange(joints, device=recognised.device).remainder(BITS)
+        words = torch.nn.functional.pad(recognised * bits, (0, 2 * BITS - joints))
+        self.seen = torch.where(taken[:, None], words.unflatten(1, (2, BITS)).sum(-1), self.seen)
+        self.used = torch.where(taken, link.filter.used, self.used)  # for the others it says 0
+        # The picture was taken that long before the pilot saw it, and a frame has passed since.
+        self.age = torch.where(taken, link.link.video_delay + 2.0, self.age)
+
+    def _pictures(self) -> Tensor:
+        """The columns USED, AGE and SEEN of RaceMoment.state."""
+        if not isinstance(self.pilot.link, JointSight):
+            return self.age.new_full((len(self), 4), math.nan)
+        return torch.cat((torch.stack((self.used, self.age * self.stick_dt), -1), self.seen), -1)

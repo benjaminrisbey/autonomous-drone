@@ -1,5 +1,6 @@
 """The copies kept of a policy as it learns, and the crowd that flies them for the live view."""
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -7,16 +8,23 @@ import pytest
 import torch
 
 from air65.navigation.joint_sight import JointSight
+from air65.physics import quat
 from air65.pilots.policy import Policy
 from air65.tracks.circuit import built, load, together
 from air65.tracks.course import Room, random_tracks
 from air65.tracks.random_circuits import random_built
 from air65.training.history import Copy, History
 from air65.trials.pipe_pilots import ANY_PIPE_PILOT, PIPE_PILOT, PipePilot
+from air65.vision.camera import HEIGHT, TILT_DEG, WIDTH
+from air65.vision.render import Renderer
+from air65.windows.aboard import Camera
 from air65.windows.crowd import (
+    AIR,
+    CHARGE,
     DOWN_S,
     FASTEST_MPS,
     MOMENT,
+    OFF,
     Crowd,
     Moment,
     PipeCrowd,
@@ -110,6 +118,34 @@ def test_the_view_turns_round_the_middle_of_the_track():
     assert not eye.drifts
 
 
+def test_through_a_drones_eyes_the_view_goes_where_its_camera_points():
+    window = pytest.importorskip(
+        "air65.windows.window", reason="needs the live group", exc_type=ImportError
+    )
+    tilt = math.radians(TILT_DEG)
+    ahead, above = window.looking(np.array([1.0, 0.0, 0.0, 0.0]))
+    np.testing.assert_allclose(ahead, [math.cos(tilt), 0.0, -math.sin(tilt)], atol=1e-6)
+    np.testing.assert_allclose(above, [-math.sin(tilt), 0.0, -math.cos(tilt)], atol=1e-6)
+    # Turned to the east and leaning so far forward that its camera looks along the floor.
+    east, lean = math.radians(90) / 2, -tilt / 2
+    turned = [math.cos(east), 0.0, 0.0, math.sin(east)]
+    leaning = [math.cos(lean), 0.0, math.sin(lean), 0.0]
+    attitude = quat.multiply(torch.tensor(turned), torch.tensor(leaning)).numpy()
+    ahead, above = window.looking(attitude)
+    np.testing.assert_allclose(ahead, [0.0, 1.0, 0.0], atol=1e-6)
+    np.testing.assert_allclose(above, [0.0, 0.0, -1.0], atol=1e-6)
+
+
+def test_the_floor_has_squares_of_a_metre():
+    glow = pytest.importorskip(
+        "air65.windows.glow", reason="needs the live group", exc_type=ImportError
+    )
+    lines = glow.floor_lines(3.0, 1.0)  # from -2 to 2 and from -1 to 1
+    assert lines.shape == (4 * 3 + 5 * 2, 2, 4)
+    np.testing.assert_allclose(np.linalg.norm(lines[:, 0] - lines[:, 1], axis=-1), 1.0)
+    assert (np.abs(lines[..., :3]).max((0, 1)) == [2.0, 1.0, 0.0]).all()
+
+
 def test_gates_are_drawn_as_two_squares_across_the_way_through():
     glow = pytest.importorskip(
         "air65.windows.glow", reason="needs the live group", exc_type=ImportError
@@ -199,6 +235,12 @@ class TestPipeCrowd:
         torch.testing.assert_close(mine.pipes, wanted.pipes[track].expand_as(mine.pipes))
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0
+        # They are told their place a few centimetres wrong, and that is known here.
+        off = np.linalg.norm(last.state[:, OFF], axis=-1)
+        assert 0.005 < np.median(off) < 0.15
+        assert (last.state[~last.down, AIR] > 0).all()
+        assert ((last.state[:, CHARGE] > 0) & (last.state[:, CHARGE] <= 1)).all()
+        assert last.recognised(0) is None
 
     def test_spare_pipes_far_below_are_left_out(self, crowd):
         crowd.go_to(0)
@@ -225,3 +267,22 @@ class TestPipeCrowd:
         torch.testing.assert_close(work.joints, joints.expand_as(work.joints))
         *_, last = crowd.fly(100)
         assert last.race[:, PASSED].mean() > 1.0
+        assert np.median(np.linalg.norm(last.state[:, OFF], axis=-1)) < 0.15
+        # Somebody has just steered by joints that it recognised.
+        recognised = [last.recognised(drone) for drone in range(64)]
+        assert max(len(joints) for joints in recognised if joints is not None) >= 3
+
+    def test_the_followed_drone_has_a_picture_with_joints_in_it(self):
+        crowd = PipeCrowd(4, load(["track1"]), PipePilot.saved(ANY_PIPE_PILOT))
+        crowd.fly(50)
+        position = crowd.race.sim.position[0].cpu().numpy()
+        # Level, a metre and a half from the middle of the track and looking at it.
+        away = position - crowd.joints().mean(0)
+        turn = math.atan2(away[1], away[0]) / 2 + math.pi / 2
+        attitude = [math.cos(turn), 0.0, 0.0, math.sin(turn)]
+        flying = np.array([*position, *attitude, *[0.0] * 6], dtype=np.float32)
+        picture = Camera.of(crowd, 0).take(Renderer(compiled=False), flying)
+        assert picture.pixels.shape == (HEIGHT, WIDTH, 4)
+        assert picture.pixels[..., :3].std() > 5
+        assert len(picture.spots) == len(picture.in_view) == crowd.circuits.joints.shape[1]
+        assert picture.in_view.sum() >= 3

@@ -5,6 +5,7 @@ is squeezed into what a screen can show, with a soft glow around the bright part
 routes on top of each other turn pale instead of flat, and a single one can still be seen.
 """
 
+import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -24,6 +25,7 @@ MAX_LINES = 512
 HALF_FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
 DEPTHS = 19  # the format that Raylib's own LoadRenderTexture() gives a picture's depths
 SMALLER = 4  # the glow is worked out in a picture this many times smaller
+FLOOR_LIGHT = 0.12  # of the lines on the floor
 
 # One instance is one line. It takes its ends, brightness and colour from a picture of numbers.
 LINE_VS = (
@@ -204,6 +206,21 @@ def pipe_lines(pipes: np.ndarray, joints: np.ndarray) -> np.ndarray:
     bright = np.concatenate((np.full(len(pipes), 2.0), np.full(len(joints), 6.0)))
     light = np.broadcast_to(bright[:, None, None], (len(ends), 2, 1))
     return np.concatenate((ends, light), -1).astype(np.float32)
+
+
+def floor_lines(length_m: float, width_m: float) -> np.ndarray:
+    """Squares of a metre that cover the floor of a room, for Lines."""
+    north, east = (math.ceil(size / 2) for size in (length_m, width_m))
+    corners = np.meshgrid(np.arange(-north, north + 1), np.arange(-east, east + 1), indexing="ij")
+    on_floor = np.zeros_like(corners[0])
+    places = np.stack((*corners, on_floor, on_floor), -1).astype(np.float32)
+    places[..., 3] = FLOOR_LIGHT
+    return np.concatenate(
+        [
+            np.stack((begin, end), -2).reshape(-1, 2, 4)
+            for begin, end in ((places[1:], places[:-1]), (places[:, 1:], places[:, :-1]))
+        ]
+    )
 
 
 def gate_lines(

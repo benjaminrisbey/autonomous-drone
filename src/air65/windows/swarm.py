@@ -18,6 +18,7 @@ from air65.paths import SMALL_MODEL
 from .crowd import FASTEST_MPS, Moment
 
 FLOATS = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R32G32B32A32
+BYTES = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
 MARKS = 4096  # places of crashes that are remembered
 MAP_LIGHT = 40.0  # of all of them together, on the crash map
 LATER_S = 1e6  # than any crash
@@ -74,6 +75,7 @@ MAGENTA = (1.0, 0.17, 0.72)
 BLUE = (0.1, 0.62, 1.0)  # of what is set apart: the quickest drone's lap, the second of two flights
 PIPE_WHITE = (0.75, 0.88, 1.0)
 CRASHED = (1.0, 0.42, 0.12)
+CLOSE, ASTRAY = (1.0, 0.95, 0.9), (0.12, 1.0, 0.55)  # to a pipe, and from its own place
 FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully
 
 # One instance is one piece of a route.
@@ -84,14 +86,18 @@ ROUTE_VS = (
         + """
 uniform sampler2D routes;  // a row for each drone, a column for each moment
 uniform sampler2D poses;
+uniform sampler2D troubles;  // the same, but with how close and how lost it was, from 0 to 1
 uniform int newest, columns, shown, followed, every;
 uniform float strength;
-uniform vec3 usual, bad;
+uniform vec3 usual, bad, close, lost;
+uniform bool marked;  // whether the troubles are shown
 out vec4 tint;
+
+int column(int age) { return (newest - age + 1 + columns) % columns; }
 
 vec4 point(int drone, int age) {  // the first is where the drone is drawn
     if (age == 0) return texelFetch(poses, ivec2(0, drone), 0);
-    return texelFetch(routes, ivec2((newest - age + 1 + columns) % columns, drone), 0);
+    return texelFetch(routes, ivec2(column(age), drone), 0);
 }
 
 void main() {
@@ -113,6 +119,12 @@ void main() {
     bool crashed = texelFetch(poses, ivec2(2, drone), 0).w > 0.0 && floor(now.w) == floor(a.w);
     vec3 light = mix(usual, vec3(1.0, 0.8, 0.95), clamp(0.3 * own - 0.2, 0.0, 0.8));
     tint = vec4(crashed ? bad : light, fade * strength * (lead ? 2.5 : own * fast));
+    if (marked && !crashed) {
+        vec2 trouble = texelFetch(troubles, ivec2(column(max(age, 1)), drone), 0).xy;
+        float most = max(trouble.x, trouble.y);
+        light = mix(usual, trouble.x > trouble.y ? close : lost, min(3.0 * most, 1.0));
+        tint = vec4(light, fade * strength * (0.25 + 9.0 * most));
+    }
 }
 """
     )
@@ -137,6 +149,8 @@ uniform sampler2D poses;
 uniform mat4 mvp;
 uniform float size;
 uniform int followed, every;
+uniform vec3 aside;  // how far from its place to draw it, m
+uniform vec3 spirit;  // the light of a drone that isn't there, or black
 out vec4 tint;
 
 vec3 turned(vec4 q, vec3 v) { return v + 2.0 * cross(q.yzw, cross(q.yzw, v) + q.x * v); }
@@ -148,13 +162,15 @@ void main() {
     vec4 place = texelFetch(poses, ivec2(0, gl_InstanceID), 0);
     vec4 attitude = texelFetch(poses, ivec2(1, gl_InstanceID), 0);
     vec4 motion = texelFetch(poses, ivec2(2, gl_InstanceID), 0);
-    gl_Position = mvp * vec4(up_is_y(place.xyz + turned(attitude, corner * size)), 1.0);
+    vec3 at = place.xyz + aside + turned(attitude, corner * size);
+    gl_Position = mvp * vec4(up_is_y(at), 1.0);
     float light = 0.55 + 0.45 * max(0.0, dot(up_is_y(turned(attitude, normal)),
                                              normalize(vec3(0.3, 1.0, 0.4))));
     vec3 base = paint;
     if (gl_InstanceID == followed) base = mix(paint, vec3(1.0), 0.7);
     if (motion.w > 0.0) base = vec3(1.0, 0.18, 0.14);
-    tint = vec4(base * light * 1.6, 1.0);  // light, as in glow.py
+    bool there = spirit == vec3(0.0);
+    tint = vec4(there ? base * light * 1.6 : spirit * light, 1.0);  // light, as in glow.py
 }
 """
 )
@@ -201,7 +217,7 @@ void main() {
 """
 
 
-def _pointer(numbers: np.ndarray) -> object:
+def pointer(numbers: np.ndarray) -> object:
     """Where the numbers are, as Raylib takes it. cffi has no types to say more."""
     return rl.ffi.cast("void *", numbers.ctypes.data)
 
@@ -213,13 +229,19 @@ class Program:
         self.shader = rl.load_shader_from_memory(vertex, fragment)
         if not rl.is_shader_valid(self.shader) or self.shader.id == rl.rl_get_shader_id_default():
             raise RuntimeError("the graphics card refused a shader; Raylib's log above says why")
-        self.places: dict[str, int] = {}
+        self._places: dict[str, int] = {}
+
+    def place(self, name: str) -> int:
+        """Where the shader keeps this setting. Asked only once, because that takes a while."""
+        if name not in self._places:
+            self._places[name] = rl.get_shader_location(self.shader, name)
+        return self._places[name]
 
     def set(self, **values: float | tuple[float, ...]) -> None:
         """Whole numbers, floats, or two or three floats, as the shader declares them."""
         kinds = rl.ShaderUniformDataType
         for name, value in values.items():
-            place = self.places.setdefault(name, rl.get_shader_location(self.shader, name))
+            place = self.place(name)
             if isinstance(value, int):
                 rl.set_shader_value(
                     self.shader, place, rl.ffi.new("int *", value), kinds.SHADER_UNIFORM_INT
@@ -244,8 +266,7 @@ class Program:
         rl.rl_draw_render_batch_active()  # what Raylib has saved up goes first
         view = rl.matrix_multiply(rl.rl_get_matrix_modelview(), rl.rl_get_matrix_projection())
         rl.rl_enable_shader(self.shader.id)
-        place = self.places.setdefault("mvp", rl.get_shader_location(self.shader, "mvp"))
-        rl.rl_set_uniform_matrix(place, view)
+        rl.rl_set_uniform_matrix(self.place("mvp"), view)
         rl.rl_enable_vertex_array(mesh)
         rl.rl_disable_backface_culling()
 
@@ -264,7 +285,7 @@ class Program:
 
 def put_away() -> None:
     """Leaves things as Raylib expects them."""
-    for slot in (1, 0):
+    for slot in (2, 1, 0):
         rl.rl_active_texture_slot(slot)
         rl.rl_disable_texture()
     rl.rl_disable_vertex_array()
@@ -278,11 +299,13 @@ def no_corners() -> int:
 
 
 class Numbers:
-    """A picture on the graphics card whose pixels are four floats each."""
+    """A picture on the graphics card whose pixels are four floats each, or, if it is a `rough` one,
+    four numbers from 0 to 1 that take a quarter of the room."""
 
-    def __init__(self, width: int, height: int) -> None:
-        self.width, self.height = width, height
-        self.id = rl.rl_load_texture(rl.ffi.NULL, width, height, FLOATS, 1)
+    def __init__(self, width: int, height: int, rough: bool = False) -> None:
+        self.width, self.height, self.rough = width, height, rough
+        self.kind = BYTES if rough else FLOATS
+        self.id = rl.rl_load_texture(rl.ffi.NULL, width, height, self.kind, 1)
         self.fill(-1.0)
 
     def fill(self, value: float) -> None:
@@ -290,9 +313,12 @@ class Numbers:
 
     def write(self, column: int, numbers: np.ndarray) -> None:
         """Replaces columns, from this one on, with numbers of shape (height, columns, 4)."""
-        numbers = np.ascontiguousarray(numbers, dtype=np.float32)
+        if self.rough:
+            numbers = np.ascontiguousarray(numbers.clip(0.0, 1.0) * 255, dtype=np.uint8)
+        else:
+            numbers = np.ascontiguousarray(numbers, dtype=np.float32)
         height, width, _ = numbers.shape
-        rl.rl_update_texture(self.id, column, 0, width, height, FLOATS, _pointer(numbers))
+        rl.rl_update_texture(self.id, column, 0, width, height, self.kind, pointer(numbers))
 
 
 class Swarm:
@@ -301,6 +327,7 @@ class Swarm:
     def __init__(self, drones: int, points: int) -> None:
         self.drones, self.points = drones, points
         self.routes, self.poses = Numbers(points, drones), Numbers(3, drones)
+        self.troubles = Numbers(points, drones, rough=True)
         self.marks = Numbers(MARKS, 1)
         self.newest = self.next_mark = 0
         self.known = self.crashes = 0  # moments that were passed, and crashes in them
@@ -313,7 +340,7 @@ class Swarm:
         self.corners = len(mesh)
         self.mesh = rl.rl_load_vertex_array()
         rl.rl_enable_vertex_array(self.mesh)
-        rl.rl_load_vertex_buffer(_pointer(mesh), mesh.nbytes, False)
+        rl.rl_load_vertex_buffer(pointer(mesh), mesh.nbytes, False)
         for place in range(3):
             rl.rl_set_vertex_attribute(place, 3, RL_FLOAT, False, mesh.strides[0], 12 * place)
             rl.rl_enable_vertex_attribute(place)
@@ -325,10 +352,15 @@ class Swarm:
         self.marks.fill(-1.0)
         self.known = self.crashes = 0
 
-    def pass_moment(self, moment: Moment, now_s: float) -> None:
-        """Adds a moment to the routes, and marks the new crashes."""
+    def pass_moment(self, moment: Moment, now_s: float, troubles: np.ndarray | None = None) -> None:
+        """Adds a moment to the routes, and marks the new crashes. `troubles` (n, 2) are how close
+        to a pipe and how lost everybody is, from 0 to 1."""
         self.newest, self.known = (self.newest + 1) % self.points, self.known + 1
         self.routes.write(self.newest, moment.poses[:, :1])
+        if troubles is not None:
+            both = np.zeros((self.drones, 1, 4), dtype=np.float32)
+            both[:, 0, :2] = troubles
+            self.troubles.write(self.newest, both)
         down = moment.down
         crashes = moment.poses[down & ~self.was_down, 0].copy()
         crashes[:, 3] = now_s
@@ -354,18 +386,21 @@ class Swarm:
         every: int = 1,
         bodies: bool = False,
         back: int = 0,
+        marked: bool = False,
     ) -> None:
         """Call between begin_mode_3d and end_mode_3d, on a glow.Canvas. `shown` is how many points
         of each route to draw, `strength` how bright they are, `followed` a drone to pick out. With
         `every` 20, only one drone in 20 is drawn, and with 0 only the one that is picked out.
-        Without `bodies`, only their routes are.
-        The drones are where they were `back` moments before the last that was passed."""
+        Without `bodies`, only their routes are. `marked` shows the troubles that were passed. The
+        drones are where they were `back` moments before the last that was passed."""
         if bodies:
             self.draw_bodies(followed, every)
 
         shown = max(1, min(shown, self.points - 1, self.known - back - 1))
         with self.route_program.adding_light(self.no_mesh):
-            self.route_program.look_up(routes=self.routes.id, poses=self.poses.id)
+            self.route_program.look_up(
+                routes=self.routes.id, poses=self.poses.id, troubles=self.troubles.id
+            )
             self.route_program.set(
                 newest=(self.newest - back) % self.points,
                 columns=self.points,
@@ -375,6 +410,9 @@ class Swarm:
                 strength=strength,
                 usual=MAGENTA,
                 bad=CRASHED,
+                close=CLOSE,
+                lost=ASTRAY,
+                marked=int(marked),
             )
             rl.rl_draw_vertex_array_instanced(0, 6, self.drones * shown)
 
@@ -385,9 +423,26 @@ class Swarm:
         """The drones alone, `size` times as big as they are."""
         self.drone_program.use(self.mesh)
         self.drone_program.look_up(poses=self.poses.id)
-        self.drone_program.set(size=size, followed=followed, every=every)
+        nothing = (0.0, 0.0, 0.0)
+        self.drone_program.set(
+            size=size,
+            followed=followed,
+            every=every,
+            aside=nothing,
+            spirit=nothing,
+        )
         rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
         put_away()
+
+    def draw_spirit(
+        self, drone: int, aside: tuple[float, ...], light: tuple[float, float, float]
+    ) -> None:
+        """This drone once more, all of light, so many metres (north, east, down) from where it
+        is. Call it where draw() is called."""
+        with self.drone_program.adding_light(self.mesh):
+            self.drone_program.look_up(poses=self.poses.id)
+            self.drone_program.set(size=1.0, followed=drone, every=0, aside=aside, spirit=light)
+            rl.rl_draw_vertex_array_instanced(0, self.corners, self.drones)
 
     def draw_crash_map(self) -> None:
         """All the crashes that are remembered, so that places with many of them glow. It is as
