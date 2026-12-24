@@ -21,10 +21,9 @@ SURELY = 0.99  # how sure a pair has to be
 FINDS, MAKES_UP, WILD, WILD_PX = 0.8, 0.33, 0.07, 3.1
 # What it says for a pair that the answer is there at all, and not made up.
 FOR_IT = math.log(FINDS / (1 - FINDS)) + math.log(WIDTH * HEIGHT / MAKES_UP) - math.log(2 * math.pi)
+IN_VIEW = math.log(1 - FINDS)  # and for each point that ought to be seen: it may be missed
 BENDS = 0.1  # how far a point may be from having moved in a straight line, for each pixel it moved
-EDGE = (
-    2.0  # how far outside the picture a point may be expected and still be in it, standard errors
-)
+EDGE = 2.0  # standard errors: a point expected this far outside the picture may still be in it
 NEVER = -1e6
 
 
@@ -79,7 +78,12 @@ def tell_apart(
     more, point = odds.max(-1)
     fits = odds.argmax(2).gather(2, point) == torch.arange(answers, device=spot.device)
     fits = fits & (more > 0)
-    return _agreed(score + (more * fits).sum(-1), torch.where(fits, point, whose), k)
+    score, whose = score + (more * fits).sum(-1), torch.where(fits, point, whose)
+    # A story also says what else ought to be in the picture. It is less likely if that isn't there.
+    told = (whose[..., None] == torch.arange(k, device=spot.device)).any(2)
+    score = score + IN_VIEW * (told | _surely_in(here, spread, blur) & near).sum(-1)
+    nothing = IN_VIEW * (_surely_in(spot, own, noise) & usable).sum(-1)
+    return _agreed(score, nothing, whose, k)
 
 
 def _inverse(a: Tensor) -> Tensor:
@@ -110,12 +114,18 @@ def _odds(found: Found, here: Tensor, spread: Tensor, blur: Tensor, near: Tensor
     return odds.masked_fill((found.sure <= SURE)[:, None, :, None] | ~there[:, :, None], NEVER)
 
 
-def _agreed(score: Tensor, whose: Tensor, k: int) -> tuple[Tensor, Tensor]:
-    """What nearly all the stories (n, many, answers) agree on, each weighed by how likely it is."""
+def _surely_in(here: Tensor, spread: Tensor, blur: Tensor) -> Tensor:
+    """Which points (..., k, 2) are in the picture even if they are a standard error off."""
+    edge = (spread.diagonal(dim1=-2, dim2=-1) + blur[..., None]).clamp(min=0).sqrt()
+    return ((here > edge) & (here < here.new_tensor([WIDTH, HEIGHT]) - edge)).all(-1)
+
+
+def _agreed(score: Tensor, nothing: Tensor, whose: Tensor, k: int) -> tuple[Tensor, Tensor]:
+    """What nearly all the stories (n, many, answers) agree on, each weighed by how likely it is.
+    One more, as likely as `nothing`, is that every answer is made up."""
     again = (whose[:, :, None] == whose[:, None]).all(-1).tril(-1).any(-1)  # told already
     score = score.masked_fill(again, NEVER)
-    # One more story is that every answer is made up.
-    score = torch.cat((score, torch.zeros_like(score[:, :1])), 1)
+    score = torch.cat((score, nothing[:, None]), 1)
     whose = torch.cat((whose, torch.full_like(whose[:, :1], k)), 1)
     likely, best = score.softmax(1), score.argmax(1)
     point = whose[torch.arange(len(whose), device=whose.device), best]

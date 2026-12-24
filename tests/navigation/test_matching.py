@@ -58,6 +58,17 @@ def test_a_point_just_outside_the_picture_may_still_be_the_one_that_is_seen():
     assert paired.tolist() == [[False] * 5 + [True]] and which[0, 5] == 0
 
 
+def test_what_ought_to_be_in_view_as_well_tells_which_point_a_lone_answer_is():
+    # If it were one of the others, which are expected just outside, the first would be seen too.
+    spot = torch.tensor([[304.0, 105.0], [328.0, 105.0], [330.0, 125.0]])
+    alone, k = torch.tensor([[312.0, 105.0]]), len(spot)
+    found = Found(alone[None], alone[None], torch.ones(1, 1))
+    everywhere = torch.eye(2).repeat(k, k)[None] * 10.0**2
+    every = torch.ones(1, k, dtype=torch.bool)
+    which, paired = tell_apart(found, spot[None], everywhere, torch.ones(1, k), every)
+    assert paired.tolist() == [[True, False, False]] and which[0, 0] == 0
+
+
 def test_a_picture_with_nothing_in_it_says_nothing():
     found = Found(SPOTS[None], SPOTS[None], torch.zeros(1, len(SPOTS)))
     k = len(SPOTS)
