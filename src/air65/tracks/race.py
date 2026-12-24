@@ -50,7 +50,7 @@ class Race:
         floor_starts: float = 0.2,  # share of restarts from the floor; the rest are in the air
         start_speed_mps: float = 4.0,  # the most an air start begins with
         seed: int = 0,
-    ):
+    ) -> None:
         self.sim, self.tracks, self.room = sim, tracks, tracks.room
         self.radius, self.patience = radius_m, patience_s
         self.floor_starts, self.start_speed = floor_starts, start_speed_mps

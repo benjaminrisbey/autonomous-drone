@@ -932,7 +932,8 @@ def export_browser(collection, path):
         if not spins:
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         whole.name = name.replace(" ", "_")
-        assert not spins or (whole.location - middle).length < 1e-6
+        if spins and (whole.location - middle).length >= 1e-6:
+            raise RuntimeError(f"{whole.name} has moved from the point it turns about")
         spare.append(whole)
     # Letting light through is slow in a browser, so there clear plastic is see-through instead.
     kept = {}

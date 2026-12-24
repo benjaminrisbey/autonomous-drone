@@ -47,10 +47,52 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = [
-    "E", "W", "F", "I", "UP", "B", "C4", "SIM", "RET", "PERF", "ARG", "PLE", "PLW", "SLF", "RUF",
+    "E", "W", "F", "I", "UP", "B", "C4", "SIM", "RET", "PERF", "ARG", "PL", "SLF", "RUF",
     "TID",  # another folder is named in full, never as `..`
     "EXE",  # only what can be run is executable
+    "ANN",  # a function says what it takes and what it gives back
+    "A",  # no name hides one of Python's own
+    "BLE",  # nothing catches every error and carries on
+    "DTZ",  # a time says which time zone it is in
+    "ERA",  # no code is kept as a comment
+    "ISC",  # two strings side by side are one on purpose, and show it
+    "N",  # names are written as Python's own are
+    "PGH",  # a comment that silences a rule names the rule
+    "PT",  # tests are written as pytest means them to be
+    "PTH",  # a path is a Path
+    "S",  # nothing that is known to be unsafe
+    "T10",  # no debugger is left in
+    "FLY", "FURB", "ICN", "NPY", "PIE", "PYI", "RSE", "SLOT", "YTT",  # each a few small slips
 ]
+ignore = [
+    # `Any` is said where it is true: a value read from JSON or from a saved text is anything until
+    # it has been looked at.
+    "ANN401",
+    # An import inside a function is there on purpose: in a test that needs the graphics card, and
+    # for a library that only a real serial port needs.
+    "PLC0415",
+    # A count does not say when a function is too long or takes too much, nor which numbers need
+    # a name.
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915", "PLR0917", "PLR2004",
+    # pytest shows which half of `assert a and b` failed.
+    "PT018",
+    # These name every dice that is thrown, every program that is started, and every one that is
+    # started by its name, as `git` is: `shutil.which` would look that up on the same PATH. The
+    # rules for the unsafe ways of starting one stay on.
+    "S311", "S603", "S607",
+]
+
+[tool.ruff.lint.pep8-naming]
+extend-ignore-names = ["F"]  # torch.nn.functional, as torch's own pages write it
+
+[tool.ruff.lint.per-file-ignores]
+# pytest alone calls a test, and Blender alone its two scripts, so nothing else has to know what
+# they take. `ty check` reads them all the same.
+# A test is made of `assert`.
+"tests/**" = ["ANN", "S101"]
+"model/**" = ["ANN", "N817"]  # `V` is Blender's Vector there, in 48 lines
+# Nothing in the package is a test of pytest's, whatever it is called.
+"src/**" = ["PT"]
 
 # What `ty check` checks: its own rules, and these four that are off until asked for.
 [tool.ty.rules]
@@ -85,6 +127,7 @@ layers = [
     "__main__",
     "cli",
     "windows",
+    "station",
     "dashboard",
     "clusters",
     "flight",
@@ -105,6 +148,7 @@ name = "Only the windows need Raylib"
 type = "forbidden"
 source_modules = [
     "air65.cli",
+    "air65.station",
     "air65.clusters",
     "air65.dashboard",
     "air65.flight",

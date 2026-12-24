@@ -31,6 +31,10 @@ uv run pytest -n 12
 The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, or wherever
 `DRONE_PROJECT` says. It only reads it. Without one, those tests are skipped.
 
+`uv run ruff check` holds the code to the rules that `pyproject.toml` lists, which says beside each
+one it leaves out why. One of them asks every function in the package to say what it takes and what
+it gives back. The tests and the Blender scripts in `model/` need not.
+
 `uv run --group live ty check` checks the types, as `pyproject.toml` tells it to. It needs the
 windows' library installed to read their code, hence the group.
 
@@ -432,8 +436,9 @@ drone.
 `estimator.py` is a Kalman filter: nothing in it is learned. Between pictures it flies the
 simulator's model of a typical Air65 with the sticks that were sent, and each picture pulls that
 guess towards the gate corners that were seen. It is given a map of the gates, the battery's voltage
-and a rough starting place. It is not told how strong its drone is or how late the sticks arrive,
-and works both out in flight.
+and a rough starting place. It is not told how strong its drone is, how much the air slows it or how
+late the sticks arrive, and works all three out in flight. The drag took it from 86.5 % to 90.3 % of
+drones finishing ten laps of Track 1 by camera, and from 90.1 % to 92.3 % on Track 2.
 
 `policies/seeing.pt` started from `policies/real.pt` and practised for 35 minutes on what the filter
 works out:
@@ -1124,6 +1129,52 @@ before it asks to start the motors, and won't fly if either fails. It can only k
 so save a new one after every change to the drone.
 
 Training can use the same file: `air65 train-circuit --tune my-drone.txt --camera-deg 35`.
+
+### The ground station
+
+```bash
+uv run --group real air65 station                    # the drone that my-drone.toml describes
+uv run air65 station --simulate                      # a stand-in, with no hardware at all
+uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
+```
+
+Then open http://localhost:8770 in a browser on the same computer. It is `remote.py` with a page in
+front of it: the same pilot, the same limits, the same rehearsal and the same flight logs. **Like the
+rest of this section, it has only ever flown the stand-in**, and met a real video and a real serial
+line only as a recording and a pretend module.
+
+What it adds is the time on the ground. It can be started before anything is plugged in:
+
+- The setup file, the drone's settings, the video and the radio are each looked at ten times a second
+  and opened again by themselves. The camera can be watched with no radio connected, and a file that
+  is saved or a cable that is plugged in is noticed without a restart.
+- **Before take-off** lists what a flight needs, in the order to see to it: the setup file, the
+  drone's settings (what `air65 preflight` says), the video, the track in view, the radio module, a
+  drone that answers in acro mode with its motors off, the battery, the rehearsal, and your word that
+  nobody is near (`R`). Whatever is missing says what to do about it.
+- **Next flight**, at the top, is a hover, slow laps or a race, in the order the first flights should
+  go. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
+  being started. `L` lands. `Enter` clears a flight that is over.
+- After a flight, **Why it ended** says what stopped it and what to look at, with the last two
+  seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
+  map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
+  `air65 fit --delay` does, and can write that into the setup file (the file as it was is kept).
+- While it flies, the video says how late the sticks left at worst and how many pictures were dropped
+  or came too late to use.
+- **Copy report** puts all of that into the clipboard as text, with the list before take-off and
+  what happened. The same lines are kept in `station.log` beside the flight logs.
+- **Flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
+  and battery over the whole flight.
+- The page's name at the left end of the top bar opens the settings: light or dark, the pilot for a race,
+  the limits, what the setup file says of this drone, and the keys.
+
+Three things to know before trusting it with a real drone:
+
+- A browser only hears keys while its window is in front. Keep it in front during a flight.
+- If the page is closed or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
+  program itself dies, the radio process stops the motors, as above.
+- Only the ground station's own page can start a flight, and only when the computer is asked as
+  `localhost`. Any other web page that tries is refused; it could stop the motors and nothing more.
 
 ### Its factory settings
 

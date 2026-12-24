@@ -150,8 +150,8 @@ def trainings(proc: Path = PROC) -> list[Training]:
                 continue
             ticks = float((folder / "stat").read_text().rpartition(")")[2].split()[19])
             began = _boot(proc) + ticks / os.sysconf("SC_CLK_TCK")
-            pilot = Path(os.readlink(folder / "cwd")) / command[command.index("--out") + 1]
-            printed = Path(os.readlink(folder / "fd" / "1"))
+            pilot = (folder / "cwd").readlink() / command[command.index("--out") + 1]
+            printed = (folder / "fd" / "1").readlink()
         except (OSError, ValueError, IndexError):
             continue
         log = printed if printed.is_file() else None  # not a terminal or a pipe
@@ -216,7 +216,7 @@ class Machine:
     """Looks at the machine every few seconds on a thread of its own, so that no page waits for
     it."""
 
-    def __init__(self, disk: Path, every_s: float = EVERY_S):
+    def __init__(self, disk: Path, every_s: float = EVERY_S) -> None:
         self.disk, self.every_s = disk, every_s
         self.seen, self.past = Seen(), Past()
         self._before: tuple[float, float, float, float] | None = None

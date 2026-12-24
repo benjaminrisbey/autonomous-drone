@@ -79,7 +79,7 @@ class Room:
         border = self.gate_board_m - self.gate_opening_m
         return replace(self, gate_opening_m=opening_m, gate_board_m=opening_m + border)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not 0 < self.gate_opening_m < self.gate_board_m:
             raise ValueError("a gate needs an opening, and a board around it")
         if min(self.length_m, self.width_m) <= 2 * self.clearance_m:
@@ -99,7 +99,7 @@ class Tracks:
     A place on a track's line is a phase: 0 is at gate 0, 1.5 is halfway from gate 1 to gate 2.
     """
 
-    def __init__(self, room: Room, middles: Tensor, headings: Tensor, count: Tensor):
+    def __init__(self, room: Room, middles: Tensor, headings: Tensor, count: Tensor) -> None:
         self.room = room
         self.middles = middles  # (n, MAX_GATES, 3), world
         self.headings = headings  # (n, MAX_GATES), the way a drone flies through, rad
@@ -112,7 +112,7 @@ class Tracks:
     def ahead(self) -> Tensor:
         return torch.stack((torch.cos(self.headings), torch.sin(self.headings)), -1)
 
-    def to(self, device) -> "Tracks":
+    def to(self, device: str | torch.device) -> "Tracks":
         own = self.middles, self.headings, self.count
         return Tracks(self.room, *(x.to(device) for x in own))
 
@@ -209,7 +209,9 @@ def placed(room: Room, gates: Sequence[tuple[float, float, float, float]]) -> Tr
     return Tracks(room, middles, headings, torch.tensor([len(gates)]))
 
 
-def oval(room: Room, device="cpu", dtype=torch.float32) -> Tracks:
+def oval(
+    room: Room, device: str | torch.device = "cpu", dtype: torch.dtype = torch.float32
+) -> Tracks:
     """One track: four gates on an oval, 1 m up."""
     a, b = room.reach
     middles = torch.zeros(1, MAX_GATES, 3, dtype=torch.float64)
@@ -229,8 +231,8 @@ def random_tracks(
     room: Room,
     n: int,
     seed: int = 0,
-    device="cpu",
-    dtype=torch.float32,
+    device: str | torch.device = "cpu",
+    dtype: torch.dtype = torch.float32,
     oval_share: float = 0.05,
 ) -> Tracks:
     """n tracks of three to MAX_GATES gates, each random one checked by is_fair().
@@ -259,7 +261,9 @@ def random_tracks(
     )
 
 
-def _guess(room: Room, n: int, random: torch.Generator, device, dtype) -> Tracks:
+def _guess(
+    room: Room, n: int, random: torch.Generator, device: str | torch.device, dtype: torch.dtype
+) -> Tracks:
     def rand(*shape: int) -> Tensor:
         return torch.rand(n, *shape, generator=random, device=device, dtype=dtype)
 

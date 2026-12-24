@@ -40,7 +40,7 @@ class Jobs:
     """Has flights made and knows how far each is. `program` flies one: it is given the kind of
     flight, the pilot's file, the track and where to keep what it makes."""
 
-    def __init__(self, kept: Path, program: Sequence[str] = FLY_AGAIN):
+    def __init__(self, kept: Path, program: Sequence[str] = FLY_AGAIN) -> None:
         self.kept, self.program = kept, tuple(program)
         self._waiting: list[Job] = []
         self._making: Job | None = None

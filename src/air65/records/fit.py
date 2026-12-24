@@ -23,7 +23,7 @@ import torch
 from torch import Tensor
 
 from air65.hardware.setup import Setup
-from air65.navigation.estimator import DELAY, MAP_M, STRENGTH, Filter
+from air65.navigation.estimator import DELAY, DRAG, MAP_M, STRENGTH, Filter
 from air65.navigation.joint_sight import JOINT_OFF_M
 from air65.physics.params import Drone, Value
 from air65.physics.sim import cell_voltage
@@ -120,11 +120,18 @@ class Judge(Filter):
 
     def __init__(
         self, n: int, room: Room | None, guess: Guess, readout_s: float, map_m: float = MAP_M
-    ):
+    ) -> None:
         super().__init__(n, "cpu", room, guess.lens, readout_s, guess.drone, map_m=map_m)
-        for known in (STRENGTH, DELAY):
+        for known in (STRENGTH, DELAY, DRAG):
             self.start[known] = self.drift[known] = 0.0
         self.likely = torch.zeros(n)
+
+    @override
+    def _suppose(
+        self, found: Found, spot: Tensor, inside: Tensor, h: Tensor, noise: Tensor
+    ) -> tuple[Tensor, Tensor]:
+        """Where it foresaw the points: to suppose anything else would excuse a bad guess."""
+        return spot, self._spread(h, noise)
 
     @override
     def _update(self, h: Tensor, off: Tensor, weight: Tensor, cov: Tensor) -> tuple[Tensor, Tensor]:
@@ -291,6 +298,16 @@ def fit(
     return Answer(guess.moved(moved @ fill), moved @ fill, everything)
 
 
+def delay(setup: Setup, flights: Sequence[Flight], say: Callable[[str], None] = print) -> Answer:
+    """Only how late the drone obeys, for which a hover is enough. What else that takes along is
+    left as unsure as it was."""
+    loop_s = setup.source.late_s + setup.sticks_late_s
+    which = [n for n in NUMBERS if n.name in FOR_DELAY]
+    answer = fit(flights, Guess(setup.drone, setup.lens, loop_s), which, say)
+    only = torch.where(torch.arange(len(NUMBERS)) == len(NUMBERS) - 1, answer.unsure, 1.0)
+    return replace(answer, unsure=only)
+
+
 def to_paste(answer: Answer, flights: Sequence[Flight], sure: float = 0.7) -> str:
     """Lines for the setup file, with only the numbers that the flights had something to say on."""
     lines = {"quad": [], "battery": [], "lens": []}
@@ -329,15 +346,14 @@ def main() -> None:
     setup, flights = Setup.read(args.setup), [read(path) for path in args.logs]
     if not setup.settings:
         sys.exit("Say in the setup file where the drone's settings are. See real.example.toml.")
-    loop_s = setup.source.late_s + setup.sticks_late_s
-    which = [n for n in NUMBERS if n.name in FOR_DELAY] if args.delay else NUMBERS
     try:
-        answer = fit(flights, Guess(setup.drone, setup.lens, loop_s), which)
+        if args.delay:
+            answer = delay(setup, flights)
+        else:
+            loop_s = setup.source.late_s + setup.sticks_late_s
+            answer = fit(flights, Guess(setup.drone, setup.lens, loop_s))
     except ValueError as error:
         sys.exit(str(error))
-    if args.delay:
-        only = torch.where(torch.arange(len(NUMBERS)) == len(NUMBERS) - 1, answer.unsure, 1.0)
-        answer = replace(answer, unsure=only)
     print("\nPut these into the setup file, over what it says now:\n")
     print(to_paste(answer, flights))
 

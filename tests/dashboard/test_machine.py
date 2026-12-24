@@ -2,9 +2,9 @@
 
 import os
 import threading
-from collections import namedtuple
 from dataclasses import replace
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
@@ -18,10 +18,17 @@ CARD = Card(
 FEW = "97, 12000, 24564, 61, 310.52, NVIDIA GeForce RTX 4090"  # what every driver says of a card
 OFF = ["Not Active"] * 4  # what a newer one says of each thing that may hold it back
 MORE = "450.00, 55, 16, 2730, 3105, {}, {}, {}, {}"  # and of the rest
-Room = namedtuple("Room", ("total", "used", "free"))  # as shutil.disk_usage() tells it
 BOOT = 1798000000.0  # when the stand-in machine started, in seconds since 1970
 TRAINING = Training(238038, BOOT, None, None)
 TRAIN = ["python", "-u", "-m", "air65.train_circuit", "--out", "runs/wild1.pt"]
+
+
+class Room(NamedTuple):
+    """How full a disk is, as shutil.disk_usage() tells it."""
+
+    total: float
+    used: float
+    free: float
 
 
 def looks(seen: Seen) -> dict[str, tuple[str, str]]:

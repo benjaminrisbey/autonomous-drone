@@ -71,6 +71,7 @@ void main() {
 
 # Colours of light: how much red, green and blue. More of it on one place turns pale.
 MAGENTA = (1.0, 0.17, 0.72)
+BLUE = (0.1, 0.62, 1.0)  # of what is set apart: the quickest drone's lap, the second of two flights
 PIPE_WHITE = (0.75, 0.88, 1.0)
 CRASHED = (1.0, 0.42, 0.12)
 FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully
@@ -200,14 +201,15 @@ void main() {
 """
 
 
-def _pointer(numbers: np.ndarray):
+def _pointer(numbers: np.ndarray) -> object:
+    """Where the numbers are, as Raylib takes it. cffi has no types to say more."""
     return rl.ffi.cast("void *", numbers.ctypes.data)
 
 
 class Program:
     """A shader, and its settings by name."""
 
-    def __init__(self, vertex: str, fragment: str):
+    def __init__(self, vertex: str, fragment: str) -> None:
         self.shader = rl.load_shader_from_memory(vertex, fragment)
         if not rl.is_shader_valid(self.shader) or self.shader.id == rl.rl_get_shader_id_default():
             raise RuntimeError("the graphics card refused a shader; Raylib's log above says why")
@@ -278,7 +280,7 @@ def no_corners() -> int:
 class Numbers:
     """A picture on the graphics card whose pixels are four floats each."""
 
-    def __init__(self, width: int, height: int):
+    def __init__(self, width: int, height: int) -> None:
         self.width, self.height = width, height
         self.id = rl.rl_load_texture(rl.ffi.NULL, width, height, FLOATS, 1)
         self.fill(-1.0)
@@ -296,7 +298,7 @@ class Numbers:
 class Swarm:
     """Keeps what the graphics card knows about the drones up to date, and draws them."""
 
-    def __init__(self, drones: int, points: int):
+    def __init__(self, drones: int, points: int) -> None:
         self.drones, self.points = drones, points
         self.routes, self.poses = Numbers(points, drones), Numbers(3, drones)
         self.marks = Numbers(MARKS, 1)

@@ -46,8 +46,10 @@ def told(inputs: int) -> list[dict[str, Any]]:
         (
             "Its own last sticks",
             sticks,
-            f"The last {sticks // 4} it sent. With a delay they are still on their way when it "
-            "decides.",
+            (
+                f"The last {sticks // 4} it sent. With a delay they are still on their way when it "
+                "decides."
+            ),
         ),
         (
             f"The next {GATES_TOLD} gates",
@@ -99,26 +101,34 @@ def update(run: Run | None) -> list[dict[str, str]]:
         (
             "Fly",
             f"{drones:,} drones fly for {flown:g} s",
-            "Each adds a little chance to its sticks, to try things out. That gives "
-            f"{big(frames)} frames to learn from.",
+            (
+                "Each adds a little chance to its sticks, to try things out. That gives "
+                f"{big(frames)} frames to learn from."
+            ),
         ),
         (
             "Score",
             "Every frame gets its points",
-            "Metres along the line and gates earn points. A crash, spinning and jerky sticks "
-            "cost points.",
+            (
+                "Metres along the line and gates earn points. A crash, spinning and jerky sticks "
+                "cost points."
+            ),
         ),
         (
             "Judge",
             "Which sticks did better than expected?",
-            "A second network, the judge, guesses the points to come from each moment. Sticks "
-            "that earned more than its guess were good ones.",
+            (
+                "A second network, the judge, guesses the points to come from each moment. Sticks "
+                "that earned more than its guess were good ones."
+            ),
         ),
         (
             "Nudge",
             f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps",
-            "Towards the sticks that did better, and never far from what it did before, so that "
-            "one bad batch cannot undo what it knows.",
+            (
+                "Towards the sticks that did better, and never far from what it did before, so "
+                "that one bad batch cannot undo what it knows."
+            ),
         ),
     )
     return [{"name": name, "does": does, "says": says} for name, does, says in rows]
@@ -157,8 +167,10 @@ def earns(run: Run | None) -> list[dict[str, str]]:
         doubt = (
             f"{MINUS}{-settings['unsure']:g}",
             "a second for each metre of doubt",
-            f"About where it is, for up to {train_circuit.MOST_DOUBT_M:g} m of it. It teaches "
-            "the pilot to fly so that its camera keeps seeing joints.",
+            (
+                f"About where it is, for up to {train_circuit.MOST_DOUBT_M:g} m of it. It teaches "
+                "the pilot to fly so that its camera keeps seeing joints."
+            ),
         )
         rows.append(doubt)
     return [{"points": points, "what": what, "says": says} for points, what, says in rows]
@@ -177,27 +189,36 @@ def stages(run: Run | None) -> list[dict[str, str]]:
         (
             "Starting",
             "n",
-            "It builds its simulator: the drones, the tracks and their delays. A minute or two "
-            "go by without numbers.",
+            (
+                "It builds its simulator: the drones, the tracks and their delays. A minute or two "
+                "go by without numbers."
+            ),
         ),
         ("Learning", "y", f"It does {much}. {start}"),
         (
             "Settling",
             "y",
-            f"From {percent(ppo.FADES_FROM)} on, its steps and its trying out shrink, to nothing "
-            "at the end. The pilot stops exploring and polishes what it has.",
+            (
+                f"From {percent(ppo.FADES_FROM)} on, its steps and its trying out shrink, to "
+                "nothing at the end. The pilot stops exploring and polishes what it has."
+            ),
         ),
         (
             "Testing",
             "b",
-            "Its pilot flies 1,000 drones it never trained with, ten laps on each track. What "
-            f"counts is how many get round cleanly, and how long {LAPS_TIMED} laps in a row take.",
+            (
+                "Its pilot flies 1,000 drones it never trained with, ten laps on each track. "
+                "What counts is how many get round cleanly, and how long "
+                f"{LAPS_TIMED} laps in a row take."
+            ),
         ),
         (
             "Finished",
             "g",
-            "The pilot is in its .pt file. It can be flown in the race window, replayed in the "
-            "browser, or trained on.",
+            (
+                "The pilot is in its .pt file. It can be flown in the race window, replayed in the "
+                "browser, or trained on."
+            ),
         ),
     )
     return [{"name": name, "look": look, "says": says} for name, look, says in rows]
@@ -209,19 +230,25 @@ def otherwise() -> list[dict[str, str]]:
     rows = (
         (
             "levelling off",
-            f"It has not beaten its best of {minutes:g} minutes ago. Late in a training that is "
-            "the pilot settling. Early, it is stuck: look at its curve.",
+            (
+                f"It has not beaten its best of {minutes:g} minutes ago. Late in a training that "
+                "is the pilot settling. Early, it is stuck: look at its curve."
+            ),
         ),
         (
             "stalled",
-            f"Its program is there but has printed nothing for {QUIET_S:g} s. Look at the "
-            "machine's numbers along the top.",
+            (
+                f"Its program is there but has printed nothing for {QUIET_S:g} s. Look at the "
+                "machine's numbers along the top."
+            ),
         ),
         ("failed", "It ended with an error. Now shows the error from its log."),
         (
             "stopped",
-            "It ended early, with no error. Started again with --resume, it goes on from where "
-            "it saved.",
+            (
+                "It ended early, with no error. Started again with --resume, it goes on from where "
+                "it saved."
+            ),
         ),
         ("waiting", "It is on another machine, in the queue for a graphics card there."),
         (

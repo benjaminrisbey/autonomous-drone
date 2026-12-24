@@ -11,7 +11,7 @@ from .crowd import Moment
 class Film[M: Moment]:
     """Moments, numbered from 0 on. `at` is the one that is shown, and may lie between two."""
 
-    def __init__(self, moments: list[M], longest: int):
+    def __init__(self, moments: list[M], longest: int) -> None:
         self.moments: deque[M] = deque(moments, maxlen=longest)
         self.last = len(moments) - 1
         self.at = 0.0

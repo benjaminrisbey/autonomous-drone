@@ -52,7 +52,7 @@ class Place:
 class Grounds:
     """Every track there is. What flies on them is only made once somebody wants to see it."""
 
-    def __init__(self, drones: int, seed: int, newest: Path = NEWEST):
+    def __init__(self, drones: int, seed: int, newest: Path = NEWEST) -> None:
         self.drones, self.seed, self.newest = drones, seed, newest
         self.gates: Crowd | None = None
         self.real: tuple[PipeCrowd, str] | None = None  # and the name of the pilot

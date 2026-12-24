@@ -18,12 +18,19 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from ctypes import c_double
 from dataclasses import dataclass, replace
 from enum import IntEnum
-from typing import Any
+from multiprocessing.sharedctypes import SynchronizedArray
+from typing import TYPE_CHECKING, Self
 
 from . import betaflight, crsf
 from .betaflight import CENTRED, Sticks
+
+if TYPE_CHECKING:
+    import serial  # at run time it is imported where a real port is opened, and only there
+
+type Shared = SynchronizedArray[float]  # numbers that the pilot and the sending process both see
 
 STALE_S = 0.1  # sticks older than this mean that the pilot is gone
 SAFE_S = 0.5  # how long the arm switch is shown off before it goes on
@@ -83,7 +90,7 @@ class Transmitter:
     """Decides what to send at each moment. It has no clock or port of its own, so that it can be
     tested without either."""
 
-    def __init__(self, now: float):
+    def __init__(self, now: float) -> None:
         self.phase, self.since = Phase.SAFE, now
 
     def _go(self, phase: Phase, now: float) -> None:
@@ -124,7 +131,6 @@ class Heard:
 
 
 _HEARD = tuple(Heard.__dataclass_fields__)
-_ORDER = 7  # numbers in an Order
 ACRO_MODES = ("AIR", "ACRO")
 
 
@@ -143,7 +149,7 @@ def hear(heard: Heard, said: crsf.Telemetry | None, now: float) -> Heard:
     return heard
 
 
-def _write(shared: Any, values: list[float]) -> None:
+def _write(shared: Shared, values: list[float]) -> None:
     """Leaves it for next time if the other side has the lock, or died with it."""
     if shared.get_lock().acquire(timeout=LOCK_S):
         try:
@@ -152,7 +158,7 @@ def _write(shared: Any, values: list[float]) -> None:
             shared.get_lock().release()
 
 
-def _read(shared: Any) -> list[float] | None:
+def _read(shared: Shared) -> list[float] | None:
     if not shared.get_lock().acquire(timeout=LOCK_S):
         return None
     try:
@@ -161,7 +167,7 @@ def _read(shared: Any) -> list[float] | None:
         shared.get_lock().release()
 
 
-def _open(name: str, baud: int) -> Any:
+def _open(name: str, baud: int) -> "serial.Serial":
     """The serial port. pyserial 3.5 can't set unusual speeds, such as CRSF's own, on a Linux with
     glibc 2.42 or later, so there it is done by hand."""
     import serial  # only needed with a real port
@@ -180,7 +186,7 @@ def _open(name: str, baud: int) -> Any:
     return port
 
 
-def _run(port_name: str, baud: int, rate_hz: float, orders: Any, answers: Any) -> None:
+def _run(port_name: str, baud: int, rate_hz: float, orders: Shared, answers: Shared) -> None:
     """The sending process."""
     import serial
 
@@ -239,7 +245,12 @@ def _heard(numbers: list[float]) -> Heard:
     return Heard(Phase(int(phase)), volts, volts_at, link, link_at, tilt, tilt_at, *flags, mode_at)
 
 
+def _asked(order: Order) -> list[float]:
+    return [order.time, float(order.fly), float(order.stop), *order.sticks]
+
+
 def _order(numbers: list[float]) -> Order:
+    """_asked() backwards."""
     at, fly, stop, roll, pitch, yaw, throttle = numbers
     return Order(at, bool(fly), bool(stop), (roll, pitch, yaw, throttle))
 
@@ -247,11 +258,11 @@ def _order(numbers: list[float]) -> Order:
 class Radio:
     """Use it in a `with`. Call start() to start the motors, then send() at least every STALE_S."""
 
-    def __init__(self, port: str, baud: int, rate_hz: float = 250.0):
+    def __init__(self, port: str, baud: int, rate_hz: float = 250.0) -> None:
         # Not a fork, which would take the pilot's GPU and threads along.
         context = multiprocessing.get_context("spawn")
-        self._orders = context.Array("d", [-math.inf, *[0.0] * (_ORDER - 1)])
-        self._answers = context.Array("d", _numbers(Heard()))
+        self._orders = context.Array(c_double, _asked(Order()))
+        self._answers = context.Array(c_double, _numbers(Heard()))
         self._fly = self._stop = False
         self._last = Heard()
         self._process = context.Process(
@@ -264,7 +275,7 @@ class Radio:
         self.port = port
         atexit.register(self.close)  # a program that ends would take the process along
 
-    def __enter__(self) -> "Radio":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:
@@ -279,7 +290,7 @@ class Radio:
         return self._last
 
     def send(self, sticks: Sticks = CENTRED) -> None:
-        _write(self._orders, [time.monotonic(), self._fly, self._stop, *sticks])
+        _write(self._orders, _asked(Order(time.monotonic(), self._fly, self._stop, sticks)))
 
     def wait_for(
         self, phase: Phase, seconds: float, asked_to_stop: Callable[[], bool] = never
@@ -333,7 +344,7 @@ class Radio:
 
     def _heard_stop(self) -> bool:
         numbers = _read(self._orders)
-        return numbers is not None and bool(numbers[2])
+        return numbers is not None and _order(numbers).stop
 
     def close(self) -> None:
         atexit.unregister(self.close)

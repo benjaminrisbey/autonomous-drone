@@ -25,7 +25,7 @@ class FastSim(Sim):
 
     def __init__(
         self, drone: Drone[Value], n: int, device: str | torch.device = "cuda", **kwargs: Any
-    ):
+    ) -> None:
         super().__init__(drone, n, device=device, **kwargs)
         if self.device.type != "cuda":
             raise ValueError("FastSim needs an NVIDIA GPU; use Sim on anything else")

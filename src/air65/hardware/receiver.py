@@ -17,9 +17,9 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import IO
+from typing import IO, Self
 
 import numpy as np
 
@@ -64,7 +64,7 @@ class Source:
     late_s: float = 0.03  # from the camera until a picture is here; has to be measured
     live: bool = True  # a recording is played at its own speed, too, but may end
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.fields not in ("", "tff", "bff"):
             raise ValueError("fields can be tff, bff or empty")
 
@@ -110,7 +110,7 @@ class Source:
 class Receiver:
     """Use it in a `with`. new() gives the pictures that have come in since the last call."""
 
-    def __init__(self, source: Source, clock=time.monotonic):
+    def __init__(self, source: Source, clock: Callable[[], float] = time.monotonic) -> None:
         if not (ffmpeg := shutil.which("ffmpeg")):
             raise FileNotFoundError("ffmpeg isn't installed, and video needs it")
         self.source, self._clock = source, clock
@@ -128,7 +128,7 @@ class Receiver:
         for thread in self._threads:
             thread.start()
 
-    def __enter__(self) -> "Receiver":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *_: object) -> None:

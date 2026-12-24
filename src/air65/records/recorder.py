@@ -86,7 +86,7 @@ class Recorder[S: AnySight]:
         source: str = "simulated",
         film_hz: float | None = None,  # also keep the video, which has so many pictures a second
         **about: Any,
-    ):
+    ) -> None:
         self.pilot, self.which, self.source = pilot, which, source
         sight = pilot.sight
         if isinstance(sight, Simulated) and not isinstance(sight, GateSight):

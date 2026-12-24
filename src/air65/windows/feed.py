@@ -35,7 +35,7 @@ class Video:
 
 
 class Feed:
-    def __init__(self, detector: Path):
+    def __init__(self, detector: Path) -> None:
         self.detector = Detector.load(detector).cuda()
         self.renderer = Renderer(compiled=False)  # quick enough for one picture at a time
         self.random = torch.Generator(device="cuda")
