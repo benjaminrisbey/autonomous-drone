@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -20,13 +21,13 @@ from air65.flight import preflight
 from air65.flight.rehearsal import Rehearsal
 from air65.flight.remote import Limits
 from air65.flight.stand_in import SimulatedAir65
-from air65.hardware.radio import StoppedByHandError
+from air65.hardware.radio import STALE_S, StoppedByHandError
 from air65.records import fit
 from air65.records.flightlog import Flight, FlightLog, read
 from air65.station import station as st
 from air65.station.station import HOVER, PRACTICE, RACE, SLOW, Choice, LapClock, Station
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, READY, recording, unless_too_busy
+from shared import EXAMPLE_SETUP, READY, recording
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -173,13 +174,11 @@ def station_for(tmp_path, **told) -> Station:
     return Station(choice, tmp_path, None, simulate=True, real_time=False, needs_page=False)
 
 
-def wait_for(
-    station: Station, state: str | None, seconds: float = 120.0, and_also=None
-) -> dict[str, Any]:
+def wait_for(station: Station, state: str, seconds: float = 120.0, and_also=None) -> dict[str, Any]:
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         view = station.look()
-        if state in (None, view["state"]) and (and_also is None or and_also(view)):
+        if view["state"] == state and (and_also is None or and_also(view)):
             return view
         time.sleep(0.02)
     raise AssertionError(f"still {station.look()['state']}: {station.look().get('why')}")
@@ -393,7 +392,9 @@ def row(view: dict[str, Any], name: str) -> dict[str, Any]:
 
 @needs_ffmpeg
 @pytest.mark.usefixtures("asides")
-def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monkeypatch):
+def test_the_real_thing_on_the_ground_as_far_as_that_goes(
+    tmp_path, module, monkeypatch, pilots_work
+):
     """A recording for the video and a serial line with a drone behind it. The recording shows no
     track, so for this test the drone needn't see one; and the rehearsal, which has tests of its
     own, is told what to say."""
@@ -403,9 +404,9 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monk
     monkeypatch.setattr(st, "rehearse", lambda *_, **__: flown)
     logs, missing = tmp_path / "logs", tmp_path / "my-drone.toml"
     logs.mkdir()
-    # How busy the machine is must not decide this test, so a frame may be as late as it likes,
-    # and below the detector only says again what it said of a black picture: without a graphics
-    # card it needs longer for a picture than there is until the next one.
+    # How busy the machine is must not decide this test. So the radio is patient, and a frame may be
+    # as late as it likes. And below, the detector only says again what it said of a black picture:
+    # without a graphics card it needs longer for a picture than there is until the next one.
     choice = Choice(track="track1", limits=Limits(slow_s=math.inf))
     station = Station(choice, logs, missing, real_time=False, needs_page=False)
     station.start()
@@ -453,26 +454,20 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(tmp_path, module, monk
 
         # It starts the motors. The recording shows nothing it knows, so it gives up at once,
         # says so, and opens the radio again by itself.
-        overs = []
-
-        def once(_: Path) -> str:
-            station.order("start")
-            overs.append(wait_for(station, None, 60, lambda v: v.get("ended")))
-            assert not line.drone.armed
-            station.order("clear")
-            station.order("room")
-            wait_for(station, st.READY, 60)
-            return overs[-1]["last"]["why"]
-
-        why, _ = unless_too_busy(once, tmp_path)
-        assert why == "it can't see where it stands"
-        assert overs[-1]["state"] == st.STOPPED
-        last = overs[-1]["last"]
+        station.order("start")
+        over = wait_for(station, st.STOPPED, 60, lambda v: v.get("ended"))
+        last = over["last"]
+        assert last["why"] == "it can't see where it stands"
+        assert max(b - a for a, b in pairwise(pilots_work)) < STALE_S
         assert "camera's angle" in last["look_at"]
         assert any(found["bad"] for found in last["findings"])
         assert any(armed for _, armed, _ in line.frames)
+        assert not line.drone.armed
         assert last["film"].endswith(".mkv")
         assert (logs / last["film"]).exists()
+        station.order("clear")
+        station.order("room")
+        wait_for(station, st.READY, 60)
     finally:
         station.close()
 

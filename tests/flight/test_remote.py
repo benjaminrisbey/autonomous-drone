@@ -12,7 +12,6 @@ import time
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
-from pathlib import Path
 from typing import override
 
 import numpy as np
@@ -24,7 +23,7 @@ from air65.flight import remote
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.pipes import Measured
-from air65.hardware.radio import Phase, Radio, never
+from air65.hardware.radio import STALE_S, Phase, Radio, never
 from air65.hardware.receiver import Picture, Receiver, Sighting, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
@@ -38,7 +37,7 @@ from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, FRAMES, READY, recording, unless_too_busy
+from shared import EXAMPLE_SETUP, FRAMES, READY, recording
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -603,44 +602,37 @@ def next_picture(receiver: Receiver) -> Picture:
 
 @needs_ffmpeg
 @pytest.mark.parametrize("policy", ["pipes.pt", None])
-def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module):
+def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module, pilots_work):
     """Video from a recording and a serial line, in real time. The recording shows no gates, so the
     pilot has to give up, and that before it takes off.
 
-    How busy the machine is must not decide a test, so two things are not as in a real flight. The
+    How busy the machine is must not decide a test, so three things are not as in a real flight. The
     detector looks at the video before the flight, and in it only says again what it said then:
     without a graphics card it needs longer for a picture than there is until the next one comes.
     And this flight's guard lets a frame be as late as it likes. That rule has a test of its own,
     with a clock that the test moves: the slow computer in test_what_ends_a_flight.
-
-    One rule of real time is left, the radio's own: it switches the motors off when it has had no
-    sticks for STALE_S, since then the pilot is gone. A frame's work takes a few milliseconds, so
-    this only ends the flight, as "the radio has stopped", on a machine that keeps the test waiting
-    for a tenth of a second at a time. Then it flies again.
+    And the radio, which switches the motors off when it has had no sticks for STALE_S, is patient.
+    The test counts the pilot's own work between two sendings instead.
     """
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
     line = module()
     race = put_down(load(["track1"]), "cpu")
-    pilot = RemotePilot(race, SAVED / policy if policy else None, 1, again.oldest_s)
-    pilot.warm_up()
-    detector, on = pilot.sight.detector, pilot.sight.looks_on
-
-    def once(logs: Path) -> str:
-        with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
-            radio.open()
-            assert watch(receiver, detector, on, 1.0).things == 0
-            pilot.sight.detector = Remembered(detector, next_picture(receiver))
-            why = fly(RealAir65(receiver, radio), pilot, logs, Limits(slow_s=math.inf))
-            pilot.forget(pilot.everyone)
-            return why
-
-    why, logs = unless_too_busy(once, tmp_path)
+    with Receiver(again) as receiver, Radio(line.port, 420000) as radio:
+        aircraft = RealAir65(receiver, radio)
+        pilot = RemotePilot(race, SAVED / policy if policy else None, 1, aircraft.late_s)
+        pilot.warm_up()
+        radio.open()
+        detector, on = pilot.sight.detector, pilot.sight.looks_on
+        assert watch(receiver, detector, on, 1.0).things == 0
+        pilot.sight.detector = Remembered(detector, next_picture(receiver))
+        why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
     assert why == "it can't see where it stands"
+    assert np.diff(pilots_work).max() < STALE_S
     assert {sticks[3] for _, armed, sticks in line.frames if armed} == {0.0}
     assert any(armed for _, armed, _ in line.frames)
     assert not line.drone.armed
-    [log] = logs.glob("*_real_*.jsonl")
+    [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
     assert Limits.look_s < flight.events[-1]["t"] < Limits.look_s + 0.03

@@ -10,7 +10,9 @@ from collections.abc import Callable, Iterator
 import pytest
 import torch
 
-from air65.hardware import betaflight, crsf
+import patient
+from air65.flight.remote import RealAir65
+from air65.hardware import betaflight, crsf, radio
 
 # One or a few drones at a time: more threads only get in each other's way.
 torch.set_num_threads(1)
@@ -87,3 +89,28 @@ def module() -> Iterator[Callable[..., Module]]:
     yield make
     for one in made:
         one.unplug()
+
+
+@pytest.fixture
+def pilots_work(monkeypatch) -> list[float]:
+    """For a flight through the real sending process: how much processor time, in s, the pilot has
+    used when its motors run and when it sends each frame's sticks.
+
+    How long that takes by the clock depends on what else the machine does. So the sending process
+    is patient here, and a test can compare the pilot's own work with STALE_S instead. That the
+    motors go off after STALE_S has tests of its own, in test_radio.py."""
+    used: list[float] = []
+    start, send = RealAir65.start, RealAir65.send
+
+    def started(self: RealAir65, *asked) -> None:
+        start(self, *asked)
+        used[:] = [time.thread_time()]
+
+    def sent(self: RealAir65, sticks: betaflight.Sticks) -> None:
+        used.append(time.thread_time())
+        send(self, sticks)
+
+    monkeypatch.setattr(radio, "_run", patient.run)
+    monkeypatch.setattr(RealAir65, "start", started)
+    monkeypatch.setattr(RealAir65, "send", sent)
+    return used
