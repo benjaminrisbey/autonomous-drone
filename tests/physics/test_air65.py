@@ -10,6 +10,7 @@ from air65.physics.params import AIR65, GRAVITY, TUNES
 from air65.physics.sim import Sim, cell_voltage
 
 HIGH = torch.tensor([[0.0, 0.0, -50.0]])
+DRAG = ("drag_area_x", "drag_area_y", "drag_area_z", "rotor_drag_ns_per_m")
 
 
 def sticks(n=1, roll=0.0, pitch=0.0, yaw=0.0, throttle=0.0):
@@ -90,6 +91,19 @@ def test_falls_at_one_g_with_the_motors_off():
     assert sim.velocity[0, 2].item() == pytest.approx(GRAVITY * 200 * dt, rel=0.02)
 
 
+def test_a_drone_given_more_drag_flies_like_one_made_with_it():
+    more = {name: 2 * getattr(AIR65.quad, name) for name in DRAG}
+    given, made = flying(), flying(drone=replace(AIR65, quad=replace(AIR65.quad, **more)))
+    for share in (5.0, 2.0):  # both of the drag it was made with, so the first is forgotten
+        given.set_drag(torch.full((1,), share, dtype=torch.float64))
+    for sim in (given, made):
+        sim.reset(position=HIGH, velocity=torch.tensor([[8.0, 3.0, -1.0]]))
+        for _ in range(50):
+            sim.step(sticks(throttle=0.35))
+    torch.testing.assert_close(given.velocity, made.velocity)
+    assert given.velocity[0, 0] < 7
+
+
 def test_waits_on_the_ground_then_takes_off_then_crashes_on_landing_hard():
     sim = Sim(AIR65, 1, dtype=torch.float64)
     for _ in range(50):
@@ -158,6 +172,7 @@ def test_the_compiled_simulator_flies_the_same():
             for sim in (plain, quick):
                 if frame == 100:  # as the filter does
                     sim.set_mass(sim.quad.mass_kg * 1.2)
+                    sim.set_drag(torch.full((sim.n,), 1.5, device=sim.device))
                     sim.crashed = torch.zeros_like(sim.crashed)
                 if frame == 150:
                     sim.reset(torch.tensor([True, False]))

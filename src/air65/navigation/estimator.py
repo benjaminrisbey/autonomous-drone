@@ -2,8 +2,8 @@
 
 An extended Kalman filter for n drones at once. Between pictures it flies the simulator's own model
 of a typical Air65 with the sticks that were sent. Each picture then pulls that guess towards what
-was seen. It is not told how strong its drone is, nor how late its sticks arrive: it works those out
-on the way. Nothing here is learned.
+was seen. It is not told how strong its drone is, how much the air slows it, nor how late its
+sticks arrive: it works those out on the way. Nothing here is learned.
 
 Given no map, it makes one: gates it finds join what it keeps track of, with their own errors, and
 every picture improves both the drone's place and theirs.
@@ -17,7 +17,7 @@ from torch import Tensor
 
 from air65.physics import quat
 from air65.physics.fast import FastSim
-from air65.physics.params import AIR65, Drone, Value
+from air65.physics.params import AIR65, GRAVITY, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_sticks
 from air65.tracks.course import FAR_BELOW_M, Room, Tracks
@@ -25,19 +25,21 @@ from air65.vision.camera import Lens, View
 from air65.vision.detector import SURE, Found
 
 # The errors it keeps track of, by their place in the covariance: position (m, world), velocity
-# (m/s, world), attitude (rad, body), rate (rad/s, body), log of the strength, and stick delay
-# (radio frames).
+# (m/s, world), attitude (rad, body), rate (rad/s, body), log of the strength, stick delay (radio
+# frames), and log of the drag.
 PLACE, SPEED, TILT, RATE = slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12)
-STRENGTH, DELAY, SIZE = 12, 13, 14
+STRENGTH, DELAY, DRAG, SIZE = 12, 13, 14, 15
 
 # What the model of a drone that isn't moving yet keeps from one radio frame to the next.
 HELD = ("position", "velocity", "attitude", "rate", "rotor", "on_ground")
 
 RATE_LAG_S = 0.03  # roughly how long the flight controller takes to reach a new rate
 # How far the model may be out after each radio frame.
-DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25, STRENGTH: 0.002, DELAY: 0.01}
+SLOWLY = {STRENGTH: 0.002, DELAY: 0.01, DRAG: 0.001}
+DRIFT = {PLACE: 0.001, SPEED: 0.02, TILT: 0.002, RATE: 0.25} | SLOWLY
 MOST_LATE = 4.0  # radio frames that the delay may be from the expected one, either way
-START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1, STRENGTH: 0.12, DELAY: 0.9}
+OF_THE_DRONE = {STRENGTH: 0.12, DELAY: 0.9, DRAG: 0.2}
+START = {PLACE: 0.08, SPEED: 0.05, TILT: 0.05, RATE: 0.1} | OF_THE_DRONE
 
 # The first moments off the floor are the hardest to foresee.
 TAKE_OFF_FRAMES, TAKE_OFF_SPEED, TAKE_OFF_TILT, TAKE_OFF_RATE = 60, 0.05, 0.02, 0.8
@@ -53,7 +55,7 @@ AIM_PX, AIM_SHARE = 2.5, 0.35  # and the same for the way to its gate's middle
 AIM_WEIGHT = 1.0
 
 # Making the map. Its zero is where the drone stands at the start, so that is known.
-FIRST = {PLACE: 0.002, SPEED: 0.01, TILT: 0.01, RATE: 0.05, STRENGTH: 0.12, DELAY: 0.9}
+FIRST = {PLACE: 0.002, SPEED: 0.01, TILT: 0.01, RATE: 0.05} | OF_THE_DRONE
 OWN_CORNER_PX, OWN_MAP_M = 1.0, 0.01  # larger as the lens is slightly wrong; the map is not
 FIND_PX = 10.0  # how large an opening has to look before it is put on the map
 MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
@@ -95,6 +97,7 @@ class _Beliefs(NamedTuple):
     rate: Tensor
     strength: Tensor
     delay: Tensor
+    drag: Tensor
     cov: Tensor
     unfit: Tensor
     used: Tensor  # (n,), corners that an answer was paired with
@@ -141,6 +144,7 @@ class Filter:
         self.mass = self.model.quad.mass_kg.clone()
         self.strength = torch.zeros_like(self.mass)  # log of how much stronger than typical
         self.delay = torch.zeros_like(self.mass)  # frames more than expected
+        self.drag = torch.zeros_like(self.mass)  # log of how much more than typical
         size = SIZE + 4 * own_map  # each gate has a place and a heading
         self.cov = torch.zeros(n, size, size).to(like)
         self.eye = torch.eye(size).to(like)
@@ -204,6 +208,7 @@ class Filter:
         self.model.reset(mask, position, velocity, attitude, charge)
         self.strength = self.strength.masked_fill(mask, 0.0)
         self.delay = self.delay.masked_fill(mask, 0.0)
+        self.drag = self.drag.masked_fill(mask, 0.0)
         self.unfit = self.unfit.masked_fill(mask, 0.0)
         self.flown = self.flown.masked_fill(mask, 0.0)
         self.cov = torch.where(mask[:, None, None], torch.diag(self.start), self.cov)
@@ -242,7 +247,8 @@ class Filter:
 
     def _in_force(self, sent: Tensor, expected: float) -> tuple[Tensor, Tensor]:
         """The sticks that the drones should be obeying now, and how much the rate they ask for
-        would change if they were a frame older. It also gives the model each drone's strength."""
+        would change if they were a frame older. It also gives the model each drone's strength
+        and drag."""
         m = self.model
         at = (expected + self.delay).clamp(0, sent.shape[1] - 1.001)
         low = at.floor()
@@ -257,6 +263,7 @@ class Filter:
         ]
 
         m.set_mass(self.mass * torch.exp(-self.strength))
+        m.set_drag(torch.exp(self.drag))
         return sticks, wants[1] - wants[0]
 
     def _drift_on(self, before: dict[str, Tensor], change: Tensor, moving: Tensor) -> None:
@@ -291,6 +298,10 @@ class Filter:
         f[:, TILT, RATE] = steps
         f[:, RATE, RATE] *= keep
         f[:, RATE, DELAY] = change * (1 - keep)
+        back = turned.transpose(1, 2)
+        load = (-(back @ push[..., None])[:, 2, 0] / GRAVITY).clamp(min=0)
+        slowed = turned @ m.drag((back @ before[..., None])[..., 0], load)[..., None]
+        f[:, SPEED, DRAG] = torch.where(held, 0.0, slowed[..., 0] / m.quad.mass_kg[:, None] * dt)
         drift = torch.where(held, 0.01 * self.drift, self.drift)
         flown = torch.where(m.on_ground, 0.0, self.flown + 1)
         rising = (flown > 0) & (flown < TAKE_OFF_FRAMES)
@@ -344,7 +355,7 @@ class Filter:
     def _believe(self, b: _Beliefs) -> None:
         m = self.model
         m.position, m.velocity, m.attitude, m.rate = b.position, b.velocity, b.attitude, b.rate
-        self.strength, self.delay, self.cov = b.strength, b.delay, b.cov
+        self.strength, self.delay, self.drag, self.cov = b.strength, b.delay, b.drag, b.cov
         self.unfit, self.used = b.unfit, b.used
 
     def _slopes(self, points: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
@@ -510,6 +521,7 @@ class Filter:
             rate=torch.where(held, m.rate, m.rate + move[:, RATE]),
             strength=(self.strength + move[:, STRENGTH]).clamp(-0.4, 0.4),
             delay=(self.delay + move[:, DELAY]).clamp(-MOST_LATE, MOST_LATE),
+            drag=(self.drag + move[:, DRAG]).clamp(-0.7, 0.7),
             cov=0.5 * (new + new.transpose(1, 2)),
             unfit=unfit,
             used=paired.sum(-1),

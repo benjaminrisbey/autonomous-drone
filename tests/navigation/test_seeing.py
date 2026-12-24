@@ -13,6 +13,7 @@ from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65, RACING_II_TUNE
 from air65.physics.sim import Sim
+from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
@@ -214,6 +215,33 @@ def test_starts_with_the_delay_that_was_measured(measured_to):
         assert off.max() > 2
     else:
         assert off.max() < measured_to + 0.3  # the first picture has already had a say
+
+
+def test_the_filter_works_out_how_much_the_air_slows_each_drone():
+    """The policy flies on the truth, and the filter only watches. The drones differ in nothing
+    else, so what it makes of their drag is not some other difference."""
+    n = 48
+    torch.manual_seed(0)
+    share = torch.linspace(0.6, 1.4, n)
+    race = CircuitRace(Sim(AIR65, n), load(["track1"]))
+    race.sim.set_drag(share)
+    race.restart(torch.ones(n, dtype=torch.bool))
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    exact = replace(REAL, camera_off_deg=0.0)
+    sight = JointSight(race, policy.history, exact, 5)
+    truth = CircuitLink(race, policy.history, EXACT)
+    alive = torch.ones(n, dtype=torch.bool)
+    for _ in range(250):
+        sight.see()
+        action = policy.act(truth.see())
+        truth.send(action)
+        alive &= ~race.step(sight.send(action)).done
+    f = sight.filter
+    placed = alive & ((f.position - sight.truth[0]).norm(dim=-1) < 0.5)  # the rest are lost
+    assert placed.sum() > 20
+    learned, true = f.drag[placed], share.log()[placed]
+    assert torch.corrcoef(torch.stack((learned, true)))[0, 1] > 0.7
+    assert (learned - true).abs().median() < 0.1
 
 
 def test_the_filter_knows_the_drones_settings_but_not_its_weight():

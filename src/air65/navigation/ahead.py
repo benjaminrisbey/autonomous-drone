@@ -93,6 +93,7 @@ class Ahead:
         for _, its, name, home in self._parts:
             home.copy_(getattr(its, name))
         self.model.set_mass(self.filter.model.quad.mass_kg)
+        self.model.set_drag(torch.exp(self.filter.drag))
         if self._sent.is_cuda:
             graph = self._graph if self._graph is not None else self._record()
             graph.replay()

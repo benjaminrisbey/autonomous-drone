@@ -430,8 +430,9 @@ drone.
 `estimator.py` is a Kalman filter: nothing in it is learned. Between pictures it flies the
 simulator's model of a typical Air65 with the sticks that were sent, and each picture pulls that
 guess towards the gate corners that were seen. It is given a map of the gates, the battery's voltage
-and a rough starting place. It is not told how strong its drone is or how late the sticks arrive,
-and works both out in flight.
+and a rough starting place. It is not told how strong its drone is, how much the air slows it or how
+late the sticks arrive, and works all three out in flight. The drag took it from 86.5 % to 90.3 % of
+drones finishing ten laps of Track 1 by camera, and from 90.1 % to 92.3 % on Track 2.
 
 `policies/seeing.pt` started from `policies/real.pt` and practised for 35 minutes on what the filter
 works out:
