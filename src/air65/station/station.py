@@ -435,9 +435,7 @@ def diagnosis(flight: Flight, limits: Limits | None = None) -> dict[str, Any]:
     _, happened, look_at = ending(why)
     end = frames[-1]["t"] if frames else 0.0
     last = [p for p in pictures if p["t"] > end - LAST_S]
-    times = [p["t"] for p in pictures]
-    gaps = [b - a for a, b in pairwise(times)]
-    longest = max(gaps, default=0.0)
+    longest = flight.longest_wait
     seen = [len(p["corners"]) for p in last]
     fitted = [p["fitted"] for p in last]
     blind = len([n for n in fitted if n < 2])
@@ -1347,9 +1345,11 @@ class Station:
         starting = {"state": TAKING_OFF, "why": "Starting the motors.", "motors": True}
         self.show(**before | starting | {"can": ["stop"], "checks": None})
         flown.send(CENTRED)
+        track = self.scene.get("choice", {}).get("track", "")
         about = {
             "policy": bench.plan.policy.name if bench.plan.policy else "none",
-            "track": self.scene.get("choice", {}).get("track", ""),
+            "track": track,
+            "circuit": track if isinstance(bench.course, Circuits) else None,  # what fit.py asks
             "plan": choice.plan,
             "setup": self._about_setup(),
         }
