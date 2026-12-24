@@ -1001,6 +1001,7 @@ class Station:
                 plan.hover_s,
                 choice.find_gates,
                 look_on=self.look_on,
+                joint_off_m=setup.joint_off_m if setup else None,
                 **more,
             )
             pilot.warm_up()
@@ -1069,7 +1070,10 @@ class Station:
         try:
             sticks_late_s = None if setup.loop_s is None else setup.sticks_late_s
             conditions = preflight.like_it(
-                setup.source.oldest_s, sticks_late_s, float(setup.lens.tilt_deg)
+                setup.source.oldest_s,
+                sticks_late_s,
+                float(setup.lens.tilt_deg),
+                setup.joint_off_m,
             )
             how = preflight.REHEARSALS, conditions, setup.place
             flown = rehearse(bench.plan, bench.course, setup.drone, *how)

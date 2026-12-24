@@ -325,6 +325,7 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
         find_gates: bool = False,
         look_on: str | None = None,  # the detector's device, if not the course's
         sticks_late_s: float = STICKS_LATE_S,  # more than the pictures are said to be
+        joint_off_m: float | None = None,  # how exactly the pipes were built, if that was said
     ) -> None:
         pipes, sim = isinstance(race, CircuitRace), race.sim
         flies = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK) if policy else None
@@ -333,6 +334,8 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
         how = wanted_by(flies), look_on or sim.device, lens or Lens(), wait, sticks_late_s
         if isinstance(race, CircuitRace):
             sight = LiveJointSight(race, *how, find_gates=find_gates, drone=its)
+            if joint_off_m is not None:
+                sight.filter.map_m = joint_off_m
         else:
             sight = LiveSight(race, *how, find_gates=find_gates, drone=its)
         super().__init__(sight, flies, laps, hover_s)
@@ -589,7 +592,8 @@ def check_fit(setup: Setup, plan: Plan, course: Circuits | Tracks) -> None:
     wrong = preflight.complaints(settings)
     sticks_late_s = None if setup.loop_s is None else setup.sticks_late_s
     delays = setup.source.oldest_s, sticks_late_s
-    how = preflight.like_it(*delays, float(setup.lens.tilt_deg)), setup.place
+    like = preflight.like_it(*delays, float(setup.lens.tilt_deg), setup.joint_off_m)
+    how = like, setup.place
     if not wrong and (failed := preflight.rehearsed(setup.drone, plan, course, *how)):
         wrong = [failed]
     if wrong:
@@ -657,8 +661,15 @@ def main() -> None:
         with Radio(setup.port, setup.baud) as radio:
             aircraft = RealAir65(receiver, radio)
             how = aircraft.late_s, setup.lens, plan.hover_s
-            late = setup.sticks_late_s
-            pilot = RemotePilot(race, plan.policy, laps, *how, look_on=card, sticks_late_s=late)
+            pilot = RemotePilot(
+                race,
+                plan.policy,
+                laps,
+                *how,
+                look_on=card,
+                sticks_late_s=setup.sticks_late_s,
+                joint_off_m=setup.joint_off_m,
+            )
             pilot.warm_up()
             radio.open()
             video = watch(receiver, pilot.sight.detector, pilot.sight.looks_on)

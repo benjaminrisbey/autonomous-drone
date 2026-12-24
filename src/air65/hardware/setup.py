@@ -14,6 +14,7 @@ from .receiver import Source
 from .settings import Settings, built
 
 STICKS_LATE_S = 0.015  # from sending sticks until the drone obeys, as in training
+WORST_JOINT_M = 0.1  # with pipes further off than this, the plan is of no use
 GATE = ("north_m", "east_m", "height_m", "heading_deg")  # what the setup file says of each
 
 
@@ -31,6 +32,7 @@ class Setup:
     gates: Tracks | None = None  # those that stand in the room
     loop_s: float | None = None  # from sending sticks to seeing what they did, once fit.py says
     numbers: Mapping[str, float] = field(default_factory=dict)  # and what it found of the drone
+    joint_off_m: float | None = None  # typical error in where the plan has each pipe joint
 
     @property
     def drone(self) -> Drone[float]:
@@ -48,6 +50,11 @@ class Setup:
         video = dict(told["video"])
         loop_s = video.pop("loop_s", None)
         room = Room(**told.get("room", {}))
+        off = told.get("pipes", {}).get("joint_off_m")
+        if off is not None and not 0 < off <= WORST_JOINT_M:
+            raise ValueError(
+                f"joint_off_m is {off}: it is in metres, more than 0 and at most {WORST_JOINT_M}"
+            )
         return cls(
             Source(**video),
             radio["port"],
@@ -59,4 +66,5 @@ class Setup:
             placed(room, [tuple(gate[name] for name in GATE) for gate in gates]) if gates else None,
             loop_s,
             told.get("drone", {}),
+            off,
         )
