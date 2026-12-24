@@ -25,7 +25,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Protocol, override
+from typing import Protocol, overload, override
 
 import numpy as np
 import torch
@@ -261,11 +261,20 @@ class LiveJointSight(Live, JointSight):
     """For circuits of pipes."""
 
 
+@overload
 def put_down(
-    course: Tracks | Circuits,
-    device: str,
-    place: Place | None = None,
-    drone: Drone[Value] = AIR65,
+    course: Tracks, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
+) -> Race: ...
+@overload
+def put_down(
+    course: Circuits, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
+) -> CircuitRace: ...
+@overload
+def put_down(
+    course: Tracks | Circuits, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
+) -> Race | CircuitRace: ...
+def put_down(
+    course: Tracks | Circuits, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
 ) -> Race | CircuitRace:
     """The course with one drone standing on its floor, as stand() puts it."""
     return stand(course, Sim(drone, 1, device=device), place)

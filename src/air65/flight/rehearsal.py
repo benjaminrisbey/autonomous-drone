@@ -23,6 +23,7 @@ from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import LOOK, Policy
 from air65.pilots.real import REAL, Conditions, assorted
 from air65.tracks.circuit import Circuits, load, names
+from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
 from air65.tracks.ground import Place, stand
 from air65.trials.evaluate import UNSEEN
@@ -80,7 +81,7 @@ def rehearse(
     pilot = SeeingPilot(race, policy, conditions, seed, *how, look_first=True, drone=drone)
 
     # A policy crosses the first gate once more, and its lap time ends there.
-    count = race.mine.gates if pipes else race.mine.count
+    count = race.mine.gates if isinstance(race, CircuitRace) else race.mine.count
     needs = plan.laps * count + (1 if policy else 0)
     over = torch.zeros(n, dtype=torch.bool, device=sim.device)
     landed = over.clone()
