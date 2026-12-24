@@ -301,11 +301,12 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     assert flight.events[-1]["what"] == "landed"
 
 
-@pytest.mark.parametrize("policy", [None, "pipes.pt"])
-def test_the_careful_pilots_line_is_planned_before_the_flight(policy, monkeypatch):
+@pytest.mark.parametrize(("pipes", "policy"), [(True, None), (True, "pipes.pt"), (False, None)])
+def test_the_careful_pilots_line_is_planned_before_the_flight(pipes, policy, monkeypatch):
     """Planning it takes a tenth of a second among pipes, and the sticks can't wait that long: not
-    at take-off, and not when a race is over and the careful pilot takes over to land."""
-    race = put_down(load(["track1"]), "cpu")
+    at take-off, and not when a race is over and the careful pilot takes over to land. Round gates
+    it flies only when there is no policy."""
+    race = put_down(load(["track1"]) if pipes else practice_track(0, "cpu"), "cpu")
     aircraft = SimulatedAir65(race)
     # No laps: without a policy it only hovers, and with one it is to land after its first gate.
     pilot = RemotePilot(race, SAVED / policy if policy else None, 0, aircraft.late_s)
