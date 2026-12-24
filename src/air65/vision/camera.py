@@ -60,7 +60,8 @@ class Lens:
         angle = torch.atan2(across, ahead)
         r = angle
         for _ in range(4):  # Newton, to undo the bend
-            r = r - (r * (1 + bend * r * r) - angle) / (1 + 3 * bend * r * r)
+            slope = (1 + 3 * bend * r * r).clamp(min=0.1)  # it is more in all of the picture
+            r = (r - (r * (1 + bend * r * r) - angle) / slope).clamp(0, math.pi)
         spot = torch.stack((mx + scale * r * right / across, my + scale * r * down / across), -1)
         inside = (spot >= 0).all(-1) & (spot[..., 0] < WIDTH) & (spot[..., 1] < HEIGHT)
         return spot, inside
