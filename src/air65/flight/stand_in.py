@@ -16,7 +16,7 @@ from air65.hardware import betaflight, crsf
 from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
-from air65.hardware.receiver import Picture
+from air65.hardware.receiver import Picture, Sighting
 from air65.navigation.eyes import Draw, Eyes
 from air65.navigation.joint_sight import JointEyes
 from air65.physics import quat
@@ -87,7 +87,7 @@ class SimulatedAir65:
         self.has_computers_rates = has_computers_rates
         self.on_the_way = [betaflight.channels(CENTRED, armed=False)] * (sticks_late + 1)
         self.frames = 0
-        self.arriving: list[tuple[int, Picture]] = []
+        self.arriving: list[tuple[int, Picture | Sighting]] = []
         self.phase, self.said = Phase.SAFE, Heard(Phase.SAFE)
         self.crashed_into_something = False
 
@@ -105,7 +105,7 @@ class SimulatedAir65:
         while self.now() < moment - 1e-6:
             self._step()
 
-    def pictures(self) -> list[Picture]:
+    def pictures(self) -> list[Picture | Sighting]:
         here = [p for at, p in self.arriving if at <= self.frames]
         self.arriving = [(at, p) for at, p in self.arriving if at > self.frames]
         return here
@@ -153,7 +153,7 @@ class SimulatedAir65:
         if self.frames % SAYS_EVERY == 0:
             self._say()
 
-    def _picture(self) -> Picture:
+    def _picture(self) -> Picture | Sighting:
         sim = self.race.sim
         state = sim.position.clone(), sim.attitude.clone(), sim.velocity.clone(), sim.rate.clone()
         found: Found = self.eyes.picture(state, self.everyone)
@@ -161,7 +161,7 @@ class SimulatedAir65:
             pixels = self.eyes.latest[0]  # (3, HEIGHT, WIDTH), 0 to 1
             whole = (pixels * 255).round().byte().permute(1, 2, 0)
             return Picture(self.now(), whole.cpu().numpy())
-        return Picture(self.now(), found)
+        return Sighting(self.now(), found)
 
     def _say(self) -> None:
         """Its telemetry, by way of the same bytes a real one would send."""

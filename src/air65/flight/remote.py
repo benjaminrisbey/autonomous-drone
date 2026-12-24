@@ -21,7 +21,7 @@ import math
 import sys
 import time
 from collections import deque
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +33,7 @@ from torch import Tensor
 
 from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_pressed, never
-from air65.hardware.receiver import Picture, Receiver
+from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
@@ -92,7 +92,7 @@ class Aircraft(Protocol):
 
     def wait_until(self, moment: float) -> None: ...
 
-    def pictures(self) -> list[Picture]:
+    def pictures(self) -> Sequence[Picture | Sighting]:
         """Those that have come in since the last call."""
         ...
 
@@ -182,7 +182,7 @@ class Live(Sight):
         self.detector, self.filter.lens, self.lens = detector, lens, lens
         self.wait, self.expected = wait, max(0.0, wait + sticks_late_s / DT)
         self._keep_sent(math.ceil(self.expected) + 1)
-        self.waiting: deque[Picture] = deque()
+        self.waiting: deque[Picture | Sighting] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
         self.too_late = 0
         self.taken_at: float | None = None  # the picture that `found` is from, s since start
@@ -192,7 +192,7 @@ class Live(Sight):
         """How many gates there are in a lap."""
         return self.gates_in(self.map())
 
-    def tell(self, now: float, pictures: list[Picture], volts: float) -> None:
+    def tell(self, now: float, pictures: Sequence[Picture | Sighting], volts: float) -> None:
         """What has come in. Call it before each see()."""
         self.now, self.volts = now, volts
         self.waiting.extend(pictures)
@@ -245,9 +245,9 @@ class Live(Sight):
             f.read_voltage(torch.full_like(f.voltage, self.volts))
         return self._told(gates)
 
-    def _find(self, picture: Picture) -> Found:
-        if isinstance(picture.seen, Found):
-            return picture.seen
+    def _find(self, picture: Picture | Sighting) -> Found:
+        if isinstance(picture, Sighting):
+            return picture.found
         pixels = torch.from_numpy(picture.seen).to(next(self.detector.parameters()).device)
         found = corners_in(self.detector(pixels.permute(2, 0, 1)[None].float() / 255))
         return Found(*(getattr(found, f).to(self.age.device) for f in found.__dataclass_fields__))
@@ -330,7 +330,7 @@ class RemotePilot(SeeingPilot):
             self.sticks()
         self.forget(self.everyone)
 
-    def tell(self, now: float, pictures: list[Picture], volts: float) -> None:
+    def tell(self, now: float, pictures: Sequence[Picture | Sighting], volts: float) -> None:
         self.sight.tell(now, pictures, volts)
 
 

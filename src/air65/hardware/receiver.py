@@ -35,9 +35,15 @@ type Pipe = io.RawIOBase | io.BufferedIOBase  # one end of a pipe to another pro
 @dataclass(frozen=True)
 class Picture:
     taken: float  # when its middle line was, s, on the clock of whoever delivers it
-    seen: (
-        np.ndarray | Found
-    )  # (HEIGHT, WIDTH, 3) of red, green, blue; or a stand-in says what is in it
+    seen: np.ndarray  # (HEIGHT, WIDTH, 3) of red, green, blue
+
+
+@dataclass(frozen=True)
+class Sighting:
+    """A picture that was never drawn: a stand-in for the camera says what is in it."""
+
+    taken: float  # as a Picture's
+    found: Found
 
 
 @dataclass(frozen=True)

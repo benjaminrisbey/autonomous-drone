@@ -6,6 +6,7 @@ says how the flight ended, with end().
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 import torch
 from torch import Tensor
 
-from air65.hardware.receiver import Picture
+from air65.hardware.receiver import Picture, Sighting
 from air65.navigation.careful import Careful
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.landing import gentle
@@ -136,11 +137,11 @@ class Recorder:
             if self.film_hz:
                 self.film = Footage(log.path.with_suffix(FILM_ENDING), log.filmed, self.film_hz)
 
-    def show(self, pictures: list[Picture], began: float) -> None:
+    def show(self, pictures: Sequence[Picture | Sighting], began: float) -> None:
         """Those that have come in, for the video. `began` is when the flight did, on their clock.
         Call it after frame()."""
         for picture in pictures:
-            if self.film and picture.taken >= began:
+            if self.film and isinstance(picture, Picture) and picture.taken >= began:
                 self.film.add(picture, picture.taken - began)
 
     def _truths(self) -> list[dict[str, Any]]:

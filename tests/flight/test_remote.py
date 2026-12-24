@@ -20,7 +20,7 @@ from torch import Tensor, nn
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.radio import Phase, Radio, never
-from air65.hardware.receiver import Picture, Receiver, Source
+from air65.hardware.receiver import Picture, Receiver, Sighting, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
 from air65.paths import SAVED
@@ -147,6 +147,13 @@ def test_the_example_setup_can_be_read():
     assert setup.settings.name == "my-drone.txt"
 
 
+def snow(picture: Picture | Sighting) -> Sighting:
+    """The same moment with nothing sure in it. Only a stand-in that doesn't draw can be told so."""
+    if not isinstance(picture, Sighting):
+        raise TypeError("snow is made of what a stand-in says it found, not of pixels")
+    return replace(picture, found=replace(picture.found, sure=0 * picture.found.sure))
+
+
 class Trouble(SimulatedAir65):
     """Something goes wrong a second and a half into its flight."""
 
@@ -167,7 +174,7 @@ class Trouble(SimulatedAir65):
         if self.what == "no video":
             return []
         if self.what == "snow":
-            return [replace(p, seen=replace(p.seen, sure=0 * p.seen.sure)) for p in got]
+            return [snow(p) for p in got]
         return got
 
     @override
