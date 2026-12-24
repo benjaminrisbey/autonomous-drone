@@ -2,8 +2,9 @@
 
 A test flies drones that the pilot never trained with for ten laps. What counts is how many of
 them get round cleanly, and how long three laps in a row take, which is what a track's records are
-measured in. Two pilots compare only if they were tested in the same conditions, and a training
-tests its pilot in the conditions it trained it in.
+measured in: each drone's best three count, and of those the middle drone's. Two pilots compare only
+if they were tested in the same conditions, and a training tests its pilot in the conditions it
+trained it in.
 """
 
 import json

@@ -15,7 +15,7 @@ import torch
 
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.landing import gentle
-from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
+from air65.navigation.sight import GIVES_UP_S, GateSight, SeeingPilot, wanted_by
 from air65.physics.fast import quickest
 from air65.physics.params import Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK
@@ -96,6 +96,8 @@ def rehearse(
         new = race.step(pilot.sticks()).crashed & ~over
         landed = landed | (new & gentle(*before) & pilot.lander.down)
         over = over | new
+        if frame * sim.stick_dt > GIVES_UP_S:
+            over = over | pilot.looking  # they stay on the floor
         if frame % 100 == 0 and over.all():
             break
     flown = race.gates_passed >= needs if plan.laps else landed

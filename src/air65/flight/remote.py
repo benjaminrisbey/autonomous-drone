@@ -41,7 +41,7 @@ from air65.hardware.setup import STICKS_LATE_S, Setup
 from air65.navigation.estimator import SIZE
 from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.navigation.joint_sight import OfJoints
-from air65.navigation.sight import OfGates, SeeingPilot, Sight, wanted_by
+from air65.navigation.sight import GIVES_UP_S, OfGates, SeeingPilot, Sight, wanted_by
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
@@ -66,6 +66,7 @@ DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
+ENOUGH_HZ = 20  # pictures a second, at the least
 LANDED = "landed"  # why a flight is over that went as it should
 JOINTS = ".joints.toml"  # what the file is called that says where they stand
 
@@ -356,6 +357,7 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
         if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
             sight.ahead.compile()
         super().warm_up()
+        self.looking = torch.zeros_like(self.looking)  # or it would wait on the floor
         for frame in range(WARM_UP):
             now = frame * DT
             black = Picture(now - self.sight.wait * DT, _black())
@@ -385,6 +387,7 @@ class Limits:
     # little to see: in 236 good simulated laps up to 0.82 s.
     unsure_slowly_s: float = 1.2
     fit: float = 0.35
+    look_s: float = GIVES_UP_S  # on the floor, without finding out where it stands
     # Without getting through a gate, while a policy flies. A drone that hangs still in a pipe
     # sees just what it expects there. Good flights took up to 0.6 s from gate to gate among
     # pipes, and 1.1 s round larger gates.
@@ -444,6 +447,10 @@ class Guard:
             self.picture_at = now
             if used >= max(2, limits.fit * seen):
                 self.known_at = now
+        if pilot.looking.any():
+            self.known_at = self.passed_at = now
+            if now - self.began > limits.look_s:
+                return "it can't see where it stands"
         if passed != self.passed or not races:
             self.passed, self.passed_at = passed, now
         if not all(math.isfinite(v) for v in (north, east, down, cosine)):
@@ -584,12 +591,27 @@ def fly(
     return why
 
 
+@dataclass(frozen=True)
+class Seen:
+    """What came of looking at the video without flying."""
+
+    rate: float  # pictures a second
+    things: float  # found in each, on average
+    trouble: str  # what ffmpeg says
+
+    @override
+    def __str__(self) -> str:
+        if not self.rate:
+            return f"No video. {self.trouble}"
+        return f"{self.rate:.1f} pictures a second, and {self.things:.1f} things found in each."
+
+
 def watch(
     receiver: Receiver,
     detector: Callable[[Tensor], Tensor],
     device: torch.device | str,  # where that looks at its pictures
     seconds: float = 5.0,
-) -> str:
+) -> Seen:
     """Looks at the video without flying: how often pictures come, and what is found in them."""
     pictures, sure, end = 0, 0, time.monotonic() + seconds
     times = []
@@ -602,9 +624,9 @@ def watch(
             times.append(picture.taken)
         time.sleep(0.002)
     if len(times) < 2:
-        return f"No video. {receiver.trouble}"
+        return Seen(0.0, 0.0, receiver.trouble)
     rate = (len(times) - 1) / (times[-1] - times[0])
-    return f"{rate:.1f} pictures a second, and {sure / pictures:.1f} things found in each."
+    return Seen(rate, sure / pictures, receiver.trouble)
 
 
 def check_fit(
@@ -699,6 +721,8 @@ def main() -> None:
             radio.open()
             video = watch(receiver, pilot.sight.detector, pilot.sight.looks_on)
             print(f"Battery: {radio.heard().volts:.1f} V. {video}")
+            if video.rate <= ENOUGH_HZ:
+                sys.exit("That is too little video to fly by, so the motors stay off.")
             input("Keep clear. Enter starts the motors, and Enter again stops them. ")
             radio.send(CENTRED)
             stop = enter_pressed()
