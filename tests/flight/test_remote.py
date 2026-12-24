@@ -357,7 +357,7 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     kept = [Measured.read(path) for path in tmp_path.glob("*.joints.toml")]
     assert [found.circuit for found in kept] == ([circuit] if pipes else [])
     for found in kept:  # the stand-in's joints are where the plan has them
-        assert (found.joints - race.mine.joints[0]).abs().mean() < 0.01
+        assert (found.joints - load([found.circuit]).joints[0]).abs().mean() < 0.01
         assert 0 < found.off_m < 0.01
 
 
