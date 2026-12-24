@@ -17,7 +17,8 @@ _PAIR = re.compile(rf"([a-z][a-z ]*?)\s+({_NUMBER})(?=[,\s]|$)")
 _RESUMED = re.compile(r"^resuming after \d+ s, update (\d+)$")
 _TESTED = re.compile(
     r"(?P<circuit>[\w-]+): (?P<finished>\d+) of (?P<drones>\d+) flew (?P<laps>\d+) clean laps\. "
-    rf"(?P<laps_timed>\d+) laps in a row take (?P<run_s>{_NUMBER}) s, "
+    # Logs from before 24 December 2026 don't say whose laps these are.
+    rf"(?:The middle one's best )?(?P<laps_timed>\d+) laps in a row take (?P<run_s>{_NUMBER}) s, "
     rf"(?P<best_run_s>{_NUMBER}) s at best\. "
     rf"Best lap (?P<best_lap_s>{_NUMBER}) s, top speed (?P<fastest_mps>{_NUMBER}) m/s\."
 )
@@ -48,7 +49,7 @@ class Tested:
     drones: int
     laps: int
     laps_timed: int
-    run_s: float  # that many laps in a row: the middle one of the finishers' best
+    run_s: float  # the best that many laps in a row of the middle one of the finishers
     best_run_s: float
     best_lap_s: float
     fastest_mps: float

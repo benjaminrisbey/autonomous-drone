@@ -644,12 +644,16 @@ Ten laps from a standstill, by 2,000 different drones on each track, in the simu
 | | Track 1 | Track 2 |
 | --- | ---: | ---: |
 | The steadiest policy: flew ten clean laps | 94.0 % | 95.5 % |
-| Three laps in a row, typically | 9.37 s | 10.85 s |
+| The best three laps in a row of its middle drone | 9.37 s | 10.85 s |
 | The quickest, which knows its own drone: ten clean laps | 90.9 % | 83.2 % |
-| Three laps in a row, typically | 8.76 s | 9.96 s |
+| The best three laps in a row of its middle drone | 8.76 s | 9.96 s |
 | The same training without `--know-itself`: ten clean laps | 91.8 % | 91.2 % |
-| Three laps in a row, typically | 9.45 s | 10.96 s |
+| The best three laps in a row of its middle drone | 9.45 s | 10.96 s |
 | The best a person has flown, with a real drone | 10.667 s | 12.467 s |
+
+Of its ten laps each drone's quickest three in a row count, and the time in the table is that of the middle
+one of the drones that finished. So it says how quick a drone is when it goes well, not how long any three
+laps take. The person's time is a best as well.
 
 Looking ahead matters most. An early policy that didn't flew ten clean laps with only a third of its
 drones, in 10.40 s and 13.70 s.
