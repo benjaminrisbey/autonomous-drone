@@ -10,7 +10,7 @@ from torch import Tensor
 
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
-from air65.pilots.policy import Body, Policy, Wants, look, policy_input
+from air65.pilots.policy import Body, Policy, Wants, look, policy_input, to_action
 from air65.pilots.real import REAL, Conditions, GateLink, Link
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
@@ -29,6 +29,11 @@ from .standing import NEEDS, find_place
 
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
+LOOK_S = 1.0  # a drone waits this long on the floor for a picture with enough in it to be placed by
+# It then takes off once this many of the things it saw from there were where they should be, and
+# this share of them all. Fewer are if it stands somewhere else, or looks another way.
+ENOUGH, SHARE = 20, 0.6
+GIVES_UP_S = 2.0  # and a flight ends if they haven't been by then
 
 
 @dataclass
@@ -472,11 +477,34 @@ class SeeingPilot[S: AnySight]:
         self.sight, self.laps, self.hover_s = sight, laps, hover_s
         self.lander = lander_for(sight.race, policy)
         self.policy = policy.to(sim.device, sim.dtype) if policy else None
+        # Which drones stand on the floor until their pictures say where that is, how many things
+        # those have shown, and how many of them were where they should be.
+        self.looking = torch.full((sim.n,), self._looks_first, device=sim.device)
+        self.shown, self.agreed = torch.zeros(2, sim.n, dtype=torch.long, device=sim.device)
+
+    @property
+    def _looks_first(self) -> bool:
+        return self.sight.look_first and not self.sight.explorer
 
     def forget(self, mask: Tensor) -> None:
         """Call for drones that have been put back."""
         self.sight.forget(mask)
         self.lander.forget(mask)
+        self.looking = self.looking | (mask & self._looks_first)
+        self.shown, self.agreed = self.shown * ~mask, self.agreed * ~mask
+
+    def _look(self) -> None:
+        """Lets drones go that have found out where they stand: they were placed by a picture, or
+        LOOK_S have shown that there is no more to see, and their pictures agree with it."""
+        sight = self.sight
+        if not sight.found:
+            return
+        found, taken = sight.found
+        self.shown = self.shown + taken * (found.sure > SURE).sum(-1)
+        self.agreed = self.agreed + taken * sight.filter.used
+        agrees = (self.agreed >= ENOUGH) & (self.agreed >= SHARE * self.shown)
+        long = sight.age * sight.filter.model.stick_dt > LOOK_S
+        self.looking = self.looking & ~(agrees & (sight.placed | long))
 
     @property
     def late_s(self) -> float:
@@ -511,12 +539,17 @@ class SeeingPilot[S: AnySight]:
     def sticks(self) -> Tensor:
         sight, lander, late = self.sight, self.lander, self.late_s
         told = sight.see()
+        idle = to_action(torch.zeros_like(sight.sent[:, 0]))
+        if self._looks_first:
+            self._look()
+            if self.looking.all():
+                return sight.send(idle)
         if not self.policy:
             gates, careful = sight.map(), self.careful
-            if (new := ~careful.down).any():
+            if (new := ~(careful.down | self.looking)).any():
                 careful.take_off(new, sight.filter, gates, self.laps or 0, self.hover_s)
-            return sight.send(self._land())
-        action = self.policy.act(told)
+            return sight.send(torch.where(self.looking[:, None], idle, self._land()))
+        action = torch.where(self.looking[:, None], idle, self.policy.act(told))
         if (explorer := sight.explorer) and not (was := explorer.done).all():
             slowly = explorer.action(sight.filter, late)
             sight.filter.keep(explorer.been())

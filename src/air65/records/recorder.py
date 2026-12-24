@@ -187,6 +187,7 @@ class Recorder[S: AnySight]:
         else:
             phase = torch.where(lander.down, LANDING, phase)
             phase = torch.where(lander.off, OFF, phase)
+        phase = torch.where(self.pilot.looking, LOOK, phase)
         action = sight.sent[:, 0]
         doubt = f.doubt
         found, taken = sight.found or (None, torch.zeros_like(lander.down))

@@ -239,8 +239,8 @@ def stages(run: Run | None) -> list[dict[str, str]]:
             "b",
             (
                 "Its pilot flies 1,000 drones it never trained with, ten laps on each track. "
-                "What counts is how many get round cleanly, and how long "
-                f"{LAPS_TIMED} laps in a row take."
+                "What counts is how many get round cleanly, and how long the middle one of those "
+                f"takes for its best {LAPS_TIMED} laps in a row."
             ),
         ),
         (
@@ -303,7 +303,14 @@ WORDS = (
     ("Trying things out", "The chance added to the sticks. Without it no better way is found."),
     ("Step size", "How far one nudge may move the pilot's numbers."),
     ("Flew clean", "A drone that flew all ten laps of its test without touching anything."),
-    ("Three laps in a row", "What a track's records are measured in, from a flying start."),
+    (
+        "Best three laps",
+        (
+            "Three in a row from a flying start, which is what a track's records are measured in. "
+            "Each drone's quickest three of its ten laps count, and a pilot's time is that of the "
+            "middle drone. Any other three laps take longer."
+        ),
+    ),
     ("Goes on from", "A training can start from a finished pilot instead of from nothing."),
     (
         "By its camera",

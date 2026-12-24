@@ -62,6 +62,13 @@ def test_a_test_is_read_as_the_race_says_it(left):
     assert flown.fastest_mps == 13.5
 
 
+def test_a_test_from_before_the_line_said_whose_laps_these_are_is_still_read():
+    line = str(Raced("track2", 1000, 10, 868, 10.7, 10.1, 3.3, 11.9))
+    before = line.replace("The middle one's best 3", "3")
+    assert before != line
+    assert logs.tested(before) == logs.tested(line) is not None
+
+
 def test_a_test_that_nobody_finished_has_no_times():
     flown = there(logs.tested(str(Raced("track2", 16, 10, 0, math.nan, math.inf, math.inf, 4.2))))
     assert (flown.circuit, flown.finished, flown.drones) == ("track2", 0, 16)

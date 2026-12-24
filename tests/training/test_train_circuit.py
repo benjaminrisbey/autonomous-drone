@@ -17,11 +17,13 @@ from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import PIPE_RADIUS_M, load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.random_circuits import HARD, PLAIN
-from air65.training import train_circuit
+from air65.training import ppo, train_circuit, train_detector
+from air65.training import train as train_gates
 from air65.training.history import History
 from air65.training.ppo import (
     LAST_SPREAD,
     SPREADS,
+    Learner,
     load_progress,
     most_spread,
     save_policy,
@@ -94,6 +96,38 @@ def test_a_training_ends_with_as_little_chance_as_it_was_told(monkeypatch, tmp_p
     train(lesson, tmp_path / "p.pt")
     spread = Policy.load(tmp_path / "p.pt", CIRCUIT_LOOK).log_std.exp()
     torch.testing.assert_close(spread, torch.full((4,), 0.2))
+
+
+def test_a_training_that_breaks_down_leaves_the_last_good_pilot(monkeypatch, tmp_path):
+    monkeypatch.setattr(train_circuit, "FastSim", Sim)
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    monkeypatch.setattr(ppo, "SHOW_EVERY_S", 0.0)  # it saves after every update
+    improve = Learner.improve
+
+    def breaks(learner: Learner, fade: float, most: float) -> None:
+        improve(learner, fade, most)
+        if learner.updates == 1:
+            next(learner.policy.parameters()).data[0] = math.nan
+
+    monkeypatch.setattr(Learner, "improve", breaks)
+    lesson, out = lesson_for("--circuits track1 --drones 8 --updates 3"), tmp_path / "p.pt"
+    with pytest.raises(FloatingPointError, match="broke down"):
+        train(lesson, out)
+    pilot, progress = Policy.load(out, CIRCUIT_LOOK), load_progress(out, repr(lesson))
+    assert all(weights.isfinite().all() for weights in pilot.parameters())
+    assert progress is not None
+    assert progress.updates == 1
+
+
+@pytest.mark.parametrize("left", ["p.pt", "p.progress"])
+@pytest.mark.parametrize("program", [train_gates, train_circuit, train_detector])
+def test_a_name_that_is_taken_is_not_written_over(program, left, monkeypatch, tmp_path):
+    (tmp_path / left).write_bytes(b"hours of training")
+    monkeypatch.setattr("sys.argv", ["train", "--out", str(tmp_path / "p.pt")])
+    with pytest.raises(SystemExit, match="--resume"):
+        program.main()
+    assert [path.name for path in tmp_path.iterdir()] == [left]
+    assert (tmp_path / left).read_bytes() == b"hours of training"
 
 
 def test_it_can_be_told_about_its_own_drone_only_by_camera(monkeypatch, capsys):

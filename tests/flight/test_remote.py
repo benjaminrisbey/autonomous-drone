@@ -2,9 +2,11 @@
 
 import contextlib
 import gc
+import json
 import math
 import shutil
 import socket
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -16,6 +18,7 @@ import pytest
 import torch
 from torch import Tensor
 
+from air65.flight import remote
 from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65, practice_track
 from air65.hardware.pipes import Measured
@@ -32,7 +35,7 @@ from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, FRAMES, recording
+from shared import EXAMPLE_SETUP, FRAMES, READY, recording
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -179,6 +182,25 @@ def snow(picture: Picture | Sighting) -> Sighting:
     return replace(picture, found=replace(picture.found, sure=0 * picture.found.sure))
 
 
+class Snowed(SimulatedAir65):
+    """Its pictures show nothing until `clears_s` after its motors are on."""
+
+    def __init__(self, race, clears_s: float):
+        super().__init__(race)
+        self.clears_s, self.clears, self.highest = clears_s, math.inf, [0.0]
+
+    @override
+    def start(self, asked_to_stop=never) -> None:
+        super().start(asked_to_stop)
+        self.clears = self.now() + self.clears_s
+
+    @override
+    def pictures(self):
+        self.highest.append(-self.race.sim.position[0, 2].item())
+        clear = self.now() > self.clears
+        return [p if clear else snow(p) for p in super().pictures()]
+
+
 class Trouble(SimulatedAir65):
     """Something goes wrong a second and a half into its flight."""
 
@@ -281,12 +303,59 @@ def test_a_drone_that_hangs_in_a_gate_stops_its_motors():
             hung.append(aircraft.now())
         return False
 
-    # Either of the other two would often notice sooner.
-    limits = Limits(unsure_s=math.inf, outside_m=math.inf)
-    why = fly(aircraft, pilot, limits=limits, asked_to_stop=hangs)
+    # The other two rules that may notice it first, depending on where it hangs, are left out.
+    only = Limits(unsure_s=math.inf, outside_m=math.inf)
+    why = fly(aircraft, pilot, limits=only, asked_to_stop=hangs)
     assert why == "lost: it gets through no more gates"
     # In its imagination it may get through one more gate first.
     assert hung[-1] - hung[0] < 2 * Limits.stuck_s
+
+
+@pytest.mark.parametrize("policy", [SAVED / "seeing.pt", None])
+def test_a_drone_that_sees_nothing_stays_on_the_floor(policy, tmp_path):
+    aircraft = Snowed(put_down(practice_track(0, "cpu"), "cpu"), clears_s=math.inf)
+    pilot = RemotePilot(aircraft.race, policy, 1, aircraft.late_s)
+    pilot.warm_up()
+    assert fly(aircraft, pilot, tmp_path) == "it can't see where it stands"
+    assert max(aircraft.highest) == 0
+    assert not aircraft.board.armed
+    [log] = tmp_path.glob("*.jsonl")
+    assert [e["to"] for e in read(log).events if e["what"] == "phase"] == ["look"]
+
+
+@pytest.mark.parametrize("policy", [SAVED / "seeing.pt", None])
+def test_it_takes_off_once_it_sees_where_it_stands(policy):
+    aircraft = Snowed(put_down(practice_track(0, "cpu"), "cpu"), clears_s=0.6)
+    pilot = RemotePilot(aircraft.race, policy, 1 if policy else 0, aircraft.late_s)
+    pilot.warm_up()
+    up_at = []
+
+    def rises() -> bool:
+        if not up_at and aircraft.highest[-1] > 0:
+            up_at.append(aircraft.now())
+        return False
+
+    assert fly(aircraft, pilot, asked_to_stop=rises) == "landed"
+    assert aircraft.clears < up_at[0] < aircraft.clears + 0.3
+
+
+def test_the_motors_dont_start_without_video(tmp_path, module, monkeypatch):
+    line = module()
+    lines = EXAMPLE_SETUP.read_text(encoding="utf-8").splitlines()
+    video = {"input": str(tmp_path / "no video.nut"), "options": []}
+    own = {**video, "port": line.port, "baud": 420000}
+    for name, value in own.items():
+        [k] = [k for k, said in enumerate(lines) if said.startswith(f"{name} =")]
+        lines[k] = f"{name} = {json.dumps(value)}"
+    setup = tmp_path / "my-drone.toml"
+    setup.write_text("\n".join(lines), encoding="utf-8")
+    (tmp_path / "my-drone.txt").write_text(READY, encoding="utf-8")
+    monkeypatch.setattr(remote, "check_fit", lambda *_: None)
+    monkeypatch.setattr("builtins.input", lambda _: pytest.fail("it offers to start the motors"))
+    monkeypatch.setattr(sys, "argv", ["remote", "--circuit", "track1", "--setup", str(setup)])
+    with pytest.raises(SystemExit, match="video"):
+        remote.main()
+    assert not any(armed for _, armed, _ in line.frames)
 
 
 def test_a_battery_that_sags_for_a_moment_doesnt_end_a_flight():
@@ -354,7 +423,7 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     flight = read(log)
     phases = [e["to"] for e in flight.events if e["what"] == "phase"]
     lap = ["slow lap"] if pipes else []
-    assert phases == ["take-off", "hover", *lap, "landing", "motors off"]
+    assert phases == ["look", "take-off", "hover", *lap, "landing", "motors off"]
     assert flight.events[-1]["what"] == "landed"
     kept = [Measured.read(path) for path in tmp_path.glob("*.joints.toml")]
     assert [found.circuit for found in kept] == ([circuit] if pipes else [])
@@ -441,7 +510,7 @@ def test_the_detector_reads_whole_pictures(tmp_path):
         if sight.found:
             off.append((sight.filter.position - aircraft.race.sim.position).norm().item())
             used += sight.filter.used.item()
-        return aircraft.now() > aircraft.began + 0.7
+        return aircraft.now() > aircraft.began + 0.8
 
     fly(aircraft, pilot, tmp_path, asked_to_stop=look)
     [log] = tmp_path.glob("*.jsonl")
@@ -486,11 +555,10 @@ def next_picture(receiver: Receiver) -> Picture:
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize(("policy", "gives_up_s"), [("pipes.pt", 0.5), (None, 1.2)])
-def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module):
+@pytest.mark.parametrize("policy", ["pipes.pt", None])
+def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module):
     """Video from a recording and a serial line, in real time. The recording shows no gates, so the
-    pilot has to give up: a policy that races sooner than the careful pilot, who flies when there
-    is no policy.
+    pilot has to give up, and that before it takes off.
 
     How busy the machine is must not decide a test, so two things are not as in a real flight. The
     detector looks at the video before the flight, and in it only says again what it said then:
@@ -513,19 +581,20 @@ def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module
         pilot.warm_up()
         radio.open()
         detector, on = pilot.sight.detector, pilot.sight.looks_on
-        assert watch(receiver, detector, on, 1.0).endswith("and 0.0 things found in each.")
+        assert watch(receiver, detector, on, 1.0).things == 0
         pilot.sight.detector = Remembered(detector, next_picture(receiver))
         why = fly(aircraft, pilot, tmp_path / "logs", Limits(slow_s=math.inf))
-    assert why == "lost: its pictures aren't what it expects"
+    assert why == "it can't see where it stands"
+    assert {sticks[3] for _, armed, sticks in line.frames if armed} == {0.0}
     assert any(armed for _, armed, _ in line.frames)
     assert not line.drone.armed
     [log] = (tmp_path / "logs").glob("*_real_*.jsonl")
     flight = read(log)
     assert flight.events[-1]["what"] == why
-    assert gives_up_s < flight.events[-1]["t"] < gives_up_s + 0.03
+    assert Limits.look_s < flight.events[-1]["t"] < Limits.look_s + 0.03
     kept = list(footage.pictures(flight))
     # 60 pictures a second come, and the last ones are still on their way when the flight ends.
-    assert len(kept) == len(flight.films) >= 30 * gives_up_s
+    assert len(kept) == len(flight.films) >= 30 * Limits.look_s
 
 
 def test_a_picture_that_is_repeated_is_left_out():

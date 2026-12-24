@@ -40,7 +40,7 @@ class Raced:
     drones: int
     laps: int
     finished: int
-    run_s: float  # LAPS_TIMED laps in a row: the middle one of the finishers' best
+    run_s: float  # the best LAPS_TIMED laps in a row of the middle one of the finishers
     best_run_s: float  # and the quickest of all
     best_lap_s: float
     fastest_mps: float
@@ -49,7 +49,8 @@ class Raced:
     def __str__(self) -> str:
         return (
             f"{self.circuit}: {self.finished} of {self.drones} flew {self.laps} clean laps. "
-            f"{LAPS_TIMED} laps in a row take {self.run_s:.2f} s, {self.best_run_s:.2f} s at best. "
+            f"The middle one's best {LAPS_TIMED} laps in a row take {self.run_s:.2f} s, "
+            f"{self.best_run_s:.2f} s at best. "
             f"Best lap {self.best_lap_s:.2f} s, top speed {self.fastest_mps:.1f} m/s."
         )
 

@@ -23,7 +23,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime
-from itertools import count
+from itertools import count, pairwise
 from pathlib import Path
 from queue import Empty, SimpleQueue
 from typing import Any, Self
@@ -197,6 +197,16 @@ class Flight:
     @property
     def pictures(self) -> list[Record]:
         return self._of("picture")
+
+    @property
+    def longest_wait(self) -> float:
+        """The longest time without a picture, s. The one at the end counts as well: a flight that
+        ends for want of video ends in the longest of all."""
+        frames = self.frames
+        if not frames:
+            return 0.0
+        marks = [frames[0]["t"], *(p["t"] for p in self.pictures), frames[-1]["t"]]
+        return max(b - a for a, b in pairwise(marks))
 
     @property
     def films(self) -> list[Record]:
