@@ -12,6 +12,10 @@ from pathlib import Path
 
 import pytest
 
+from air65.clusters.fetch import STATE, File, Seen
+from air65.clusters.record import GONE, RUNNING, WAITING, Record
+from air65.clusters.site import Site
+from air65.clusters.slurm import Queued
 from air65.dashboard.dashboard import Dashboard
 from air65.dashboard.jobs import Jobs
 from air65.dashboard.machine import Machine
@@ -32,6 +36,8 @@ PATIENCE_S = 20.0  # for what another thread or program is about to do
 LEARNS_WELL = dict(zip(NUMBERS, (0.018, 0.8, 0.1, 0.15, 1.2), strict=True))
 STARTED_WITH = ["/somewhere/bin/air65", "train-circuit", "--out", "runs/p.pt", "--updates", "3000"]
 Each = float | Callable[[int], float]  # a number of every line, or one asked for each update
+CLUSTER = Site("Cluster", "somewhere", "/scratch/air65", {"time": "04:00:00"})
+FETCH_TAKES_S = 2.0
 
 
 class Left:
@@ -126,6 +132,47 @@ class Left:
         if noted is not None:
             self.journal(name, range(PRINTS_EVERY, upto, PRINTS_EVERY), noted=noted)
         return self.saved(name, lesson, upto)
+
+    def fetched(
+        self,
+        trainings: Mapping[str, str | tuple[str, str]],
+        site: Site = CLUSTER,
+        every_s: float | None = 60.0,
+        ago_s: float = 0.0,
+        ahead_s: float = 0.0,
+        began_s_ago: float = 3600.0,
+        tries: int = 1,
+        queued: Queued | None = None,
+    ) -> float:
+        """Leaves in this folder what `air65 cluster fetch` does beside the files of a cluster's
+        trainings: what the queue there knew of each when it was asked, which is its state, or that
+        and why. The fetch was over `ago_s` seconds ago, and was told to go on every `every_s`.
+        This computer's clock is `ahead_s` ahead of the cluster's, on which all of its times are,
+        those of the files here too: each was last written a second before the queue was asked.
+        `queued` is the job of each one that runs, in place of one with an hour left. The time that
+        the fetch was over, by this computer's clock."""
+        came = time.time() - ago_s
+        at = came - ahead_s - FETCH_TAKES_S
+        for file in self.folder.iterdir():
+            os.utime(file, (at - 1.0, at - 1.0))
+        seen = Seen(at)
+        for name, told in trainings.items():
+            state, why = (told, "") if isinstance(told, str) else told
+            left_as = RUNNING if state == GONE else state  # by a job that could say no more
+            record = Record(name, ["train-circuit"], "0abc123", "e", at - 7200.0, left_as, why)
+            if state != WAITING or (self.folder / f"{name}.log").exists():
+                record.tries, record.began, record.node = tries, at - began_s_ago, "gpu04"
+            if state in (RUNNING, WAITING):
+                going = state == RUNNING
+                job = Queued("77_0", going, 3600.0 if going else None, "gpu04" if going else None)
+                seen.queue[name] = queued if going and queued else job
+            seen.records[name] = record
+            if (self.folder / f"{name}.pt").exists():
+                seen.files[f"{name}.pt"] = File(at - 1.0, 100)
+        path = self.folder / STATE
+        path.write_text(json.dumps(seen.told(site, every_s)), encoding="utf-8")
+        os.utime(path, (came, came))
+        return came
 
     def race_window(self, pilot: Path, **changed: object) -> None:
         """Leaves a pilot beside the runs for the race window, as a training that did well does:

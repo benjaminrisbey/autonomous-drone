@@ -89,7 +89,7 @@ class Pilot:
 def _same(one: Any, other: Any) -> bool:
     """Whether two settings are the same, one of which may have been read from JSON and the
     other from repr(): a tuple is the same as its list, and 35 the same as 35.0."""
-    return one == other or json.loads(json.dumps(one)) == json.loads(json.dumps(other))
+    return lessons.same(one, other) or json.loads(json.dumps(one)) == json.loads(json.dumps(other))
 
 
 def unlike(mine: dict[str, Any], theirs: dict[str, Any]) -> list[str]:

@@ -62,7 +62,7 @@ ${switchers(run.measures, m.key)}<div class="fit" data-fit="curve">${chart({...s
 
 const GOING = {up: "rising", down: "falling", level: "level"};
 function numbers(run) {
-  const live = run.alive && !["stalled", "testing"].includes(run.state);  // in its tests it prints no more of them
+  const live = run.alive && !["stalled", "testing", "out of touch"].includes(run.state);  // in its tests it prints no more of them
   const wanted = ["reward", "gates", "crashes", "loss", "speed"], cells = wanted.map(k => run.cells.find(c => c.key === k)).filter(Boolean).slice(0, 4);
   const blocks = cells.map((c, i) => `<div class="cell${i ? "" : " y"}"><div class="k">${esc(c.name)}${c.unit ? ", " + esc(c.unit) : ""}</div><div class="big">${esc(c.value)}</div><div class="going">${trend(c.trend, i ? c.good : null)}${GOING[c.trend]}</div></div>`).join("");
   const marks = run.marks.map(m => m.share), share = run.share ?? 1;
@@ -98,17 +98,27 @@ function tally(runs) {
   return told.map(([banner, {n}]) => `${n} ${banner.toLowerCase()}`).join(", ");
 }
 
+// How many of some runs each machine has, in words: "2 here, 12 on Cluster".
+function placed(runs) {
+  const places = new Map();
+  for (const r of runs) places.set(r.machine || "", (places.get(r.machine || "") || 0) + 1);
+  if (places.size === 1 && places.has("")) return runs.length + " on the graphics card";
+  return [...places].sort(([a], [b]) => a.localeCompare(b, "en")).map(([machine, n]) => `${n} ${machine ? "on " + esc(machine) : "here"}`).join(", ");
+}
+
 // More trainings at once than this have one line each, and only the first few of them are shown
 // where the page has one column: all of them are on the Runs screen.
 const FEW = 4;
 function training(state, run) {
-  const alive = state.runs.filter(r => r.alive), many = alive.length > FEW;
-  if (!alive.length) return `<div class="p training"><div class="h">Training now<span>nothing</span></div><div class="note">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div></div>`;
+  const alive = state.runs.filter(r => r.alive), many = alive.length > FEW, waits = state.runs.filter(r => r.waits).length;
+  const asks = (show, says) => `<button class="mk" data-tab="runs" data-show="${show}">${says}</button>`;
+  const queue = waits ? asks("waiting", `${waits} wait${waits === 1 ? "s" : ""} in a queue`) : "";
+  if (!alive.length) return `<div class="p training"><div class="h">Training now<span>nothing</span></div><div class="note">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>${queue}</div>`;
   const wrong = r => r.look === "r" ? 0 : 1;  // one that is in trouble stands first
   const line = r => pick(r, r.key === run.key, "watch", r.name, percent(r.share), "", many ? `<div class="left">${esc(r.left || r.banner)}</div>` : "");
   const rows = [...alive].sort((a, b) => wrong(a) - wrong(b)).map(line).join("");
-  const every = many ? `<button class="mk every" data-tab="runs" data-show="running">All ${alive.length} in a table</button>` : "";
-  return `<div class="p training${many ? " many" : ""}"><div class="h">Training now<span>${many ? tally(alive) : alive.length + " on the graphics card"}</span></div><div class="scroll" data-keep="training">${rows}</div>${every}</div>`;
+  const every = many ? asks("running", `All ${alive.length} in a table`) : "";
+  return `<div class="p training${many ? " many" : ""}"><div class="h">Training now<span>${many ? tally(alive) : placed(alive)}</span></div><div class="scroll" data-keep="training">${rows}</div>${every || queue ? `<div class="asks">${every}${queue}</div>` : ""}</div>`;
 }
 
 function healthy(run) {
@@ -138,7 +148,11 @@ function happened(state) {
   return `<div class="p happened"><div class="h">What happened<span>newest first</span></div><div class="scroll" data-keep="events">${events}</div></div>`;
 }
 
-const machine = state => `<div class="p machine"><div class="h">This machine<span>read every five seconds</span></div>${kv(state.machine)}</div>`;
+// The machine that the watched run is on, and below it the others that trainings are fetched from.
+function machine(state, run) {
+  const there = run.place, name = there ? esc(there.name) : "This machine";
+  return `<div class="p machine"><div class="h">${name}<span>${there ? "as it was when it was last asked" : "read every five seconds"}</span></div>${kv(there ? there.rows : state.machine)}${kv(state.machines || [])}</div>`;
+}
 
 export function now(model) {
   const state = model.state, run = model.run;
@@ -146,5 +160,5 @@ export function now(model) {
   const third = run.checks.length ? healthy(run) : run.result ? against(run) : waiting(run);
   return `<div class="main now" id="now"><div class="col one">${banner(run)}${progress(run)}${about(run)}</div>
 <div class="col two">${curve(run, model.picks, model.sizes)}${run.result && !run.checks.length ? tested(run) : numbers(run)}</div>
-<div class="col three">${training(state, run)}${third}${happened(state)}${machine(state)}</div></div>`;
+<div class="col three">${training(state, run)}${third}${happened(state)}${machine(state, run)}</div></div>`;
 }

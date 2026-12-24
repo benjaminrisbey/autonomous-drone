@@ -1,7 +1,7 @@
 // The Runs screen: every training there is a log of, in a table, and all that is known of the
 // chosen one, with the others in a list beside it.
 
-import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, real, shown, kv, part, pick, spark, play, asking, strip} from "./draw.js";
+import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, real, shown, apart, kv, part, pick, spark, play, asking, strip} from "./draw.js";
 import {percent} from "./now.js";
 
 const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN_TEXT, step: GRN_TEXT, speed: BLU_TEXT, loss: INK, change: GRN_TEXT, foreseen: INK, held: GRN_TEXT, miss: MAG, pull: GRN_TEXT};
@@ -16,13 +16,20 @@ function score(r) {
   return r.alive ? [percent(r.share), "done"] : ["", ""];
 }
 
-// Which runs the list can be of.
+// Which runs the list can be of: by how far they are,
 const SHOWS = [
   ["", "All", () => true],
   ["running", "Running", r => r.alive],
+  ["waiting", "Waiting", r => r.waits],
   ["finished", "Finished", r => !r.alive && r.state === "finished"],
-  ["cut", "Cut short", r => !r.alive && r.state !== "finished"],
+  ["cut", "Cut short", r => !r.alive && !r.waits && r.state !== "finished"],
 ];
+// and by the machine they are on, where trainings are fetched from others too.
+const places = state => (state.machines || []).length ? [
+  ["", "Everywhere", () => true],
+  ["here", "This machine", r => !r.machine],
+  ...state.machines.map(m => ["on " + m.name, m.name, r => r.machine === m.name]),
+] : [];
 
 // Two ways to put runs in order by a number of theirs. One without that number stands last.
 const least = of => (a, b) => (real(of(a)) ? of(a) : Infinity) - (real(of(b)) ? of(b) : Infinity) || 0;
@@ -44,20 +51,23 @@ const COLUMNS = [
 
 // Whether all that was typed is found in what the list says of a run, in any order.
 function like(r, typed) {
-  const said = [r.key, r.banner, r.line, r.parent || "", ...r.tries].join(" ").toLowerCase();
+  const said = [r.key, r.banner, r.line, r.parent || "", apart(r)].join(" ").toLowerCase();
   return typed.toLowerCase().split(/\s+/).every(word => said.includes(word));
 }
 
 // Every run that is asked for. Where the list has the whole window it is a table, and elsewhere two
 // lines for each run: style.css decides that by the room there is.
 function list(model, chosen) {
-  const all = model.state.runs, {show, find, sort} = model.picks;
-  const [, , shows] = SHOWS.find(([key]) => key === show) || SHOWS[0];
+  const all = model.state.runs, {show, at, find, sort} = model.picks, spots = places(model.state);
+  const one = (kinds, key) => kinds.find(([k]) => k === key) || ["", "", () => true];
+  const [kind, , shows] = one(SHOWS, show), [spot, , there] = one(spots, at);
   const column = COLUMNS.find(c => c.key === sort);
-  const runs = all.filter(r => shows(r) && like(r, find || ""));
+  const runs = all.filter(r => shows(r) && there(r) && like(r, find || ""));
   if (column) runs.sort(column.order);
-  const kinds = SHOWS.map(([key, name, of]) => ({key, name, n: all.filter(of).length})).filter(k => k.n || k.key === show || !k.key);
-  const buttons = kinds.map(k => `<button class="${k.key === (show || "") ? "on" : ""}" data-show="${k.key}">${k.name} ${count(k.n)}</button>`).join("");
+  // Each button counts what a press on it would show, of what the other row of buttons leaves.
+  const counted = (kinds, left) => kinds.map(([key, name, of]) => [key, name, all.filter(r => of(r) && left(r)).length]);
+  const buttons = (what, chosen, kinds) => `<div class="seg">${kinds.map(([key, name, n]) => `<button class="${key === chosen ? "on" : ""}" data-${what}="${esc(key)}">${esc(name)} ${count(n)}</button>`).join("")}</div>`;
+  const some = counted(SHOWS, there).filter(([key, , n]) => n || key === kind || !key);
   const is = c => `c c-${c.key}${c.figure ? " fig" : ""}`;
   const heads = COLUMNS.map(c => `<button class="${is(c)}${c === column ? " on" : ""}" data-sort="${c.key}">${c.name}</button>`).join("");
   const cells = r => COLUMNS.filter(c => c.says).map(c => `<div class="${is(c)}">${c.says(r)}</div>`).join("");
@@ -66,7 +76,7 @@ function list(model, chosen) {
   const found = runs.length === all.length ? `${count(all.length)} found` : `${count(runs.length)} of ${count(all.length)}`;
   const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}${column ? "" : ", running first, then the newest"}</span>`;
   return `<div class="p list"><div class="h">Runs${beside}</div>
-<div class="sift"><div class="seg">${buttons}</div><input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div>
+<div class="sift">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div>
 <div class="scroll" data-keep="runs"><div class="pick heads">${heads}</div>${rows || none}</div></div>`;
 }
 
@@ -74,7 +84,7 @@ function head(run) {
   const stat = (k, v) => `<div class="cell"><div class="k">${k}</div><div class="big">${v}</div></div>`;
   const row = name => (run.progress.find(r => r.name === name) || {}).value;
   const flown = (row("Flown so far") || "").split(" of flying")[0];
-  return `<div class="p head"><div class="h">${esc(run.name)}<span>${esc(run.tries.join(", "))}</span></div><div class="cells">
+  return `<div class="p head"><div class="h">${esc(run.name)}<span>${esc(apart(run))}</span></div><div class="cells">
 <div class="cell lead ${run.look}"><div class="k">${esc(run.tag)}</div><div class="big">${esc(run.banner)}</div></div>
 ${stat(run.of ? "Updates, of " + count(run.of) : "Updates", count(run.update))}${stat("Trained for", esc(row("Training for") || "–"))}${stat("Flown, all drones together", esc(flown || "–"))}</div></div>`;
 }
@@ -135,11 +145,12 @@ function crashes(run, here) {
 }
 
 function told(run) {
+  const there = run.place ? `<div class="h">Its machine<span>${esc(run.place.name)}</span></div>${kv(run.place.rows)}` : "";
   // What a training that keeps a journal says of itself: its code, its starts and its command.
   const from = run.origin ? `<div class="h">Where it came from<span>from its journal</span></div>${kv(run.origin.rows)}<div class="k">Started with</div><div class="code">${esc(run.origin.command)}</div>` : "";
   const files = run.files.map(f => ({name: f.what, value: `${f.name}, ${f.size}, ${f.written}`}));
   const error = run.error.length ? `<div class="h">The error it ended with</div><div class="code">${esc(run.error.join("\n"))}</div>` : "";
-  return `<div class="p told"><div class="h">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${kv(run.settings) || `<div class="note">It saved no settings.</div>`}${from}
+  return `<div class="p told"><div class="h">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${kv(run.settings) || `<div class="note">It saved no settings.</div>`}${there}${from}
 <div class="h">What it wrote</div>${kv(files)}${error}</div></div>`;
 }
 

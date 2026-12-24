@@ -151,7 +151,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .measures{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;margin:2px 0 10px} .measures.alone{grid-template-columns:minmax(0,1fr)}
 .curve .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));max-height:68px;overflow:hidden auto} .curve .note{margin-top:6px}
 /* Many trainings at once have a line each. */
-.many .pick{min-height:36px;padding:4px 16px} .many .last{display:none} .many .mid{font-size:16px;line-height:20px;min-width:44px} .left{flex:none;color:var(--quiet)} .on>.left{color:inherit} .every{align-self:flex-start;margin:10px 16px 14px}
+.many .pick{min-height:36px;padding:4px 16px} .many .last{display:none} .many .mid{font-size:16px;line-height:20px;min-width:44px} .left{flex:none;color:var(--quiet)} .on>.left{color:inherit} .asks{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 14px}
 .counted{margin-bottom:8px;font-weight:600}
 .nums .cell{min-height:112px} .nums .say{margin-top:12px} .nums .sparks{margin-top:12px}
 .chk{display:grid;grid-template-columns:22px 160px minmax(0,1fr);gap:0 12px;align-items:center;min-height:36px;padding:6px 0;border-top:1px solid var(--line-faint)} .chk div:last-child{color:var(--quiet)} .chk.ill div:last-child{color:var(--ink);font-weight:700}

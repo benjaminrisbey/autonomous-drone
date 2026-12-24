@@ -14,6 +14,8 @@ from typing import Any, override
 
 import pytest
 
+from air65.clusters.record import FINISHED, RUNNING, WAITING
+from air65.clusters.site import Site
 from air65.dashboard.dashboard import FRESH_S, PAGE
 from air65.dashboard.gauges import WHY
 from air65.dashboard.machine import Card, Seen, Training
@@ -32,6 +34,7 @@ TABS = ("now", "runs", "pilots", "compare", "guide")
 RADIO = Conditions(video_frames=(4, 8), stick_frames=(1, 3))
 LESSON = Lesson(("track1", "track2"), made_up=500, updates=100, conditions=RADIO, by_camera=True)
 TRACK1 = "RaceGOW 6, Track 1"
+LAPTOP = Site("Laptop", "somewhere", "/scratch/air65", {"time": "04:00:00"})
 # Asks the page's own code for the screen of each of some models, as main.js holds them.
 DRAWS = """
 import {readFileSync} from "node:fs";
@@ -49,7 +52,7 @@ SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in th
 # and measures the room that a drawing has.
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
 MARKS |= {"menu", "choose"}  # of the settings
-MARKS |= {"show", "sort"}  # of the list of runs
+MARKS |= {"show", "at", "sort"}  # of the list of runs
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the page's own code whether it shows the page dark: by its rule, with what a browser
 # keeps and with one that keeps nothing, and by what index.html does before anything is drawn.
@@ -145,7 +148,7 @@ def model(
     that the screen needs, each as it reaches the page. With `here` false it is the page of
     another device than the dashboard's own."""
     picks: dict[str, Any] = {"tab": tab, "watch": watch, "across": "update", "compare": []}
-    picks |= dict.fromkeys(("run", "measure", "track", "show", "find", "sort"), "")
+    picks |= dict.fromkeys(("run", "measure", "track", "show", "at", "find", "sort"), "")
     if more.get("chosen"):
         picks["run"] = more["chosen"]["key"]
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "still": False}
@@ -235,10 +238,25 @@ def evening(board, left, stand_in, replay_page, until) -> float:
 
 
 @pytest.fixture
-def screens(board, evening, draw) -> dict[str, str]:
+def machines(left, evening) -> float:
+    """Leaves beside that evening's what was fetched of two other machines: a cluster, and a
+    laptop that has not been heard from for long. The time at which the runs are read again."""
+    cluster = left.within("machines/cluster")
+    cluster.run("far0", replace(LESSON, seed=1), upto=60)
+    cluster.run("far1", replace(LESSON, seed=2), then=flew(left, 880, 860))
+    (cluster.folder / "far0.card").write_text("97, 14000, 40960, 61, 250.3, A Card\n")
+    cluster.fetched({"far0": RUNNING, "far1": FINISHED, "far2": (WAITING, "no card is free")})
+    laptop = left.within("machines/laptop")
+    laptop.run("lost", replace(LESSON, seed=3), upto=60)
+    laptop.fetched({"lost": RUNNING}, LAPTOP, ago_s=3000.0)
+    return evening + FRESH_S
+
+
+@pytest.fixture
+def screens(board, machines, draw) -> dict[str, str]:
     """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
     and Pilots, Compare and all the runs. "pilots settings" is Pilots with the settings open."""
-    now = evening
+    now = machines
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == set(STATES)
     models = {
@@ -258,7 +276,7 @@ def screens(board, evening, draw) -> dict[str, str]:
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 5 + 3 * 12
+    assert len(screens) == 5 + 3 * 16
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         tab = name.split()[0]
@@ -414,12 +432,13 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
         "old": "Ended",
         "silent": "Stalled",
         "broke": "Failed",
+        "far2": "Waiting",
+        "lost": "Out of touch",
     }
     for name, banner in banners.items():
         assert re.search(rf'<div class="st( m)?">{banner}</div>', screens[f"now {name}"]), name
-    assert "<span>1 stalled, 1 levelling off, 1 starting, 1 testing, 1 learning</span>" in there(
-        screens["now wild"]
-    )
+    tally = "1 stalled, 2 learning, 1 levelling off, 1 starting, 1 out of touch, 1 testing"
+    assert f"Training now<span>{tally}</span>" in screens["now wild"]
     assert "Card in use" in screens["now wild"]
     assert "Is it healthy?" in screens["now wild"]
     assert "It has printed no numbers yet." in screens["now fresh"]
@@ -445,7 +464,7 @@ def test_the_runs_screen_offers_follows_and_shows_a_pilots_flights(screens):
     assert "It is tested when its training is over." in screens["runs wild"]
     assert "Its log has no tests." in screens["runs early"]
     assert "It saved no settings." in screens["runs old"]
-    assert "12 found, running first, then the newest" in screens["runs"]  # a log of tests is none
+    assert "16 found, running first, then the newest" in screens["runs"]  # a log of tests is none
 
 
 def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
@@ -453,7 +472,7 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert '<div class="big">cam9</div>' in pilots
     assert "the pilot that the training sure10 made" in pilots
     assert ">Race window</div>" in pilots
-    assert pilots.count('role="link"') == 4  # sure0, sure3, sure10 and faster were tested
+    assert pilots.count('role="link"') == 5  # sure0, sure3, sure10, faster and far1 were tested
     assert "<b>by hand</b>" in pilots
 
     three = screens["compare three"]
@@ -642,6 +661,62 @@ def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(bo
     assert "No run is like that." in drawn["not found"]
 
 
+def test_the_screens_say_which_machine_a_training_is_on(screens):
+    far, here = screens["now far0"], screens["now wild"]
+    panel = '<div class="p machine"><div class="h">{}<span>'
+    assert panel.format("Cluster") in far and panel.format("This machine") in here
+    assert "<span>Its card</span><b>A Card, 97 % busy, 61 °C</b>" in far
+    assert "Its card" not in here
+    for screen in (far, here):  # the others are counted under either
+        assert "<span>Cluster</span><b>1 running, 1 waiting, fetched " in screen
+        assert "<span>Laptop</span><b>1 running, no word since " in screen
+    assert re.search(r"Update 55 of 100, on Cluster</div>", far)
+    assert 'data-tab="runs" data-show="waiting">1 waits in a queue</button>' in here
+    assert "Its machine<span>Cluster</span>" in screens["runs far0"]
+    assert "Its machine" not in screens["runs wild"]
+    assert re.search(r"far1</b> &nbsp;on Cluster, [^<]+, seed 2<", screens["runs"])
+
+
+def test_the_list_of_runs_can_be_of_one_machine(board, machines, draw):
+    every = model(board, machines, "runs")
+    asked = {"": {}, "here": {"at": "here"}, "cluster": {"at": "on Cluster"}}
+    asked |= {"both": {"at": "on Cluster", "show": "waiting"}, "typed": {"find": "laptop"}}
+    drawn = draw({name: every | {"picks": every["picks"] | picks} for name, picks in asked.items()})
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    rows = {name: re.findall(r'class="pick" data-run="(\w+)"', drawn[name]) for name in drawn}
+    assert (len(rows[""]), len(rows["here"])) == (16, 12)
+    assert rows["cluster"] == ["far0", "far2", "far1"]
+    assert (rows["both"], rows["typed"]) == (["far2"], ["lost"])
+    # Each button counts what it would show of what the other row of them leaves.
+    buttons = re.findall(
+        r'<button class="(\w*)" data-(?:show|at)="([\w ]*)">([^<]+)<', drawn["both"]
+    )
+    assert buttons == [
+        ("", "", "All 3"),
+        ("", "running", "Running 1"),
+        ("on", "waiting", "Waiting 1"),
+        ("", "finished", "Finished 1"),
+        ("", "", "Everywhere 1"),
+        ("", "here", "This machine 0"),
+        ("on", "on Cluster", "Cluster 1"),
+        ("", "on Laptop", "Laptop 0"),
+    ]
+
+
+def test_without_other_machines_nothing_is_said_of_any(board, evening, draw):
+    now = evening
+    told = model(board, now, "now", "wild", run=board.run("wild", now))
+    older = json.loads(json.dumps(told))  # what a program said that knew of no other machine
+    del older["state"]["machines"], older["run"]["place"]
+    for run in older["state"]["runs"]:
+        del run["machine"], run["waits"]
+    lists = {name: one | {"tab": "runs"} for name, one in (("list", told), ("older list", older))}
+    drawn = draw({"now": told, "older": older} | lists)
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    assert (drawn["now"], drawn["list"]) == (drawn["older"], drawn["older list"])
+    assert "data-at" not in drawn["list"] and "Waiting" not in drawn["list"]
+
+
 def test_more_trainings_at_once_than_a_few_have_a_line_each_and_the_bad_ones_first(
     board, left, draw
 ):
@@ -653,7 +728,7 @@ def test_more_trainings_at_once_than_a_few_have_a_line_each_and_the_bad_ones_fir
     os.utime(logs[3], (now - 900.0, now - 900.0))
 
     def at_once(count: int) -> dict[str, Any]:
-        writing = [Training(1, now - 60.0, log, log.with_suffix(".pt")) for log in logs[-count:]]
+        writing = [Training(1, now - 1e4, log, log.with_suffix(".pt")) for log in logs[-count:]]
         board.machine.seen = Seen(trainings=writing)
         return model(board, now + 2 * FRESH_S * count, "now", "p5", run=board.run("p5", now))
 
