@@ -34,7 +34,6 @@ FLOOR_DEG = 10.0
 TRIED = 200_000  # places all over the room, once it is in the air
 LEANS_DEG = 15.0  # typically, in those
 LOOKS = 40  # of all these places, the best ones that are looked at closely
-GOOD_PX = 4.0  # an answer this near fits
 NEEDS, NEEDS_SHARE = 5, 0.6  # answers that have to fit a place, and which share of all of them
 CLEAR_PX = 3.6  # what looks this large should be found
 ABSENT = 0.5  # what such a thing takes away that wasn't

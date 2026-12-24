@@ -14,6 +14,7 @@ PICTURES_A_SECOND = 60  # more would only take the graphics card from the drones
 BEHIND_S = 0.26  # how far the camera flies behind a drone
 NUMBERS_EVERY_S = 0.25  # quicker than this, nobody could read them
 HINT_S = 3.0  # how long the keys are shown after the mouse has moved
+SKIP_S = 0.5  # what the arrow keys wind, where there is something to wind
 WALK_MPS = 2.5  # with the keys
 FAR_M = 10.0  # from the middle of the room, where there is nothing left to look at
 

@@ -131,7 +131,6 @@ class Heard:
 
 
 _HEARD = tuple(Heard.__dataclass_fields__)
-_ORDER = 7  # numbers in an Order
 ACRO_MODES = ("AIR", "ACRO")
 
 
@@ -246,7 +245,12 @@ def _heard(numbers: list[float]) -> Heard:
     return Heard(Phase(int(phase)), volts, volts_at, link, link_at, tilt, tilt_at, *flags, mode_at)
 
 
+def _asked(order: Order) -> list[float]:
+    return [order.time, float(order.fly), float(order.stop), *order.sticks]
+
+
 def _order(numbers: list[float]) -> Order:
+    """_asked() backwards."""
     at, fly, stop, roll, pitch, yaw, throttle = numbers
     return Order(at, bool(fly), bool(stop), (roll, pitch, yaw, throttle))
 
@@ -257,7 +261,7 @@ class Radio:
     def __init__(self, port: str, baud: int, rate_hz: float = 250.0) -> None:
         # Not a fork, which would take the pilot's GPU and threads along.
         context = multiprocessing.get_context("spawn")
-        self._orders = context.Array(c_double, [-math.inf, *[0.0] * (_ORDER - 1)])
+        self._orders = context.Array(c_double, _asked(Order()))
         self._answers = context.Array(c_double, _numbers(Heard()))
         self._fly = self._stop = False
         self._last = Heard()
@@ -286,7 +290,7 @@ class Radio:
         return self._last
 
     def send(self, sticks: Sticks = CENTRED) -> None:
-        _write(self._orders, [time.monotonic(), self._fly, self._stop, *sticks])
+        _write(self._orders, _asked(Order(time.monotonic(), self._fly, self._stop, sticks)))
 
     def wait_for(
         self, phase: Phase, seconds: float, asked_to_stop: Callable[[], bool] = never
@@ -340,7 +344,7 @@ class Radio:
 
     def _heard_stop(self) -> bool:
         numbers = _read(self._orders)
-        return numbers is not None and bool(numbers[2])
+        return numbers is not None and _order(numbers).stop
 
     def close(self) -> None:
         atexit.unregister(self.close)

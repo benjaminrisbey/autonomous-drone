@@ -22,16 +22,15 @@ from air65.vision.camera import Lens
 
 from .estimator import Filter
 from .foresee import foresee
+from .landing import GAINS, PAST_M  # it steers and touches down as a landing after a race does
 
 SLOW_MPS = 1.3
 SPEED_UP_MPS2, STOP_MPS2 = 0.8, 1.2
 ASIDE_MPS2 = 5.0  # in a bend
 BRAKE_MPS2 = 8.0  # from racing speed
 SINK_MPS = 0.3
-PAST_M = 0.12  # how far below the floor it aims before it stops the motors, as it may be too high
 RISE_S, SETTLE_S = 1.5, 0.6
 JUMP_S, JUMP_MPS2 = 0.15, 4.0  # so that a drone weaker than it thinks doesn't touch the floor again
-GAINS = (12.0, 6.0, 12.0)
 FREE_M = 0.25  # from the drone's middle to the nearest pipe, all the way down
 PASS_M, MOVES = 0.3, 200  # how near its line passes a pipe, and steps to move it so far away
 GATE_FREE_M = 0.6  # and to the middle of a gate, seen from above

@@ -71,6 +71,7 @@ void main() {
 
 # Colours of light: how much red, green and blue. More of it on one place turns pale.
 MAGENTA = (1.0, 0.17, 0.72)
+BLUE = (0.1, 0.62, 1.0)  # of what is set apart: the quickest drone's lap, the second of two flights
 PIPE_WHITE = (0.75, 0.88, 1.0)
 CRASHED = (1.0, 0.42, 0.12)
 FULL_LIGHT_MPS = 6.0  # a drone this fast shines fully

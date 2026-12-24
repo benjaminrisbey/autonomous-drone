@@ -43,7 +43,7 @@ from air65.navigation.sight import OfGates, SeeingPilot, Sight, wanted_by
 from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
-from air65.physics.sim import Sim
+from air65.physics.sim import STICK_HZ, Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_tune, tuned
 from air65.pilots.policy import LOOK, Policy, to_sticks
@@ -60,7 +60,7 @@ from . import preflight
 from .rehearsal import HOVER_S, Plan
 from .stand_in import SimulatedAir65, practice_track
 
-DT = 0.01  # s between sticks
+DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
@@ -189,7 +189,6 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             self.detector = torch.compile(detector)
         self.waiting: deque[Picture | Sighting] = deque()
         self.now, self.volts, self.start = 0.0, math.nan, 0.0
-        self.too_late = 0
 
     @property
     @override
@@ -242,7 +241,6 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         while self.waiting and self.waiting[0].taken <= moment + DT / 2:
             picture = self.waiting.popleft()
             if picture.taken < moment - TOO_OLD * DT:
-                self.too_late += 1
                 continue
             all_of_it = torch.ones(1, dtype=torch.bool, device=before.device)
             self.found, self.taken_at = (self._find(picture), all_of_it), picture.taken - self.start
@@ -510,7 +508,7 @@ def fly(
     if pilot.sight.wait > LONGEST_WAIT:
         print(
             f"The video is {aircraft.late_s * 1000:.0f} ms late. The policies learned with at most "
-            f"{LONGEST_WAIT * 10} ms.",
+            f"{LONGEST_WAIT * DT * 1000:.0f} ms.",
             file=sys.stderr,
         )
     recorder = None

@@ -27,14 +27,14 @@ from .crowd import FASTEST_MPS
 from .glow import Glow, Lines, gate_lines, pipe_lines, route_lines
 from .insight import AXIS, COLUMN, FASTEST, MARGIN
 from .panels import BAD, FAINT, GOOD, HALL, INK, LINE, QUIET, SLOW
-from .swarm import MAGENTA, PIPE_WHITE, Swarm
-from .window import BEHIND_S, HINT_S, Scene, open_window
+from .swarm import BLUE, MAGENTA, PIPE_WHITE, Swarm
+from .window import BEHIND_S, HINT_S, SKIP_S, Scene, open_window
 
 LOGS = Path("logs")
 COLOURS = (GOOD, FASTEST)  # of the first flight and the second
-LIGHTS = (MAGENTA, (0.1, 0.62, 1.0))
+LIGHTS = (MAGENTA, BLUE)
 SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0)
-TRAIL_S, STEP_S, SKIP_S = 0.9, 0.01, 0.5
+TRAIL_S, STEP_S = 0.9, 0.01
 MOST_LINES = 8192  # of a whole flight
 SMALL = 2.5  # drones are drawn this much bigger than they are, or they could hardly be seen
 TOLD_S = 1.5  # how long an event is written there
