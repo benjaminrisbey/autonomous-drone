@@ -6,11 +6,11 @@ real one was measured to.
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import fields, replace
+from dataclasses import replace
 from enum import Enum
 from fractions import Fraction
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, overload, override
+from typing import ClassVar, overload, override
 
 import torch
 from torch import Tensor
@@ -26,9 +26,6 @@ from air65.vision.detector import Detector, Found, corners_in
 from air65.vision.pipework import Pipework
 from air65.vision.render import Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import Settings, analog
-
-if TYPE_CHECKING:
-    from _typeshed import DataclassInstance
 
 PICTURES_HZ = 60  # that the camera takes
 _OF_FRAMES = Fraction(PICTURES_HZ, round(STICK_HZ))  # the radio's, of which it has fewer: 3 for 5
@@ -179,16 +176,11 @@ class Eyes[R: (Race, CircuitRace)](ABC):
             return Found(spot, middle, sure)
         spare = -len(wanted) % self.at_once
         for some in torch.cat((wanted, wanted[:1].expand(spare))).split(self.at_once):
-
-            def pick[T: DataclassInstance](thing: T, some: Tensor = some) -> T:
-                values = (getattr(thing, f.name) for f in fields(thing))
-                return type(thing)(*(v[some] for v in values))
-
             light = self.renderer.draw(
-                pick(self.scene),
+                self.scene.pick(some),
                 self._gates().pick(some),
-                pick(view),
-                pick(self.lens),
+                view.pick(some),
+                self.lens.pick(some),
                 exposure[some],
                 self.random,
             )

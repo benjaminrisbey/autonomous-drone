@@ -17,7 +17,7 @@ import torch
 from torch import Tensor
 
 from air65.paths import SAVED
-from air65.physics.fast import FastSim
+from air65.physics.fast import quickest
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
@@ -28,6 +28,7 @@ from air65.trials.evaluate import UNSEEN
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import SURE, Detector, corners_in, loss, wanted
 from air65.vision.pipework import Pipework
+from air65.vision.real_rooms import RealRooms, RealScene
 from air65.vision.render import Corners, Renderer, Scene, find_corners, random_scenes
 from air65.vision.video import analog
 
@@ -36,6 +37,7 @@ from .saving import write_whole
 
 PILOT = SAVED / "real.pt"
 REAL_SHARE = 0.25  # of every batch, if there are real pictures
+LEARNED = "learned.pt"  # the real rooms to learn from, in a folder whose others are for testing
 NEAR_PX = 3.0  # a corner counts as found if the answer is this close
 
 
@@ -51,12 +53,21 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
     # began with, and the dashboard shows it, so it stays as it is when a class gets another name.
     known_as: ClassVar[str]
 
-    def __init__(self, b: int, seed: int, testing: bool = False, flying: int = 2048) -> None:
-        self.b, self.testing = b, testing
-        self.random = torch.Generator(device="cuda").manual_seed(seed)
+    def __init__(
+        self,
+        b: int,
+        seed: int,
+        testing: bool = False,
+        flying: int = 2048,
+        rooms: RealRooms | None = None,
+        device: str = "cuda",
+    ) -> None:
+        """With real `rooms`, every other picture is taken in one of them, and if `testing`, all."""
+        self.b, self.testing, self.rooms, self.device = b, testing, rooms, device
+        self.random = torch.Generator(device=device).manual_seed(seed)
         self.race, self.pilot = self._race(flying, seed)
         self.room = self.race.room
-        self._put_back(torch.ones(flying, dtype=torch.bool, device="cuda"))
+        self._put_back(torch.ones(flying, dtype=torch.bool, device=device))
         self.renderer = Renderer()
         for _ in range(100):
             self._fly()
@@ -76,12 +87,12 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
         """A place (b, 3) for the cameras that aren't racing to face."""
 
     @abstractmethod
-    def _find(self, scene: Scene, gates: G, view: View, lens: Lens) -> Corners:
+    def _find(self, scene: Scene | RealScene, gates: G, view: View, lens: Lens) -> Corners:
         """Where the detector is to find something in these pictures, and what."""
 
-    def _scenes(self) -> Scene:
-        """The rooms it all stands in."""
-        return random_scenes(self.b, self.room, self.random, self.testing)
+    def _scenes(self, b: int) -> Scene:
+        """The made-up rooms it all stands in."""
+        return random_scenes(b, self.room, self.random, self.testing)
 
     # And how they are taken, which is the same for all of them.
 
@@ -93,10 +104,11 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
         self._put_back(self.race.step(self.pilot.sticks()).done)
 
     def _rand(self, *shape: int, low: float = 0.0, high: float = 1.0) -> Tensor:
-        return low + (high - low) * torch.rand(self.b, *shape, generator=self.random, device="cuda")
+        chance = torch.rand(self.b, *shape, generator=self.random, device=self.device)
+        return low + (high - low) * chance
 
     def _randn(self, *shape: int) -> Tensor:
-        return torch.randn(self.b, *shape, generator=self.random, device="cuda")
+        return torch.randn(self.b, *shape, generator=self.random, device=self.device)
 
     @torch.no_grad()
     def light(self) -> tuple[Tensor, Corners]:
@@ -104,10 +116,10 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
         for _ in range(3):
             self._fly()
         b, room, sim = self.b, self.room, self.race.sim
-        pick = torch.randperm(sim.n, generator=self.random, device="cuda")[:b]
+        pick = torch.randperm(sim.n, generator=self.random, device=self.device)[:b]
         gates = self._gates(pick)
 
-        half = torch.tensor([room.length_m / 2, room.width_m / 2], device="cuda") - 0.2
+        half = torch.tensor([room.length_m / 2, room.width_m / 2], device=self.device) - 0.2
         place = torch.cat((half * self._rand(2, low=-1), -self._rand(1, low=0.1, high=2.2)), -1)
         to_gate = self._goal(gates) - place  # mostly facing that, more or less
         yaw = torch.atan2(to_gate[:, 1], to_gate[:, 0]) + 0.6 * self._randn()
@@ -124,7 +136,8 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
             ),
             -1,
         )
-        racing = (torch.arange(b, device="cuda") < b // 2)[:, None]
+        number = torch.arange(b, device=self.device)
+        racing = (number < b // 2)[:, None]
         view = View(
             torch.where(racing, sim.position[pick], place),
             torch.where(racing, sim.attitude[pick], attitude),
@@ -139,9 +152,23 @@ class Pictures[R: (Race, CircuitRace), G: (Tracks, Pipework)](ABC):
             HEIGHT / 2 + 6 * self._rand(low=-1),
             32 + 3 * self._rand(low=-1),
         )
-        scene = self._scenes()
-        exposure = 0.012 * self._rand().square()
-        light = self.renderer.draw(scene, gates, view, lens, exposure, self.random)
+        if self.rooms is None:
+            return self._taken(self._scenes(b), gates, view, lens)
+        if self.testing:
+            return self._taken(self.rooms.around(view.position, self.random), gates, view, lens)
+        parts = []
+        for some, rooms in ((number[::2], None), (number[1::2], self.rooms)):
+            mine = view.pick(some)
+            place = rooms.around(mine.position, self.random) if rooms else self._scenes(len(some))
+            parts.append(self._taken(place, gates.pick(some), mine, lens.pick(some)))
+        lights, corners = zip(*parts, strict=True)
+        return torch.cat(lights), together(list(corners))
+
+    def _taken(
+        self, scene: Scene | RealScene, gates: G, view: View, lens: Lens
+    ) -> tuple[Tensor, Corners]:
+        chance = torch.rand(len(view.position), generator=self.random, device=self.device)
+        light = self.renderer.draw(scene, gates, view, lens, 0.012 * chance.square(), self.random)
         return light, self._find(scene, gates, view, lens)
 
     def next(self, badness: float | None = None) -> tuple[Tensor, Corners]:
@@ -156,8 +183,9 @@ class GatePictures(Pictures[Race, Tracks]):
 
     @override
     def _race(self, flying: int, seed: int) -> tuple[Race, LearnedPilot[Race]]:
-        tracks = random_tracks(Room(), 5000, seed, "cuda")
-        race = Race(FastSim(assorted(AIR65, flying, seed), flying), tracks, seed=seed)
+        tracks = random_tracks(Room(), 5000, seed, self.device)
+        sim = quickest(assorted(AIR65, flying, seed), flying, self.device)
+        race = Race(sim, tracks, seed=seed)
         return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed, link=GateLink)
 
     @override
@@ -167,10 +195,10 @@ class GatePictures(Pictures[Race, Tracks]):
     @override
     def _goal(self, gates: Tracks) -> Tensor:
         gate = torch.floor(self._rand() * gates.count).long()
-        return gates.middles[torch.arange(self.b, device="cuda"), gate]
+        return gates.middles[torch.arange(self.b, device=self.device), gate]
 
     @override
-    def _find(self, scene: Scene, gates: Tracks, view: View, lens: Lens) -> Corners:
+    def _find(self, scene: Scene | RealScene, gates: Tracks, view: View, lens: Lens) -> Corners:
         return find_corners(scene, gates, view, lens)
 
 
@@ -281,7 +309,10 @@ def test(
 
 
 def report(
-    detector: Detector, kind: type[AnyPictures] = GatePictures, real: Sequence[Path] = ()
+    detector: Detector,
+    kind: type[AnyPictures] = GatePictures,
+    real: Sequence[Path] = (),
+    rooms: Path | None = None,
 ) -> None:
     """Rooms, patterns, light and tracks it never trained on, over better and worse radio links."""
     pictures = kind(64, UNSEEN, testing=True)
@@ -290,6 +321,10 @@ def report(
     if real:
         marked = RealPictures(real, 64, UNSEEN, "cuda", testing=True)
         print(f"  real video: {test(detector, marked)}", flush=True)
+    for path in sorted(rooms.glob("*.pt")) if rooms else ():
+        if path.name != LEARNED:
+            pictures = kind(64, UNSEEN, testing=True, rooms=RealRooms.load(path, "cuda"))
+            print(f"  {path.stem} real rooms: {test(detector, pictures)}", flush=True)
 
 
 class Student:
@@ -359,13 +394,16 @@ def train(
     kind: type[AnyPictures] = GatePictures,
     carry_on: Path | None = None,
     real: Sequence[Path] = (),
+    rooms: Path | None = None,
 ) -> Detector:
     """Saves to `out` every 20 seconds. `carry_on` starts from a saved detector. `real` are files
-    of marked pictures from real videos (marking.py), to learn from as well."""
+    of marked pictures from real videos (marking.py), to learn from as well. `rooms` is a folder of
+    real rooms, that half of the made-up pictures are then taken in."""
     torch.set_float32_matmul_precision("high")
     torch.backends.cudnn.benchmark = True
     progress = out.with_suffix(".progress")
     settings = [minutes, b, seed, kind.known_as, carry_on and str(carry_on), *map(str, real)]
+    settings += [f"rooms: {rooms}"] if rooms else []
     saved = None
     if resume and progress.exists():
         saved = torch.load(progress, map_location="cpu", weights_only=True)
@@ -377,7 +415,8 @@ def train(
         student.load(saved["student"])
         before_s = saved["elapsed_s"]
         print(f"resuming after {before_s:.0f} s, update {student.updates}", flush=True)
-    pictures = kind(b, seed + 7919 * student.updates)
+    learned = RealRooms.load(rooms / LEARNED, "cuda") if rooms else None
+    pictures = kind(b, seed + 7919 * student.updates, rooms=learned)
     marked = RealPictures(real, round(b * REAL_SHARE), student.updates, "cuda") if real else None
 
     def keep(elapsed: float) -> None:
@@ -427,13 +466,16 @@ def run(about: str, kind: type[AnyPictures], out: Path) -> None:
     parser.add_argument(
         "--real", type=Path, nargs="+", default=(), help="marked pictures from real videos, too"
     )
+    parser.add_argument(
+        "--rooms", type=Path, help="the folder that air65 rooms made: draw pipes in those, too"
+    )
     args = parser.parse_args()
     if args.test:
-        report(Detector.load(args.test).cuda(), kind, args.real)
+        report(Detector.load(args.test).cuda(), kind, args.real, args.rooms)
         return
     how = args.minutes, args.batch, args.seed, args.out, args.resume, kind, args.carry_on
-    detector = train(*how, args.real)
-    report(detector, kind, args.real)
+    detector = train(*how, args.real, args.rooms)
+    report(detector, kind, args.real, args.rooms)
 
 
 def main() -> None:
