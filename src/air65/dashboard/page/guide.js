@@ -2,76 +2,75 @@
 // pilot's network with its real sizes, what one update does, what earns points, how a training
 // goes from start to end, and the words the other screens use.
 
-import {INK, PANEL, GRN_TEXT, RED_TEXT, SOFT, FAINT, esc, count} from "./draw.js";
+import {FAINT, esc, count, flag, sized} from "./draw.js";
 
-const HIGH = 330;  // of the drawing of the network
+const HIGH = 330, HEADS = 26;  // of the drawing of the network, and of the words over it
 
-// The network as blocks: what it is told on the left, its layers of sums in the middle, the
-// sticks on the right. A block is as tall as it has numbers, within what can still be read.
-function drawing(net) {
+// The network as blocks, `w` wide: what it is told on the left, its layers of sums in the middle,
+// the sticks on the right. A block is as tall as it has numbers, within what can still be read.
+function drawing(net, w) {
   const told = net.inputs, hidden = net.layers.slice(1, -1), sticks = net.outputs;
   const all = told.reduce((sum, t) => sum + t.count, 0), spare = HIGH - 4 * (told.length - 1) - 38 * told.length;
-  const widest = Math.max(...hidden), wide = {told: 170, layer: 56, stick: 90};
-  const gap = (540 - wide.told - wide.stick - wide.layer * hidden.length) / (hidden.length + 1);
+  const small = w < 480, widest = Math.max(...hidden);
+  const wide = {told: small ? 148 : 170, layer: small ? 34 : 56, stick: small ? 66 : 90};
+  const gap = Math.max(4, (w - wide.told - wide.stick - wide.layer * hidden.length) / (hidden.length + 1));
+  const block = (look, x, y, across, high, holds) => `<div class="${look}" style="left:${x.toFixed(0)}px;top:${(HEADS + y).toFixed(0)}px;width:${across.toFixed(0)}px;height:${high.toFixed(0)}px">${holds}</div>`;
   let boxes = "", funnels = "", y = 0, x = wide.told, from = [0, HIGH];
   for (const t of told) {
     const h = 38 + spare * t.count / all;
-    boxes += `<div class="n" style="position:absolute;left:0;top:${y.toFixed(0)}px;width:${wide.told}px;height:${h.toFixed(0)}px;padding:0 10px;display:flex;flex-direction:column;justify-content:center;white-space:nowrap;overflow:hidden"><b style="font-weight:800;font-size:14px;line-height:18px">${esc(t.name)}</b><span style="font-size:13px;line-height:16px">${t.count} numbers</span></div>`;
+    boxes += block("told n", 0, y, wide.told, h, `<b class="cut">${esc(t.name)}</b>${t.count} numbers`);
     y += h + 4;
   }
-  const funnel = (x0, a, x1, b) => `<path d="M${x0} ${a[0].toFixed(0)}L${x1} ${b[0].toFixed(0)}V${b[1].toFixed(0)}L${x0} ${a[1].toFixed(0)}Z" fill="${FAINT}"/>`;
+  const funnel = (x0, a, x1, b) => `<path d="M${x0.toFixed(1)} ${a[0].toFixed(0)}L${x1.toFixed(1)} ${b[0].toFixed(0)}V${b[1].toFixed(0)}L${x0.toFixed(1)} ${a[1].toFixed(0)}Z" fill="${FAINT}"/>`;
   for (const size of hidden) {
     const h = Math.max(60, 300 * size / widest), to = [(HIGH - h) / 2, (HIGH + h) / 2];
     funnels += funnel(x, from, x + gap, to);
     x += gap;
-    boxes += `<div style="position:absolute;left:${x.toFixed(0)}px;top:${to[0].toFixed(0)}px;width:${wide.layer}px;height:${h.toFixed(0)}px;background:${INK};color:${PANEL};display:flex;flex-direction:column;align-items:center;justify-content:center"><b style="font-weight:900;font-size:18px;line-height:20px">${size}</b><span style="font-size:13px;line-height:16px">sums</span></div>`;
+    boxes += block("sums", x, to[0], wide.layer, h, `<b>${size}</b>sums`);
     x += wide.layer;
     from = to;
   }
   const tall = 44 * sticks.length - 4, top = (HIGH - tall) / 2;
   funnels += funnel(x, from, x + gap, [top, top + tall]);
-  sticks.forEach((name, i) => {
-    boxes += `<div class="y" style="position:absolute;left:${(x + gap).toFixed(0)}px;top:${(top + 44 * i).toFixed(0)}px;width:${wide.stick}px;height:40px;display:flex;align-items:center;justify-content:center;font-weight:800">${esc(name)}</div>`;
-  });
-  const over = (text, left, width) => `<div class="k" style="position:absolute;left:${left.toFixed(0)}px;top:0;width:${width.toFixed(0)}px;text-align:center;white-space:nowrap">${text}</div>`;
-  const heads = over(`${all} numbers in`, 0, wide.told) + over(`${hidden.length} layers of sums`, wide.told + gap, x - wide.told - gap) + over(`${sticks.length} sticks out`, x + gap, wide.stick);
-  return `<div style="position:relative;width:540px;height:${HIGH + 26}px;flex-shrink:0">${heads}<div style="position:absolute;left:0;top:26px;width:540px;height:${HIGH}px"><svg width="540" height="${HIGH}" viewBox="0 0 540 ${HIGH}" style="position:absolute;left:0;top:0">${funnels}</svg>${boxes}</div></div>`;
+  boxes += sticks.map((name, i) => block("stick y", x + gap, top + 44 * i, wide.stick, 40, esc(name))).join("");
+  const over = (text, left, across) => `<div class="k" style="left:${left.toFixed(0)}px;top:0;width:${across.toFixed(0)}px">${text}</div>`;
+  const heads = over(`${all} numbers in`, 0, wide.told) + over(`${hidden.length} layers of sums`, wide.told + gap, x - wide.told - gap) + over(`${sticks.length} sticks out`, x + gap - (small ? 12 : 0), wide.stick + (small ? 12 : 0));
+  return `<div class="net${small ? " small" : ""}" style="width:${w}px;height:${HIGH + HEADS}px">${heads}<svg width="${w}" height="${HIGH}" viewBox="0 0 ${w} ${HIGH}" style="left:0;top:${HEADS}px">${funnels}</svg>${boxes}</div>`;
 }
 
-function network(told) {
+function network(told, sizes) {
   const net = told.network;
-  if (!net) return `<div class="p" style="width:572px"><div class="h">The pilot's network</div><div class="note" style="margin-top:12px">${told.name ? esc(told.name) + " has no saved pilot that races round pipes, so there is no network to draw. Choose another run under Watching." : "No run has saved a pilot yet."}</div></div>`;
-  const rows = net.inputs.map(t => `<div class="row" style="gap:12px;padding:8px 0;border-top:1px solid ${FAINT}"><div style="width:170px;flex-shrink:0"><b style="font-weight:700">${esc(t.name)}</b></div><div style="color:${SOFT}">${esc(t.says)}</div></div>`).join("");
-  return `<div class="p" style="width:572px"><div class="h" style="margin-bottom:12px">The pilot's network<span>${told.name ? "as " + esc(told.name) + " saved it" : ""}</span></div>${drawing(net)}
-<div class="say" style="margin-top:14px">${esc(net.says)}</div><div class="note" style="margin:10px 0 14px">${esc(net.judge.says)} It has ${count(net.judge.numbers)} numbers of its own and is not needed to fly.</div>
-<div class="h" style="margin-bottom:8px">What it is told</div><div class="scroll" data-keep="input">${rows}</div></div>`;
+  if (!net) return `<div class="p network"><div class="h">The pilot's network</div><div class="note">${told.name ? esc(told.name) + " has no saved pilot that races round pipes, so there is no network to draw. Choose another run under Watching." : "No run has saved a pilot yet."}</div></div>`;
+  const rows = net.inputs.map(t => `<div class="fact"><b>${esc(t.name)}</b><div>${esc(t.says)}</div></div>`).join("");
+  return `<div class="p network"><div class="h">The pilot's network<span>${told.name ? "as " + esc(told.name) + " saved it" : ""}</span></div><div class="fit" data-fit="network">${drawing(net, sized(sizes, "network", 540, HIGH + HEADS).w)}</div>
+<div class="say">${esc(net.says)}</div><div class="note">${esc(net.judge.says)} It has ${count(net.judge.numbers)} numbers of its own and is not needed to fly.</div>
+<div class="h">What it is told</div><div class="scroll" data-keep="input">${rows}</div></div>`;
 }
 
 function update(told) {
-  const steps = told.update.map((s, i) => `<div class="row" style="gap:14px;padding:11px 0;border-top:1px solid ${FAINT}"><div style="width:44px;height:44px;background:${INK};color:${PANEL};font-weight:900;font-size:24px;line-height:28px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${i + 1}</div><div class="col grow"><div class="row" style="gap:10px;align-items:baseline;white-space:nowrap"><b style="font-weight:800;font-size:20px;line-height:24px">${esc(s.name)}</b><b style="font-weight:700">${esc(s.does)}</b></div><div style="color:${SOFT};margin-top:2px">${esc(s.says)}</div></div></div>`).join("");
-  return `<div class="p"><div class="h" style="margin-bottom:10px">One update<span>a training does thousands of these</span></div>${steps}</div>`;
+  const steps = told.update.map((s, i) => `<div class="step"><i>${i + 1}</i><div><div><b class="nm">${esc(s.name)}</b><b>${esc(s.does)}</b></div><p>${esc(s.says)}</p></div></div>`).join("");
+  return `<div class="p update"><div class="h">One update<span>a training does thousands of these</span></div><div class="steps">${steps}</div></div>`;
 }
 
 function earns(told) {
-  const colour = points => points.startsWith("+") ? GRN_TEXT : /\d/.test(points) ? RED_TEXT : INK;
-  const rows = told.earns.map(e => `<div class="row" style="gap:14px;padding:10px 0;border-top:1px solid ${FAINT}"><div class="mid" style="width:84px;flex-shrink:0;color:${colour(e.points)}">${esc(e.points)}</div><div class="col grow"><b style="font-weight:700">${esc(e.what)}</b><div style="color:${SOFT}">${esc(e.says)}</div></div></div>`).join("");
-  return `<div class="p grow"><div class="h" style="margin-bottom:10px">What earns points<span>the reward${told.name ? ", at the prices of " + esc(told.name) : ""}</span></div><div class="scroll" data-keep="prices">${rows}</div></div>`;
+  const look = points => points.startsWith("+") ? " good" : /\d/.test(points) ? " bad" : "";
+  const rows = told.earns.map(e => `<div class="fact earn"><div class="mid${look(e.points)}">${esc(e.points)}</div><div><b>${esc(e.what)}</b><p>${esc(e.says)}</p></div></div>`).join("");
+  return `<div class="p earns"><div class="h">What earns points<span>the reward${told.name ? ", at the prices of " + esc(told.name) : ""}</span></div><div class="scroll" data-keep="prices">${rows}</div></div>`;
 }
 
-const stage = s => `<div style="padding:10px 0;border-top:1px solid ${FAINT}"><div class="row" style="margin-bottom:6px"><div class="tag s ${s.look}" style="border-width:${s.look === "w" ? 2 : 0}px">${esc(s.name)}</div></div><div style="color:${SOFT}">${esc(s.says)}</div></div>`;
+const stage = s => `<div class="stage">${flag(s.look, s.name)}<p>${esc(s.says)}</p></div>`;
 
-function stages(told) {
-  return `<div class="p"><div class="h" style="margin-bottom:10px">From start to end<span>the word on the banner</span></div>${told.stages.map(stage).join("")}</div>
-<div class="p grow"><div class="h" style="margin-bottom:10px">When it does not go to plan</div><div class="scroll" data-keep="otherwise">${told.otherwise.map(stage).join("")}</div></div>`;
-}
+const stages = told => `<div class="p stages"><div class="h">From start to end<span>the word on the banner</span></div><div class="steps">${told.stages.map(stage).join("")}</div></div>`;
+
+const otherwise = told => `<div class="p otherwise"><div class="h">When it does not go to plan</div><div class="scroll" data-keep="otherwise">${told.otherwise.map(stage).join("")}</div></div>`;
 
 function words(told) {
-  const rows = told.words.map(w => `<div style="padding:9px 0;border-top:1px solid ${FAINT}"><b style="font-weight:700">${esc(w.word)}</b><div style="color:${SOFT}">${esc(w.says)}</div></div>`).join("");
-  return `<div class="p grow"><div class="h" style="margin-bottom:10px">Words on these screens</div><div class="scroll" data-keep="words">${rows}</div></div>`;
+  const rows = told.words.map(w => `<div class="word"><b>${esc(w.word)}</b><p>${esc(w.says)}</p></div>`).join("");
+  return `<div class="p words"><div class="h">Words on these screens</div><div class="scroll" data-keep="words">${rows}</div></div>`;
 }
 
 export function guide(model) {
   const told = model.guide;
-  if (!told) return `<div class="main"><div class="p grow"><div class="note">Reading…</div></div></div>`;
-  return `<div class="main">${network(told)}<div class="col" style="width:458px;gap:12px">${update(told)}${earns(told)}</div><div class="col" style="width:452px;gap:12px">${stages(told)}</div><div class="col grow" style="min-width:0">${words(told)}</div></div>`;
+  if (!told) return `<div class="main guide" id="guide"><div class="p"><div class="note">Reading…</div></div></div>`;
+  return `<div class="main guide" id="guide">${network(told, model.sizes)}<div class="col">${update(told)}${earns(told)}</div><div class="col">${stages(told)}${otherwise(told)}</div>${words(told)}</div>`;
 }

@@ -2,22 +2,26 @@
 // the clicks. All drawing is in screen.js; nothing here knows how a screen looks.
 
 import {screen} from "./screen.js";
+import {patch} from "./patch.js";
 import {TABS} from "./top.js";
 import {chosen, choose, dark} from "./display.js";
 
-const app = document.getElementById("app");
+const app = document.getElementById("app"), root = document.documentElement;
 const EVERY_MS = 2000;  // between two looks at the state
+const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
 // What the address keeps, each with what it is where the address does not say.
 const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update"};
 const picks = {...SAID, compare: []};
 // `menu` is the menu that is open, "" while none is. `display` is how the page was chosen to be
-// shown on this device: "device", "light" or "dark".
-const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen()};
+// shown on this device: "device", "light" or "dark". `sizes` is the room that each drawing has.
+const model = {tab: "now", state: null, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen(), sizes: {}};
 const device = matchMedia("(prefers-color-scheme: dark)");  // whether the device is set to dark
+const single = matchMedia("(max-width: 899px)");  // whether there is room for one column only, as in style.css
 const kept = new Map();  // answers by address, each with when it came
-let drawn = "", busy = false, again = false;
+const places = new Map();  // how far down each screen was, for when it is come back to
+let drawn = "", shown = "", busy = false, again = false;
 
 function readAddress() {
   const said = new URLSearchParams(location.hash.slice(1));
@@ -25,11 +29,15 @@ function readAddress() {
   picks.compare = (said.get("compare") || "").split(",").filter(Boolean);
 }
 
-function writeAddress() {
+// With `step`, what was shown before is a step back in the browser: its button, or the gesture
+// for it on a phone, leads there again.
+function writeAddress(step) {
   const said = new URLSearchParams();
   for (const key in SAID) if (picks[key] !== SAID[key]) said.set(key, picks[key]);
   if (picks.compare.length) said.set("compare", picks.compare.join(","));
-  history.replaceState(null, "", "#" + said);
+  const to = "#" + said;
+  if (step && to !== location.hash) history.pushState(null, "", to);
+  else history.replaceState(null, "", to);
 }
 
 // The answer to an address, asked for again only once it is older than `fresh` ms. null where
@@ -37,7 +45,7 @@ function writeAddress() {
 async function ask(address, fresh) {
   const had = kept.get(address);
   if (had && Date.now() - had.at < fresh) return had.answer;
-  const reply = await fetch(address, {cache: "no-store"});
+  const reply = await fetch(address, {cache: "no-store", signal: AbortSignal.timeout(PATIENCE_MS)});
   if (reply.status === 404) return null;
   if (!reply.ok) throw new Error(`${address} answered ${reply.status}`);
   const answer = await reply.json();
@@ -49,7 +57,9 @@ async function ask(address, fresh) {
 const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
 
 async function look() {
-  const state = await ask("/state", 0);
+  // The page is read anew whenever it is opened, its program only when that starts. A program from
+  // before it could say where the page is open answers to its own computer alone.
+  const state = {here: true, ...await ask("/state", 0)};
   const known = key => state.runs.some(r => r.key === key) ? key : "";
   const watch = known(picks.watch) || state.lead || "", chosen = known(picks.run) || watch;
   // All there is of a run. It is asked for again at once when the state says something newer of
@@ -87,49 +97,61 @@ async function refresh() {
   if (again) { again = false; refresh(); }
 }
 
-// What has the keyboard, as something to find it by after the screen is drawn again.
-function holding() {
-  const el = document.activeElement;
-  if (!el || !app.contains(el)) return "";
-  const [name] = Object.keys(el.dataset);
-  if (!name) return el.id ? "#" + el.id : "";
-  return `[data-${name.replace(/[A-Z]/g, c => "-" + c.toLowerCase())}="${CSS.escape(el.dataset[name])}"]`;
+function show(html) {
+  if (html === drawn) return;
+  drawn = html;
+  const now = document.createElement("template");
+  now.innerHTML = html;
+  patch(app, now.content);
+}
+
+// Notes the room that each drawing has in its box, and whether any has another than before. A box
+// that changes its size, as with the window, has its screen drawn again.
+const boxes = new WeakSet(), sees = new ResizeObserver(() => { if (measured()) show(screen(model)); });
+function measured() {
+  let other = false;
+  for (const box of app.querySelectorAll("[data-fit]")) {
+    const name = box.dataset.fit, w = box.clientWidth, h = box.clientHeight, had = model.sizes[name];
+    if (!had || had.w !== w || had.h !== h) { model.sizes[name] = {w, h}; other = true; }
+    if (!boxes.has(box)) { boxes.add(box); sees.observe(box); }
+  }
+  return other;
 }
 
 function draw() {
   if (!model.state) {
-    app.innerHTML = `<div class="main"><div class="p grow"><div class="h">The dashboard's program is not answering</div><div class="note" style="margin-top:12px">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`;
+    show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
   }
-  const el = document.activeElement;
-  if (el && el.tagName === "SELECT" && app.contains(el)) return;  // a list may be open
-  const html = screen(model);
-  if (html === drawn) return;
-  const places = [...app.querySelectorAll("[data-keep]")].map(kept => [kept.dataset.keep, kept.scrollTop]);
-  const held = holding();
-  app.innerHTML = drawn = html;
-  for (const [name, at] of places) {
-    const there = app.querySelector(`[data-keep="${name}"]`);
-    if (there) there.scrollTop = at;
-  }
-  const back = held && app.querySelector(held);
-  if (back) back.focus({preventScroll: true});
+  const open = model.tab === "runs" && picks.run !== "", now = model.tab + (open ? " open" : ""), down = scrollY;
+  show(screen(model));
+  if (measured()) show(screen(model));
+  if (now === shown) return;
+  places.set(shown, down);
+  shown = now;
+  scrollTo(0, open ? 0 : places.get(now) || 0);  // a run that is opened from the list starts at its top
 }
 
-function changed() {
-  writeAddress();
-  drawn = "";
+function changed(step = false) {
+  writeAddress(step);
   refresh();
 }
 
 // Shows the page light or dark, as model.display and the device have it, and gives the
 // browser's own bar the colour of the page's bar.
 function display() {
-  const root = document.documentElement;
   if (dark(model.display, device.matches)) root.dataset.display = "dark";
   else delete root.dataset.display;
   const bar = document.querySelector('meta[name="theme-color"]');
   if (bar) bar.content = getComputedStyle(root).getPropertyValue("--panel").trim();
+}
+
+// In a window larger than the screens were drawn for, all of it is drawn larger, by as much as
+// both sides of the window allow. What the browser itself is set to enlarge comes on top: by that
+// much the window is wider from outside than the page finds it from within.
+function enlarge() {
+  const set = outerWidth > 0 ? outerWidth / innerWidth : 1;
+  root.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1920, innerHeight * set / 1080)).toFixed(3));
 }
 
 // Opens the menu by that name, or with "" shuts the one that is open.
@@ -147,13 +169,6 @@ async function make(kind, circuit) {
   kept.clear();  // what the screens show of the run is no longer so
   refresh();
 }
-
-// A list that was opened and shut again without a choice still has the keyboard, and while it
-// has, nothing is drawn. A click anywhere else takes the keyboard from it, whichever browser.
-document.addEventListener("click", event => {
-  const el = document.activeElement;
-  if (el && el.tagName === "SELECT" && !el.contains(event.target)) el.blur();
-}, true);
 
 // The settings. A click on what opens a menu opens it, or shuts it if it is open; a click
 // anywhere else but in the open menu shuts it, and then does what it does otherwise.
@@ -176,13 +191,15 @@ app.addEventListener("click", event => {
   const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across]");
   if (!el) return;
   const d = el.dataset;
-  if (d.tab) picks.tab = d.tab;
-  else if (d.watch) picks.watch = d.watch;
-  else if (d.run) Object.assign(picks, {run: d.run, tab: "runs"});
+  if (d.tab) {
+    if (d.tab === "runs" && picks.tab === "runs" && single.matches) picks.run = "";  // back to the list
+    picks.tab = d.tab;
+  } else if (d.watch) picks.watch = d.watch;
+  else if (d.run != null) Object.assign(picks, {run: d.run, tab: "runs"});  // with no name, back to the list
   else if (d.measure) picks.measure = d.measure;
   else if (d.track) picks.track = d.track;
   else if (d.across) picks.across = d.across;
-  changed();
+  changed(d.tab != null || d.run != null);
 });
 
 app.addEventListener("change", event => {
@@ -208,19 +225,12 @@ document.addEventListener("keydown", event => {
   app.querySelector(opened)?.focus({preventScroll: true});
 });
 device.addEventListener("change", display);
-
-function fit() {
-  const scale = Math.min(innerWidth / 1920, innerHeight / 1080);
-  app.style.transform = `scale(${scale})`;
-  app.style.left = (innerWidth - 1920 * scale) / 2 + "px";
-  app.style.top = (innerHeight - 1080 * scale) / 2 + "px";
-}
-
-addEventListener("resize", fit);
-addEventListener("hashchange", () => { readAddress(); drawn = ""; refresh(); });
+addEventListener("resize", enlarge);
+addEventListener("hashchange", () => { readAddress(); refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);  // a hidden page asks nothing
+history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 display();
-fit();
+enlarge();
 refresh();
