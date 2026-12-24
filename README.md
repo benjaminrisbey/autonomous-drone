@@ -914,6 +914,11 @@ Fly them in that order. Add `--circuit track1` to each once the pipes are up. Be
 can say where two or more home-made gates stand: the drone finds its place by what its camera sees, so it
 can't even hover in a room with neither.
 
+Build the pipes as exactly as you can, measure how far some joints are from the plan, and say so in the
+setup file, as `joint_off_m`. In the simulator, with joints typically 3 cm off in each direction, 110 of
+300 racing drones finished ten laps of Track 1 instead of 290, and only 13 if the program still took them
+to be 1 cm off.
+
 `remote.py` flies anything that gives pictures and takes sticks. There are two such things:
 
 - **The real one.** `receiver.py` has ffmpeg read any capture device it knows, on Linux or Windows, and

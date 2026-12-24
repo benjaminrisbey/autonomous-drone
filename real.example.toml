@@ -49,6 +49,12 @@ north_m = 0.0
 east_m = -2.0
 heading_deg = 0.0      # 0 is along the room's length, 90 to the right of that
 
+[pipes]
+# How far a pipe joint typically is from where the plan of the track has it, north, east and up, once
+# they are built: 0.01 is 1 cm. Measure some with a tape and don't make it look better than it is. If
+# they are 3 cm off and this says 1, a racing pilot loses its way.
+joint_off_m = 0.01
+
 # Gates that stand in the room, 2 to 6 of them in the order they are flown, for flights without
 # --circuit. Each is a square board with a square hole: the middle of the hole, its height above the
 # floor, and the way the drone goes through it. The room can say gate_opening_m = 0.4 (the hole) and

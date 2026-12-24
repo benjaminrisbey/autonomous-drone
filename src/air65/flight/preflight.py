@@ -15,6 +15,7 @@ import sys
 from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from air65.hardware import crsf
 from air65.hardware.betaflight import CENTRED, COMPUTERS_PROFILE, HIGH_US, LOW_US, RATES, channels
@@ -119,13 +120,18 @@ def complaints(settings: Settings) -> list[str]:
     return wrong
 
 
-def like_it(late_s: float, sticks_late_s: float | None, camera_deg: float) -> Conditions:
+def like_it(
+    late_s: float,
+    sticks_late_s: float | None,
+    camera_deg: float,
+    joint_off_m: float | None = None,
+) -> Conditions:
     """What the simulated drones get, for a video that is this late and a drone that obeys this
-    late, or None if nobody has measured that."""
+    late, or None if nobody has measured that. The same for how far the pipes are off the plan."""
     late = late_s / STICK_DT - 1  # a picture is looked at a frame later
     if sticks_late_s is None:
         frames = max(1, math.ceil(late - 1e-6))
-        told = {"video_frames": (max(1, frames - GUESSED), frames + GUESSED)}
+        told: dict[str, Any] = {"video_frames": (max(1, frames - GUESSED), frames + GUESSED)}
     else:
         # Only the whole loop was measured, so if the sticks seem to come early, the video does.
         sticks = sticks_late_s / STICK_DT
@@ -135,6 +141,8 @@ def like_it(late_s: float, sticks_late_s: float | None, camera_deg: float) -> Co
             "stick_frames": (math.floor(sticks + 1e-6), math.ceil(sticks - 1e-6)),
             "measured_to": MEASURED_TO,
         }
+    if joint_off_m is not None:
+        told["joint_off_m"] = joint_off_m
     return replace(REAL, camera_deg=camera_deg, **told)
 
 

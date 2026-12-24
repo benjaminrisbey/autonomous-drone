@@ -176,6 +176,8 @@ def test_the_rehearsal_has_the_delays_that_were_measured(
     like = like_it(late_s, sticks_late_s, 32.0)
     assert (like.video_frames, like.stick_frames) == (video, sticks)
     assert like.measured_to == measured
+    assert like.joint_off_m == REAL.joint_off_m
+    assert like_it(late_s, sticks_late_s, 32.0, 0.03) == replace(like, joint_off_m=0.03)
 
 
 def test_a_setup_file_describes_the_very_drone(tmp_path):

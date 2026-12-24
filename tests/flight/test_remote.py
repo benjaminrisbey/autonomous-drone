@@ -121,6 +121,31 @@ def test_the_example_setup_can_be_read():
     assert setup.place == (0.0, -2.0, 0.0)
     assert setup.lens.diagonal_deg == 160.0
     assert setup.settings and setup.settings.name == "my-drone.txt"
+    assert setup.joint_off_m == 0.01
+
+
+def test_a_setup_file_says_how_exactly_the_pipes_were_built(tmp_path):
+    example, path = EXAMPLE_SETUP.read_text(encoding="utf-8"), tmp_path / "my-drone.toml"
+    says = "joint_off_m = 0.01"
+    path.write_text(example.replace(says, "joint_off_m = 0.03"), encoding="utf-8")
+    assert Setup.read(path).joint_off_m == 0.03
+    path.write_text(example.replace(says, ""), encoding="utf-8")
+    assert Setup.read(path).joint_off_m is None
+    path.write_text(example.replace(says, "joint_off_m = 3"), encoding="utf-8")  # centimetres
+    with pytest.raises(ValueError, match="it is in metres"):
+        Setup.read(path)
+
+
+def test_the_pilot_and_its_log_know_how_exactly_the_pipes_were_built(tmp_path):
+    for told, off in ((None, 0.01), (0.03, 0.03)):
+        race = put_down(load(["track1"]), "cpu")
+        aircraft = SimulatedAir65(race)
+        pilot = RemotePilot(race, None, 0, aircraft.late_s, joint_off_m=told)
+        assert pilot.sight.filter.map_m == off
+        folder = tmp_path / str(off)
+        fly(aircraft, pilot, folder, asked_to_stop=lambda now=aircraft.now: now() > 1.2)
+        (log,) = folder.glob("*.jsonl")
+        assert read(log).start["filter"]["map_m"] == off
 
 
 def snow(picture: Picture | Sighting) -> Sighting:

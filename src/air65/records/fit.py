@@ -178,7 +178,9 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     pipes = load([flight.start["circuit"]]) if flight.start.get("circuit") else None
     marks = pipes.joints.expand(n, -1, -1) if pipes else None
     gates = None if pipes else tracks_of(room, flight.maps[0]["gates"]).pick(torch.zeros(n).long())
-    judge = Judge(n, room, guess, start["readout_s"], JOINT_OFF_M if pipes else MAP_M)
+    # Older logs don't say how exact the plan was taken to be.
+    map_m = start.get("map_m", JOINT_OFF_M if pipes else MAP_M)
+    judge = Judge(n, room, guess, start["readout_s"], map_m)
 
     first = flight.frames[0]
     place, attitude = (torch.tensor(first[k]).expand(n, -1) for k in ("position", "attitude"))
