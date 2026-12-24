@@ -2,7 +2,7 @@
 // they were told differently, and whether the later ones did better than the first in their
 // tests, by a rule that is written out.
 
-import {INK, BLU_TEXT, MAG, esc, fix, count, shown, flag, reasons, sized, chart} from "./draw.js";
+import {INK, BLU_TEXT, MAG, esc, fix, count, shown, apart, flag, reasons, sized, chart} from "./draw.js";
 import {switcher, switchers, better} from "./now.js";
 
 // Not green, yellow or red: on these screens those say how something is doing.
@@ -18,7 +18,7 @@ function slots(model) {
     const option = r => `<option value="${esc(r.key)}" ${run && r.key === run.key ? "selected" : ""}>${esc(r.key)}</option>`;
     const name = model.still || !all.length ? `<div class="mid">${esc(run ? run.name : "–")}</div>`
       : `<select data-slot="${i}" aria-label="${says}">${i ? `<option value="">none</option>` : ""}${all.map(option).join("")}</select>`;
-    const tries = run && (run.tries.join(", ") || run.line);
+    const tries = run && (apart(run) || run.line);
     const about = run ? `<div class="is">${flag(run.look, run.banner)}<div class="cut" title="${esc(tries)}">${esc(tries)}</div></div>` : `<div class="k">Choose a run to hold against the first.</div>`;
     return `<div class="slot"><i style="background:${COLOURS[i]}"></i><div><div class="k">${says}</div>${name}${about}</div></div>`;
   };

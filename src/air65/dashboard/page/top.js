@@ -13,7 +13,8 @@ export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["c
 function watching(model) {
   const runs = model.state.runs, run = runs.find(r => r.key === model.watch);
   if (model.still || !runs.length) return `<b>${esc(run ? run.name : "–")}</b>`;
-  const option = r => `<option value="${esc(r.key)}" ${r.key === model.watch ? "selected" : ""}>${esc(r.key)}${r.alive ? " · running" : ""}</option>`;
+  const goes = r => !r.alive ? "" : r.state === "out of touch" ? " · out of touch" : r.machine ? " · running on " + r.machine : " · running";
+  const option = r => `<option value="${esc(r.key)}" ${r.key === model.watch ? "selected" : ""}>${esc(r.key + goes(r))}</option>`;
   return `<select id="watch" aria-label="The run that is watched">${runs.map(option).join("")}</select>`;
 }
 

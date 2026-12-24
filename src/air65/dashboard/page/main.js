@@ -12,7 +12,7 @@ const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask befo
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", find: "", sort: ""};
+const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
 const picks = {...SAID, compare: []};
 // `menu` is what is open under the top bar: "settings", one of the machine's numbers by its name,
 // or "" for nothing. `display` is how the page was chosen to be
@@ -209,14 +209,15 @@ app.addEventListener("click", event => {
   if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
   if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
-  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across],[data-show],[data-sort]");
+  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across],[data-show],[data-at],[data-sort]");
   if (!el) return;
   const d = el.dataset;
   if (!d.tab && d.show != null) { sift({show: d.show}); return; }
+  if (d.at != null) { sift({at: d.at}); return; }
   if (d.sort != null) { sift({sort: d.sort === picks.sort ? "" : d.sort}); return; }  // a second press, and it is as it was
   if (d.tab) {
     if (d.tab === "runs" && (picks.tab === "runs" || d.show != null)) picks.run = "";  // back to all of them
-    if (d.show != null) Object.assign(picks, {show: d.show, find: ""});
+    if (d.show != null) Object.assign(picks, {show: d.show, at: "", find: ""});
     picks.tab = d.tab;
   } else if (d.watch) picks.watch = d.watch;
   else if (d.run != null) Object.assign(picks, {run: d.run, tab: "runs"});  // with no name, back to the list

@@ -89,7 +89,7 @@ class Pilot:
 def _same(one: Any, other: Any) -> bool:
     """Whether two settings are the same, one of which may have been read from JSON and the
     other from repr(): a tuple is the same as its list, and 35 the same as 35.0."""
-    return one == other or json.loads(json.dumps(one)) == json.loads(json.dumps(other))
+    return lessons.same(one, other) or json.loads(json.dumps(one)) == json.loads(json.dumps(other))
 
 
 def unlike(mine: dict[str, Any], theirs: dict[str, Any]) -> list[str]:
@@ -317,6 +317,7 @@ def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[
         "key": run.key if run else None,
         "when": when(pilot.written, now) if pilot.written else None,
         "parent": parent(run) if run else None,
+        "machine": run.far.name if run and run.far else None,
         "tries": [lessons.brief(key, run.settings[key]) for key in tried(run)] if run else [],
         "racing": racing,
         "tracks": cells(pilot.tests),
