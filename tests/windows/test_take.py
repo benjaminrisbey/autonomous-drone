@@ -149,5 +149,14 @@ def test_from_above_everything_is_in_the_room_and_names_do_not_cover_each_other(
     track = np.array([[0, 0, 0], [1, 0, -1.0]])
     spots = Above(flown, track, 600, 200).at(np.concatenate((flown, track)))
     assert spots.min() > -1e-6 and (spots < (600 + 1e-6, 200 + 1e-6)).all()
+
+    above = Above(flown, track, 600, 200)
+    above.zoom(2.0, (100.0, 50.0))
+    assert above.at(flown) == pytest.approx(2 * (spots[:3] - (100, 50)) + (100, 50))
+    above.move(10, -5)
+    above.turn(0.5, 9.0)  # never beyond straight down
+    assert np.isfinite(above.at(flown)).all()
+    above.back()
+    assert above.at(np.concatenate((flown, track))) == pytest.approx(spots)
     (a, b), (c, d) = beside([(50, 50), (52, 51)], [30, 30])
     assert (a, b) == (50, 50) and (abs(c - a) >= 32 or abs(d - b) >= 24)

@@ -846,7 +846,13 @@ uv run --group live air65 playback runs/best/swift1   # a kept run, in the scann
 The buttons in the picture, or the keys 1 to 4, choose where to look from: on board, behind the drone,
 around it, or free, which W, A, S, D, Q and E fly through the room. The space bar pauses, the arrows
 wind, a comma and a full stop go a hundredth of a second back and on, square brackets go a lap back and
-on, plus and minus change the speed, F shows the whole flight, and H leaves only the picture.
+on, plus and minus or the slider change the speed, F shows the whole flight, and H leaves only the
+picture. The bird's-eye view turns when it is dragged, moves with the right button, and zooms with the
+wheel. A double click puts it back.
+
+**Open a log**, or O, asks for a file with the file window of Windows, from WSL too. **Rooms** puts any
+[scanned room](#teaching-the-joint-detector-in-real-rooms) in `runs/rooms` round any flight, made larger
+if the flight needs it. That only changes what is drawn here, and not what the drone saw.
 
 **The best run** is looked for first:
 

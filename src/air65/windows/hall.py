@@ -6,7 +6,6 @@ pillar the skin is drawn out."""
 
 import math
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 import pyray as rl
@@ -14,12 +13,12 @@ import torch
 from raylib.defines import RL_FLOAT  # pyray has it too, but not in its list of names
 
 from .look import LOOK, SHOWN, Look
+from .rooms import GAIN, Scan, stand
 from .shaders import Numbers, Program, pointer, put_away
 
 HIGH, WIDE = 240, 480  # pieces of the skin, up and round
 FARTHEST_M = 60.0
 DIM = 0.5  # seen from outside the drone, or its light would be lost in front of a bright wall
-GAIN = 0.8  # of the light before it is developed, as best_film.py has it
 
 SKIN_VS = (
     """#version 330
@@ -97,18 +96,23 @@ class Hall:
     def of(cls, path: Path) -> "Hall | None":
         """The room in this file, the place.pt of a kept run, or None if it was a made-up one."""
         kept = torch.load(path, map_location="cpu", weights_only=True)
-        return cls(kept) if kept.get("rooms") else None
-
-    def __init__(self, kept: dict[str, Any]) -> None:
+        if not kept.get("rooms"):
+            return None
         room, scene = kept["rooms"], kept["scene"]
         which = int(scene["which"][0])
-        mesh = skin(
-            room["near"][which].float().numpy(),
-            scene["spot"][0].numpy(),
-            float(scene["turn"][0]),
-            float(scene["size"][0]),
-        )
-        light = room["light"][which].float().numpy()
+        light, near = (room[name][which].float().numpy() for name in ("light", "near"))
+        scan = Scan(light, near, float(room["height_m"][which]))
+        turn, size = float(scene["turn"][0]), float(scene["size"][0])
+        return cls(scan, scene["spot"][0].numpy(), turn, size)
+
+    @classmethod
+    def round(cls, scan: Scan, flown: np.ndarray, track: np.ndarray) -> "Hall":
+        """Any room, put round a flight and its track."""
+        spot, size = stand(scan, flown, track)
+        return cls(scan, spot, 0.0, size)
+
+    def __init__(self, scan: Scan, spot: np.ndarray, turn: float, size: float) -> None:
+        mesh, light = skin(scan.near, spot, turn, size), scan.light
         self.corners = len(mesh)
         self.program = Program(SKIN_VS, SKIN_FS)
         self.light = Numbers(light.shape[1], light.shape[0])

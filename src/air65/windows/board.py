@@ -82,7 +82,8 @@ class Board:
     def __init__(self, ui: Sheet, take: Take) -> None:
         self.ui, self.take = ui, take
         self.above: Above | None = None
-        self.names: list[tuple[list[int], str, float, tuple[float, float]]] = []
+        self.names: list[tuple[list[int], str, float]] = []  # of gates, with how wide each is
+        self.middles = np.zeros((0, 3))  # of those gates
         self.pictures = np.load(take.seen, mmap_mode="r") if take.seen else None
         self.on_card = -1  # the number of the picture that the graphics card has
         self.texture = None
@@ -114,6 +115,16 @@ class Board:
         """Where one can jump in the flight."""
         left = EDGE + 500
         return left, ui.height - EDGE - PLAY + 10, ui.width - left - EDGE - 17, PLAY - 20
+
+    def sky(self) -> Area:
+        """Where the track is seen from above."""
+        below = self.ui.height - EDGE - PLAY - GAP - BELOW
+        return EDGE + 1, below + 38, SKY - 2, BELOW - 38 - (64 if self.take.track else 8)
+
+    @staticmethod
+    def in_sky(x: float, y: float) -> tuple[float, float]:
+        """As `above` has it, from the corner of the sky."""
+        return x - 23, y - 7
 
     def draw(self, t: float) -> None:
         ui, take, row = self.ui, self.take, self.take.row(t)
@@ -406,11 +417,10 @@ class Board:
             for i, middle in enumerate(track["middle"] if track else []):
                 gates.setdefault(tuple(round(v, 2) for v in middle), []).append(i)
             if gates:
-                spots = self.above.at(np.array(list(gates)))
+                self.middles = np.array(list(gates))
                 names = [", ".join(str(i + 1) for i in who) for who in gates.values()]
                 sizes = [self.ui.wide(name, 15, "Bold") + 12 for name in names]
-                places = beside([(float(a), float(b)) for a, b in spots], sizes)
-                self.names = list(zip(gates.values(), names, sizes, places, strict=True))
+                self.names = list(zip(gates.values(), names, sizes, strict=True))
         return self.above
 
     def _sky(self, area: Area, t: float, row: int, laps: Laps) -> None:
@@ -437,8 +447,14 @@ class Board:
             for spot in at(track["joints"]):
                 ui.dot(tuple(spot), 5, MAGENTA)
         self._trail(at, row)
-        for who, name, size, place in self.names:
-            chosen, a, b = gate in who, place[0] + shift[0], place[1] + shift[1]
+        spots = [(float(a), float(b)) for a, b in at(self.middles)]
+        there = [  # a name whose gate was moved out of the view would stay at its edge
+            i for i, (a, b) in enumerate(spots) if left < a < left + room and top < b < top + tall
+        ]
+        places = beside([spots[i] for i in there], [self.names[i][2] for i in there], top + 12)
+        for i, (a, b) in zip(there, places, strict=True):
+            who, name, size = self.names[i]
+            chosen = gate in who
             ui.fill(a - size / 2, b - 11, size, 22, YELLOW if chosen else (*PANEL[:3], 210))
             ui.say(name, a, b - 10, 15, BLACK if chosen else INK, 0.5, "Bold")
         for i in range(len(take.flyers) - 1, -1, -1):

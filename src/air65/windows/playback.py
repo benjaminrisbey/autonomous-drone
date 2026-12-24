@@ -11,6 +11,7 @@ laid out and coloured as the dashboard and the ground station are.
 
 import argparse
 import math
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -27,7 +28,24 @@ from .board import EDGE, GAP, PLAY, TOP, Board
 from .glow import Glow, Lines, route_lines
 from .hall import Hall
 from .look import Look
-from .sheet import BLACK, GREY, INK, LINE, MAGENTA, PAGE, PANEL, QUIET, WHITE, YELLOW, Sheet, dashes
+from .pick import pick
+from .rooms import Room, rooms, scan, small
+from .shaders import pointer
+from .sheet import (
+    BLACK,
+    GREY,
+    INK,
+    LINE,
+    MAGENTA,
+    OFF,
+    PAGE,
+    PANEL,
+    QUIET,
+    WHITE,
+    YELLOW,
+    Sheet,
+    dashes,
+)
 from .solid import Ground, Pipes
 from .swarm import Swarm
 from .take import KINDS, Shelf, Take, listed, looking_back
@@ -37,7 +55,10 @@ from .window import ABOARD_DEG, WIDE_DEG, Scene, looking, open_window
 WAYS = ((1.0, 0.25, 0.65), (1.0, 0.68, 0.05))
 
 NAMES = {"run": "Best run", "log": "Flight log", "blackbox": "Blackbox"}
-SPEEDS = {0.25: "¼", 0.5: "½", 1.0: "1\u00d7", 2.0: "2\u00d7"}
+SPEEDS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)  # for the keys. The slider has all between, too
+PAGES = ("Replay", "Runs", "Rooms")
+READING = "Reading the flight. The sticks of a blackbox file are flown in the simulator first"
+CHOOSING = "Choose a flight log in the file window that opens"
 VIEWS = ("On board", "Chase", "Around", "Free")
 SAID = {
     "On board": "From the drone's camera, drawn sharp",
@@ -47,11 +68,23 @@ SAID = {
 }
 SKIP_S, STEP_S = 0.5, 0.01
 TRAIL_S, TOLD_S = 1.6, 2.0
-KEYS = "Drag to look, W A S D to fly around, F to see it all, Space to pause, H to hide the panels"
+KEYS = "Drag to look, W A S D to fly around, Space to pause, O to open a log, H to hide the panels"
 MOST_LINES = 8192
 BACK_S = 0.25  # how far back it is looked for where the drone came from
 WALK_MPS = 3.0
+AGAIN_S = 0.35  # between the two clicks of a double click
+CARD, CARD_HIGH = 256, 190  # a room in the list, with the gap after it
 HALO_IN_ROOM = 0.012  # in front of bright walls, or they would cover everything with haze
+
+
+def speed_at(share: float) -> float:
+    """How fast it plays with the slider so far to the right, 0 to 1. It stays at 1 near there."""
+    speed = SPEEDS[0] * (SPEEDS[-1] / SPEEDS[0]) ** min(max(share, 0.0), 1.0)
+    return 1.0 if abs(math.log(speed)) < 0.12 else speed
+
+
+def share_of(speed: float) -> float:
+    return math.log(speed / SPEEDS[0]) / math.log(SPEEDS[-1] / SPEEDS[0])
 
 
 def in_raylib(place: np.ndarray) -> np.ndarray:
@@ -162,46 +195,69 @@ class Viewpoint:
 class Playback(Scene):
     """The window."""
 
-    def __init__(self, shelf: Shelf) -> None:
+    def __init__(self, shelf: Shelf, places: list[Path] | None = None) -> None:
+        """`places` are the folders of runs beside which rooms are."""
         self.sheet = Sheet()
         super().__init__(self.sheet)
         self.shelf, self.take = shelf, None
         self.board: Board | None = None
         self.reader = ThreadPoolExecutor(1)
         self.greeted = False
-        self.coming: Future[Take] | None = None
+        self.coming: Future[Take | None] | None = None
+        self.waits_for = READING
         self.says, self.says_s = "", 0.0
-        self.shown: list[Playable] | None = None  # the list, while it is open
-        self.first = 0  # row of it that is at the top
-        self.at, self.speed, self.paused, self.winding = 0.0, 1.0, False, False
+        self.page = "Replay"
+        self.shown: list[Playable] = []  # in the list of runs
+        self.first = 0  # row of a list that is at the top
+        self.at, self.speed, self.paused = 0.0, 1.0, False
+        self.held = ""  # what the mouse has hold of, while a button is down
+        self.pressed_s = -1.0  # when the bird's-eye view was last clicked
         self.point = Viewpoint()
         self.glow, self.swarm = Glow(), Swarm(2, 2)
         self.ground, self.pipes = Ground(), None
         self.ways, self.trails = ([Lines(MOST_LINES) for _ in range(2)] for _ in range(2))
         self.hall: Hall | None = None
         self.in_hall = True
+        self.places, self.rooms = places or [], None
+        self.room: Room | None = None  # that was chosen, instead of the flight's own
+        self.painter = ThreadPoolExecutor(2)
+        self.paintings: dict[Room, Future[np.ndarray]] = {}
+        self.cards: dict[Room, rl.Texture] = {}
 
     # What there is to play.
 
     def play(self, run: Playable) -> None:
-        self.shown = None
+        self.page, self.waits_for = "Replay", READING
         self.coming = self.reader.submit(self.shelf.take, run)
+
+    def open_log(self) -> None:
+        """Asks for a file and plays it."""
+        if not self.coming:
+            self.waits_for = CHOOSING
+            self.coming = self.reader.submit(self._opened)
+
+    def _opened(self) -> Take | None:
+        path = pick()
+        if path is None:
+            return None
+        self.waits_for = READING
+        return self.shelf.take(self.shelf.open(path))
 
     def put_on(self, take: Take) -> None:
         """Shows this flight from its beginning."""
-        self.take, self.at, self.paused = take, 0.0, False
+        self.take, self.at, self.paused, self.page = take, 0.0, False, "Replay"
         for way in self.ways:
             way.count = 0
         for flyer, way in zip(take.flyers, self.ways, strict=False):
             places = flyer.place[:: len(flyer.place) // MOST_LINES + 1]
             if len(places) > 1:
                 way.place(route_lines(places, np.full(len(places), 0.13)))
-        for old in (self.pipes, self.hall, self.board):
+        for old in (self.pipes, self.board):
             if old:
                 old.close()
         track = take.track
         self.pipes = Pipes(np.array(track["pipes"]), np.array(track["joints"])) if track else None
-        self.hall = Hall.of(take.room) if take.room else None
+        self.furnish()
         self.board = Board(self.sheet, take)
         # A blackbox knows of no track, so there is more to see from behind.
         self.point.go("On board" if track else "Chase")
@@ -209,21 +265,53 @@ class Playback(Scene):
             self.greeted = True
             self.tell(KEYS)
 
+    def furnish(self) -> None:
+        """Puts the chosen room round the flight, or the one that it was flown in."""
+        if self.hall:
+            self.hall.close()
+        self.hall, take = None, self.take
+        if take and self.room:
+            flown = np.concatenate([flyer.place[::10] for flyer in take.flyers])
+            track = np.array(take.track["pipes"]).reshape(-1, 3) if take.track else np.zeros((0, 3))
+            self.hall = Hall.round(scan(self.room), flown, track)
+        elif take and take.room:
+            self.hall = Hall.of(take.room)
+
+    def choose(self, room: Room | None, *, empty: bool = False) -> None:
+        """A room, or None for the flight's own. `empty` is without any."""
+        self.in_hall, self.page = not empty, "Replay"
+        if not empty:
+            self.room = room
+            try:
+                self.furnish()
+            except (OSError, RuntimeError) as error:
+                self.room = None
+                self.tell(f"This room can't be read: {error}")
+
     def collect(self) -> None:
         """Takes the flight that was asked for, once it is read."""
         if self.coming and self.coming.done():
             coming, self.coming = self.coming, None
             try:
-                self.put_on(coming.result())
+                if take := coming.result():
+                    self.put_on(take)
             except (OSError, ValueError, KeyError) as error:
                 self.tell(f"It can't be played: {error}")
 
     def tell(self, words: str) -> None:
         self.says, self.says_s = words, 8.0
 
-    def show_list(self) -> None:
-        self.shown = None if self.shown is not None else self.shelf.all()
-        self.first = 0
+    def turn_to(self, page: str) -> None:
+        self.page, self.first = page, 0
+        if page == "Runs":
+            self.shown = self.shelf.all()
+        elif page == "Rooms" and self.rooms is None:
+            self.rooms = rooms(self.places)
+            self.paintings = {room: self.painter.submit(small, room) for room in self.rooms}
+
+    def show(self, page: str) -> None:
+        """This page, or the flight again if it is there already."""
+        self.turn_to("Replay" if self.page == page else page)
 
     # What the keys and the mouse do.
 
@@ -248,9 +336,9 @@ class Playback(Scene):
             self.paused = not self.paused
 
     def change_speed(self, step: int) -> None:
-        speeds = list(SPEEDS)
-        place = speeds.index(self.speed) + step
-        self.speed = speeds[min(max(place, 0), len(speeds) - 1)]
+        there = [speed for speed in SPEEDS if step * (speed - self.speed) > 1e-6]
+        if there:
+            self.speed = min(there) if step > 0 else max(there)
 
     def next_lap(self, way: int) -> None:
         """To the next begin of a lap or event, or the one before."""
@@ -275,7 +363,8 @@ class Playback(Scene):
         views = (key.KEY_ONE, key.KEY_TWO, key.KEY_THREE, key.KEY_FOUR)
         actions: list[tuple[int, Callable[[], None]]] = [
             (key.KEY_SPACE, self.pause),
-            (key.KEY_L, self.show_list),
+            (key.KEY_L, lambda: self.show("Runs")),
+            (key.KEY_O, self.open_log),
             (key.KEY_C, self.next_view),
             (key.KEY_F, self.see_all),
             (key.KEY_R, self.leave_hall),
@@ -304,18 +393,52 @@ class Playback(Scene):
                 action()
 
     def handle_mouse(self, dt: float) -> None:
-        ui, (left, top, wide, high) = self.sheet, Board.film(self.sheet)
-        if self.shown is None and self.panelled and ui.clicked(left, top, wide, high):
-            self.winding = True
-        if self.winding:
-            share = min(max((ui.mouse.x - left) / wide, 0.0), 1.0)
-            self.go_to(share * self.seconds)
-            self.winding = rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_LEFT)
-        free = self.shown is None and not self.winding
-        self.point.handle(dt, free and ui.over(*self._stage_area()))
+        """What the mouse takes hold of it keeps until its button is let go, wherever it goes."""
+        ui, areas = self.sheet, {"picture": self._stage_area()}
+        if self.panelled and self.board:
+            areas |= {"time": Board.film(ui), "speed": self._slider(), "sky": self.board.sky()}
+        over = next((name for name, area in areas.items() if ui.over(*area)), "")
+        if self.page != "Replay" or not self.take:
+            over = ""
+        left, right = rl.MouseButton.MOUSE_BUTTON_LEFT, rl.MouseButton.MOUSE_BUTTON_RIGHT
+        if rl.is_mouse_button_pressed(left) or rl.is_mouse_button_pressed(right):
+            self.held = over or "nothing"
+        elif not rl.is_mouse_button_down(left) and not rl.is_mouse_button_down(right):
+            self.held = ""
+        if self.held in ("time", "speed"):
+            begin, _, wide, _ = areas[self.held]
+            share = min(max((ui.mouse.x - begin) / wide, 0.0), 1.0)
+            if self.held == "time":
+                self.go_to(share * self.seconds)
+            else:
+                self.speed = speed_at(share)
+        self._handle_sky(over)
+        self.point.handle(dt, over == "picture" and self.held in ("", "picture"))
+
+    def _handle_sky(self, over: str) -> None:
+        """Drag turns the bird's-eye view, the right button moves it, and the wheel zooms."""
+        ui, above = self.sheet, self.board.above if self.board else None
+        if not above:
+            return
+        if self.held == "sky":
+            moved = rl.get_mouse_delta()
+            across, down = moved.x / ui.scale, moved.y / ui.scale
+            if rl.is_mouse_button_down(rl.MouseButton.MOUSE_BUTTON_RIGHT):
+                above.move(across, down)
+            else:
+                above.turn(0.006 * across, 0.006 * down)
+            if rl.is_mouse_button_pressed(rl.MouseButton.MOUSE_BUTTON_LEFT):
+                now = time.monotonic()
+                if now - self.pressed_s < AGAIN_S:
+                    above.back()
+                self.pressed_s = now
+        wheel = rl.get_mouse_wheel_move()
+        if over == "sky" and wheel and self.board:
+            left, top, _, _ = self.board.sky()
+            above.zoom(1.15**wheel, self.board.in_sky(ui.mouse.x - left, ui.mouse.y - top))
 
     def advance(self, dt: float) -> None:
-        if self.take and not self.paused and not self.winding and self.shown is None:
+        if self.take and not self.paused and self.held != "time" and self.page == "Replay":
             self.at = min(self.at + dt * self.speed, self.seconds)
             self.paused = self.at >= self.seconds
 
@@ -340,7 +463,7 @@ class Playback(Scene):
             self.glow.show()
         ui = self.sheet
         ui.begin()
-        if take and self.board and self.shown is None:
+        if take and self.board and self.page == "Replay":
             if self.panelled:
                 self._margins()
             self._over_picture(take)
@@ -349,8 +472,10 @@ class Playback(Scene):
                 self._controls()
         if self.panelled:
             self._head()
-        if self.shown is not None:
+        if self.page == "Runs":
             self._list(self.shown)
+        elif self.page == "Rooms":
+            self._rooms(self.rooms or [])
         self._words(dt)
         ui.end()
         rl.end_drawing()
@@ -443,7 +568,7 @@ class Playback(Scene):
             sizes = [ui.wide(view, 14, "Bold") + 26 for view in VIEWS]
             chosen = VIEWS.index(self.point.view)
             _, clicked = ui.choices(x + wide - sum(sizes) - 14, y + high - 48, list(VIEWS), chosen)
-            if clicked is not None and self.shown is None:
+            if clicked is not None and self.page == "Replay":
                 self.point.go(VIEWS[clicked])
 
     def _edges(self, places: np.ndarray) -> list[np.ndarray]:
@@ -479,19 +604,44 @@ class Playback(Scene):
         ui.fill(0, 0, ui.width, TOP, PANEL)
         ui.fill(0, TOP - 2, ui.width, 2, INK)
         ui.say(NAMES[take.kind] if take else "Flights", 16, 19, 20, weight="Black")
-        listing = self.shown is not None
-        for i, (words, chosen) in enumerate((("Replay", not listing), ("Runs", listing))):
-            x = 150 + 96 * i
+        for i, words in enumerate(PAGES):
+            x, chosen = 150 + 96 * i, self.page == words
             over = ui.over(x, 0, 96, TOP - 2)
             if chosen:
                 ui.fill(x, 0, 96, TOP - 2, INK)
             colour = PANEL if chosen else INK if over else QUIET
             ui.say(words, x + 48, 21, 16, colour, 0.5, "Bold")
-            if ui.clicked(x, 0, 96, TOP - 2) and not chosen and (take or not listing):
-                self.show_list()
+            if ui.clicked(x, 0, 96, TOP - 2) and not chosen:
+                self.turn_to(words)
                 return
+        x, wide = 150 + 96 * len(PAGES) + 8, ui.wide("Open a log", 15, "Bold") + 28
+        ui.fill(x, 13, wide, 36, INK)
+        if not ui.over(x, 13, wide, 36):
+            ui.fill(x + 2, 15, wide - 4, 32, PANEL)
+        colour = PANEL if ui.over(x, 13, wide, 36) else INK
+        ui.say("Open a log", x + wide / 2, 21, 15, colour, 0.5, "Bold")
+        if ui.clicked(x, 13, wide, 36):
+            self.open_log()
         if take and self.board:
-            self.board.head(342, self.at)
+            self.board.head(x + wide + 16, self.at)
+
+    def _slider(self) -> tuple[float, float, float, float]:
+        """Where the mouse takes hold of the speed."""
+        return EDGE + 175, self.sheet.height - EDGE - PLAY + 18, 128, 40
+
+    def _speed(self) -> None:
+        """Slow on the left, and a mark where it is as fast as it was flown."""
+        ui, (x, y, wide, high) = self.sheet, self._slider()
+        middle, at = y + high / 2, x + share_of(self.speed) * wide
+        ui.fill(x, middle - 3, wide, 6, OFF)
+        ui.fill(x, middle - 3, at - x, 6, INK)
+        ui.fill(x + share_of(1.0) * wide - 1, middle - 11, 2, 22, GREY)
+        ui.dot((at, middle), 10, INK)
+        ui.dot((at, middle), 8, YELLOW)
+        words = f"{self.speed:.2f}" if self.speed < 1 else f"{self.speed:.1f}"
+        ui.say(f"{words}\u00d7", x + wide + 18, y + 10, 15, INK, 0.0, "Bold", True)
+        if ui.clicked(x + wide + 14, y, 50, high):
+            self.speed = 1.0
 
     def _controls(self) -> None:
         """The strip below: one lap back or on, pause, how fast, and where."""
@@ -499,7 +649,7 @@ class Playback(Scene):
         y = ui.height - EDGE - PLAY
         ui.panel(EDGE, y, ui.width - 2 * EDGE, PLAY)
         left, top = EDGE + 17.0, y + 20.0
-        wide, clicked = ui.choices(left, top, ["", "", ""], 1, 42)
+        _, clicked = ui.choices(left, top, ["", "", ""], 1, 42)
         if clicked is not None:
             (lambda: self.next_lap(-1), self.pause, lambda: self.next_lap(1))[clicked]()
         for middle, way in ((left + 22, -1), (left + 106, 1)):
@@ -511,11 +661,7 @@ class Playback(Scene):
         else:
             for aside in (-6, 2):
                 ui.fill(left + 64 + aside, top + 12, 4, 13, PANEL)
-        speeds = list(SPEEDS)
-        words, chosen = list(SPEEDS.values()), speeds.index(self.speed)
-        _, clicked = ui.choices(left + wide + 14, top, words, chosen, 42)
-        if clicked is not None:
-            self.speed = speeds[clicked]
+        self._speed()
         if self.board:
             self.board.line(self.at)
 
@@ -533,9 +679,7 @@ class Playback(Scene):
         self.first -= round(rl.get_mouse_wheel_move())
         self.first = min(max(self.first, 0), max(len(runs) - room, 0))
         if not runs:
-            words = (
-                "No flight is there yet. Copy a log into the folder logs, or start with its name."
-            )
+            words = "No flight is there yet. Open a log with the button above."
             ui.say(words, x + 24, y + 14, 18, QUIET)
         for run in runs[self.first : self.first + room]:
             what, more, when = listed(run)
@@ -556,22 +700,71 @@ class Playback(Scene):
                 self.play(run)
             y += step
 
+    def _rooms(self, there: list[Room]) -> None:
+        """Every scanned room, with a picture. A click puts it round the flight."""
+        ui, own = self.sheet, bool(self.take and self.take.room)
+        ui.fill(0, TOP, ui.width, ui.height - TOP, PAGE)
+        x, y, wide = EDGE, TOP + GAP, ui.width - 2 * EDGE
+        said = f"{len(there)}, the wheel shows more. What the network got stays as it was"
+        ui.panel(x, y, wide, ui.height - y - EDGE, "Rooms", said)
+        across = int((wide - 34 + 12) // CARD)
+        left, top = x + (wide + 12 - across * CARD) / 2, y + 50
+        kinds: list[Room | str] = [*(["The flight's own"] if own else []), "No room", *there]
+        rows = int((ui.height - EDGE - 8 - top) // CARD_HIGH)
+        self.first -= round(rl.get_mouse_wheel_move())
+        self.first = min(max(self.first, 0), max(math.ceil(len(kinds) / across) - rows, 0))
+        chosen: Room | str = self.room or ("The flight's own" if own else "No room")
+        if not self.in_hall:
+            chosen = "No room"
+        for i, kind in enumerate(kinds[self.first * across : (self.first + rows) * across]):
+            a, b = left + i % across * CARD, top + i // across * CARD_HIGH
+            size, high = CARD - 12, CARD_HIGH - 12
+            ui.fill(a, b, size, high, INK if ui.over(a, b, size, high) else OFF)
+            title = kind if isinstance(kind, str) else kind.title
+            picture = None if isinstance(kind, str) else self._card(kind)
+            if picture:
+                ui.picture(picture, a + 2, b + 2, size - 4, high - 32)
+            else:
+                ui.fill(a + 2, b + 2, size - 4, high - 32, PANEL)
+            ink = PANEL if ui.over(a, b, size, high) else INK
+            ui.inside(a, b, size - 6, high)
+            ui.say(title, a + 10, b + high - 25, 14, ink, 0.0, "Bold")
+            ui.everywhere()
+            if kind == chosen:
+                ui.frame(a - 3, b - 3, size + 6, high + 6, YELLOW, 4)
+            if ui.clicked(a, b, size, high) and self.take:
+                self.choose(kind if isinstance(kind, Room) else None, empty=kind == "No room")
+        if not there:
+            words = (
+                "No scanned rooms are here. They are the files in the folder rooms beside the runs."
+            )
+            ui.say(words, x + 24, top + 210, 18, QUIET)
+
+    def _card(self, room: Room) -> "rl.Texture | None":
+        """Its small picture, once it is ready."""
+        if room not in self.cards and self.paintings[room].done():
+            pixels = self.paintings[room].result()
+            kind = rl.PixelFormat.PIXELFORMAT_UNCOMPRESSED_R8G8B8
+            high, wide = pixels.shape[:2]
+            number = rl.rl_load_texture(pointer(pixels), wide, high, kind, 1)
+            self.cards[room] = rl.Texture(number, wide, high, 1, kind)
+            rl.set_texture_filter(self.cards[room], rl.TextureFilter.TEXTURE_FILTER_BILINEAR)
+        return self.cards.get(room)
+
     def _words(self, dt: float) -> None:
         """What has happened, or what it is doing."""
         ui, words = self.sheet, ""
         self.says_s -= dt
         if self.coming:
-            words = (
-                "Reading the flight. The sticks of a blackbox file are flown in the simulator first"
-            )
+            words = self.waits_for
         elif self.says_s > 0:
             words = self.says
-        elif self.take and self.shown is None:
+        elif self.take and self.page == "Replay":
             words = next((w for t, w in self.take.events if t <= self.at < t + TOLD_S), "")
         if not words:
             return
         x, y, wide, high = self._stage_area()
-        if self.shown is not None:  # below the list and not over it
+        if self.page != "Replay":  # below the list and not over it
             y += high - 80
         size = ui.wide(words, 17, "Bold") + 40
         ui.fill(x + (wide - size) / 2, y + 44, size, 48, INK)
@@ -586,7 +779,8 @@ class Playback(Scene):
             self.handle_mouse(dt)
             self.advance(dt)
             self.draw(dt)
-        self.reader.shutdown(wait=False, cancel_futures=True)
+        for workers in (self.reader, self.painter):
+            workers.shutdown(wait=False, cancel_futures=True)
 
 
 def main() -> None:
@@ -605,11 +799,11 @@ def main() -> None:
         parser.exit(1, f"{args.flight} can't be played: {error}\n")
     open_window("Playback")
     rl.maximize_window()  # there is much to read in it
-    window = Playback(shelf)
+    window = Playback(shelf, args.runs)
     if run:
         window.play(run)
     else:
-        window.show_list()
+        window.turn_to("Runs")
     window.run()
     rl.close_window()
 

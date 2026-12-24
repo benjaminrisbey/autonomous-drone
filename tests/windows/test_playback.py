@@ -97,6 +97,14 @@ def test_a_plain_camera_sees_the_middle_in_the_middle():
     assert straight[0] == pytest.approx(1.0)
 
 
+def test_the_slider_has_every_speed_and_keeps_to_the_true_one():
+    assert playback.speed_at(-1) == pytest.approx(0.1)
+    assert playback.speed_at(2) == pytest.approx(4.0)
+    middle = playback.share_of(1.0)
+    assert playback.speed_at(middle + 0.02) == playback.speed_at(middle - 0.02) == 1.0
+    assert playback.speed_at(playback.share_of(0.3)) == pytest.approx(0.3)
+
+
 def test_a_joint_holds_the_ends_of_its_pipes():
     corners = solid.pipework(np.array([[[0, 0, 0], [0, 0, -1.0]]]), np.array([[0, 0, -1.0]]))
     pink = corners[corners[:, 6] != corners[:, 7]]
