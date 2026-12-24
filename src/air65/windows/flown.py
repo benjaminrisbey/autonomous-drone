@@ -101,7 +101,7 @@ class Flown(Scene):
         first, room = self.sides[0], self.sides[0].flight.start["room"]
         pipes = built_from_pipes(first.gates)
         self.piped = pipes is not None
-        if self.piped:
+        if pipes is not None:
             self.gates.place(pipes)
             return
         gates = [(g[:3], g[3]) for g in first.gates]

@@ -309,6 +309,13 @@ class SeeingPilot:
         """How much older what the filter believes is than the moment the sticks take effect."""
         return self.sight.expected * self.sight.filter.model.stick_dt
 
+    @property
+    def careful(self) -> Careful:
+        """The pilot that flies a whole flight when there is no policy."""
+        if not isinstance(self.lander, Careful):
+            raise TypeError("this pilot has a policy and gates, so it only has a Lander")
+        return self.lander
+
     @torch.no_grad()
     def warm_up(self) -> None:
         """Does now what a flight would else have to wait for in the middle: compiling the landing,
@@ -324,9 +331,9 @@ class SeeingPilot:
         sight, lander, late = self.sight, self.lander, self.late_s
         told = sight.see()
         if not self.policy:
-            gates = sight.map()
-            if (new := ~lander.down).any():
-                lander.take_off(new, sight.filter, gates, self.laps or 0, self.hover_s)
+            gates, careful = sight.map(), self.careful
+            if (new := ~careful.down).any():
+                careful.take_off(new, sight.filter, gates, self.laps or 0, self.hover_s)
             return sight.send(self._land())
         action = self.policy.act(told)
         if (explorer := sight.explorer) and not (was := explorer.done).all():

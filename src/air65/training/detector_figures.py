@@ -110,7 +110,7 @@ def main() -> None:
     kind, now = (JointPictures, joint_sight) if args.joints else (OrangePictures, eyes)
     pictures = kind(BATCH, UNSEEN, testing=True)
     # The stand-in for the joints only ever flies on known circuits, like the first of its pictures.
-    used = pictures.racing if args.joints else BATCH
+    used = pictures.racing if isinstance(pictures, JointPictures) else BATCH
     rows, invented = corners_and_answers(Detector.load(args.detector).cuda(), pictures, used)
     print(f"{len(rows)} corners in {BATCHES * used} pictures")
     print("SIZES", now.SIZES)
