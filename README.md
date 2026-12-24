@@ -225,7 +225,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `model/` | The Blender script that makes those two models |
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
 | `policies/detector.pt` | The trained detector |
-| `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for the two real tracks, and one for made-up ones |
+| `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for Tracks 1 and 2, and one for made-up ones |
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
@@ -579,10 +579,11 @@ uv run air65 seeing policies/seeing.pt --find-gates --draw   # every picture dra
 ## Racing round pipes
 
 The tracks people race these drones on are built from plastic pipe. The gates are one pipe wide,
-61 cm, and stand close together. Two such tracks are in `circuits.json`, Track 1 and Track 2 of
-[RaceGOW](https://racegow.com) 6, with 12 and 14 gates. Coloured joints hold the pipes together, and
-they are what the drone looks for: from across the room a pipe is hardly wider than a pixel, but a
-joint is a spot in a colour that few rooms have.
+61 cm, and stand close together. Five such tracks are in `circuits.json`, Tracks 1 to 5 of
+[RaceGOW](https://racegow.com) 6, with 12, 14, 15, 11 and 13 gates. Of these, `policies/pipes.pt` has
+only practised on the first two. Coloured joints hold the pipes together, and they are what the drone
+looks for: from across the room a pipe is hardly wider than a pixel, but a joint is a spot in a
+colour that few rooms have.
 
 **The order of the gates belongs to the track.** The policy is told where the next few are and which
 way to go through them, the nearest pipes, and a rough line that it may leave when another way is
@@ -591,7 +592,9 @@ point for each gate, and loses five in a crash.
 
 **A gate counts** when the middle of the drone goes through its opening the right way, and only if it
 is the next one. Touching a pipe, a joint or the floor, or leaving the room, is a crash, and three
-seconds without a gate is giving up. A run is three laps in a row, as in RaceGOW.
+seconds without a gate is giving up. A run is three laps in a row, as in RaceGOW. Twice in a lap of
+Tracks 3, 4 and 5 people may choose to go over a post or beside it. Here only the way that the rough
+line goes counts.
 
 **By camera** it knows where it is from the joints it sees, the plan of the track and the sticks it
 sent, with the filter that flies the other tracks. It counts the gates itself, as nothing on a real
