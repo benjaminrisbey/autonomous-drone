@@ -125,7 +125,11 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
 .fit{position:relative;flex:none;height:300px;overflow:hidden} .fit>*{position:absolute;left:0;top:0}
 .chart svg{position:absolute;left:0;top:0}
 .chart.none{display:flex;align-items:center;justify-content:center;color:var(--quiet);background:var(--ground)}
-.lab{position:absolute;font-size:13px;line-height:16px;color:var(--quiet);white-space:nowrap} .lab.s{font-weight:700;color:var(--ink)} .lab.c{transform:translateX(-50%)} .lab:is(.e,.over){text-shadow:0 0 2px var(--ground),0 0 2px var(--ground),0 0 3px var(--ground),0 0 3px var(--ground),0 0 3px var(--ground),0 0 4px var(--ground),0 0 4px var(--ground)}
+.lab{position:absolute;font-size:13px;line-height:16px;color:var(--quiet);white-space:nowrap} .lab.s{font-weight:700;color:var(--ink)} .lab.c{transform:translateX(-50%)}
+/* Words among the curves or the dots have the drawing's ground behind them, so that a straight line
+   which runs there stops short of them. That ground ends where the drawing's does: --room says how
+   far on that is for words which may stand across its edge, or past it. */
+.lab:is(.e,.over){margin:0 -3px;padding:0 3px;background:linear-gradient(90deg,var(--ground) var(--room,100%),transparent 0)}
 .legend{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:8px} .legend>div{display:flex;align-items:center;min-width:0;max-width:100%} .legend b{flex:none}
 .legend i{flex:none;width:18px;height:3px;margin-right:8px;background:var(--grey)} .legend .own{height:4px;background:var(--ink)} .legend .round{width:10px;height:10px;margin-right:6px;border-radius:50%}
 .sparks{display:grid;gap:10px} .sp{display:grid;grid-template-columns:170px minmax(0,1fr);gap:16px;align-items:center} .spark{display:block;width:100%}

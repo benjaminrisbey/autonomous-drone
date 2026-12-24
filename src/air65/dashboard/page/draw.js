@@ -107,6 +107,17 @@ function line(xs, ys, px, py) {
   return d;
 }
 const last = (xs, ys) => { for (let i = ys.length - 1; i >= 0; i--) if (real(ys[i])) return [xs[i], ys[i]]; return null; };
+// Where curves run between two places across, `from` and `to`: how high and how low each piece of
+// them comes there. A curve is a list of {x, y}, with null for a gap.
+const passing = (curves, from, to) => curves.flatMap(curve => curve.flatMap((b, i) => {
+  const a = curve[i - 1];
+  if (!a || !b || b.x < from || a.x > to) return [];
+  const at = x => a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x || 1);
+  const ys = [a.x < from ? at(from) : a.y, b.x > to ? at(to) : b.y];
+  return [[Math.min(...ys), Math.max(...ys)]];
+}));
+// About how wide words are as a label, in px: a little more than they are.
+const breadth = says => [...says].reduce((sum, c) => sum + (/[ fijlrtI.,:;'()|\/-]/.test(c) ? 4.4 : /[mwGMOQW%]/.test(c) ? 12 : 7.8), 0);
 
 // A chart of curves over one horizontal measure, `w` by `h`. `lines` are {xs, ys, colour, width,
 // name}: the first is drawn on top. It is the one being watched and has a dot at its end, unless
@@ -115,11 +126,12 @@ const last = (xs, ys) => { for (let i = ys.length - 1; i >= 0; i--) if (real(ys[
 // of them stand under the chart.
 // `marks` are {x, says}: places along the bottom where something changes. With `whole` the chart
 // reaches down to nothing, so that a small change looks as small as it is. The words are laid
-// over the drawing, so that they are text of the page's own kind.
+// over the drawing, so that they are text of the page's own kind, clear of its curves if they can.
 // A chart with little room across keeps it for its curves: it leaves out the names at their ends,
 // what the marks say and the name of what runs along the bottom, all of which its screen says
 // beside it.
 const NAMED = 8, ROW = 17;  // how high a line of words is
+const NEAR = Array.from({length: 6 * ROW + 1}, (_, i) => Math.ceil(i / 2) * (i % 2 ? -1 : 1));  // 0, -1, 1, -2, 2 and on to three lines away
 export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
   const narrow = w < 560, left = narrow ? 50 : 56, right = narrow ? 20 : 150, top = 12, bottom = 28;
   const pw = w - left - right, ph = h - top - bottom;
@@ -147,31 +159,44 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     const end = last(l.xs, l.ys);
     if (end && (i === 0 || lines.length <= NAMED)) ends.push({x: px(end[0]), y: py(end[1]), name: l.name, first: i === 0, colour: l.colour, value: end[1]});
   }
-  for (const e of ends) if (equals || e.first) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? PANEL : INK}" stroke-width="2"/>`;
+  const dots = ends.filter(e => equals || e.first);
+  for (const e of dots) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? PANEL : INK}" stroke-width="2"/>`;
   if (narrow) return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
+  // How many pieces of the curves run through words that reach from `from` to `to`, with their top
+  // at `y`. A dot is taken for a line from one of its corners to the other.
+  const curves = lines.map(l => l.xs.map((x, i) => real(l.ys[i]) ? {x: px(x), y: py(l.ys[i])} : null));
+  curves.push(...dots.map(e => [{x: e.x - 7, y: e.y - 7}, {x: e.x + 7, y: e.y + 7}]));
+  const crossing = (from, to) => {
+    const there = passing(curves, from - 4, to + 4);
+    return y => there.filter(([high, low]) => low >= y - 4 && high <= y + 20).length;
+  };
   // The names at the ends of the curves, the watched one's first: each as near its end as it can
-  // stand without covering another. One that would stand far from its curve is left out.
-  const named = [];
+  // stand without covering another or a curve. One that begins among the curves stays between the
+  // chart's top and bottom. One that would stand far from its end is left out, but for the watched
+  // one's.
+  const named = [], edge = left + pw;
   for (const e of ends.reverse()) {
-    const wide = 8 * e.name.length, beside = named.filter(n => n.x < e.x + wide && e.x < n.x + n.wide);
-    const free = y => y > top - 1 && y < top + ph + 1 && beside.every(n => Math.abs(n.y - y) > ROW - 1);
-    const places = [e.y, ...beside.flatMap(n => [n.y - ROW, n.y + ROW])].filter(free);
-    const y = places.sort((a, b) => Math.abs(a - e.y) - Math.abs(b - e.y))[0];
-    if (Math.abs(y - e.y) <= 3 * ROW) named.push({...e, y, wide});
+    const from = e.x + 12, wide = breadth(e.name), crossed = crossing(from, from + wide), off = from < edge + 3 ? 9 : 0;
+    const beside = named.filter(n => n.x < e.x + wide && e.x < n.x + n.wide);
+    const free = y => y >= top + off && y <= top + ph - off && beside.every(n => Math.abs(n.y - y) > ROW - 1);
+    const at = Math.min(Math.max(e.y, top + off), top + ph - off);
+    const y = NEAR.map(d => at + d).find(y => free(y) && !crossed(y - 8)) ?? (e.first ? at : null);
+    if (y != null) named.push({...e, y, wide});
   }
-  for (const e of named) words += `<div class="lab e${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${Math.min(Math.max(e.y - 8, 0), h - 18).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
-  // What a mark says stands at the top, right of its line: left of it where the name at the end
-  // of a curve is in the way, and a line lower where what another mark says is.
-  const said = [];
+  for (const e of named) words += `<div class="lab e${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${(e.y - 8).toFixed(0)}px;--room:${(edge - e.x - 9).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
+  // What a mark says stands beside its line, right of it or else left, and as near the top as it
+  // can without covering a name, what another mark says or a curve. If a curve is in its way
+  // everywhere, it stands where the least of them is.
+  const said = [], rows = Array.from({length: Math.max(1, Math.floor((ph - 4) / ROW))}, (_, i) => top + 4 + ROW * i);
   for (const m of marks) {
-    const x = px(m.x), wide = 6.8 * m.says.length;
-    const free = (from, y) => from > left
-      && !named.some(e => e.y - 8 < y + 18 && e.y + 9 > y && e.x + 12 < from + wide && e.x + 12 + e.wide > from)
+    const x = px(m.x), wide = breadth(m.says);
+    const free = ({from, y}) => !named.some(e => e.y - 8 < y + 18 && e.y + 9 > y && e.x + 12 < from + wide && e.x + 12 + e.wide > from)
       && !said.some(s => s.y === y && s.from < from + wide + 8 && from < s.from + s.wide + 8);
-    const places = [0, 1, 2].flatMap(line => [x + 6, x - 6 - wide].map(from => ({from, wide, y: top + 4 + ROW * line})));
-    const at = places.find(p => free(p.from, p.y)) || places[0];
+    const sides = [x + 6, x - 6 - wide].filter(from => from > left && from + wide < w).map(from => [from, crossing(from, from + wide)]);
+    const places = rows.flatMap(y => sides.map(([from, crossed]) => ({from, wide, y, crossed: crossed(y)}))).filter(free);
+    const at = places.reduce((best, p) => p.crossed < best.crossed ? p : best, places[0]) || {from: x + 6, wide, y: rows[0]};
     said.push(at);
-    const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`;
+    const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px;--room:${(edge - x - 3).toFixed(0)}px`;
     words += `<div class="lab over" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
   }
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
@@ -229,39 +254,46 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     svg += `<path d="M${px(x).toFixed(1)} ${top}V${top + ph}" stroke="${FAINT}" fill="none"/>`;
     words += `<div class="lab c" style="left:${px(x).toFixed(0)}px;top:${top + ph + 6}px">${tick(x)}</div>`;
   }
-  // The words of an upright line stand at its foot: to its right, or to its left where they have
-  // no room there and more here, and higher where other words are. `taken` is where words already
-  // are, each a line of 16 high.
+  const marks = dots.filter(d => real(d.x) && real(d.y)).map(d => ({...d, cx: px(d.x), cy: py(d.y)}));
+  // How many words a line of words would cover, how far it is from a dot, and how many dots it is
+  // too close to. `taken` is where words already are, each a line of 16 high.
   const taken = [], written = b => taken.filter(o => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + 16 && o.y < b.y + 16).length;
+  const away = (m, b) => Math.hypot(Math.max(b.x - m.cx, m.cx - b.x - b.w, 0), Math.max(b.y - m.cy, m.cy - b.y - 16, 0));
+  const dotted = b => marks.filter(m => away(m, b) < (m.ring ? 12 : 8)).length;
+  // The words of an upright line stand at its foot: to its right, or to its left where they have
+  // no room there and more here, and higher where a dot or other words are.
+  const rows = Array.from({length: Math.max(1, Math.floor((ph - 3) / ROW))}, (_, i) => top + ph - 20 - ROW * i);
   for (const l of lines) {
-    const x = px(l.x), wide = 7.4 * l.says.length, toLeft = x + 6 + wide > left + pw && x > left + pw / 2;
-    const box = {x: toLeft ? x - 6 - wide : x + 6, y: top + ph - 20, w: wide};
-    while (written(box) && box.y > top + 17) box.y -= 17;
+    const x = px(l.x), wide = breadth(l.says), toLeft = x + 6 + wide > left + pw && x > left + pw / 2;
+    const boxes = rows.map(y => ({x: toLeft ? x - 6 - wide : x + 6, y, w: wide})), bare = boxes.filter(b => !written(b));
+    const box = bare.find(b => !dotted(b)) || bare[0] || boxes[0];
     svg += `<path d="M${x.toFixed(1)} ${top}V${top + ph}" stroke="${INK}" stroke-width="2" stroke-dasharray="6 4" fill="none"/>`;
     taken.push(box);
     words += `<div class="lab s over" style="${toLeft ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${box.y}px">${esc(l.says)}</div>`;
   }
-  const marks = dots.filter(d => real(d.x) && real(d.y)).map(d => ({...d, cx: px(d.x), cy: py(d.y)}));
   for (const m of marks) svg += `<circle cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.ring ? 8 : 6}" fill="${m.colour}" stroke="${m.ring ? MAG : PANEL}" stroke-width="${m.ring ? 4 : 1.5}"/>`;
-  // A name goes where it covers no dot and no other words: right of its dot, left of it, above
-  // it, below it, or off one of its corners, whichever is free first. If none is, where it
-  // covers least. A ringed dot's name has its place first. A name is left out where it would cover
-  // words or, unless its dot is ringed, more than two dots.
-  const inside = b => b.x >= left + 2 && b.x + b.w <= left + pw - 2 && b.y >= top + 2 && b.y + 16 <= top + ph - 2;
-  const covers = b => marks.filter(m => m.cx > b.x - 8 && m.cx < b.x + b.w + 8 && m.cy > b.y - 8 && m.cy < b.y + 24).length + 10 * written(b);
+  // A name goes where it covers no dot, no other words and no line to beat, and where no dot beside
+  // it is nearer than its own, as if it were the name of that: right of its dot, left of it, above
+  // it, below it, or off one of its corners, whichever is free first. If none is, where least is
+  // wrong. A ringed dot's name has its place first. A name is left out where it would cover words
+  // or, unless its dot is ringed, a dot.
+  const inside = b => b.x >= left + 2 && b.x + b.w <= left + pw - 2;
+  const crossed = b => lines.some(l => px(l.x) > b.x - 4 && px(l.x) < b.x + b.w + 4);
+  const beside = (b, own) => marks.some(m => m.cy > b.y && m.cy < b.y + 16 && away(m, b) < away(own, b));
+  const wrong = (b, own) => 10 * written(b) + dotted(b) + 0.5 * crossed(b) + 0.5 * beside(b, own);
   for (const m of marks.filter(m => m.name).sort((a, b) => !!b.ring - !!a.ring)) {
-    const wide = 7.8 * m.name.length + 4;
+    const wide = breadth(m.name);
     const places = [
       {x: m.cx + 13, y: m.cy - 8}, {x: m.cx - 13 - wide, y: m.cy - 8},
       {x: m.cx - wide / 2, y: m.cy - 30}, {x: m.cx - wide / 2, y: m.cy + 14},
       {x: m.cx + 8, y: m.cy - 28}, {x: m.cx + 8, y: m.cy + 12},
       {x: m.cx - 8 - wide, y: m.cy - 28}, {x: m.cx - 8 - wide, y: m.cy + 12},
-    ].map(p => ({...p, w: wide}));
+    ].map(p => ({x: p.x, y: Math.min(Math.max(p.y, top + 2), top + ph - 18), w: wide}));
     const within = places.filter(inside);
-    const box = within.reduce((best, b) => covers(b) < covers(best) ? b : best, within[0] || places[0]);
-    if (written(box) || !m.ring && covers(box) > 2) continue;
+    const box = within.reduce((best, b) => wrong(b, m) < wrong(best, m) ? b : best, within[0] || places[0]);
+    if (written(box) || !m.ring && dotted(box)) continue;
     taken.push(box);
-    words += `<div class="lab e s" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
+    words += `<div class="lab ${dotted(box) ? "" : "e "}s" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
   }
   words += `<div class="lab c" style="left:${(left + pw / 2).toFixed(0)}px;top:${top + ph + 24}px">${esc(xName)}</div>`;
   words += `<div class="lab" style="left:${left}px;top:6px">${esc(yName)}</div>`;

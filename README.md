@@ -697,8 +697,9 @@ comes to months of flying. The clock goes on while trainings run, and the table 
 run.
 
 The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
-page is light or dark, or as the device is. A page that is left open starts anew by itself once there
-is a newer version of it, and shows what it showed before.
+page is light or dark, or as the device is. The browser extension Dark Reader is asked to leave the
+page as it is. A page that is left open starts anew by itself once there is a newer version of it, and
+shows what it showed before.
 
 The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
 is on it, or once it is pressed: how it went through the last hour, the highest it was, what it means,
