@@ -112,12 +112,18 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
   for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 17) ends[i].y = ends[i - 1].y + 17;
   for (const e of ends) words += `<div class="lab${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${Math.min(Math.max(e.y - 8, 0), h - 18).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
   // What a mark says stands at the top, right of its line: left of it where the name at the end
-  // of a curve is in the way.
+  // of a curve is in the way, and a line lower where what another mark says is.
+  const said = [];
   for (const m of marks) {
     const x = px(m.x), wide = 6.8 * m.says.length;
-    const covered = ends.some(e => e.y - 8 < top + 22 && e.x + 12 < x + 6 + wide && e.x + 12 + 8 * e.name.length > x + 6);
-    const side = covered && x - 6 - wide > left ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`;
-    words += `<div class="lab" style="${side};top:${top + 4}px">${esc(m.says)}</div>`;
+    const free = (from, y) => from > left
+      && !ends.some(e => e.y - 8 < y + 18 && e.y + 9 > y && e.x + 12 < from + wide && e.x + 12 + 8 * e.name.length > from)
+      && !said.some(s => s.y === y && s.from < from + wide + 8 && from < s.from + s.wide + 8);
+    const places = [0, 1, 2].flatMap(line => [x + 6, x - 6 - wide].map(from => ({from, wide, y: top + 4 + 17 * line})));
+    const at = places.find(p => free(p.from, p.y)) || places[0];
+    said.push(at);
+    const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`;
+    words += `<div class="lab" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
   }
   return `<div style="position:relative;width:${w}px;height:${h}px;flex-shrink:0">${svg}</svg>${words}</div>`;
 }
