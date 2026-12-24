@@ -1,6 +1,8 @@
 """The state of every training, worked out from the files it writes."""
 
+import math
 import os
+import shutil
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -148,8 +150,8 @@ def test_running_trainings_keep_their_places_whichever_of_them_printed_last(left
 
 def test_two_runs_of_one_name_are_told_apart_by_their_place(left):
     other = left.elsewhere("elsewhere")
-    for folder in (left, other):
-        folder.run("p", LESSON, upto=20)
+    left.run("p", LESSON, upto=20)
+    other.run("p", LESSON, upto=20, reward=6.0)
     left.run("q", LESSON, upto=20)
     book = Runs([left.folder])
     book.add(other.folder)
@@ -163,9 +165,9 @@ def test_runs_of_one_name_are_told_apart_wherever_their_folders_are(left):
     # Two batches of trainings, each kept in a folder inside the folder of runs: the folder above
     # them is the same, and what tells them apart is their own names.
     first, second = left.within("first"), left.within("second")
-    for folder in (first, second):
-        folder.run("p", LESSON, upto=20)
-        folder.run("q", LESSON, upto=20)
+    for folder, reward in ((first, 5.0), (second, 6.0)):
+        folder.run("p", LESSON, upto=20, reward=reward)
+        folder.run("q", LESSON, upto=20, reward=reward)
     first.run("only", LESSON, upto=20)
     book = Runs([first.folder, second.folder])
     runs = book.look(time.time())
@@ -182,8 +184,8 @@ def test_runs_of_one_name_are_told_apart_wherever_their_folders_are(left):
     }
     # With one beside them and one elsewhere, each is still told from every other, in as few
     # words as do it.
-    for folder in (left, left.elsewhere("elsewhere")):
-        folder.run("p", LESSON, upto=20)
+    for folder, reward in ((left, 7.0), (left.elsewhere("elsewhere"), 8.0)):
+        folder.run("p", LESSON, upto=20, reward=reward)
         book.add(folder.folder)
     keys = {run.key: run.folder for run in book.look(time.time()) if run.name == "p"}
     assert keys == {
@@ -192,6 +194,58 @@ def test_runs_of_one_name_are_told_apart_wherever_their_folders_are(left):
         "p (here/runs)": left.folder,
         "p (elsewhere/runs)": left.folder.parent.parent / "elsewhere" / "runs",
     }
+
+
+def test_a_run_that_was_copied_into_another_folder_is_one_run(left):
+    left.run("p", LESSON, then=[left.test("track1", 870)])
+    left.run("ran_away", LESSON, upto=500, reward=math.nan)
+    copy = left.copied("copy")
+    for first, second in ((left.folder, copy.folder), (copy.folder, left.folder)):
+        runs = Runs([first, second]).look(time.time())
+        assert sorted(run.key for run in runs) == ["p", "ran_away"]
+        assert [(run.folder, run.copies) for run in runs] == [(first, [second])] * 2
+
+
+def test_of_the_copies_of_a_run_the_one_that_tells_the_most_is_shown(left):
+    left.run("p", LESSON, upto=300)
+    log, bare, newer = left.folder / "p.log", left.elsewhere("bare"), left.copied("newer")
+    shutil.copy2(log, bare.folder)  # without what the training saved
+    then = log.stat().st_mtime + 60.0  # as of a copy that does not keep the times
+    os.utime(newer.folder / "p.log", (then, then))
+    (run,) = Runs([bare.folder, newer.folder, left.folder]).look(time.time())
+    assert (run.folder, run.copies) == (left.folder, [newer.folder, bare.folder])
+
+
+def test_a_training_that_goes_on_after_it_was_copied_is_shown_as_it_goes_on(left):
+    left.run("p", LESSON, upto=300)
+    copy = left.copied("copy")
+    book, log, now = Runs([copy.folder, left.folder]), left.folder / "p.log", time.time()
+    (run,) = book.look(now, {log: now - 3600.0})
+    assert (run.folder, run.update, run.alive) == (left.folder, 295, True)
+    left.run("p", LESSON, upto=500)
+    (run,) = book.look(now)
+    assert (run.folder, run.update, run.copies) == (left.folder, 495, [copy.folder])
+
+
+def test_two_trainings_are_two_however_alike_they_began(left):
+    left.run("p", LESSON, upto=500)
+    early, other = left.elsewhere("early"), left.elsewhere("other")
+    early.run("p", LESSON, upto=300)  # a copy of either: it is counted to one of them
+    other.run("p", LESSON, upto=500, reward=lambda update: 5.0 if update < 300 else 6.0)
+    runs = Runs([early.folder, left.folder, other.folder]).look(time.time())
+    assert {run.folder for run in runs} == {left.folder, other.folder}
+    assert [folder for run in runs for folder in run.copies] == [early.folder]
+
+
+def test_no_training_that_is_being_written_is_a_copy_of_another(left):
+    left.run("p", LESSON, upto=20)
+    other = left.copied("other")
+    logs, now = [folder.folder / "p.log" for folder in (left, other)], time.time()
+    book = Runs([left.folder, other.folder])
+    both = {"p (here)", "p (other)"}
+    assert {run.key for run in book.look(now, dict.fromkeys(logs, now - 60.0))} == both
+    other.log("p", [])  # it begins anew, and has not printed a line yet
+    assert {run.key for run in book.look(now, {logs[1]: now - 60.0})} == both
 
 
 @pytest.mark.parametrize(

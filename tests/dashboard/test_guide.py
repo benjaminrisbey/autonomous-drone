@@ -111,6 +111,19 @@ def test_what_earns_points_is_told_at_the_trainings_own_prices(left, monkeypatch
     assert guide.earns(None)[1]["points"] == "+0.75"
 
 
+def test_flying_fast_costs_points_only_in_a_training_that_was_given_a_pace(left):
+    left.run("slow", replace(WENT_ON, pace=4.5), upto=20)
+    left.run("free", WENT_ON, upto=20)
+    slow, free = (guide.earns(left.one(name)[0]) for name in ("slow", "free"))
+    assert slow[0]["says"] == "So whoever is quicker earns more, up to 4.5 m/s."
+    assert free[0]["says"] == "So whoever is quicker earns more. There is no speed limit."
+    assert (slow[1]["points"], slow[1]["what"]) == (
+        f"{words.MINUS}{-train_circuit.TOO_FAST:g}",
+        "a second for each m/s above 4.5",
+    )
+    assert slow[2:] == free[1:]
+
+
 def test_doubt_costs_points_only_in_a_training_that_says_so(left):
     left.run("sure", replace(LESSON, by_camera=True, unsure=-3.0), upto=20)
     doubt = guide.earns(left.one("sure")[0])[-1]

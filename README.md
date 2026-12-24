@@ -707,7 +707,8 @@ under one name, its log and the files it saves:
 uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/mine.log 2>&1
 ```
 
-A training that is running is found by itself, wherever it writes, and its folder is shown as well.
+A training that is running is found by itself, wherever it writes, and its folder is shown as well. A
+run that was copied from one of these folders into another is still one run, and is shown once.
 
 **Trainings on other machines are on the same page.** What `air65 cluster fetch` brings back, in
 `runs/machines`, is shown beside what runs here: each run says which machine it is on, how long its job

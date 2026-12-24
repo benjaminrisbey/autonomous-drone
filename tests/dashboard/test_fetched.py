@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -166,7 +167,7 @@ def test_the_same_recipe_here_and_there_makes_sisters(left, cluster):
     left.run("here", replace(LESSON, carry_on=pilot), upto=20)
     sent = Path("given/0123456789ab") / pilot.name  # where a batch puts it on the cluster
     cluster.run("s1", replace(LESSON, carry_on=sent, seed=1), upto=20)
-    cluster.run("here", replace(LESSON, carry_on=sent, seed=2), upto=20)
+    cluster.run("here", replace(LESSON, carry_on=sent, seed=2), upto=20, reward=6.0)
     now = cluster.fetched({"s1": RUNNING, "here": RUNNING})
     runs = look(left, now)
     assert set(runs) == {"sure", "here (runs)", "here (cluster)", "s1"}
@@ -174,6 +175,16 @@ def test_the_same_recipe_here_and_there_makes_sisters(left, cluster):
     assert parent(runs["s1"]) == "sure"
     told = shown.summary(runs["s1"], now)
     assert (told["machine"], told["tries"]) == ("Cluster", ["seed 1"])
+
+
+def test_a_training_there_that_was_also_copied_here_is_one_run_and_still_there(left, cluster):
+    cluster.run("p", LESSON, upto=60)
+    now = cluster.fetched({"p": WAITING})
+    for file in cluster.folder.glob("p.*"):
+        os.utime(shutil.copy(file, left.folder), (now - 3600.0, now - 3600.0))
+    (run,) = look(left, now).values()
+    assert (run.folder, run.state(now)) == (cluster.folder, "waiting")
+    assert run.copies == [left.folder]
 
 
 def said(left, name: str, now: float) -> dict[str, Any]:

@@ -1,8 +1,10 @@
 """What the screens show of the flights there are of a pilot."""
 
+import time
+
 from air65.dashboard import replays
 from air65.dashboard.flights import Flights, pilot_of
-from air65.dashboard.runs import Run
+from air65.dashboard.runs import Run, Runs
 from air65.training.train_circuit import Lesson
 
 LESSON = Lesson(("track1", "track2"), made_up=500, updates=100)
@@ -89,6 +91,17 @@ def test_a_replay_beside_the_runs_is_linked_without_being_asked_for(left, jobs, 
     flights = Flights(jobs, pages, now)
     assert flights.of(run)["track1"]["replay"] == {"state": "made", "page": mine.key}
     assert flights.replays(run) == [{"track": TRACK1, "page": mine.key}]
+
+
+def test_a_replay_beside_a_copy_of_the_run_is_linked_as_well(left, jobs, replay_page):
+    run_with_tests(left)
+    folders = [left.folder, left.copied("copy").folder]
+    replay_page(folders[1] / "show" / "race.html", TRACK1, ["p"])
+    (page,) = replays.replays(folders, jobs.kept)
+    now = time.time()
+    (run,) = Runs(folders).look(now)
+    assert run.folder == left.folder
+    assert Flights(jobs, [page], now).replays(run) == [{"track": TRACK1, "page": page.key}]
 
 
 def test_what_was_kept_and_cannot_be_read_counts_as_a_flight_that_failed(left, jobs):
