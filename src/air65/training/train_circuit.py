@@ -19,6 +19,7 @@ go on getting faster, and if it is interrupted, run the same command again with 
 """
 
 import argparse
+import sys
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -42,6 +43,7 @@ from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import Given, test
 
 from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
+from .saving import new_name
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
 GATE = 0.5
@@ -172,7 +174,10 @@ def train(
     lesson: Lesson, out: Path, resume: bool = False, keep_history: Path | None = None
 ) -> Policy:
     """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
-    is one. `keep_history` is a file for copies of the policy along the way, for live.py to show."""
+    is one, and without it there may be none of that name. `keep_history` is a file for copies of
+    the policy along the way, for live.py to show."""
+    if not resume:
+        new_name(out)
     settings = repr(lesson)
     saved = load_progress(out, settings) if resume else None
     torch.set_float32_matmul_precision("high")
@@ -300,7 +305,10 @@ def main() -> None:
         parser.error("--know-itself needs --by-camera: only then is there a filter")
     lesson = _lesson(args)
     if not args.test:
-        train(lesson, args.out, args.resume, args.keep_history)
+        try:
+            train(lesson, args.out, args.resume, args.keep_history)
+        except FileExistsError as error:
+            sys.exit(str(error))
     path, n = args.test or args.out, 64 if args.draw else 1000
     given = Given(lesson.conditions, drone=tuned(lesson.tune))
     if args.by_camera or args.draw:

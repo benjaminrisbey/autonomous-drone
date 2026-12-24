@@ -6,6 +6,7 @@ If it is interrupted, run the same command again with --resume.
 """
 
 import argparse
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import override
@@ -24,6 +25,7 @@ from air65.trials.evaluate import evaluate
 from air65.trials.seeing import fly
 
 from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .saving import new_name
 
 TRACKS = 20_000  # to learn on
 
@@ -119,7 +121,10 @@ def train(
     lesson: Lesson, out: Path, resume: bool = False, keep_history: Path | None = None
 ) -> Policy:
     """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
-    is one. `keep_history` is a file for copies of the policy along the way, for live.py to show."""
+    is one, and without it there may be none of that name. `keep_history` is a file for copies of
+    the policy along the way, for live.py to show."""
+    if not resume:
+        new_name(out)
     settings = repr(lesson)
     saved = load_progress(out, settings) if resume else None
     torch.set_float32_matmul_precision("high")
@@ -173,7 +178,10 @@ def main() -> None:
         entropy=args.entropy,
         room=usual.room.with_gates(args.gate),
     )
-    train(lesson, args.out, args.resume, args.keep_history)
+    try:
+        train(lesson, args.out, args.resume, args.keep_history)
+    except FileExistsError as error:
+        sys.exit(str(error))
     if lesson.by_camera:
         print(fly(args.out, room=lesson.room))
     else:

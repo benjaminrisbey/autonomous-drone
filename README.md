@@ -288,8 +288,8 @@ Not in there yet: figures of eight, gates above each other, and the gates' legs.
 has changed a little since, so this trains one like it, not the same one:
 
 ```bash
-uv run air65 train --exact --minutes 5 --out runs/mine.pt
-uv run air65 evaluate --exact runs/mine.pt
+uv run air65 train --exact --minutes 5 --out runs/exact.pt
+uv run air65 evaluate --exact runs/exact.pt
 ```
 
 From a standstill on the floor, on random tracks it never trained on, it has to fly ten laps
@@ -324,11 +324,12 @@ way. Each drone draws its own values and keeps them for a flight:
   15 % and drag by up to 40 %, for example. The ranges are at the top of `real.py`.
 
 ```bash
-uv run air65 train --minutes 8 --out runs/mine.pt
-uv run air65 evaluate runs/mine.pt
+uv run air65 train --minutes 8 --out runs/real.pt
+uv run air65 evaluate runs/real.pt
 ```
 
-If training is interrupted, run it again with `--resume`.
+If training is interrupted, run it again with `--resume`. Without it, a training doesn't start under a name
+that an earlier one has, as it would write over what that learned.
 
 | 1,000 different drones, ten laps each | First policy | This one | Its typical lap |
 | --- | ---: | ---: | ---: |
@@ -395,7 +396,7 @@ same settings. The graphics card was shared at the time, so it got through 521 u
 minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tracks. To make another:
 
 ```bash
-uv run air65 train --minutes 8 --out runs/mine.pt --keep-history runs/history.pt
+uv run air65 train --minutes 8 --out runs/learning.pt --keep-history runs/history.pt
 uv run air65 history runs/history.pt        # measures each copy, for the chart
 uv run --group live air65 live --track gates --history runs/history.pt
 ```
@@ -703,7 +704,7 @@ It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a 
 under one name, its log and the files it saves:
 
 ```bash
-uv run air65 train-circuit --circuits track1 track2 --out runs/mine.pt >> runs/mine.log 2>&1
+uv run air65 train-circuit --circuits track1 track2 --out runs/both.pt >> runs/both.log 2>&1
 ```
 
 A training that is running is found by itself, wherever it writes, and its folder is shown as well. A
@@ -716,7 +717,7 @@ are shown as they were when they were last fetched, and the page says how long a
 has come for longer than two fetches should take, a training is out of touch: whether it still runs
 can't be told from here. The boxes at the top stay with this machine.
 
-A training also keeps a journal beside its pilot, `runs/mine.journal`: the commit of the code it was
+A training also keeps a journal beside its pilot, `runs/both.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which
 its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
 more things for its health, and Runs says where the run came from. The Guide says what the five
