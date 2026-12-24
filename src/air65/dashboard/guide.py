@@ -155,8 +155,8 @@ def earns(run: Run | None) -> list[dict[str, str]]:
         doubt = (
             f"{MINUS}{-settings['unsure']:g}",
             "a second for each metre of doubt",
-            "About where it is. It teaches the pilot to fly so that its camera keeps seeing "
-            "joints.",
+            f"About where it is, for up to {train_circuit.MOST_DOUBT_M:g} m of it. It teaches "
+            "the pilot to fly so that its camera keeps seeing joints.",
         )
         rows.append(doubt)
     return [{"points": points, "what": what, "says": says} for points, what, says in rows]

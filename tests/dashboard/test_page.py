@@ -1,0 +1,311 @@
+"""Every screen, drawn by the page's own code from what a dashboard answers."""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import replace
+from html.parser import HTMLParser
+from typing import Any
+
+import pytest
+
+from air65.dashboard.dashboard import PAGE
+from air65.dashboard.machine import Seen, Training
+from air65.dashboard.runs import STATES
+from air65.dashboard.words import clean
+from air65.pilots.real import Conditions
+from air65.training.train_circuit import Lesson
+
+NODE = shutil.which("node")
+pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
+
+TABS = ("now", "runs", "pilots", "compare", "guide")
+RADIO = Conditions(video_frames=(4, 8), stick_frames=(1, 3))
+LESSON = Lesson(("track1", "track2"), made_up=500, updates=100, conditions=RADIO, by_camera=True)
+TRACK1 = "RaceGOW 6, Track 1"
+# Asks the page's own code for the screen of each of some models, as main.js holds them.
+DRAWS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const {screen} = await import(pathToFileURL(`${page}/screen.js`).href);
+const models = Object.entries(JSON.parse(readFileSync(given, "utf8")));
+const screens = models.map(([name, model]) => [name, screen(model)]);
+console.log(JSON.stringify(Object.fromEntries(screens)));
+"""
+SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in that code leaves
+# What an element of a screen can be marked with for main.js, which acts on a click or a choice.
+MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "keep"}
+
+
+class Tags(HTMLParser):
+    """Follows a screen's tags: each one that opens is to be closed again, in its turn."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.open: list[str] = []
+        self.wrong: list[str] = []
+        self.marks: set[str] = set()  # of its elements, as in MARKS
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.open.append(tag)
+        self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
+
+    def handle_endtag(self, tag: str) -> None:
+        if not self.open or self.open.pop() != tag:
+            self.wrong.append(tag)
+
+
+def read(screen: str) -> Tags:
+    tags = Tags()
+    tags.feed(screen)
+    tags.close()
+    return tags
+
+
+def faults(screen: str) -> list[str]:
+    """What is wrong with a drawn screen: what a slip in the page's code leaves in it, and the
+    tags that are not closed in their turn."""
+    tags = read(screen)
+    return [slip for slip in SLIPS if slip in screen] + tags.wrong + tags.open
+
+
+def model(board, now: float, tab: str, watch: str = "", **more: Any) -> dict[str, Any]:
+    """What main.js holds when it draws a screen: the state, what was chosen, and the answers
+    that the screen needs, each as it reaches the page."""
+    chosen = {"tab": tab, "watch": watch, "run": "", "measure": "", "track": "", "across": "update"}
+    held = {"tab": tab, "state": board.state(now), "watch": watch, "still": False}
+    held |= {"picks": chosen | {"compare": []}}
+    held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
+    return json.loads(json.dumps(clean(held), allow_nan=False))
+
+
+def flew(left, on_track1: int, on_track2: int) -> list[str]:
+    """The lines of a pilot's tests, on both tracks and on made-up ones."""
+    return [
+        left.test("track1", on_track1, run_s=9.26),
+        left.test("track2", on_track2, run_s=10.62),
+        left.test("unseen", 610),
+    ]
+
+
+@pytest.fixture
+def draw(tmp_path) -> Callable[[dict[str, dict[str, Any]]], dict[str, str]]:
+    """Draws screens with the page's own code: of models by any names, the screens by those
+    names."""
+
+    def draw(models: dict[str, dict[str, Any]]) -> dict[str, str]:
+        script, given = tmp_path / "draw.mjs", tmp_path / "models.json"
+        script.write_text(DRAWS, encoding="utf-8")
+        given.write_text(json.dumps(models), encoding="utf-8")
+        asked = [NODE, str(script), str(PAGE), str(given)]
+        said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
+        assert said.returncode == 0, said.stderr
+        return json.loads(said.stdout)
+
+    return draw
+
+
+@pytest.fixture
+def evening(board, left, stand_in, replay_page, until) -> float:
+    """Leaves an evening's trainings, in every state a run can be in, with flights of their
+    pilots in every state a flight can be in. The time it is."""
+    sure0 = left.run("sure0", LESSON, then=flew(left, 863, 874))
+    left.run("sure3", replace(LESSON, unsure=-3.0), then=flew(left, 866, 878))
+    sure10 = left.run("sure10", replace(LESSON, unsure=-10.0), then=flew(left, 872, 853))
+    left.run("faster", replace(LESSON, carry_on=sure0, updates=50), then=flew(left, 840, 830))
+    left.run("early", replace(LESSON, entropy=0.02), upto=20)
+    left.log("old", [left.line(5), left.line(10)])  # and nothing saved beside it
+    error = ['  File "ppo.py", line 287, in learn', "torch.OutOfMemoryError: CUDA out of memory."]
+    left.log("broke", [left.line(5), left.line(10), "Traceback (most recent call last):", *error])
+    left.saved("broke", LESSON, updates=10)
+    left.log("checks", ["by hand: " + left.test("track2", 700)])  # tests that ended no training
+    left.race_window(sure10)
+    replay_page(left.folder / "show" / "race.html", TRACK1, ["sure10", "sure3"])
+
+    left.run("wild", replace(LESSON, hard=True), upto=60)
+    left.run("flat", replace(LESSON, carry_on=sure0, updates=2000), upto=700)
+    left.run("through", replace(LESSON, standing=0.5))  # all its updates, and no test yet
+    left.run("silent", replace(LESSON, discount=0.99), upto=40)
+    left.log("fresh", [])
+    then = time.time()
+    os.utime(left.folder / "silent.log", (then - 400.0, then - 400.0))
+    running = ("wild", "flat", "through", "silent", "fresh")
+    board.machine.seen = Seen(
+        trainings=[
+            Training(pid, then - 900.0, left.folder / f"{name}.log", left.folder / f"{name}.pt")
+            for pid, name in enumerate(running, start=1)
+        ]
+    )
+
+    def flown(kind: str, name: str, circuit: str, state: str) -> None:
+        pilot = left.folder / f"{name}.pt"
+        assert board.make(kind, name, circuit, then)
+        until(lambda: board.jobs.state(kind, pilot, circuit)["state"] == state, f"it to be {state}")
+
+    flown("places", "sure10", "track1", "made")
+    stand_in.will("crash")
+    flown("replay", "sure3", "track2", "failed")
+    stand_in.will("wait")
+    flown("places", "sure3", "track1", "making")
+    flown("places", "sure3", "track2", "waiting")
+    until(lambda: board.jobs.making().share == 0.25, "its first word")
+    return time.time()
+
+
+@pytest.fixture
+def screens(board, evening, draw) -> dict[str, str]:
+    """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
+    and Pilots and Compare."""
+    now = evening
+    state = board.state(now)
+    assert {run["state"] for run in state["runs"]} == set(STATES)
+    models = {
+        "pilots": model(board, now, "pilots", state["lead"], pilots=board.pilots(now)),
+        "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
+    }
+    three = board.compare(["sure10", "sure0", "faster"], now)
+    models["compare three"] = model(board, now, "compare", state["lead"], compare=three)
+    for key in (run["key"] for run in state["runs"]):
+        detail = board.run(key, now)
+        models[f"now {key}"] = model(board, now, "now", key, run=detail)
+        models[f"runs {key}"] = model(board, now, "runs", key, chosen=detail)
+        models[f"guide {key}"] = model(board, now, "guide", key, guide=board.guide(key, now))
+    return draw(models)
+
+
+def test_no_screen_of_any_run_has_a_slip_in_it(screens):
+    assert len(screens) == 3 + 3 * 12
+    assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
+    for name, screen in screens.items():
+        tab = name.split()[0]
+        assert screen.startswith('<div class="top"><div class="brand">Training</div>'), name
+        assert f'<button class="tab on" data-tab="{tab}">' in screen, name
+
+
+def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
+    marks = set().union(*(read(screen).marks for screen in screens.values()))
+    assert marks == MARKS
+    listens = (PAGE / "main.js").read_text(encoding="utf-8")
+    for mark in sorted(marks):
+        assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
+
+
+def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
+    banners = {
+        "fresh": "Starting",
+        "wild": "Learning",
+        "flat": "Levelling off",
+        "through": "Testing",
+        "sure10": "Finished",
+        "early": "Stopped early",
+        "old": "Ended",
+        "silent": "Stalled",
+        "broke": "Failed",
+    }
+    for name, banner in banners.items():
+        assert re.search(rf'<div class="st( m)?">{banner}</div>', screens[f"now {name}"]), name
+    assert "5 on the graphics card" in screens["now wild"]
+    assert "Card in use" in screens["now wild"]
+    assert "Is it healthy?" in screens["now wild"]
+    assert "It has printed no numbers yet." in screens["now fresh"]
+    assert "The error it ended with" in screens["now broke"]
+    assert "torch.OutOfMemoryError: CUDA out of memory." in screens["now broke"]
+    finished = screens["now sure10"]
+    assert "How its pilot did" in finished
+    assert "Is it better?" in finished
+    assert re.search(r'<a class="pl" href="/replay\?page=[0-9a-f]{16}" target="_blank"', finished)
+    assert "In the race window</span><b>cam9</b>" in finished
+
+
+def test_the_runs_screen_offers_follows_and_shows_a_pilots_flights(screens):
+    made, others = screens["runs sure10"], screens["runs sure3"]
+    assert "53 of 400 crashed, most on the way to gate 2." in made
+    assert "344 flew clean, 86 in 100. Its test: 87 in 100. 3 gave up." in made
+    assert 'data-make="places" data-circuit="track2">Find where they crash</button>' in made
+    assert 'data-make="replay" data-circuit="track2">Make one</button>' in made
+    assert 'title="the pilot would not fly">Failed</div>' in others
+    assert 'data-make="replay" data-circuit="track2">Try again</button>' in others
+    assert "Being flown</div><span>25 % of its laps, for " in others
+    assert "Waiting its turn" in others
+    assert "It is tested when its training is over." in screens["runs wild"]
+    assert "Its log has no tests." in screens["runs early"]
+    assert "It saved no settings." in screens["runs old"]
+    assert "12 found, newest first" in made  # the log that has tests alone is no run
+
+
+def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
+    pilots = screens["pilots"]
+    assert '<div class="big">cam9</div>' in pilots
+    assert "the pilot that the training sure10 made" in pilots
+    assert ">Race window</div>" in pilots
+    assert pilots.count('role="link"') == 4  # sure0, sure3, sure10 and faster were tested
+    assert '<b style="font-weight:700">by hand</b>' in pilots
+
+    three = screens["compare three"]
+    assert three.count('<select data-slot="') == 3
+    assert "They were told" in three
+    assert "Is it better?" in three
+    assert "than sure10" in three
+
+    assert "as sure3 saved it" in screens["guide sure3"]
+    assert "a second for each metre of doubt" in screens["guide sure3"]
+    assert "a second for each metre of doubt" not in screens["guide sure0"]
+    assert "fresh has no saved pilot that races round pipes" in screens["guide fresh"]
+
+
+def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
+    now = evening
+    models = {
+        "now": model(board, now, "now", "wild", run=board.run("wild", now)),
+        "pilots": model(board, now, "pilots", "wild", pilots=board.pilots(now)),
+        "compare": model(board, now, "compare", "wild", compare=board.compare([], now)),
+    }
+    models["now"]["picks"]["measure"] = "crashes"
+    models["pilots"]["picks"]["track"] = "track2"
+    models["compare"]["picks"]["across"] = "hours"
+    drawn = draw(models)
+    assert '<option value="wild" selected>wild · running</option>' in drawn["now"]
+    assert '<button class="on" data-measure="crashes">' in drawn["now"]
+    assert '<button class="on" data-track="track2">' in drawn["pilots"]
+    assert '<button class="on" data-across="hours">' in drawn["compare"]
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+
+
+def test_with_no_runs_every_screen_says_so(board, left, draw):
+    now = time.time()
+    answers = {
+        "pilots": board.pilots(now),
+        "compare": board.compare([], now),
+        "guide": board.guide(None, now),
+    }
+    drawn = draw({tab: model(board, now, tab, **answers) for tab in TABS})
+    assert {tab: faults(screen) for tab, screen in drawn.items() if faults(screen)} == {}
+    assert "No trainings found" in drawn["now"]
+    assert f"Nothing has been written yet in {left.folder}." in drawn["now"]
+    assert "Runs<span>0 found, newest first</span>" in drawn["runs"]
+    assert "No pilot has been tested yet." in drawn["pilots"]
+    assert "There are no runs to compare yet." in drawn["compare"]
+    assert "No run has saved a pilot yet." in drawn["guide"]
+    assert all("Card free" in screen for screen in drawn.values())
+
+
+def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, left, draw):
+    left.run("p", LESSON, upto=20)
+    now = left.look()[1]
+    models = {tab: model(board, now, tab, "p") for tab in TABS}
+    models["lost"] = model(board, now, "now", "p", run=board.run("p", now))
+    models["lost"]["state"]["lost"] = True
+    drawn = draw(models)
+    assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
+    assert "Choose a run on the left." in drawn["runs"]
+    assert "Reading the tests…" in drawn["pilots"]
+    assert "Reading the runs…" in drawn["compare"]
+    assert "Reading…" in drawn["guide"]
+    assert "No answer since " in drawn["lost"]
+    assert "No answer since " not in drawn["now"]

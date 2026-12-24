@@ -3,7 +3,9 @@ as they are written, a stand-in for the program that flies a pilot again, and a 
 of them."""
 
 import contextlib
+import hashlib
 import io
+import json
 import math
 import os
 import sys
@@ -105,6 +107,21 @@ class Left:
         self.log(name, [*lines, *then])
         return self.saved(name, lesson, upto)
 
+    def race_window(self, pilot: Path, **changed: object) -> None:
+        """Leaves a pilot beside the runs for the race window, as a training that did well does:
+        what is said of that file there, where it is called cam9."""
+        told = {
+            "name": "cam9",
+            "by_camera": True,
+            "conditions": {"video_frames": [4, 8], "stick_frames": [1, 3], "gate_off_m": 0.03},
+            "tested": {"track1": self.test("track1", 872, run_s=9.26).removeprefix("track1: ")},
+            "policy_sha256": hashlib.sha256(pilot.read_bytes()).hexdigest(),
+            "written": "2026-12-23T23:13:29+00:00",
+        }
+        folder = self.folder / "latest"
+        folder.mkdir(exist_ok=True)
+        (folder / "pipes.json").write_text(json.dumps(told | changed), encoding="utf-8")
+
     def look(self, alive: Sequence[str] = (), quiet_s: float = 5.0) -> tuple[list[Run], float]:
         """Every run in the folder as the dashboard reads it, `quiet_s` after the newest log last
         grew, with the time it is then. A program is still writing the ones named in `alive`."""
@@ -186,11 +203,11 @@ def replay_page() -> Callable[..., Path]:
 
 
 @pytest.fixture
-def until() -> Callable[[Callable[[], object], str], None]:
+def until() -> Callable[..., None]:
     """Waits for what another thread or program is about to do."""
 
-    def wait(done: Callable[[], object], what: str) -> None:
-        end = time.monotonic() + PATIENCE_S
+    def wait(done: Callable[[], object], what: str, within_s: float = PATIENCE_S) -> None:
+        end = time.monotonic() + within_s
         while not done():
             assert time.monotonic() < end, f"still waiting for {what}"
             time.sleep(0.01)

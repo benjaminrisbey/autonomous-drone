@@ -200,7 +200,8 @@ class Runs:
         """Every run as it is now: those being written first, then the newest. `alive` are the
         logs and the pilot files that a program is writing, with when each program began."""
         writing = {path.resolve(): began for path, began in (alive or {}).items()}
-        runs, self.elsewhere = [], {}
+        runs: list[Run] = []
+        elsewhere: dict[str, list[Tested]] = {}
         for folder in self.folders:
             for path in sorted(folder.glob("*.log")):
                 log, pilot = (
@@ -211,7 +212,7 @@ class Runs:
                 run = Run(path.stem, folder, log, alive=began is not None, began=began)
                 if not log.steps and not run.alive:
                     if log.tests:
-                        self.elsewhere[path.stem] = log.tests
+                        elsewhere[path.stem] = log.tests
                     continue
                 run.written = _changed(path) or 0.0
                 run.saved_at = _changed(pilot)
@@ -221,6 +222,7 @@ class Runs:
         for run in runs:
             shared = names.count(run.name) > 1
             run.key = f"{run.name} ({run.folder.parent.name})" if shared else run.name
+        self.elsewhere = elsewhere  # whole, for whoever reads it while the next look is under way
         return sorted(runs, key=lambda run: (not run.alive, -run.written))
 
     def _saved(self, run: Run, now: float) -> saved.Progress | None:

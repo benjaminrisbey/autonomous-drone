@@ -127,9 +127,9 @@ class Jobs:
         """Runs the program for it and follows what it prints. Why it failed, or nothing if it
         did not."""
         asked = [*self.program, job.kind, str(job.pilot), job.circuit, str(job.out)]
-        self.kept.mkdir(parents=True, exist_ok=True)
         hidden = os.environ | {"CUDA_VISIBLE_DEVICES": ""}  # it cannot see the graphics card
         try:
+            self.kept.mkdir(parents=True, exist_ok=True)
             with subprocess.Popen(
                 asked, env=hidden, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
             ) as program:

@@ -15,6 +15,7 @@ crash, and keeps that in a folder of its own.
 import argparse
 import json
 import os
+import signal
 import threading
 import time
 from http import HTTPStatus
@@ -22,8 +23,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
-
-from air65.tracks.circuit import names
 
 from . import guide, lessons, pilots, saved, shown
 from .flights import Flights, pilot_of
@@ -128,9 +127,10 @@ class Dashboard:
 
     def make(self, kind: str, key: str, circuit: str, now: float) -> bool:
         """Has a flight made of a run's pilot on a track, unless there is one. False if there is
-        no such kind of flight, run, track or pilot."""
+        no such kind of flight or run, or if its screen offers no flight on that track: its pilot
+        is gone, or was not tested there."""
         run, _ = self.find(key, now)
-        if run is None or kind not in FLIGHTS or circuit not in names():
+        if run is None or kind not in FLIGHTS or circuit not in self.flights(now).of(run):
             return False
         return self.jobs.ask(kind, pilot_of(run), circuit)
 
@@ -163,8 +163,8 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, port: int, dashboard: Dashboard):
+        self.dashboard = dashboard  # first: a port that cannot be had closes the server at once
         super().__init__(("127.0.0.1", port), Handler)
-        self.dashboard = dashboard
 
     def server_close(self) -> None:
         super().server_close()
@@ -257,10 +257,15 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(folders: list[Path], port: int, kept: Path) -> Server:
     """A server for the dashboard of these folders, which keeps the flights it makes in `kept`.
-    Not yet serving."""
+    Not yet serving. Raises OSError if the port cannot be had."""
     machine = Machine(disk=next((folder for folder in folders if folder.exists()), Path.home()))
+    server = Server(port, Dashboard(folders, machine, Jobs(kept)))
     machine.start()
-    return Server(port, Dashboard(folders, machine, Jobs(kept)))
+    return server
+
+
+def _asked_to_go(_signal: int, _frame: object) -> None:
+    raise KeyboardInterrupt
 
 
 def main() -> None:
@@ -274,8 +279,15 @@ def main() -> None:
     # The card belongs to the trainings. Nothing here asks torch for it, and with this torch
     # could not have it either.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
-    server = serve(args.runs, args.port, args.kept)
-    print(f"http://localhost:{args.port} shows the trainings. Ctrl-C ends it.", flush=True)
+    try:
+        server = serve(args.runs, args.port, args.kept)
+    except OSError as error:
+        parser.error(
+            f"port {args.port} cannot be had: {error.strerror or error}. If a dashboard is "
+            f"running already, it is at http://localhost:{args.port}. Else give another --port"
+        )
+    signal.signal(signal.SIGTERM, _asked_to_go)  # so that kill ends it as Ctrl-C does
+    print(f"http://localhost:{server.server_port} shows the trainings. Ctrl-C ends it.", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

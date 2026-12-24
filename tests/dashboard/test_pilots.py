@@ -1,12 +1,9 @@
 """The pilots that were tested, side by side."""
 
-import hashlib
-import json
 import math
 import os
 import time
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -29,21 +26,6 @@ def flew(
     """A pilot's one test, by the name of its circuit."""
     test = logs.Tested("", circuit, finished, drones, 10, 3, run_s, run_s - 1.0, run_s / 3.4, 13.5)
     return {circuit: test}
-
-
-def leave_for_the_race_window(left, pilot: Path, **changed) -> None:
-    """Leaves a pilot beside the runs as a training that did well does, for the race window."""
-    told = {
-        "name": "cam9",
-        "by_camera": True,
-        "conditions": {"video_frames": [4, 8], "stick_frames": [1, 3], "gate_off_m": 0.03},
-        "tested": {"track1": left.test("track1", 872, run_s=9.26).removeprefix("track1: ")},
-        "policy_sha256": hashlib.sha256(pilot.read_bytes()).hexdigest(),
-        "written": "2026-12-23T23:13:29+00:00",
-    }
-    folder = left.folder / "latest"
-    folder.mkdir(exist_ok=True)
-    (folder / "pipes.json").write_text(json.dumps(told | changed), encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -119,7 +101,7 @@ def test_pilots_compare_only_if_they_were_tested_alike():
 def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
     left.run("sure3", BY_CAMERA, then=[left.test("track1", 800)])
-    leave_for_the_race_window(left, pilot)
+    left.race_window(pilot)
     runs, _ = left.look()
     race = pilots.race_window([left.folder], runs)
     assert (race.name, race.run.name) == ("cam9", "sure10")
@@ -132,7 +114,7 @@ def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there
 
 def test_a_pilot_for_the_race_window_that_no_training_here_made_stands_alone(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872)])
-    leave_for_the_race_window(left, pilot, policy_sha256="0" * 64)
+    left.race_window(pilot, policy_sha256="0" * 64)
     race = pilots.race_window([left.folder], left.look()[0])
     assert (race.name, race.run) == ("cam9", None)
     assert pilots.told_of(race)["made_by"] is None
@@ -155,7 +137,7 @@ def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_
     for age, name in enumerate(("told1", "sure3", "sure10"), start=1):
         then = time.time() - 100 * age
         os.utime(left.folder / f"{name}.log", (then, then))
-    leave_for_the_race_window(left, pilot)
+    left.race_window(pilot)
 
     book, now = Runs([left.folder]), time.time()
     runs = book.look(now)

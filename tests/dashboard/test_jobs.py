@@ -131,6 +131,25 @@ def test_a_program_that_is_not_there_is_a_flight_that_failed(left, tmp_path, unt
         jobs.close()
 
 
+def test_a_folder_that_cannot_be_made_fails_that_flight_and_not_the_next(
+    left, stand_in, tmp_path, until
+):
+    in_the_way = tmp_path / "in-the-way"
+    in_the_way.write_text("a file, where the folder to keep flights in should be", encoding="utf-8")
+    pilot, jobs = left.saved("p", LESSON, updates=5), Jobs(in_the_way / "kept", stand_in.program)
+    try:
+        jobs.ask("places", pilot, "track1")
+        until(lambda: jobs.state("places", pilot, "track1")["state"] == "failed", "it to fail")
+        assert "in-the-way" in jobs.state("places", pilot, "track1")["error"]
+        assert stand_in.asked == []
+
+        in_the_way.unlink()
+        jobs.ask("places", pilot, "track1")
+        until(lambda: jobs.state("places", pilot, "track1")["state"] == "made", "the flight")
+    finally:
+        jobs.close()
+
+
 def test_no_flight_is_made_of_a_pilot_that_is_not_there(left, jobs, stand_in):
     missing = left.folder / "missing.pt"
     assert not jobs.ask("places", missing, "track1")

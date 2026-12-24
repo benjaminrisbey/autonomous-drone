@@ -94,10 +94,20 @@ def test_what_earns_points_is_told_at_the_trainings_own_prices(left, monkeypatch
     )
     assert guide.earns(by["went_on"])[2]["says"] == "The flight ends there."
     assert guide.earns(None)[2]["points"] == f"{words.MINUS}{-train_circuit.LAST_CRASH:g}"
-    assert len(guide.earns(None)) == 4  # doubt costs nothing unless a training says so
 
     monkeypatch.setattr(train_circuit, "GATE", 0.75)  # the page follows the code that trains
     assert guide.earns(None)[1]["points"] == "+0.75"
+
+
+def test_doubt_costs_points_only_in_a_training_that_says_so(left):
+    left.run("sure", replace(LESSON, by_camera=True, unsure=-3.0), upto=20)
+    doubt = guide.earns(left.one("sure")[0])[-1]
+    assert (doubt["points"], doubt["what"]) == (
+        f"{words.MINUS}3",
+        "a second for each metre of doubt",
+    )
+    assert f"up to {train_circuit.MOST_DOUBT_M:g} m" in doubt["says"]
+    assert len(guide.earns(None)) == 4
 
 
 def test_how_a_training_goes_from_start_to_end(left):

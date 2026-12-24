@@ -13,6 +13,7 @@ import argparse
 import contextlib
 import json
 import os
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -53,16 +54,20 @@ def like_its_test(settings: dict[str, Any]) -> dict[str, Any]:
     return flight
 
 
+class NotFlown(ValueError):
+    """Why a saved pilot cannot be flown again as its own test flew it."""
+
+
 def flight_of(pilot: Path) -> dict[str, Any]:
-    """How to fly a saved pilot as its own test did. Raises ValueError if its training's
-    settings are not beside it, or name something this version of the simulator does not know."""
+    """How to fly a saved pilot as its own test did. Raises NotFlown if its training's settings
+    are not beside it, or name something this version of the simulator does not know."""
     progress = saved.progress(pilot.with_suffix(".progress"))
     if progress is None or "circuits" not in progress.settings:
-        raise ValueError(f"{pilot.stem} has no saved settings of a race round pipes beside it")
+        raise NotFlown(f"{pilot.stem} has no saved settings of a race round pipes beside it")
     try:
         return like_its_test(progress.settings)
-    except (TypeError, OSError) as error:
-        raise ValueError(f"the settings of {pilot.stem} cannot be flown here: {error}") from error
+    except (TypeError, ValueError, OSError) as error:
+        raise NotFlown(f"the settings of {pilot.stem} cannot be flown here: {error}") from error
 
 
 def places(pilot: Path, circuit: str, drones: int = PLACES_DRONES, laps: int = LAPS) -> dict:
@@ -105,10 +110,13 @@ def main() -> None:
     with contextlib.suppress(AttributeError):  # Windows has no nice()
         os.nice(NICE)
     torch.set_num_threads(args.threads)
-    if args.kind == "places":
-        made = json.dumps(places(args.pilot, args.circuit, args.drones or PLACES_DRONES))
-    else:
-        made = replayed(args.pilot, args.circuit, args.drones or REPLAY_DRONES)
+    try:
+        if args.kind == "places":
+            made = json.dumps(places(args.pilot, args.circuit, args.drones or PLACES_DRONES))
+        else:
+            made = replayed(args.pilot, args.circuit, args.drones or REPLAY_DRONES)
+    except NotFlown as error:
+        sys.exit(str(error))  # in one line: a screen shows it as why the flight failed
     # Written beside it first, so that the file is never there half made.
     part = args.out.with_name(args.out.name + ".part")
     part.write_text(made, encoding="utf-8")
