@@ -437,6 +437,23 @@ def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatc
         assert rehearsal["says"].startswith("30 of 60 simulated drones hovered and landed")
         assert "fly a hover first" in rehearsal["fix"]
         time.sleep(0.5)
-        assert calls == [(st.Plan(None, 0), preflight.REHEARSALS, None, (0.0, -2.0, 0.0))]
+        assert calls == [
+            (st.Plan(None, 0, st.HOVER_S), preflight.REHEARSALS, None, (0.0, -2.0, 0.0))
+        ]
     finally:
         station.close()
+
+
+def test_a_delay_is_only_written_if_the_hover_told_it(tmp_path):
+    setup = tmp_path / "my-drone.toml"
+    before = EXAMPLE_SETUP.read_text(encoding="utf-8")
+    setup.write_text(before, encoding="utf-8")
+    station = Station(Choice(), tmp_path, setup, simulate=True)
+    station.delay = {"state": "vague", "loop_s": 0.0512}
+    station.save_delay()
+    assert setup.read_text(encoding="utf-8") == before
+    station.delay = {"state": "done", "loop_s": 0.0512}
+    station.save_delay()
+    assert "\nloop_s = 0.0512" in setup.read_text(encoding="utf-8")
+    assert (tmp_path / "my-drone.toml.before").read_text(encoding="utf-8") == before
+    assert station.delay["state"] == "saved"

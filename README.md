@@ -988,37 +988,48 @@ Training can use the same file: `air65 train-circuit --tune my-drone.txt --camer
 ### The ground station
 
 ```bash
-uv run python -m air65.station                                           # a simulated drone
-uv run python -m air65.station --track track1 --setup my-drone.toml      # the real one
+uv run --group real air65 station                    # the drone that my-drone.toml describes
+uv run air65 station --simulate                      # a stand-in, with no hardware at all
+uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
 ```
 
-Then open http://localhost:8770 in a browser on the same computer. It is `remote.py` with a window in
-front of it: the same pilot, the same limits and the same flight logs. **Like the rest of this section,
-it has only ever flown the stand-in.**
+Then open http://localhost:8770 in a browser on the same computer. It is `remote.py` with a page in
+front of it: the same pilot, the same limits, the same rehearsal and the same flight logs. **Like the
+rest of this section, it has only ever flown the stand-in**, and met a real video and a real serial
+line only as a recording and a pretend module.
 
-- **Fly** shows the drone's state in one big word, its video with what the detector found, the track
-  from above and from the side, lap times and splits, battery, tilt and sticks. Before take-off it
-  lists what is still missing: radio, video, a drone that answers with its motors off, a full enough
-  battery, the track in view, and your word that nobody is near it (`R`).
-- Hold `Space` for a second to start. `Esc` stops the motors at any time. `L` lands, among gates.
-  `Enter` clears a flight that is over.
-- **Flights** reads the log folder: how each flight ended, its laps, and speed, position error and
-  battery over the whole flight.
-- **Setup** chooses the track, the laps and the limits for the next flight.
+What it adds is the time on the ground. It can be started before anything is plugged in:
+
+- The setup file, the drone's settings, the video and the radio are each looked at ten times a second
+  and opened again by themselves. The camera can be watched with no radio connected, and a file that
+  is saved or a cable that is plugged in is noticed without a restart.
+- **Before take-off** lists what a flight needs, in the order to see to it: the setup file, the
+  drone's settings (what `air65 preflight` says), the video, the track in view, the radio module, a
+  drone that answers in acro mode with its motors off, the battery, the rehearsal, and your word that
+  nobody is near (`R`). Whatever is missing says what to do about it.
+- **Next flight**, at the top, is a hover, slow laps or a race, in the order the first flights should
+  go. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
+  being started. `L` lands. `Enter` clears a flight that is over.
+- After a flight, **Why it ended** says what stopped it and what to look at, with the last two
+  seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
+  map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
+  `air65 fit --delay` does, and can write that into the setup file (the file as it was is kept).
+- While it flies, the video says how late the sticks left at worst and how many pictures were dropped
+  or came too late to use.
+- **Copy report** puts all of that into the clipboard as text, with the list before take-off and
+  what happened. The same lines are kept in `station.log` beside the flight logs.
+- **Flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
+  and battery over the whole flight.
+- The button at the right end of the top bar opens the settings: light or dark, the pilot for a race,
+  the limits, what the setup file says of this drone, and the keys.
 
 Three things to know before trusting it with a real drone:
 
 - A browser only hears keys while its window is in front. Keep it in front during a flight.
 - If the page is closed or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
   program itself dies, the radio process stops the motors, as above.
-- Only the ground station's own page can start a flight, and only from the same computer. Any other
-  web page that tries is refused; it could stop the motors and nothing more.
-
-The stand-in's video is drawn for the window when there is a graphics card (`--no-draw` and `--draw` say otherwise, and
-so does Setup). A thread of its own draws it as often as it manages, so that a slow drawing never slows
-the flight; the pilot goes by the stand-in's finder either way. Without a graphics card a picture takes
-over a second, so the window then says that the video is not drawn. The track can be changed from the top
-bar whenever the drone is on the ground.
+- Only the ground station's own page can start a flight, and only when the computer is asked as
+  `localhost`. Any other web page that tries is refused; it could stop the motors and nothing more.
 
 ### Its factory settings
 

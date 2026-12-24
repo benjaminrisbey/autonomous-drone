@@ -47,7 +47,7 @@ import torch
 from torch import Tensor
 
 from air65.flight import preflight
-from air65.flight.rehearsal import HOVER_S, Plan, rehearse
+from air65.flight.rehearsal import Plan, rehearse
 from air65.flight.remote import (
     DT,
     Aircraft,
@@ -87,8 +87,11 @@ PRACTICE, GATES = "practice", "gates"  # a random track for the stand-in; the se
 HOVER, SLOW, RACE = "hover", "slow", "race"  # what a flight is to do
 GROUND_S = 0.1  # between two looks at a drone that stands on the floor
 RETRY_S = 3.0  # between two tries to open the video or the radio
+HOVER_S = 5.0  # a first flight hovers this long, to tell how late the drone obeys
+# Of what the delay was unsure by before, as fit.py has it. A hover that leaves more says little.
+SURE_ENOUGH = 0.7
 PAGE_GONE_S = 1.5  # a flight ends if the page hasn't asked for this long
-THINGS_TO_SEE = 3  # joints or corners it has to find before it may start
+THINGS_TO_SEE = 2  # joints or corners it has to find before it may start: what the guard asks for
 FRESH_S = 1.0  # how old the drone's last word may be on the ground
 ENOUGH_HZ = 20  # pictures a second, at the least
 TRAIL = 400  # places behind the drone on the map
@@ -734,7 +737,7 @@ class Station:
         ]
         for row in view.get("checks") or []:
             mark = "ok " if row["ok"] else "..." if row["waits"] else "NO "
-            lines.append(f"  {mark} {row['name']}: {row['says']} {row['fix']}".rstrip())
+            lines.append(f"  {mark} {row['name']}: {row['fix'] or row['says']}")
         lines += [f"  drone setting: {wrong}" for wrong in view.get("settings") or []]
         health = view.get("health") or {}
         if health:
@@ -818,6 +821,8 @@ class Station:
                 continue
             if what == "choose" and not self._choose(told):
                 continue
+            if what == "save-delay":
+                self.save_delay()
             if what in whats:
                 return what
         return "close"
@@ -952,7 +957,7 @@ class Station:
             course, title, records = self._course(setup)
             pipes = isinstance(course, Circuits)
             policy = self._policy(pipes) if choice.plan == RACE else None
-            plan = Plan(policy, choice.flown_laps)
+            plan = Plan(policy, choice.flown_laps, HOVER_S if choice.plan == HOVER else 0.0)
             drone, lens = self.usual_stand_in[0], Lens(tilt_deg=self.usual_stand_in[1])
             if setup:
                 drone, lens = setup.drone, setup.lens
@@ -1247,7 +1252,7 @@ class Station:
                 elif what == "choose":
                     self._choose(told)
                 elif what == "save-delay":
-                    self._save_delay()
+                    self.save_delay()
         return "close"
 
     def _stopped_on_the_ground(self) -> None:
@@ -1386,7 +1391,7 @@ class Station:
             loop_s = float(answer.guess.loop_s)
             unsure_ms = 1000 * fit.NUMBERS[-1].off * float(answer.unsure[-1])
             found = {
-                "state": "done",
+                "state": "done" if float(answer.unsure[-1]) <= SURE_ENOUGH else "vague",
                 "from": log.name,
                 "loop_s": round(loop_s, 4),
                 "unsure_ms": round(unsure_ms, 1),
@@ -1400,7 +1405,7 @@ class Station:
         with self.lock:
             self.delay = found
 
-    def _save_delay(self) -> None:
+    def save_delay(self) -> None:
         with self.lock:
             delay = self.delay
         path = self.setup_path
