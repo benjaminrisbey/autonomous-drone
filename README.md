@@ -230,6 +230,9 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `solo.py` | The Raylib window with a few that fly by camera |
 | `viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
 | `flown.py` | The Raylib window with a logged flight beside another |
+| `playback.py` | The Raylib window that plays any flight in 3D: a kept best run, a flight log or a blackbox file |
+| `take.py` | What it knows of a flight, whatever that comes from |
+| `hall.py` | The scanned room round a kept run |
 | `window.py` | What the windows have in common |
 
 | Elsewhere | What |
@@ -865,11 +868,31 @@ makes a film of it the first time it is asked for on its own machine, and keeps 
 
 **So do the blackbox files of Betaflight.** The drone's own flight controller can write down how fast
 it turned and what its motors did, hundreds of times a second. Open such a file with the page's button
-"Open a log", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`, and the page plays each flight in it beside the simulator: the same sticks, flown with the
-drone's own tune from the file. The curves lie over each other, and the page says how far apart they are
-and which of the two turns later. The file doesn't know where the drone was. The path on the page is
-worked out from tilt and motors, and drifts. `blackbox.py` is written after Betaflight's own writer
-and tested with files made the same way, but it has not read a file of a real drone yet.
+"Open a log", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`, and the page plays each
+flight in it beside the simulator: the same sticks, flown with the drone's own tune from the file. The
+curves lie over each other, and the page says how far apart they are and which of the two turns later.
+
+The file doesn't know where the drone was. Its path is worked out from tilt and motors. The simulator's
+drone isn't quite as heavy as the real one, and 5 % would already be 10 m of height after 14 seconds.
+But a drone that has landed is on the floor again, so the weight is taken that brings it down there. In
+simulated flights of 14 seconds, up to 15 % heavier or 10 % lighter than believed, the path was then
+within 25 cm. A real one has more that isn't known, such as wind. `blackbox.py` is written after
+Betaflight's own writer and tested with files made the same way, but it has not read a file of a real
+drone yet.
+
+**In 3D**, a window drawn with Raylib plays all of these flights:
+
+```
+uv run --group live air65 playback                    # the newest one; L lists them all
+uv run --group live air65 playback LOG00001.BFL       # a file from anywhere
+uv run --group live air65 playback runs/best/swift1   # a kept run, in the scanned room it was flown in
+```
+
+The keys 1 to 4 choose the view: chasing the drone, on board, around it, or free, which W, A, S, D, Q
+and E fly through the room. The space bar pauses, the arrows wind, a comma and a full stop go a hundredth
+of a second back and on, plus and minus change the speed, and F shows the whole flight. Beside a blackbox
+flight, a yellow drone shows what the simulator makes of the same sticks. It starts anew from the real
+one's place every half a second, because small errors would soon take it somewhere else.
 
 ## On a cluster
 

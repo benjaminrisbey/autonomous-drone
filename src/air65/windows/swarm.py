@@ -344,13 +344,17 @@ class Swarm:
         put_away()
 
     def draw_spirit(
-        self, drone: int, aside: tuple[float, ...], light: tuple[float, float, float]
+        self,
+        drone: int,
+        aside: tuple[float, ...],
+        light: tuple[float, float, float],
+        size: float = 1.0,
     ) -> None:
         """This drone once more, all of light, so many metres (north, east, down) from where it
         is. Call it where draw() is called."""
         with self.drone_program.adding_light(self.mesh):
             self.drone_program.look_up(poses=self.poses.id)
-            self.drone_program.set(size=1.0, followed=drone, aside=aside, spirit=light)
+            self.drone_program.set(size=size, followed=drone, aside=aside, spirit=light)
             self.drone_program.set(first=drone, every=1)
             rl.rl_draw_vertex_array_instanced(0, self.corners, 1)
 

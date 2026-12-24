@@ -20,7 +20,7 @@ KEPT = "best"  # in a folder of runs: where its best runs are, each in a folder 
 LOGS = "logs"  # beside a folder of runs: where flights are logged
 NO_LOG = "it is neither a blackbox file of Betaflight nor a flight log of ours round pipes"
 OURS = ".jsonl"  # how a flight log of our own ends
-BOX_FORMAT = 1  # raise it when blackbox_run.py tells other things
+BOX_FORMAT = 2  # raise it when blackbox_run.py tells other things
 RUN, FILM = "run.json", "run.mp4"
 
 

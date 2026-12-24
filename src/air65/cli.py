@@ -32,6 +32,7 @@ COMMANDS = {
     "live": "air65.windows.live",
     "marking": "air65.training.marking",
     "measuring": "air65.training.measuring",
+    "playback": "air65.windows.playback",
     "preflight": "air65.flight.preflight",
     "rates": "air65.hardware.rates",
     "realtime": "air65.trials.realtime",
