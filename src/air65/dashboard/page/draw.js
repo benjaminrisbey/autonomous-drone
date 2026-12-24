@@ -229,17 +229,17 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     svg += `<path d="M${px(x).toFixed(1)} ${top}V${top + ph}" stroke="${FAINT}" fill="none"/>`;
     words += `<div class="lab c" style="left:${px(x).toFixed(0)}px;top:${top + ph + 6}px">${tick(x)}</div>`;
   }
-  // The words of an upright line stand at its foot: to its right, or to its left where the right
-  // edge is near, and higher where other words are. `taken` is where words already are, each a
-  // line of 16 high.
+  // The words of an upright line stand at its foot: to its right, or to its left where they have
+  // no room there and more here, and higher where other words are. `taken` is where words already
+  // are, each a line of 16 high.
   const taken = [], written = b => taken.filter(o => b.x < o.x + o.w && o.x < b.x + b.w && b.y < o.y + 16 && o.y < b.y + 16).length;
   for (const l of lines) {
-    const x = px(l.x), wide = 7.4 * l.says.length, toLeft = x > left + pw - 110;
+    const x = px(l.x), wide = 7.4 * l.says.length, toLeft = x + 6 + wide > left + pw && x > left + pw / 2;
     const box = {x: toLeft ? x - 6 - wide : x + 6, y: top + ph - 20, w: wide};
     while (written(box) && box.y > top + 17) box.y -= 17;
     svg += `<path d="M${x.toFixed(1)} ${top}V${top + ph}" stroke="${INK}" stroke-width="2" stroke-dasharray="6 4" fill="none"/>`;
     taken.push(box);
-    words += `<div class="lab s" style="${toLeft ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${box.y}px">${esc(l.says)}</div>`;
+    words += `<div class="lab s over" style="${toLeft ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${box.y}px">${esc(l.says)}</div>`;
   }
   const marks = dots.filter(d => real(d.x) && real(d.y)).map(d => ({...d, cx: px(d.x), cy: py(d.y)}));
   for (const m of marks) svg += `<circle cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.ring ? 8 : 6}" fill="${m.colour}" stroke="${m.ring ? MAG : PANEL}" stroke-width="${m.ring ? 4 : 1.5}"/>`;

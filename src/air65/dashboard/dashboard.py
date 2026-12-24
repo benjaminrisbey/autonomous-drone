@@ -20,6 +20,7 @@ such a device is shown everything, and can start nothing.
 
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import signal
@@ -51,6 +52,7 @@ KINDS = {
     ".txt": "text/plain; charset=utf-8",
 }
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
+SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
 MOST_COMPARED = 3
 # What a program adds to a request that it hands on from another device. A browser adds none.
@@ -60,6 +62,19 @@ HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 def kept() -> Path:
     """Where the dashboard keeps the flights it made, unless it is told another place."""
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "air65-dashboard"
+
+
+def version(now: float) -> str | None:
+    """A mark of the files that the page is made of, by which a page that is open notices that
+    there is a newer one. None while they are being changed, when some may still be old."""
+    try:
+        files = [(file, file.stat()) for file in sorted(PAGE.iterdir()) if file.suffix in KINDS]
+    except FileNotFoundError:
+        return None  # one of them is just being replaced
+    if any(now - stat.st_mtime < SETTLED_S for _, stat in files):
+        return None
+    marks = [(file.name, stat.st_size, stat.st_mtime_ns) for file, stat in files]
+    return hashlib.sha256(repr(marks).encode()).hexdigest()[:16]
 
 
 class Dashboard:
@@ -104,7 +119,8 @@ class Dashboard:
 
     def state(self, now: float, here: bool = True) -> dict[str, Any]:
         """What every screen shows: the machine, and each run in a line. `here` is whether the
-        page that asks is open on this machine itself, where a flight can be asked for."""
+        page that asks is open on this machine itself, where a flight can be asked for. `page`
+        is for that page alone: which one the program would serve now."""
         runs, seen = self.runs(now), self.machine.seen
         lead, race = self.lead(runs, now), pilots.race_window(self.book.folders, runs)
         machine, mine = rows(seen), [run.name for run in runs if run.alive and not run.far]
@@ -123,6 +139,7 @@ class Dashboard:
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
+            "page": version(now),
         }
 
     def find(self, key: str, now: float) -> tuple[Run | None, list[Run]]:

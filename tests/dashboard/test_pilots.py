@@ -306,6 +306,20 @@ def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_
     assert table["rule"] == pilots.RULE
 
 
+def test_a_pilots_line_says_once_which_pilot_it_went_on_from(left, jobs):
+    for name, start, seed in (("a", "sure3.pt", 1), ("b", "sure4.pt", 0), ("fresh", None, 0)):
+        lesson = replace(BY_CAMERA, carry_on=start, seed=seed)
+        left.run(name, lesson, then=[left.test("track1", 800)])
+    now = time.time()
+    runs = Runs([left.folder]).look(now)
+    (group,) = pilots.table(runs, {}, None, now, Flights(jobs, [], now))["groups"]
+    assert {row["name"]: (row["parent"], row["tries"]) for row in group["rows"]} == {
+        "a": ("sure3", ["seed 1"]),
+        "b": ("sure4", ["seed 0"]),
+        "fresh": (None, ["starts from scratch", "seed 0"]),  # where its start has no other place
+    }
+
+
 def test_the_table_sets_apart_a_pilot_that_was_tested_with_a_camera_known_less_well(left, jobs):
     harder = replace(BY_CAMERA, conditions=replace(RADIO, camera_off_deg=2.0))
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
