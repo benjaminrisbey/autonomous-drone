@@ -5,7 +5,7 @@ import argparse
 import pytest
 
 from air65.clusters import batch
-from air65.clusters.site import Refused
+from air65.clusters.site import RefusedError
 from shared import DIFF, ROOT
 
 
@@ -85,7 +85,7 @@ def test_a_program_is_only_asked_to_read_its_options(program):
     ],
 )
 def test_what_is_refused(read, text, why):
-    with pytest.raises(Refused, match=why):
+    with pytest.raises(RefusedError, match=why):
         read(text)
 
 

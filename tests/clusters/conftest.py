@@ -112,7 +112,7 @@ class Slurm:
         self._now(name, "RUNNING")
         together, _, task = name.partition("_")
         ours = {"SLURM_ARRAY_JOB_ID": together, "SLURM_ARRAY_TASK_ID": task}
-        with open(job["output"], "ab") as said:
+        with Path(job["output"]).open("ab") as said:
             return subprocess.Popen(
                 ["bash", "-l", job["script"]],
                 cwd=job["folder"],

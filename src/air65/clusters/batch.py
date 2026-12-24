@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from air65.physics.params import TUNES
 
-from .site import Refused, read_toml
+from .site import RefusedError, read_toml
 
 PROGRAMS = ("train", "train-circuit", "train-detector", "train-joints")
 # Of their options, those that the cluster's side gives itself, or that make no sense there.
@@ -60,34 +60,36 @@ def read(path: Path) -> list[Wanted]:
     """The trainings in this batch. Files in it are named as on a command line here."""
     told = read_toml(path)
     if unknown := sorted(set(told) - {"program", "seeds", "options", "runs"}):
-        raise Refused(f"{path} says {', '.join(unknown)}, which means nothing in a batch")
+        raise RefusedError(f"{path} says {', '.join(unknown)}, which means nothing in a batch")
     program, shared = told.get("program"), told.get("options", {})
     if program not in PROGRAMS:
-        raise Refused(f"{path}: program has to be one of {', '.join(PROGRAMS)}")
+        raise RefusedError(f"{path}: program has to be one of {', '.join(PROGRAMS)}")
     runs, seeds = told.get("runs", [{}]), told.get("seeds", [])
     if not isinstance(shared, dict) or not _are(runs, dict) or not _are(seeds, int):
-        raise Refused(f"{path}: [options] and [[runs]] are tables, and seeds is a list of numbers")
+        raise RefusedError(
+            f"{path}: [options] and [[runs]] are tables, and seeds is a list of numbers"
+        )
     wanted: list[Wanted] = []
     for run in runs:
         own = dict(run)
         named = own.pop("name", None)
         if named is None and len(runs) > 1:
-            raise Refused(f"{path}: each of the [[runs]] needs a name")
+            raise RefusedError(f"{path}: each of the [[runs]] needs a name")
         name = "-".join(str(part) for part in (path.stem, named) if part is not None)
         if not _NAME.fullmatch(name):
-            raise Refused(f"{name!r} can't be a run's name: only letters, digits, - and _")
+            raise RefusedError(f"{name!r} can't be a run's name: only letters, digits, - and _")
         options = shared | own
         if seeds and "seed" in options:
-            raise Refused(f"{path}: {name} has a seed of its own, and the batch has seeds")
+            raise RefusedError(f"{path}: {name} has a seed of its own, and the batch has seeds")
         if seeds:
             wanted += [_one(f"{name}-s{s}", program, options | {"seed": s}) for s in seeds]
         else:
             wanted.append(_one(name, program, options))
     names = [each.name for each in wanted]
     if twice := sorted({name for name in names if names.count(name) > 1}):
-        raise Refused(f"{path} has more than one run called {', '.join(twice)}")
+        raise RefusedError(f"{path} has more than one run called {', '.join(twice)}")
     if not wanted:
-        raise Refused(f"{path} has no runs")
+        raise RefusedError(f"{path} has no runs")
     return wanted
 
 
@@ -97,11 +99,11 @@ def _are(value: object, kind: type) -> bool:
 
 def _one(name: str, program: str, options: Mapping[str, Any]) -> Wanted:
     if ours := [option for option in options if option in OURS]:
-        raise Refused(f"{name}: leave out {', '.join(ours)}, which air65 cluster sees to")
+        raise RefusedError(f"{name}: leave out {', '.join(ours)}, which air65 cluster sees to")
     try:
         files = files_in(program, words(options))
-    except Refused as error:
-        raise Refused(f"{name}: {error}") from error
+    except RefusedError as error:
+        raise RefusedError(f"{name}: {error}") from error
     there = {str(path): given.there for path, given in files.items()}
     return Wanted(name, (program, *words(options, there)), tuple(files.values()))
 
@@ -123,10 +125,10 @@ def words(options: Mapping[str, Any], there: Mapping[str, str] | None = None) ->
     return line
 
 
-class _Read(Exception):
+class _Read(BaseException):
     """Thrown out of a program once it has read its options."""
 
-    def __init__(self, told: argparse.Namespace):
+    def __init__(self, told: argparse.Namespace) -> None:
         super().__init__()
         self.told = told
 
@@ -140,7 +142,7 @@ def read_by(program: str, line: Sequence[str]) -> argparse.Namespace:
         raise _Read(usual(parser, line))
 
     def refuse(_: argparse.ArgumentParser, message: str) -> NoReturn:
-        raise Refused(f"air65 {program}: {message}")
+        raise RefusedError(f"air65 {program}: {message}")
 
     module = importlib.import_module(f"air65.training.{program.replace('-', '_')}")
     with patch.multiple(argparse.ArgumentParser, parse_args=only_read, error=refuse):
@@ -169,7 +171,7 @@ def files_in(program: str, line: Sequence[str]) -> dict[Path, Given]:
         beside = _named_in(path) if path.suffix == ".toml" else ()
         for file in (path, *beside):
             if not file.is_file():
-                raise Refused(f"there is no file {file}")
+                raise RefusedError(f"there is no file {file}")
         files[path] = Given((path, *beside))
     return files
 
@@ -180,5 +182,5 @@ def _named_in(setup: Path) -> tuple[Path, ...]:
     if settings is None:
         return ()
     if not isinstance(settings, str) or Path(settings).name != settings:
-        raise Refused(f"{setup}: settings has to name a file beside it to be sent")
+        raise RefusedError(f"{setup}: settings has to name a file beside it to be sent")
     return (setup.with_name(settings),)

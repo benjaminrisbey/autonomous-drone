@@ -11,7 +11,7 @@ it, bring back what is new every minute, and end a training.
 
 The first file says what is particular to the cluster (cluster.example.toml), the second which
 trainings to run (first-batch.toml). It needs nothing but ssh to the cluster, with rsync at both
-ends, and Slurm there. What comes back is in runs/machines, where `air65 dashboard` finds it.
+ends, and Slurm there. What comes back goes to runs/machines, for the dashboard.
 """
 
 import argparse
@@ -21,11 +21,11 @@ import time
 from pathlib import Path
 
 from . import batch, slurm
-from .far import Far, Unreachable
+from .far import Far, UnreachableError
 from .fetch import MACHINES, Seen, fetch, look
 from .record import RUNNING, STATES
 from .send import Code, send
-from .site import Refused, Site
+from .site import RefusedError, Site
 
 LEAST_EVERY_S = 30.0  # a login node is shared, and nothing changes faster than that
 
@@ -64,7 +64,7 @@ def stop(far: Far, names: list[str]) -> None:
     """Ends these, whether they run or wait."""
     seen = look(far)
     if unknown := [name for name in names if name not in seen.records]:
-        raise Refused(f"{far.site.name} has no training called {', '.join(unknown)}")
+        raise RefusedError(f"{far.site.name} has no training called {', '.join(unknown)}")
     jobs = {name: seen.queue[name] for name in names if name in seen.queue}
     if not jobs:
         print("None of them is running or waiting.")
@@ -93,7 +93,7 @@ def keep_fetching(far: Far, machines: Path, every_s: float | None) -> None:
     while True:
         try:
             seen = fetch(far, folder, machines, every_s)
-        except Unreachable as error:
+        except UnreachableError as error:
             if every_s is None or not states:
                 raise
             print(f"{time.strftime('%H:%M')} {error}", file=sys.stderr, flush=True)
@@ -148,9 +148,9 @@ def main() -> None:
             stop(far, args.names)
         else:
             if args.every is not None and args.every < LEAST_EVERY_S:
-                raise Refused(f"--every has to be at least {LEAST_EVERY_S:.0f} seconds")
+                raise RefusedError(f"--every has to be at least {LEAST_EVERY_S:.0f} seconds")
             keep_fetching(far, args.into, args.every)
-    except (Refused, Unreachable) as error:
+    except (RefusedError, UnreachableError) as error:
         sys.exit(f"air65 cluster: {error}")
     except KeyboardInterrupt:
         print()

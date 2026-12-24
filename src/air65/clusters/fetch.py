@@ -1,6 +1,6 @@
-"""Looks at the trainings on a cluster and brings what they wrote into runs/machines/NAME here,
-where the dashboard finds them: the files that a training here leaves in runs/, and machine.json,
-which says what the cluster knows of each.
+"""Looks at the trainings on a cluster and brings what they wrote into runs/machines/NAME here, for
+the dashboard: the files that a training here leaves in runs/, and machine.json, which says what the
+cluster knows of each.
 """
 
 import json

@@ -6,10 +6,10 @@
 # name and how you log in go in neither file, but in ~/.ssh/config (see "On a cluster" in the README).
 # All of the values here are examples. `about` prints most of what is needed to correct them.
 
-name = "Cluster"          # as the dashboard shows it
-ssh = "cluster"           # what ~/.ssh/config calls it, after `Host`
+name = "Cluster"         # as the dashboard shows it
+ssh = "cluster"          # what ~/.ssh/config calls it, after `Host`
 
-# Everything goes in here: code, packages (about 10 GB), and what the trainings write. The cluster's
+# Everything goes in here: code, packages (about 6 GB), and what the trainings write. The cluster's
 # own shell fills in $HOME and $USER. If the home folder there is small, take the large disk that the
 # cluster has for running jobs, often /scratch/$USER or so. Such a disk may delete old files.
 folder = "$HOME/air65"
@@ -22,7 +22,8 @@ most_starts = 20         # of one training: each start goes on where the last wa
 warn_s = 120             # how many seconds before its time is up a training is stopped and queued again
 
 # Only if the driver of its cards is older than 580 (`nvidia-smi` on a machine with a card says): the
-# project's own torch doesn't run with those. This one needs 525 or newer.
+# project's own torch doesn't run with those. This one is meant for 525 and newer, and no training has
+# been tried with it yet.
 # torch = "2.14.1+cu126"
 
 # What each training asks the queue for. Every line becomes an option of sbatch, so whatever else the

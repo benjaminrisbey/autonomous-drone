@@ -19,7 +19,7 @@ _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]*")
 _TORCH = re.compile(r"(\d+(?:\.\d+)+)\+(cu\d+)")
 
 
-class Refused(ValueError):
+class RefusedError(ValueError):
     """Something in a settings file, a batch or a request that can't be done, and why."""
 
 
@@ -39,25 +39,27 @@ class Site:
 
     def __post_init__(self) -> None:
         if not _NAME.fullmatch(self.name):
-            raise Refused(f"name = {self.name!r}: only letters, digits, spaces, - and _")
+            raise RefusedError(f"name = {self.name!r}: only letters, digits, spaces, - and _")
         for name in ("ssh", "folder"):
             told = getattr(self, name)
             if not told or told.startswith("-") or re.search(r"[\s'\"`;&|<>()\\]", told):
-                raise Refused(f"{name} = {told!r}: one plain word is needed")
+                raise RefusedError(f"{name} = {told!r}: one plain word is needed")
         if self.folder.startswith("~"):
-            raise Refused("folder: write $HOME instead of ~")
+            raise RefusedError("folder: write $HOME instead of ~")
         for name in ("at_once", "most_starts", "warn_s"):
             if getattr(self, name) < 1:
-                raise Refused(f"{name} has to be 1 or more")
+                raise RefusedError(f"{name} has to be 1 or more")
         if self.torch and not _TORCH.fullmatch(self.torch):
-            raise Refused(f"torch = {self.torch!r}: something like 2.14.1+cu126 is needed")
+            raise RefusedError(f"torch = {self.torch!r}: something like 2.14.1+cu126 is needed")
         for name, value in self.job.items():
             if name in OURS:
-                raise Refused(f"[job] {name}: air65 cluster gives that one itself")
+                raise RefusedError(f"[job] {name}: air65 cluster gives that one itself")
             if not re.fullmatch(r"[a-z][a-z-]*", name) or "\n" in str(value):
-                raise Refused(f"[job] {name} = {value!r} is no option of sbatch")
+                raise RefusedError(f"[job] {name} = {value!r} is no option of sbatch")
         if "time" not in self.job:
-            raise Refused('[job] has to say how long a job may take, such as time = "04:00:00"')
+            raise RefusedError(
+                '[job] has to say how long a job may take, such as time = "04:00:00"'
+            )
 
     @property
     def slug(self) -> str:
@@ -75,13 +77,13 @@ class Site:
         told = read_toml(path)
         known = {each.name for each in fields(cls)}
         if unknown := sorted(set(told) - known):
-            raise Refused(f"{path} says {', '.join(unknown)}, which means nothing here")
+            raise RefusedError(f"{path} says {', '.join(unknown)}, which means nothing here")
         if missing := [name for name in ("name", "ssh", "folder", "job") if name not in told]:
-            raise Refused(f"{path} does not say {', '.join(missing)}")
+            raise RefusedError(f"{path} does not say {', '.join(missing)}")
         for name, value in told.items():
             kind = _KINDS.get(name, str)
             if type(value) is not kind:
-                raise Refused(f"{path}: {name} = {value!r} should be a {kind.__name__}")
+                raise RefusedError(f"{path}: {name} = {value!r} should be a {kind.__name__}")
         told["before"] = tuple(map(str, told.get("before", ())))
         return cls(**told)
 
@@ -100,4 +102,4 @@ def read_toml(path: Path) -> dict[str, Any]:
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
-        raise Refused(f"{path} can't be read: {error}") from error
+        raise RefusedError(f"{path} can't be read: {error}") from error

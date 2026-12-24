@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from air65.clusters import batch, cluster, fetch
-from air65.clusters.far import Far, Unreachable
+from air65.clusters.far import Far, UnreachableError
 from air65.clusters.record import (
     FAILED,
     FINISHED,
@@ -23,7 +23,7 @@ from air65.clusters.record import (
     Record,
 )
 from air65.clusters.send import Code, plan, send
-from air65.clusters.site import Refused
+from air65.clusters.site import RefusedError
 
 pytestmark = pytest.mark.usefixtures("slurm")
 
@@ -178,7 +178,7 @@ def test_what_the_queue_no_longer_knows_is_gone(sent, states, slurm, there):
 
 def test_the_same_name_with_other_settings_is_refused(sent):
     sent(a={"seed": 1})
-    with pytest.raises(Refused, match="was sent before with other settings"):
+    with pytest.raises(RefusedError, match="was sent before with other settings"):
         sent(a={"seed": 2})
 
 
@@ -199,7 +199,7 @@ def test_a_training_goes_on_with_the_code_it_learned_with(sent, slurm, there, fa
 
 def test_some_can_be_ended(sent, states, far, capsys):
     sent(a={}, b={})
-    with pytest.raises(Refused, match="no training called try-c"):
+    with pytest.raises(RefusedError, match="no training called try-c"):
         cluster.stop(far, ["try-c"])
     cluster.stop(far, ["try-a"])
     assert "Ended: try-a." in capsys.readouterr().out
@@ -208,19 +208,25 @@ def test_some_can_be_ended(sent, states, far, capsys):
 
 def test_only_what_is_in_a_commit_is_sent(code):
     (code.root / "src/air65/new.py").write_text("")
-    with pytest.raises(Refused, match=r"commit these first(.|\n)*new\.py"):
+    with pytest.raises(RefusedError, match=r"commit these first(.|\n)*new\.py"):
         Code.here(code.root)
-    with pytest.raises(Refused, match="not a checkout of its own"):
+    with pytest.raises(RefusedError, match="not a checkout of its own"):
         Code.here(code.root / "src")
 
 
 def test_what_fails_there_is_said_here(far, ssh, tmp_path):
-    with pytest.raises(Unreachable, match=r"Test Cluster: .*nothing-like-that"):
+    with pytest.raises(UnreachableError, match=r"Test Cluster: .*nothing-like-that"):
         far.run("nothing-like-that\necho never")
     (ssh / "squeue").unlink()
-    with pytest.raises(Unreachable, match="squeue"):
+    with pytest.raises(UnreachableError, match="squeue"):
         fetch.fetch(far, far.folder(), tmp_path / "machines")
     assert not (tmp_path / "machines").exists()
+
+
+def test_a_program_that_this_computer_does_not_have(far, monkeypatch):
+    monkeypatch.setenv("PATH", "/nowhere")
+    with pytest.raises(RefusedError, match="this needs ssh"):
+        far.folder()
 
 
 def test_what_a_login_prints_is_no_answer(far, tmp_path):

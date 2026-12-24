@@ -18,10 +18,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .batch import Wanted
-from .far import Far
+from .far import Far, found
 from .fetch import Seen, look
 from .record import FINISHED, RUNNING, RUNS, WAITING, Record
-from .site import Refused, Site
+from .site import RefusedError, Site
 from .slurm import LIST, SCRIPT, SENT, script, submit
 
 ROOT = Path(__file__).resolve().parents[3]  # the checkout that this program runs from
@@ -45,9 +45,11 @@ class Code:
         and nobody could say later what a pilot was trained with."""
         top = _git(root, "rev-parse", "--show-toplevel").decode().strip()
         if Path(top).resolve() != root.resolve():
-            raise Refused(f"{root} is not a checkout of its own, so its commit can't be told")
+            raise RefusedError(f"{root} is not a checkout of its own, so its commit can't be told")
         if changed := _git(root, "status", "--porcelain", "--", *CODE).decode().rstrip():
-            raise Refused(f"commit these first, since only what is in a commit is sent:\n{changed}")
+            raise RefusedError(
+                f"commit these first, since only what is in a commit is sent:\n{changed}"
+            )
         commit = _git(root, "rev-parse", "HEAD").decode().strip()
         return cls(commit[:MARK], _git(root, "show", f"{commit}:uv.lock"), root)
 
@@ -89,9 +91,9 @@ fi
 
 
 def _git(root: Path, *asked: str) -> bytes:
-    done = subprocess.run(["git", "-C", root, *asked], capture_output=True, check=False)
+    done = subprocess.run([found("git"), "-C", root, *asked], capture_output=True, check=False)
     if done.returncode:
-        raise Refused(f"git {asked[0]}: {done.stderr.decode().strip()}")
+        raise RefusedError(f"git {asked[0]}: {done.stderr.decode().strip()}")
     return done.stdout
 
 
@@ -110,7 +112,7 @@ def plan(wanted: Sequence[Wanted], seen: Seen, commit: str, env: str) -> Plan:
         command, code = list(each.command), (commit, env)
         if before := seen.records.get(each.name):
             if before.command != command:
-                raise Refused(
+                raise RefusedError(
                     f"{each.name} was sent before with other settings. Give the batch or the run "
                     f"another name.\n  then: {' '.join(before.command)}\n"
                     f"  now:  {' '.join(command)}"

@@ -4,32 +4,41 @@ whatever they ask for, they ask the person at the keyboard.
 """
 
 import re
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
-from .site import Site
+from .site import RefusedError, Site
 
 _BEGINS = "=== air65 begins ==="  # whatever a login prints before this is not an answer
-_SSH = ("ssh", "-T", "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=30")
+_SSH = ("-T", "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=30")
 _UNATTENDED = ("-o", "BatchMode=yes")  # fail rather than ask for a password
 _SOME_LEFT_OUT = (23, 24)  # rsync's codes when a file was gone by the time its turn came
 
 
-class Unreachable(RuntimeError):
+class UnreachableError(RuntimeError):
     """The cluster could not be asked, or something failed there."""
+
+
+def found(program: str) -> str:
+    """Where this computer has that program."""
+    place = shutil.which(program)
+    if place is None:
+        raise RefusedError(f"this needs {program}, which this computer doesn't have")
+    return place
 
 
 class Far:
     """A cluster that can be reached."""
 
-    def __init__(self, site: Site):
+    def __init__(self, site: Site) -> None:
         self.site = site
         self.unattended = False  # once nobody may be there to type a password
 
     @property
     def _ssh(self) -> tuple[str, ...]:
-        return (*_SSH, *(_UNATTENDED if self.unattended else ()))
+        return (found("ssh"), *_SSH, *(_UNATTENDED if self.unattended else ()))
 
     def run(self, lines: str, heard: bool = False) -> str:
         """Runs these lines of bash in the cluster's folder, as after a login, and returns what
@@ -58,14 +67,14 @@ exit
             check=False,
         )
         if done.returncode:
-            raise Unreachable(f"{self.site.name}: {_last(done.stderr) or 'that failed there'}")
+            raise UnreachableError(f"{self.site.name}: {_last(done.stderr) or 'that failed there'}")
         return done.stdout.partition(f"{_BEGINS}\n")[2]
 
     def folder(self) -> str:
         """The site's folder in full."""
         told = self.run("pwd -P").strip()
         if not re.fullmatch(r"/[\w./+@=-]+", told):
-            raise Unreachable(
+            raise UnreachableError(
                 f"{self.site.name}: its folder {told!r} has characters in its name "
                 "that would get in the way"
             )
@@ -84,14 +93,14 @@ exit
 
     def _rsync(self, line: Sequence[str], names: Sequence[str] = ()) -> None:
         done = subprocess.run(
-            ["rsync", "-e", " ".join(self._ssh), *line],
+            [found("rsync"), "-e", " ".join(self._ssh), *line],
             input="".join(f"{name}\n" for name in names),
             capture_output=True,
             text=True,
             check=False,
         )
         if done.returncode and not (names and done.returncode in _SOME_LEFT_OUT):
-            raise Unreachable(f"{self.site.name}: {_last(done.stderr)}")
+            raise UnreachableError(f"{self.site.name}: {_last(done.stderr)}")
 
 
 def _last(said: str | None) -> str:

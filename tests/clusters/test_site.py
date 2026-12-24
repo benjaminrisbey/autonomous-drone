@@ -2,7 +2,7 @@
 
 import pytest
 
-from air65.clusters.site import Refused, Site
+from air65.clusters.site import RefusedError, Site
 from shared import ROOT
 
 LEAST = """
@@ -60,5 +60,5 @@ def test_a_torch_of_its_own(read):
     ],
 )
 def test_what_is_refused(read, text, why):
-    with pytest.raises(Refused, match=why):
+    with pytest.raises(RefusedError, match=why):
         read(text)
