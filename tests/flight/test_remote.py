@@ -419,6 +419,11 @@ def test_the_real_thing_as_far_as_that_goes(policy, gives_up_s, tmp_path, module
     without a graphics card it needs longer for a picture than there is until the next one comes.
     And this flight's guard lets a frame be as late as it likes. That rule has a test of its own,
     with a clock that the test moves: the slow computer in test_what_ends_a_flight.
+
+    One rule of real time is left, the radio's own: it switches the motors off when it has had no
+    sticks for STALE_S, since then the pilot is gone. A frame's work takes a few milliseconds, so
+    this only ends the flight, as "the radio has stopped", on a machine that keeps the test waiting
+    for a tenth of a second at a time.
     """
     path = recording(tmp_path / "video.nut", "bff")
     again = Source(str(path), ("-stream_loop", "-1"), frames_hz=FRAMES, live=False)
