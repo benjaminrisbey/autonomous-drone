@@ -6,7 +6,7 @@ A gate is a square board with a square hole, standing upright. Its legs are not 
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import NamedTuple
+from typing import NamedTuple, Self
 
 import torch
 from torch import Tensor
@@ -116,8 +116,9 @@ class Tracks:
         own = self.middles, self.headings, self.count
         return Tracks(self.room, *(x.to(device) for x in own))
 
-    def pick(self, index: Tensor) -> "Tracks":
-        return Tracks(self.room, self.middles[index], self.headings[index], self.count[index])
+    def pick(self, index: Tensor) -> Self:
+        own = self.middles, self.headings, self.count
+        return type(self)(self.room, *(x[index] for x in own))
 
     def corner_ways(self) -> Tensor:
         """From each gate's middle towards its opening's corners, (n, g, 4, 3): top left, top right,

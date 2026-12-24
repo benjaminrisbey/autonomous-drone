@@ -28,14 +28,15 @@ from .sight import Sight, Simulated
 
 DETECTOR = SAVED / "joints.pt"
 
-# The trained detector, measured on pictures from racing drones with a fairly good link: by how
-# large a joint looks in pixels, the share found and the typical error in pixels.
-# detector_figures.py measures them.
+# The detector that was trained in real rooms too, by how large a joint looks in pixels: the share
+# found and the typical error in pixels. detector_figures.py measured them on 1,920 pictures from
+# racing drones with a fairly good link, with pipes drawn into photos of 28 real rooms that it had
+# never seen. In made-up rooms it finds 1 to 4 in 100 more, errs a little less, and invents 0.44.
 SIZES = (2.8, 3.6, 5.4, 9.6, 16.5)
-FOUND = (0.72, 0.81, 0.86, 0.90, 0.84)
-OFF = (0.46, 0.40, 0.50, 0.68, 1.06)
+FOUND = (0.69, 0.79, 0.86, 0.89, 0.82)
+OFF = (0.45, 0.47, 0.57, 0.76, 1.10)
 WILD = 0.07  # share of errors that are five times as large
-INVENTED = 0.33  # answers in each picture that belong to nothing
+INVENTED = 0.47  # answers in each picture that belong to nothing
 
 JOINT_OFF_M = REAL.joint_off_m  # how far each joint is taken to be from where the plan has it
 

@@ -3,6 +3,7 @@
     air65 train-joints --minutes 15
 
 It goes on after an interruption with --resume, and only tests with --test, as train_detector does.
+With --rooms runs/rooms half of the pictures are taken in real rooms: `air65 rooms` fetches them.
 """
 
 from pathlib import Path
@@ -12,7 +13,7 @@ import torch
 from torch import Tensor
 
 from air65.paths import SAVED
-from air65.physics.fast import FastSim
+from air65.physics.fast import quickest
 from air65.physics.params import AIR65
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
 from air65.pilots.policy import Policy
@@ -21,6 +22,7 @@ from air65.tracks.circuit import load, names
 from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.vision.camera import Lens, View
 from air65.vision.pipework import Pipework, find_joints, of_circuits, random_pipework
+from air65.vision.real_rooms import RealScene
 from air65.vision.render import Corners, Scene
 
 from .train_detector import Pictures, run
@@ -43,8 +45,8 @@ class JointPictures(Pictures[CircuitRace, Pipework]):
     @override
     def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot[CircuitRace]]:
         circuits = load(names())
-        sim = FastSim(assorted(AIR65, flying, seed), flying)
-        race = CircuitRace(sim, circuits.to("cuda"), starts=RACING, seed=seed)
+        sim = quickest(assorted(AIR65, flying, seed), flying, self.device)
+        race = CircuitRace(sim, circuits.to(self.device), starts=RACING, seed=seed)
         self.standing = of_circuits(race.mine, self.random)
         policy = Policy.load(PILOT, CIRCUIT_LOOK)
         return race, LearnedPilot(race, policy, REAL, seed, link=CircuitLink)
@@ -52,7 +54,7 @@ class JointPictures(Pictures[CircuitRace, Pipework]):
     @override
     def _gates(self, pick: Tensor) -> Pipework:
         known, other = self.standing.pick(pick), random_pipework(self.b, self.random)
-        racing = torch.arange(self.b, device="cuda") < self.racing
+        racing = torch.arange(self.b, device=self.device) < self.racing
 
         def either(name: str) -> Tensor:
             a, b = getattr(known, name), getattr(other, name)
@@ -68,11 +70,11 @@ class JointPictures(Pictures[CircuitRace, Pipework]):
 
     @override
     def _goal(self, gates: Pipework) -> Tensor:
-        row = torch.arange(self.b, device="cuda")
+        row = torch.arange(self.b, device=self.device)
         return gates.joints[row, torch.floor(self._rand() * gates.joints.shape[1]).long()]
 
     @override
-    def _find(self, scene: Scene, gates: Pipework, view: View, lens: Lens) -> Corners:
+    def _find(self, scene: Scene | RealScene, gates: Pipework, view: View, lens: Lens) -> Corners:
         return find_joints(scene, gates, view, lens)
 
 
