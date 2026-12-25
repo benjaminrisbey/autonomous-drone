@@ -18,7 +18,8 @@ from air65.records.flightlog import NAMED, logs_in
 
 from . import blackbox_run, logged_run
 from .moving import moving
-from .score import Verdict, judge
+from .noted import noted
+from .score import Part, Verdict, judge
 
 KEPT = "best"  # in a folder of runs: where its best runs are, each in a folder of its own
 LOGS = "logs"  # beside a folder of runs: where flights are logged
@@ -81,11 +82,18 @@ def _run(folder: Path, _changed: int) -> Playable | None:
 
 
 @lru_cache(maxsize=2048)
-def _log(path: Path, _changed: int) -> Playable | None:
+def _log(path: Path, changed: int) -> Playable | None:
+    def summary() -> dict[str, Any] | None:
+        try:
+            return logged_run.summary(path)
+        except (ValueError, KeyError, TypeError, IndexError):  # no flight that can be played
+            return None
+
     try:
-        return Playable(path, {"kind": "log"} | logged_run.summary(path))
-    except (OSError, ValueError, KeyError, TypeError, IndexError):  # no flight that can be played
+        listed = noted("log", path, changed, summary)
+    except OSError:
         return None
+    return Playable(path, {"kind": "log"} | listed) if listed else None
 
 
 def log_of(path: Path) -> Playable | None:
@@ -107,18 +115,28 @@ def _boxes(path: Path, changed: int) -> tuple[Playable, ...]:
 
 
 @lru_cache(maxsize=4096)
-def _verdict(run: Playable, _changed: int) -> Verdict:
+def _verdict(run: Playable, changed: int) -> Verdict:
     if run.kind == "blackbox":
         return judge(run.listed)
+    found = noted("score", _file(run), changed, lambda: judge(_told(run)).told())
+    parts = tuple(Part(**part) for part in found["parts"])
+    return Verdict(found["passed"], found["reason"], parts)
+
+
+def _file(run: Playable) -> Path:
+    return run.path / RUN if run.kind == "run" else run.path
+
+
+def _told(run: Playable) -> dict[str, Any]:
+    """What is written down of a run or a logged flight."""
     if run.kind == "log":
-        return judge(logged_run.told(run.path))
-    return judge(json.loads((run.path / RUN).read_text(encoding="utf-8")) | {"kind": "run"})
+        return logged_run.told(run.path)
+    return json.loads(_file(run).read_text(encoding="utf-8")) | {"kind": "run"}
 
 
 def verdict(run: Playable) -> Verdict:
     """How well it went. The first time this reads the whole flight, which takes a moment."""
-    path = run.path / RUN if run.kind == "run" else run.path
-    return _verdict(run, _mark(path) or 0)
+    return _verdict(run, _mark(_file(run)) or 0)
 
 
 @dataclass(frozen=True)
@@ -280,11 +298,12 @@ class Made:
         """All that is known of a flight. ValueError or OSError if it can't be read."""
         if run.kind == "blackbox":
             return json.loads(self._box(run))
-        if run.kind == "log":
-            told = logged_run.told(run.path)
-        else:
-            told = json.loads((run.path / RUN).read_text(encoding="utf-8")) | {"kind": "run"}
-        return told | {"rows": told["rows"] | moving(told["rows"], told["dt"])}
+        path = _file(run)
+        changed, told = _mark(path) or 0, _told(run)
+        rows = told["rows"]
+        return told | {
+            "rows": rows | noted("motors", path, changed, lambda: moving(rows, told["dt"]))
+        }
 
     def _box(self, run: Playable) -> bytes:
         """What was made of a blackbox flight, as JSON."""
