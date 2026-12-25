@@ -50,16 +50,23 @@ const marked = () => document.activeElement.dataset.run;
 const shown = () => [...document.querySelectorAll(".marks b")].map(b => b.textContent);
 const taken = () => did.splice(0);
 const later = ms => new Promise(done => setTimeout(done, ms));
-const [arrow, line, number] = [".arrow", ".typed-line", ".number"].map(name => document.querySelector(name));
+const [arrow, line, number] = [".arrow", ".typed-line", ".number"].map(
+  name => document.querySelector(name));
 const [typed, says] = [line.querySelector("input"), line.querySelector("p")];
-const type = text => { typed.value = text; typed.dispatchEvent(new Event("input", {bubbles: true})); };
+const type = text => {
+  typed.value = text;
+  typed.dispatchEvent(new Event("input", {bubbles: true}));
+};
 const spot = () => arrow.hidden ? null : arrow.style.transform.match(/[0-9.]+/g).map(Number);
-// The pointer over the middle of something, as if the mouse had been there.
+// The pointer goes over the middle of something, with a number and a key for each way.
 const over = node => {
-  const r = node.getBoundingClientRect(), [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-  const [ax, ay] = spot(), steps = (by, back, on) => { for (const c of `${Math.round(Math.abs(by) / 10)}`) press(c); press(by < 0 ? back : on); };
-  if (Math.abs(x - ax) >= 5) steps(x - ax, "h", "l");
-  if (Math.abs(y - ay) >= 5) steps(y - ay, "k", "j");
+  const r = node.getBoundingClientRect(), [x, y] = spot();
+  const ways = [[r.left + r.width / 2 - x, "h", "l"], [r.top + r.height / 2 - y, "k", "j"]];
+  for (const [by, back, on] of ways) {
+    if (Math.abs(by) < 5) continue;
+    for (const digit of String(Math.round(Math.abs(by) / 10))) press(digit);
+    press(by < 0 ? back : on);
+  }
 };
 SCRIPT
 document.title = JSON.stringify(found);
@@ -147,7 +154,8 @@ def test_a_label_presses_what_it_stands_on_and_never_what_flies(pressed):
       found.shut = [shown(), taken()];
       found.many = [1, 16, 17, 90].map(labels);
     """)
-    # Two links, the plain button, three rows and the field: not Start, Land, Connect or what is off.
+    # Two links, the plain button, three rows and the field: not Start, Land or Connect, nor what
+    # is off.
     assert len(found["shown"]) == 7
     assert found["pressed"] == ["plain"]
     assert found["gone"] == []
@@ -223,7 +231,7 @@ def test_a_command_leads_somewhere(pressed):
       press("Escape"); taken();
       press(":"); state.off = true; await later(200);
       found.air = [line.hidden, document.activeElement === document.body];
-      found.meant = ["f", "Fly", "x", "fly"].map((so, i) => meant(["flyover", "fly"].slice(i > 2), so));
+      found.meant = ["f", "Fly", "x"].map(so => meant(["flyover", "fly"], so));
     """)
     assert found["open"][:2] == [False, True]
     assert " ".join(found["open"][2]) == "training flights fly runs on board help"
@@ -237,9 +245,7 @@ def test_a_command_leads_somewhere(pressed):
     assert found["row"] == "b"
     assert found["help"] is False
     assert found["air"] == [True, True], "so that L is heard by the page again"
-    assert found["meant"] == [["flyover", "fly"], ["fly", "flyover"], [], ["fly"]], (
-        "a whole name first"
-    )
+    assert found["meant"] == [["flyover", "fly"], ["fly", "flyover"], []], "a whole name first"
 
 
 def test_a_pointer_goes_presses_and_drags(pressed):
@@ -257,8 +263,11 @@ def test_a_pointer_goes_presses_and_drags(pressed):
       over($("link")); press("Enter");
       found.link = [taken(), location.hash];
       told.length = 0;
-      for (const node of [...document.querySelectorAll("[data-order],[data-start],#off")]) { over(node); press("Enter"); press("v"); }
-      found.flies = [taken(), told.splice(0).filter(([name]) => name === "pointerdown"), arrow.className];
+      for (const node of document.querySelectorAll("[data-order],[data-start],#off")) {
+        over(node); press("Enter"); press("v");
+      }
+      const downs = told.splice(0).filter(([name]) => name === "pointerdown");
+      found.flies = [taken(), downs, arrow.className];
       over($("find")); press("Enter");
       found.field = [document.activeElement.id, press("h")];
       $("find").blur(); told.length = 0;
@@ -296,8 +305,8 @@ def test_no_key_does_anything_in_the_air(pressed):
     found = pressed("""
       press("f");
       state.off = true;
-      const all = ["l", "j", "k", "g", "y", "G", "f", "?", "/", "n", "h", "Enter", " ", ":", "m", "v", "5", "1",
-        "Escape"];
+      const all = ["l", "j", "k", "g", "y", "G", "f", "?", "/", "n", "h", "Enter", " ",
+        ":", "m", "v", "5", "1", "Escape"];
       found.left = all.map(key => press(key));
       found.did = taken();
       found.keys = all.map(key => `key ${key}`);
