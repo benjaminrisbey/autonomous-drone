@@ -526,6 +526,8 @@ function turnTo(name) {
   for (const button of document.querySelectorAll("[data-side]")) button.classList.toggle("on", button.dataset.side === name);
   $("side-flights").hidden = name !== "flights";
   $("side-text").hidden = name !== "text";
+  $("side-drive").hidden = name !== "drive";
+  $("open").setAttribute("aria-pressed", String(name === "drive"));
   lines.on = -1;
   stale = true;
 }
@@ -555,6 +557,45 @@ async function open(chosen, at = 0) {
   folders();
   fit();
   address();
+}
+
+// The logs in Google Drive, in the folders they have there. One that is on the dashboard's own
+// computer too is played from there.
+const flownAt = name => { const at = name.match(/^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/); return at ? new Date(at[1], at[2] - 1, at[3], at[4], at[5]).toLocaleString("en-GB", {day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"}) : name; };
+
+async function drive() {
+  const note = words => { $("drive").innerHTML = `<div class="nothing">${esc(words)}</div>`; };
+  note("Looking in Google Drive.");
+  try {
+    const {flights, why, signed_in} = await ask("/flights/drive");
+    if (!flights) return note(signed_in ? `${why}. The flights on the dashboard's own computer are under Flights.` : `${why}. The README says how, under Flight logs.`);
+    if (!flights.length) return note("No flight is in Google Drive yet.");
+    const tracks = Map.groupBy(flights, f => f.folders[0] || "Other flights");
+    $("drive").innerHTML = [...tracks].sort(([a], [b]) => a.localeCompare(b)).map(([track, some]) => {
+      const results = [...Map.groupBy(some, f => f.folders[1] || "")].sort(([a], [b]) => (a === "Failed") - (b === "Failed"));
+      return `<details class="track" open><summary><b>${esc(track)}</b><span>${some.length}</span></summary>${results.map(([result, those]) => (result ? `<div class="folder ${{Passed: "good", Failed: "bad"}[result] || ""}">${esc(result)}, ${those.length}</div>` : "") + those.sort((a, b) => b.name.localeCompare(a.name)).map(f => `<button class="run" data-drive="${esc(f.id)}" data-key="${esc(f.key || "")}"><span class="what"><b>${esc(flownAt(f.name))}</b><span class="why">${esc(f.about)}</span></span></button>`).join("")).join("")}</details>`;
+    }).join("");
+  } catch (error) { note(`Google Drive could not be asked (${error.message}).`); }
+}
+
+async function bring(id, known) {
+  let here = known;
+  tell("Bringing the flight from Google Drive.", true);
+  try {
+    if (!here) {
+      const answer = await fetch(`/flights/fetch?id=${encodeURIComponent(id)}`, {method: "POST"});
+      if (!answer.ok) throw new Error(`${answer.status}`);
+      const {key: brought, why} = await answer.json();
+      if (!brought) return tell(`The flight can't be played: ${why}.`);
+      here = brought;
+    }
+    runs = await ask("/flights/list");
+    filters();
+    await open(here);
+    turnTo("flights");
+    tell("");
+    play(true);
+  } catch (error) { tell(`The flight could not be opened (${error.message}).`); }
 }
 
 // A log from this computer: chosen, or dropped on the page.
@@ -609,6 +650,7 @@ const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("side")) return turnTo(at("side"));
+  if (at("drive")) return bring(at("drive"), at("key"));
   if (at("run")) return open(at("run")).then(() => play(true)).catch(trouble);
   if (!run) return;
   if (at("view")) choose(at("view"));
@@ -621,7 +663,8 @@ for (const button of document.querySelectorAll("[data-step]")) {
   for (const name of ["pointerup", "pointercancel"]) button.addEventListener(name, letGo);
   button.addEventListener("contextmenu", event => event.preventDefault());  // which a finger that holds would open
 }
-$("open").addEventListener("click", () => $("file").click());
+$("open").addEventListener("click", () => { if (side === "drive") return turnTo("flights"); turnTo("drive"); drive(); });
+$("from-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("large").addEventListener("click", alone);
 const little = () => { small = !small; chosen(); };

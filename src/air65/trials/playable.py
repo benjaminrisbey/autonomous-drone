@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from air65.records import blackbox
+from air65.records.flightlog import NAMED, logs_in
 
 from . import blackbox_run, logged_run
 from .score import Verdict, judge
@@ -22,6 +23,7 @@ KEPT = "best"  # in a folder of runs: where its best runs are, each in a folder 
 LOGS = "logs"  # beside a folder of runs: where flights are logged
 NO_LOG = "it is neither a blackbox file of Betaflight nor a flight log of ours round pipes"
 OURS = ".jsonl"  # how a flight log of our own ends
+PLAYED = (OURS, *blackbox.ENDINGS)
 BOX_FORMAT = 2  # raise it when blackbox_run.py tells other things
 RUN = "run.json"
 NO_TRACK = "No track"  # what a blackbox file has instead of one
@@ -36,8 +38,10 @@ class Playable:
 
     @property
     def key(self) -> str:
-        """A name for it that no other has, and that fits in the name of a file."""
-        which = f"{self.path}#{self.listed.get('number', '')}"
+        """A name for it that no other has, and that fits in the name of a file. A log keeps it
+        when it is filed in another folder, and a copy of it has the same."""
+        same = self.kind == "log" and NAMED.match(self.path.name)
+        which = f"{self.path.name if same else self.path}#{self.listed.get('number', '')}"
         return hashlib.sha256(which.encode()).hexdigest()[:16]
 
     @property
@@ -81,6 +85,11 @@ def _log(path: Path, _changed: int) -> Playable | None:
         return Playable(path, {"kind": "log"} | logged_run.summary(path))
     except (OSError, ValueError, KeyError, TypeError, IndexError):  # no flight that can be played
         return None
+
+
+def log_of(path: Path) -> Playable | None:
+    """The flight in that log, or None if it is none that can be played."""
+    return _log(path, mark) if (mark := _mark(path)) else None
 
 
 @lru_cache(maxsize=512)
@@ -169,14 +178,17 @@ def best_runs(folders: Sequence[Path]) -> list[Playable]:
 def _logs(folders: Sequence[Path], *endings: str) -> Iterable[Path]:
     """The logs beside these folders of runs."""
     places = dict.fromkeys(folder.resolve().parent / LOGS for folder in folders)
-    files = (path for place in places if place.is_dir() for path in place.iterdir())
-    return (path for path in files if path.suffix.lower() in endings)
+    return (path for place in places for path in logs_in(place, *endings))
 
 
 def flights(folders: Sequence[Path]) -> list[Playable]:
-    """Every logged flight round pipes, the newest first."""
-    found = (_log(path, mark) for path in _logs(folders, OURS) if (mark := _mark(path)))
-    return sorted((run for run in found if run), key=lambda run: -run.listed["written"])
+    """Every logged flight round pipes, the newest first. Of copies of one, only that beside the
+    first of the folders."""
+    found: dict[str, Playable] = {}
+    for path in _logs(folders, OURS):
+        if run := log_of(path):
+            found.setdefault(run.key, run)
+    return sorted(found.values(), key=lambda run: -run.listed["written"])
 
 
 def boxes(folders: Sequence[Path]) -> list[Playable]:
@@ -229,12 +241,18 @@ class Made:
         """Beside this folder are the logs that were opened from elsewhere."""
         return self._kept / "opened" / "runs"
 
-    def open(self, name: str, data: bytes) -> str:
-        """Keeps a copy of a log from elsewhere, and says by which key it plays. ValueError
-        with the reason if it can't be played."""
+    @property
+    def fetched(self) -> Path:
+        """Beside this folder are those that were brought from Google Drive."""
+        return self._kept / "drive" / "runs"
+
+    def open(self, name: str, data: bytes, beside: Path | None = None) -> str:
+        """Keeps a copy of a log from elsewhere beside that folder, or else beside `opened`, and
+        says by which key it plays. ValueError with the reason if it can't be played."""
+        beside = beside or self.opened
         stem = re.sub(r"[^\w. -]", "_", Path(name.replace("\\", "/")).stem)[:80].strip(" .")
         box = blackbox.FIRST_LINE in data
-        place = self.opened.parent / LOGS
+        place = beside.parent / LOGS
         place.mkdir(parents=True, exist_ok=True)
         path = place / f"{stem or 'log'}{blackbox.ENDINGS[0] if box else OURS}"
         with self._making:
@@ -250,7 +268,7 @@ class Made:
                 why = str(error) if box else NO_LOG
                 raise ValueError(why.replace(coming.name, "it")) from error
             coming.replace(path)
-        found = boxes([self.opened]) if box else flights([self.opened])
+        found = boxes([beside]) if box else flights([beside])
         mine = [run for run in found if run.path == path]
         if box:  # of several flights, the longest is the one to look at first
             logs = blackbox.read(path)

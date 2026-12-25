@@ -159,6 +159,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `flightlog.py` | Writes and reads flight logs, the same for simulated and real flights |
 | `recorder.py` | Fills them from a pilot that flies by camera |
 | `footage.py` | Keeps the video next to the flight's log, and records flights by hand |
+| `drive.py` | Copies of flight logs in Google Drive |
 | `debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
 | `pair.py` | Puts two logged flights on one clock |
 | `fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
@@ -174,6 +175,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `replay.py`, `replay.html` | A page that replays a race, with slow motion |
 | `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
 | `playable.py` | The flights that the page "Flights" can play: kept runs, logs and blackbox files |
+| `filing.py` | Files logs in folders by track, passed and failed |
 | `score.py` | Whether a flight passed, and its score out of 100 with what it was given for |
 | `backdrop.py` | The one room that flights are shown in, made ready for the browser |
 | `sheets.py` | The pictures that the network got in a flight, many on a sheet |
@@ -226,6 +228,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
+| `logbook.py` | Makes flight logs of new pilots, files all logs and copies them to Google Drive |
 
 | In `windows/` | What |
 | --- | --- |
@@ -896,7 +899,7 @@ dashboard makes that ready the first time the flight is opened on its own machin
 
 **Blackbox files of Betaflight** play too. The drone's own flight controller can write down how fast
 it turned and what its motors did, hundreds of times a second. Open such a file with the page's button
-"Open a log", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`. The page plays each
+"Open a log" and then "A file of this device", drop it on the page, or copy it (`.bbl` or `.bfl`) into `logs`. The page plays each
 flight in it beside the simulator: the same sticks, flown with the drone's own tune from the file. The
 file doesn't know where the drone was. The path on the page is worked out from tilt and motors, and
 drifts. `blackbox.py` is written after Betaflight's own writer and tested with files made the same
@@ -1071,6 +1074,49 @@ A log has a line for every picture (when it arrived, and the corners found in it
 event: gates, lost video, no gates in sight, crashes, landings. It is JSON, about 80 kB for each second of flight. A
 separate thread writes it, so a slow disk can't hold up the flight, and a program that dies leaves
 all but the last moments. `flightlog.py` lists what is in it. The pictures themselves are not kept.
+
+### Logs of every new pilot, in folders and in Google Drive
+
+```bash
+uv run air65 logbook        # leave it running beside the dashboard
+```
+
+It looks every minute and does three things:
+
+- When a training of a pilot that flies by camera is finished, the pilot flies each track it was tested
+  on once more, from the floor to the landing. That takes about half a minute for each, on the
+  processor. The first time, only the newest pilot does.
+- A log whose flight is over is moved into a folder, such as `logs/Box/Passed/`, with its video and
+  what else belongs to it. The page of flights, the ground station and `flown` find it there.
+  `air65 logbook --put-back` undoes that. `air65 fit` and other programs that are given files need the longer way: `logs/*/*/*_real_*.jsonl`.
+- Each log is copied to the same folders in Google Drive, under "Air65 flight logs". A log is about
+  2 MB. Videos are not copied: they take twenty times as much, and a real one shows the room.
+
+"Open a log" on the page of flights lists what is in Google Drive. A flight that is on this computer too
+is played from here, and any other is brought here first. Without a network the copies wait, and all
+the rest goes on. Nothing is deleted, here or there, and what somebody deletes in Drive isn't copied
+again.
+
+**To connect Google Drive**, once. Google wants every such program to be made known by whoever runs it:
+
+1. Make a project in the [Google Cloud Console](https://console.cloud.google.com/projectcreate) and
+   [switch on the Drive API](https://console.cloud.google.com/flows/enableapi?apiid=drive.googleapis.com)
+   in it.
+2. Under [Google Auth Platform](https://console.cloud.google.com/auth/overview), press "Get started". Any
+   name will do, and the audience is "External".
+3. Under [Audience](https://console.cloud.google.com/auth/audience), press "Publish app". Without that
+   the sign-in ends after seven days. If it asks for a home page and a privacy policy first, give this
+   repository's address for both, under "Branding".
+4. Under [Clients](https://console.cloud.google.com/auth/clients/create), make one of the type "TVs and
+   Limited Input devices", and download its JSON file.
+5. `uv run air65 logbook --sign-in THAT_FILE` shows a code to type on Google's page, on any device.
+
+What Google hands out is kept in `~/.config/air65/drive.json`, which only you can read.
+
+**Privacy**: the program can see and change only the files that it put in your Drive itself. It sends
+your flight logs to your own Drive and to nobody else, shares none of them, and collects nothing.
+
+### What a debrief tells
 
 The debrief also flies the simulated drone from many moments of the flight on the sticks that were
 sent, for 0.3 s each, and says where it ends up compared with the log. In tests on the simulator it told
