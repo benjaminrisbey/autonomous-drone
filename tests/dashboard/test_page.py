@@ -331,11 +331,13 @@ def test_each_block_of_the_menu_says_what_goes_on_in_its_part(board, left, tmp_p
     (run,) = state["runs"]
     goes = {"runs": [run | {"alive": True, "state": "learning", "share": 0.209, "left": "9 min"}]}
     flight = {"pilot": "<swift>", "track": TRACK1, "best_s": 8.094}
+    slow = {"pilot": "none, a slow", "track": TRACK1, "best_s": None}
     air = {"state": "slow lap", "motors": True, "volts": 4.3, "why": "Flying slowly. Gate 5 next."}
     keys = '<button data-order="stop">Stop</button>'
     asked: dict[str, dict[str, Any]] = {
         "first": {"on": "training"},
         "learns": {"on": "fly", "state": state | goes | {"latest": flight}},
+        "practised": {"on": "fly", "state": state | {"latest": slow}},
         "nothing": {"on": "flights", "state": state | {"runs": [], "latest": None}},
         "air": {"on": "training", "state": state, "station": air, "shut": True, "keys": keys},
         "silent": {"on": "training", "state": state, "station": air, "gone": True, "keys": keys},
@@ -353,6 +355,7 @@ def test_each_block_of_the_menu_says_what_goes_on_in_its_part(board, left, tmp_p
     assert says["learns"]["training"] == ("20 %", "p, 9 min left")
     assert says["air"]["training"] == ("Idle", "Last: p")
     assert says["learns"]["flights"] == ("8.09 s", f"Latest: <swift>, {TRACK1}")
+    assert says["practised"]["flights"] == ("No time", f"Latest: slow lap, {TRACK1}")
     assert "Latest: &lt;swift&gt;" in drawn["learns"][1]
     assert says["learns"]["fly"] == ("No drone", "Press to connect or practise")
     assert says["nothing"]["training"] == ("None yet", "No trainings found")

@@ -26,13 +26,19 @@ function training(state) {
   return {big: run.share == null ? "Running" : `${Math.floor(100 * run.share)} %`, small: run.left ? `${run.name}, ${run.left} left` : run.name, share: run.share};
 }
 
-// And that of Flights: the flight that was written last.
+// A flight in a few words: what flew it, and where. One without a racing pilot has "none, a" and what
+// it was, such as "slow", for a pilot. Its time is that of its best three laps in a row.
+export const flown = ({pilot, track, best_s}) => ({
+  big: best_s ? `${best_s.toFixed(2)} s` : "No time",
+  small: [pilot?.replace(/^none(, a (.+))?$/, (_, whole, what) => what === "slow" ? "slow lap" : what || ""), track].filter(Boolean).join(", ") || "blackbox",
+});
+
+// And what the block of Flights says: the flight that was written last.
 function flights(state) {
   if (!state) return {};
-  const last = state.latest;
-  if (!last) return {big: "None yet", small: "No flights found"};
-  const from = [last.pilot, last.track].filter(Boolean).join(", ");
-  return {big: last.best_s ? `${last.best_s.toFixed(2)} s` : "", small: `Latest: ${from || "blackbox"}`};
+  if (!state.latest) return {big: "None yet", small: "No flights found"};
+  const last = flown(state.latest);
+  return {...last, small: `Latest: ${last.small}`};
 }
 
 // And that of Fly. `station` is what the ground station itself says, or null.
