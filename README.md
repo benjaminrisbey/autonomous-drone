@@ -765,6 +765,11 @@ what goes on there now and leads to it:
 
 Going back to Training from another part opens the screen that was left.
 
+**Simple or Everything**, at the top right of every page, says how much is shown, and each browser keeps it. Whoever
+opens the site for the first time gets Simple: a page that asks what they would like to do, and then on every
+page one line that says how things stand, the next step, and only the most important panels. Everything has
+all that is described below. "Help" beside it, or `?`, explains the words of the page.
+
 ```bash
 uv run air65 dashboard                        # then open http://localhost:8780
 uv run air65 dashboard --runs runs ../other/runs --port 8781
@@ -894,6 +899,9 @@ worse.
 The dashboard's page "Flights" plays any flight again, live and in 3D. Beside it stands what the drone
 did, saw and believed at every moment: its laps, its tilt and sticks, the air to the nearest pipe, the
 track from above, and the joints that were found, missed or made up in the network's picture.
+
+**In Simple** there are only the list, the picture and the bar that plays the flight. A flight is "clean" there
+if it passed, and the bar has a mark where the drone came closest to a pipe and where the flight ended.
 
 **The list**, under "Flights" beside "Score", has every flight there is, by track, then passed and failed. It can be
 searched, filtered by track, result and pilot, and put in order by score, time or date. It shows the logs in the folder `logs`
@@ -1634,9 +1642,8 @@ simulated drone, which needs no hardware. It is `remote.py` with a page in front
 rest of this section, it has only ever flown the stand-in**, and met a real video and a real serial
 line only as a recording and a pretend module.
 
-**Simple**, at the top right, is for somebody new: a line says what goes on, and one column leads from
-choosing a flight to the take-off. **Everything** shows all that is described below. The browser keeps
-the choice.
+**In Simple** one column leads from choosing a flight to the take-off, and after it to what can be done
+next. What is described below is all there in Everything.
 
 What it adds is the time on the ground. It can be started before anything is plugged in:
 

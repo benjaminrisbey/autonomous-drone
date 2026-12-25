@@ -29,5 +29,5 @@ const keys = lines => lines.map(([some, says]) => `<div class="pair">${some ? `<
 export function drawer(page, own, everywhere) {
   const [what, words] = PAGES[page] || PAGES.training;
   return `<header><h2>Help</h2><button data-help="shut">Close<kbd>Esc</kbd></button></header><div class="about"><p class="what-it-is">${what}</p><dl>${words.map(word => `<div><dt>${WORDS[word][0]}</dt><dd>${WORDS[word][1]}</dd></div>`).join("")}</dl>`
-    + `${own.length ? `<h3>Keys here</h3>${keys(own)}` : ""}<h3>Keys on every page</h3>${keys(everywhere)}</div><footer><a href="/#tab=start">Show me round again</a><a href="/#tab=guide">The whole guide</a></footer>`;
+    + `${own.length ? `<h3>Keys here</h3>${keys(own)}` : ""}<h3>Keys on every page</h3>${keys(everywhere)}</div><footer><a href="/#tab=start">Show me round again</a><a href="/#tab=guide">The guide</a></footer>`;
 }

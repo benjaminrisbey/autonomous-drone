@@ -19,13 +19,13 @@ import {now} from "./now.js";
 import {runs} from "./runs.js";
 import {pilots} from "./pilots.js";
 import {compare} from "./compare.js";
-import {guide} from "./guide.js";
+import {few, guide} from "./guide.js";
 import {now as nowSimple, one} from "./now-simple.js";
 import {pair, results} from "./results.js";
 import {start} from "./start.js";
 
 const VIEWS = {now, runs, pilots, compare, guide};
-const SIMPLE = {now: nowSimple, runs: one, results, compare: pair, guide: model => answer({says: "How a pilot learns to fly", simple: true}) + guide(model)};
+const SIMPLE = {now: nowSimple, runs: one, results, compare: pair, guide: few};
 const lost = `<p class="lost-it" role="status">No answer from the dashboard's program. This page asks again by itself.</p>`;
 
 export function screen(model) {

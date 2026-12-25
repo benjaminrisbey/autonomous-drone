@@ -2,6 +2,7 @@
 // pilot's network with its real sizes, what one update does, what earns points, how a training
 // goes from start to end, and the words the other screens use.
 
+import {answer} from "./answer.js";
 import {FAINT, esc, count, flag, sized} from "./draw.js";
 
 const HIGH = 330, HEADS = 26;  // of the drawing of the network, and of the words over it
@@ -75,4 +76,15 @@ export function guide(model) {
   const told = model.guide;
   if (!told) return `<div class="main guide" id="guide"><div class="p"><div class="note">Reading…</div></div></div>`;
   return `<div class="main guide" id="guide">${network(told, model.sizes)}<div class="col">${update(told)}${earns(told)}</div><div class="col">${stages(told)}${otherwise(told)}</div>${words(told)}</div>`;
+}
+
+// The same for somebody new: the network, how it learns, and what for, without the small print.
+export function few(model) {
+  const told = model.guide, line = answer({says: "How a pilot learns to fly"});
+  if (!told) return `${line}<div class="easy" id="lesson"><div class="p"><div class="note">Reading…</div></div></div>`;
+  const net = told.network, look = points => points.startsWith("+") ? "good" : /\d/.test(points) ? "bad" : "";
+  const pilot = net ? `<div class="fit" data-fit="network">${drawing(net, sized(model.sizes, "network", 540, HIGH + HEADS).w)}</div>` : `<div class="note">No pilot to show yet.</div>`;
+  const steps = told.update.map((s, i) => `<li><i>${i + 1}</i><b>${esc(s.name)}</b><span>${esc(s.does)}</span></li>`).join("");
+  const prices = told.earns.map(e => `<li><b class="${look(e.points)}">${esc(e.points)}</b><span>${esc(e.what)}</span></li>`).join("");
+  return `${line}<div class="easy" id="lesson"><div class="p the-pilot"><div class="h">The pilot</div>${pilot}</div><div class="col"><div class="p learns"><div class="h">How it learns<span>thousands of times over</span></div><ol>${steps}</ol></div><div class="p prices"><div class="h">What earns points</div><ul>${prices}</ul></div></div></div>`;
 }

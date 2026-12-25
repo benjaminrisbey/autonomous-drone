@@ -212,7 +212,7 @@ function own() {
   const some = model.simple ? FEW_TABS : TABS, screens = Object.fromEntries(some.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
   const back = () => { if (!picks.run || picks.tab !== "runs") return false; Object.assign(picks, {run: ""}); changed(true); };
   const enter = () => { const row = document.activeElement; if (!app.contains(row) || !row.matches(ROWS)) return false; row.click(); row.blur(); };
-  return [[`1 to ${some.length}`, some.map(([, name]) => name).join(", "), screens], ["l", "Open the run that is marked", {l: enter}], ["h", "Back to all runs", {h: back}]];
+  return [[`1 to ${some.length}`, some.map(([, name]) => name).join(", "), screens], ["l", `Open the ${model.simple ? "pilot" : "run"} that is marked`, {l: enter}], ["h", `Back to all ${model.simple ? "pilots" : "runs"}`, {h: back}]];
 }
 const ROWS = "#runs .pick[data-run],#pilots [data-run],#results [data-run]";
 const FLY = [["1  2", "The camera's picture, the track from above"], ["Space", "Held for a second: start"], ["L", "Land"], ["R", "Nobody is near the track"], ["Enter", "Clear a flight that is over"], ["Esc", "Stop the motors, always"], ["", "In the air only 1, 2, L and Esc do anything."]];
