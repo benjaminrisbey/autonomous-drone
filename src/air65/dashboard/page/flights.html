@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flights</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#181B20">
+<!-- The page is dark already. This asks Dark Reader, which darkens pages, to leave it alone. -->
+<meta name="darkreader-lock">
+<script>if (matchMedia("(max-width: 999px)").matches) document.documentElement.classList.add("narrow");</script>
+<link rel="stylesheet" href="/page/site.css">
+<link rel="stylesheet" href="/page/flights.css">
+</head>
+<body>
+<div class="scr empty" id="scr">
+  <header class="top">
+    <div class="menu" id="menu"></div>
+    <div class="metas" id="metas"></div>
+    <div class="chips" id="chips"></div>
+  </header>
+
+  <main class="replay" id="replay">
+    <section class="p list" id="list">
+      <div class="heads"><div class="seg"><button data-side="flights" class="on">Flights</button><button data-side="text">As text</button></div><button class="flat" id="open" title="A blackbox file of Betaflight, or a flight log of ours">Open a log</button><input type="file" id="file" accept=".bbl,.bfl,.txt,.jsonl" hidden></div>
+      <div class="side" id="side-flights">
+        <div class="asks"><select id="f-track" aria-label="Track"></select><select id="f-passed" aria-label="Result"><option value="">Passed and failed</option><option value="yes">Passed</option><option value="no">Failed</option></select><select id="f-pilot" aria-label="Pilot"></select>
+          <div class="by"><select id="f-by" aria-label="Order"><option value="score">By score</option><option value="time">By time</option><option value="date">By date</option></select><button class="flat" id="f-turn" aria-pressed="false"></button></div></div>
+        <div class="scroll" id="folders"></div>
+      </div>
+      <div class="side" id="side-text" hidden><div class="now" id="t-now"></div><div class="scroll" id="t-lines"></div></div>
+    </section>
+    <section class="ban y" id="ban"><div class="st" id="b-state"></div><div class="tag" id="b-lap"></div><div class="d" id="b-says"></div></section>
+    <section class="p score of-track"><h2>Score<span id="s-of"></span></h2><div id="parts"></div></section>
+    <section class="p score of-box"><h2>Drone against simulator</h2><div id="against"></div><div class="k foot" id="against-says"></div></section>
+    <section class="vid eye" id="eye">
+      <canvas id="view"></canvas>
+      <svg id="ahead" aria-hidden="true"></svg>
+      <div class="gatename y" id="gatename"></div>
+      <div class="vt tl" id="n-eye"></div><div class="vt tr" id="into"></div>
+      <div class="seg views" id="views"></div>
+      <button class="flat large" id="large" title="Only the picture, and back: H" aria-pressed="false">Large</button>
+      <div class="none" id="none" hidden></div>
+    </section>
+    <section class="p tilt"><h2>Tilt and sticks<span id="t-says"></span></h2>
+      <div class="dials"><svg id="horizon" viewBox="-56 -56 112 112" role="img" aria-label="How the drone is tilted"></svg><div><svg id="left" viewBox="0 0 84 84"></svg><div class="k">Yaw, throttle</div></div><div><svg id="right" viewBox="0 0 84 84"></svg><div class="k">Roll, pitch</div></div></div>
+      <div class="two"><div><div class="k" id="n-speed">Speed</div><div class="big"><b id="speed"></b><small> m/s</small></div></div><div><div class="k" id="n-height">Height</div><div class="big"><b id="height"></b><small> m</small></div></div></div>
+      <div class="bar"><i id="speedbar"></i></div><div class="k" id="fastest"></div></section>
+    <section class="p power of-track"><h2>Pipes and battery<span id="charge"></span></h2><div class="k">Air to the nearest pipe</div><div class="big"><b id="air"></b><small> cm</small></div><div class="bar"><i id="airbar"></i><u id="least"></u></div><div class="k" id="leastsays"></div>
+      <div class="foot"><div class="kv"><span>Battery</span><b id="volts"></b></div><div class="kv"><span>Throttle</span><b id="throttle"></b></div></div></section>
+    <section class="p power of-box"><h2>Battery and file</h2><div class="k">Battery</div><div class="big"><b id="x-volts"></b><small> V</small></div><div class="foot" id="x-file"></div></section>
+    <section class="p laps of-track"><h2>Laps<span id="human"></span></h2><div class="four" id="four"></div><svg class="bars" id="bars" viewBox="0 0 336 98" role="img" aria-label="How long each lap took"></svg></section>
+    <section class="p above of-track"><h2>Bird's-eye view<span id="gates"></span></h2><div class="sky"><canvas id="sky"></canvas><div class="ramp"><i></i><div class="k"><span id="slow"></span><span>speed, m/s</span><span id="fast"></span></div></div></div><div class="strip" id="strip"></div></section>
+    <section class="p motorbox of-box"><h2>Motors<span>what each is told</span></h2><div class="motors" id="motors"></div></section>
+    <section class="p gets of-track"><h2>What the network gets<span id="age"></span></h2><div class="trio">
+      <div class="vid seen"><canvas id="seen" width="320" height="240"></canvas><svg id="marks" viewBox="0 0 320 240" aria-hidden="true"></svg><div class="none small" id="unseen" hidden></div><div class="vt br" id="found"></div></div>
+      <div class="thinks"><div class="k">Where it thinks it is</div><svg id="thinks" viewBox="0 0 172 172" role="img" aria-label="How far from the truth it believes it is"></svg><div class="k" id="n-cross"></div><div class="big less"><b id="off"></b><small id="n-off"></small></div></div>
+      <div class="told"><div id="joints"></div>
+        <div class="kv"><span>Picture arrives after</span><b id="late"></b></div>
+        <div class="kv"><span>Really flown in</span><b id="really"></b></div><div class="kv"><span>Shown in</span><b id="shown-in"></b></div>
+        <div class="k key" id="n-key"></div></div></div></section>
+    <section class="eye2 curves of-box"><svg id="curves" role="img" aria-label="How fast the drone and the simulator turn"></svg><div class="legend"><b class="real">Drone</b><b class="sim">Simulator, same sticks</b><b class="asked">Asked for</b><span>degrees a second</span></div></section>
+    <section class="p play" id="play">
+      <div class="seg"><button data-do="lap-back" aria-label="One lap back" title="One lap back: Shift and left"><svg width="16" height="16"><path d="M2 2v12M14 2L6 8l8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button><button class="on" id="go" data-do="go" title="Play or pause: space"></button><button data-do="lap-on" aria-label="One lap on" title="One lap on: Shift and right"><svg width="16" height="16"><path d="M14 2v12M2 2l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button></div>
+      <div class="seg steps"><button data-do="picture-back" title="To the picture before: , ">&#8722;1 picture</button><button data-do="ms-back" title="A millisecond back: Alt and left">&#8722;1 ms</button><button data-do="ms-on" title="A millisecond on: Alt and right">+1 ms</button><button data-do="picture-on" title="To the next picture: .">+1 picture</button></div>
+      <label class="pace"><input type="range" id="pace" min="0" max="1" step="0.001" aria-label="Speed"><button id="usual" title="As fast as it was flown"></button></label>
+      <svg class="line" id="line" role="slider" tabindex="0" aria-label="Where in the flight" aria-valuemin="0"></svg>
+      <div class="time"><div><b id="now"></b><span id="total"></span></div><div class="k" id="kept"></div></div></section>
+  </main>
+  <div class="says" id="says" role="status" hidden></div>
+</div>
+<script type="module" src="/page/flights.js"></script>
+</body>
+</html>

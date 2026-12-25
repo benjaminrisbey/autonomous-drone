@@ -13,6 +13,7 @@ from air65.physics.sim import Sim
 from air65.records import blackbox
 from air65.trials import blackbox_run
 from betaflight_writer import FIELDS, NAMES, OVER, headers, packed
+from blackbox_flight import floor_to_floor
 
 HZ = 500
 TUNE = {"rollPID": "45,80,30", "pitchPID": "47,84,34", "yawPID": "45,80,0"}
@@ -68,13 +69,29 @@ def test_the_simulator_agrees_with_itself(tmp_path):
     assert np.abs(np.array(rows["motors"]) - rows["sim_motors"])[50:].mean() < 0.03
 
 
-def test_the_path_is_worked_out_from_tilt_and_motors(tmp_path):
+@pytest.mark.parametrize(("heavier", "off_m"), [(1.0, 0.2), (1.05, 0.2), (1.15, 0.2)])
+def test_the_path_leads_from_the_floor_back_to_it(tmp_path, heavier, off_m):
+    file = tmp_path / "one.bbl"
+    really = floor_to_floor(file, 5.0, heavier, noise_dps=5.0)[::5]
+    (log,) = blackbox.read(file)
+    times = np.arange(int(log.times[-1] / blackbox_run.DT) + 1) * blackbox_run.DT
+    place, speed, weight = blackbox_run.path(log, blackbox_run.tuned_as(log), times)
+    really = really[: len(place)]
+    assert np.linalg.norm(really, axis=1).max() > 1.5  # it got around
+    assert np.linalg.norm(place - really, axis=1).max() < off_m
+    assert weight == pytest.approx(heavier, abs=0.03)
+    assert place[-1, 2] == pytest.approx(0.0, abs=0.01)
+    assert not speed[-1].any()
+
+
+def test_the_path_of_a_file_that_ends_in_the_air(tmp_path):
     log, true = flown(tmp_path, size=0.2)
     times = np.arange(0, 2.9, 0.01)
-    place, _ = blackbox_run.path(log, blackbox_run.tuned_as(log), times)
+    place, _, weight = blackbox_run.path(log, blackbox_run.tuned_as(log), times)
     really = np.array(true)[:: HZ // 100][: len(times)]
     assert really[-1, 2] < -3  # it climbed
     assert np.linalg.norm(place - really, axis=1).max() < 0.1 * np.linalg.norm(really[-1])
+    assert weight is None
 
 
 def test_a_drone_that_answers_late_is_told_so(tmp_path):
@@ -102,3 +119,16 @@ def test_the_tune_of_the_file_is_flown(tmp_path):
     assert control.kp[0] == pytest.approx(2 * control.kp[2])
     assert control.kd[0] == pytest.approx(35 * 0.000529e-3)  # between its least and its most
     assert blackbox_run.summary(blackbox.read(path)[0])["firmware"] == "Betaflight 4.6.0"
+
+
+def test_the_simulated_drone_flies_beside_the_real_one(tmp_path):
+    log, _ = flown(tmp_path)
+    drone = blackbox_run.tuned_as(log)
+    times = np.arange(int(log.times[-1] / blackbox_run.DT) + 1) * blackbox_run.DT
+    place, moved, _ = blackbox_run.path(log, drone, times)
+    beside_it, attitude = blackbox_run.beside(log, drone, place, moved)
+    assert beside_it.shape == place.shape
+    assert np.abs(beside_it - place).max() < 0.25
+    assert np.linalg.norm(attitude, axis=1) == pytest.approx(1.0)
+    assert np.linalg.norm(np.diff(beside_it, axis=0), axis=1).max() < 0.2  # it never jumps
+    assert (beside_it[:, 2] <= 1e-6).all()  # nor goes into the ground

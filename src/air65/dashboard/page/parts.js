@@ -7,7 +7,7 @@
 // Each part is come back to as it was left, with the menu as with the browser's own button. For
 // that a page keeps what it shows, such as the run that is open, in its address after the #.
 
-export const PARTS = [["training", "Training", "/#"], ["flights", "Flights", "/best"], ["fly", "Fly", "/#tab=fly"]];
+export const PARTS = [["training", "Training", "/#"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
 
 // The menu, on the part of that name.
 export const parts = on => `<nav class="parts" aria-label="Parts of the site">${PARTS.map(([id, name, address]) => `<a class="part${id === on ? " on" : ""}" href="${address}" data-part="${id}"${id === on ? ` aria-current="page"` : ""}>${name}</a>`).join("")}</nav>`;

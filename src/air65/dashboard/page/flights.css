@@ -1,0 +1,86 @@
+/* The page that plays flights. It looks as the ground station does, and has its colours and measures. */
+/* The colours and the menu are in site.css. */
+:root{--ramp0:110,86,12;--ramp1:190,146,0;--ramp2:255,214,64}
+*{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
+html,body{height:100%;overflow:hidden;background:var(--page)}
+body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:20px;font-weight:500}
+button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+svg text{font-family:Archivo}
+:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
+.scr{width:1920px;height:1080px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:0;transform-origin:0 0}
+.top{height:64px;flex:none;background:var(--panel);border-bottom:2px solid var(--ink);display:flex;align-items:stretch;position:relative}
+.menu{display:flex;flex:none}
+.metas,.chips,.seg,.strip{display:flex}
+.metas{flex:1 1 0;min-width:0} .meta{padding:0 14px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid var(--line);white-space:nowrap} .meta:first-child{border-left:0} .meta:last-child{border-right:1px solid var(--line)}
+.meta span,.k{font-size:13px;line-height:16px;color:var(--quiet)} .meta b{font-size:16px;line-height:20px;font-weight:700}
+.chips{gap:4px;align-items:center;padding-right:16px} .chip{min-width:102px;height:44px;padding:4px 10px;white-space:nowrap;overflow:hidden} .chip span{display:block;font-size:13px;line-height:16px;font-weight:500} .chip b{display:block;font-size:15px;line-height:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .n{background:var(--off);color:var(--ink)}
+
+.replay{flex:1;min-height:0;padding:12px 16px 16px;display:grid;gap:12px;grid-template:118px 176px minmax(0,1fr) 300px 76px / 300px 340px 412px minmax(0,1fr) 344px;grid-template-areas:"list ban eye eye tilt" "list score eye eye tilt" "list score eye eye power" "list laps above gets gets" "play play play play play"}
+.ban{grid-area:ban} .list{grid-area:list} .score{grid-area:score} .laps{grid-area:laps} .eye{grid-area:eye} .tilt{grid-area:tilt} .power{grid-area:power} .above,.motorbox{grid-area:above} .gets,.eye2{grid-area:gets} .play{grid-area:play}
+.box .of-track,.scr:not(.box) .of-box{display:none} .box .motorbox{grid-column:2/4}
+.p{background:var(--panel);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
+h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:space-between;gap:12px;white-space:nowrap;flex:none} h2 span{font-weight:500;font-size:14px;color:var(--quiet);font-variant-numeric:tabular-nums}
+.ban{padding:12px 16px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;overflow:hidden} .ban .st{font-weight:900;font-size:46px;line-height:46px;letter-spacing:-1px;white-space:nowrap;text-transform:uppercase} .ban .st.m{font-size:38px} .ban .d{font-size:16px;line-height:20px;font-weight:600;margin-top:auto} .ban .tag{position:absolute;right:14px;bottom:12px}
+.tag{display:flex;align-items:center;height:26px;padding:0 8px;border:2px solid currentColor;font-weight:800;font-size:13px;white-space:nowrap}
+.big{font-weight:900;font-size:44px;line-height:46px;letter-spacing:-.5px;white-space:nowrap;font-variant-numeric:tabular-nums} .big b{font-weight:900} .big small{font-size:20px;font-weight:700;letter-spacing:0} .less{font-size:34px;line-height:38px}
+.kv{display:flex;justify-content:space-between;align-items:center;gap:10px;height:28px;border-top:1px solid var(--line-faint);white-space:nowrap} .kv span{color:var(--quiet)} .kv b{font-weight:700;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis} .foot{margin-top:auto} .tall{height:44px}
+.bar{height:14px;background:var(--off);position:relative;margin:8px 0 6px;flex:none} .bar i{position:absolute;left:0;top:0;height:14px;background:var(--ink)} .bar u{position:absolute;top:-4px;width:3px;height:22px;background:var(--red)}
+.flat{height:32px;padding:0 10px;border:2px solid var(--line);font-weight:700;font-size:14px;white-space:nowrap} .flat:hover,.flat[aria-pressed=true]{border-color:var(--ink)}
+.seg{padding-left:2px} .seg button{height:36px;padding:0 12px;margin-left:-2px;border:2px solid var(--ink);background:var(--panel);font-weight:700;font-size:14px;display:flex;align-items:center;white-space:nowrap} .seg .on{background:var(--ink);color:var(--panel)}
+
+/* The flights, as folders: by track, and in each what passed and what failed. */
+.heads{display:flex;justify-content:space-between;align-items:center;flex:none} .heads .seg button{height:32px}
+.side{flex:1;min-height:0;display:flex;flex-direction:column;margin-top:12px}
+.asks{display:grid;gap:6px;flex:none;margin-bottom:10px} .asks select{height:32px;padding:0 8px;background:var(--ground);border:1px solid var(--line);font-weight:600;font-size:14px;width:100%;min-width:0} .asks option{background:var(--panel)} .by{display:flex;gap:6px}
+.scroll{flex:1;min-height:0;overflow:auto;margin:0 -16px -14px;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(--line);cursor:pointer;list-style:none;display:flex;justify-content:space-between} details.track>summary span{color:var(--quiet);font-weight:500;font-size:13px} summary::-webkit-details-marker{display:none} summary::before{content:"";width:8px;height:8px;margin:5px 9px 0 0;border:solid var(--quiet);border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none} details[open]>summary::before{transform:rotate(45deg);margin-top:3px} summary b{flex:1}
+.folder{padding:4px 16px;font-size:13px;line-height:16px;font-weight:700} .folder.good{color:var(--green-text)} .folder.bad{color:var(--red-text)}
+.run{display:flex;align-items:center;gap:10px;width:100%;padding:6px 16px;text-align:left;border-top:1px solid var(--line-faint)} .run:hover{background:var(--page)} .run.on{background:var(--ink);color:var(--panel)} .run .pts{width:38px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:18px;font-variant-numeric:tabular-nums} .run .what{min-width:0;flex:1} .run .what>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .run .what b{font-weight:800} .run .what span{font-size:13px;line-height:16px;color:var(--quiet)} .run.on .what span{color:inherit} .run .why{white-space:normal!important}
+.nothing{padding:12px 16px;color:var(--quiet)}
+
+/* The flight as text. The line of this moment stands in the middle, and what is known of it above. */
+.now{flex:none;font-size:13px;line-height:18px;font-variant-numeric:tabular-nums;padding-bottom:10px} .now div{display:flex;justify-content:space-between;gap:8px} .now span{color:var(--quiet)} .now :is(b,span){white-space:nowrap}
+.tl-line{display:flex;gap:10px;width:100%;padding:3px 16px;text-align:left;font-size:14px;line-height:18px;border-top:1px solid var(--line-faint)} .tl-line i{font-style:normal;width:46px;flex:none;text-align:right;color:var(--quiet);font-variant-numeric:tabular-nums} .tl-line.big-one{font-weight:800} .tl-line.later{opacity:.5} .tl-line.on{background:var(--yellow);color:var(--black);opacity:1} .tl-line.on i{color:inherit}
+
+.count{padding:4px 0 3px;border-top:1px solid var(--line-faint)}  .count .l{display:flex;justify-content:space-between;font-weight:700} .count .l b{font-weight:800;font-variant-numeric:tabular-nums} .count .bar{height:5px;margin:2px 0} .count .bar i{height:5px} .count .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .count.no .l{color:var(--quiet)} .total{display:flex;align-items:center;justify-content:space-between;margin:4px 0 6px} .total .big{font-size:46px;line-height:46px} .total .flag{padding:4px 10px;font-weight:800}
+.four{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px} .lapc{padding:7px 12px;height:66px;box-shadow:inset 0 0 0 1px var(--line)} .lapc:is(.y,.n){box-shadow:none} .lapc .k{color:inherit} .lapc .big{font-size:32px;line-height:36px}
+.bars{width:100%;margin-top:10px;flex:none}
+.vid{position:relative;background:#000;overflow:hidden} .vid>:is(svg,canvas){position:absolute;left:0;top:0;width:100%;height:100%} #ahead,#marks{pointer-events:none} #view{touch-action:none;cursor:grab} #view:active{cursor:grabbing}
+.vt{position:absolute;height:30px;padding:0 10px;display:flex;align-items:center;background:#15181C;color:#fff;font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none} .tl{left:0;top:0} .tr{right:0;top:0} .br{right:0;bottom:0}
+.views{position:absolute;right:12px;bottom:12px} .large{position:absolute;left:12px;bottom:12px;height:36px;background:var(--panel);border-color:var(--ink)}
+.gatename{position:absolute;left:0;top:0;height:28px;padding:0 10px;display:flex;align-items:center;font-weight:800;font-size:15px;white-space:nowrap;pointer-events:none}
+.none{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding:28px;text-align:center;color:#fff;font-weight:700;font-size:18px;line-height:26px;pointer-events:none} .none.small{align-items:center;font-size:14px;line-height:20px;background:var(--ground);color:var(--quiet)}
+.dials{display:flex;justify-content:space-between;margin-top:12px} .dials svg{display:block;width:84px} .dials>svg{width:104px} .dials .k{text-align:center;margin-top:3px}
+.two{display:flex;justify-content:space-between;margin-top:auto} .power>.k:first-of-type{margin-top:10px}
+.sky{position:relative;flex:1;min-height:0;margin:4px 0 8px} .sky canvas{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;cursor:grab} .ramp{position:absolute;right:0;bottom:0;width:130px;pointer-events:none} .ramp i{display:block;height:8px;background:linear-gradient(90deg,rgb(var(--ramp0)),rgb(var(--ramp1)),rgb(var(--ramp2)))} .ramp .k{display:flex;justify-content:space-between;margin-top:3px}
+.strip{gap:3px}
+.gate{flex:1 1 0;height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0} .gate b{font-weight:900;font-size:16px;line-height:18px} .gate span{font-size:12px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.trio{display:flex;gap:18px;margin-top:8px} .seen{width:332px;height:249px;flex:none} .thinks{flex:none} .thinks svg{width:150px;display:block;margin:4px 0 6px} .told{flex:1;min-width:0} .key{margin-top:6px} .told i{display:inline-block;width:10px;height:10px;margin-right:7px}
+.play{flex-direction:row;align-items:center;gap:14px;padding:9px 16px}
+.time{width:178px;flex:none;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} .time b{font-weight:800;font-size:17px} .time div>span{color:var(--quiet)}
+.pace{display:flex;align-items:center;gap:8px;flex:none} .pace input{width:120px;accent-color:var(--yellow);cursor:pointer} .pace button{width:50px;height:36px;font-weight:800;font-variant-numeric:tabular-nums;text-align:left}
+.line{flex:1;min-width:0;height:56px;background:var(--ground);cursor:pointer;touch-action:none}
+
+.curves{border:1px solid var(--line);position:relative;overflow:hidden} .curves svg{display:block;width:100%;height:100%} .legend{position:absolute;left:14px;top:9px;display:flex;gap:20px;font-size:14px} .legend b::before{content:"";display:inline-block;width:22px;margin-right:7px;vertical-align:middle;border-top:3px solid var(--ink)} .legend .sim::before{border-top:5px solid var(--yellow)} .legend .asked::before{border-top:2px dashed var(--grey)} .legend span{color:var(--quiet)}
+.motors{display:grid;grid-template-columns:1fr 1fr;gap:18px 36px;margin-top:16px} .mhead{display:flex;justify-content:space-between;margin-bottom:8px} .mhead b{font-weight:800} .mhead span{color:var(--quiet);font-size:14px;font-variant-numeric:tabular-nums} .mline{display:flex;align-items:center;gap:10px;height:30px} .mline span{width:74px;color:var(--quiet);font-size:14px} .mline b{width:52px;text-align:right;font-variant-numeric:tabular-nums} .mbar{flex:1;height:16px;background:var(--off)} .mbar i{display:block;height:16px}
+.says{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:30;max-width:min(720px,92vw);padding:14px 20px;background:var(--ink);color:var(--panel);font-weight:700;font-size:17px;line-height:24px} .drop main{outline:6px solid var(--yellow);outline-offset:-6px}
+
+/* Only the picture, and what plays it. */
+.alone .replay{grid-template:minmax(0,1fr) 76px / minmax(0,1fr);grid-template-areas:"eye" "play"} .alone .replay>:not(.eye,.play){display:none}
+/* With no flight there is only the list, and the sentence that says so. */
+.empty .replay>:not(.eye,.list),.empty .eye>:not(.none){visibility:hidden}
+
+/* A phone, or a narrow window: one part under the other, and what plays the flight stays in reach. */
+.narrow{height:auto;overflow:auto} .narrow body{height:auto;overflow:visible}
+.narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:150px}
+.narrow .top{height:auto;flex-wrap:wrap;padding-bottom:8px} .narrow .menu{height:48px;flex:1 0 100%}
+.narrow .metas{flex:1 0 100%;flex-wrap:wrap;gap:6px 0;margin:0} .narrow .chips{flex:1 0 100%;padding:8px 12px 0} .narrow .chip{flex:1;min-width:0;padding:4px 7px} .narrow .says{position:fixed}
+.narrow .replay{display:flex;flex-direction:column;padding:10px} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .list{order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
+.narrow .views{right:6px;bottom:6px} .narrow .views button{padding:0 9px;height:34px;font-size:13px} .narrow .large,.narrow #open{display:none}
+.narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%} .narrow .sky{height:230px;flex:none}
+.narrow .scroll{max-height:300px} .narrow .run{padding:9px 16px} .narrow .asks{grid-template-columns:1fr 1fr} .narrow .asks select,.narrow .flat{height:40px}
+.narrow .trio{flex-wrap:wrap} .narrow .seen{width:100%;height:auto;aspect-ratio:4/3} .narrow .told{flex:1 0 170px}
+.narrow .play{position:fixed;left:0;right:0;bottom:0;z-index:10;flex-wrap:wrap;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-width:2px 0 0;border-color:var(--ink)} .narrow .line{flex:1 0 100%;order:-1;height:44px} .narrow .play .seg button{height:42px;padding:0 10px;font-size:13px} .narrow .time{width:auto;flex:1} .narrow .time span{display:none} .narrow .pace{flex:1} .narrow .pace input{flex:1;width:60px;height:36px}
+.narrow .curves{height:260px} .narrow .legend{gap:10px;font-size:12px;top:4px} .narrow .legend span{display:none} .narrow .motors{grid-template-columns:1fr}

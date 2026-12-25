@@ -1,12 +1,12 @@
 // A flight from Betaflight's blackbox, beside the same sticks in the simulator: how fast each
-// turned, what their motors were told, and the path that the simulator's drone works out from it.
+// turned, and what their motors were told.
 
-import {Run, length, rotate} from "./best-run.js";
+import {Run} from "./flight.js";
+import {length} from "./vectors.js";
 
 const SIDE_S = 1.5;  // of the curves, before and after this moment
 const AXES = ["Roll", "Pitch", "Yaw"];
 const MOTORS = [["Front left", 3], ["Front right", 1], ["Rear left", 2], ["Rear right", 0]];  // Betaflight counts from the rear right
-const VIEW_M = 1.6, TRAIL_S = 4;
 
 export class Flown extends Run {
   constructor(told) {
@@ -44,38 +44,4 @@ export function motors(run, i) {
   const {motors: real, sim_motors: sim, rpm} = run.told.rows;
   const bar = (share, colour) => `<div class="mbar"><i style="width:${(share * 100).toFixed(1)}%;background:${colour}"></i></div>`;
   return MOTORS.map(([name, m]) => `<div class="motor"><div class="mhead"><b>${name}</b><span>${rpm ? `${(rpm[i][m] / 1000).toFixed(1)} thousand rpm` : ""}</span></div>${real ? `<div class="mline"><span>Drone</span>${bar(real[i][m], "var(--ink)")}<b>${(real[i][m] * 100).toFixed(0)} %</b></div>` : ""}<div class="mline"><span>Simulator</span>${bar(sim[i][m], "var(--yellow)")}<b>${(sim[i][m] * 100).toFixed(0)} %</b></div></div>`).join("");
-}
-
-// The flight from behind and above, with the drone always in the middle: the path drifts too far to
-// be shown in a room.
-export function follow(context, run, time, wide, high, sharp, colours) {
-  const c = context, i = run.frame(time), state = run.state(time), here = state.position, scale = Math.min(wide / 3, high) / VIEW_M / 1.15;
-  const [ca, sa, ce, se] = [Math.cos(.6), Math.sin(.6), Math.cos(.42), Math.sin(.42)];
-  const at = p => { const [n, e, d] = p.map((v, k) => v - here[k]), side = e * ca - n * sa, deep = n * ca + e * sa; return [wide / 2 + side * scale, high * .52 + (d * ce - deep * se) * scale]; };
-  const draw = (points, colour, thick, closed) => { c.beginPath(); points.map(at).forEach(([x, y], k) => k ? c.lineTo(x, y) : c.moveTo(x, y)); if (closed) c.closePath(); c.strokeStyle = colour; c.lineWidth = thick; c.stroke(); };
-  c.setTransform(sharp, 0, 0, sharp, 0, 0);
-  c.clearRect(0, 0, wide, high);
-  c.lineCap = c.lineJoin = "round";
-  // The floor when it is near, or else a grid under the drone that moves past.
-  const floor = Math.min(0, here[2] + 1), reach = 6, n0 = Math.round(here[0]), e0 = Math.round(here[1]);
-  for (let k = -reach; k <= reach; k++) {
-    draw([[n0 + k, e0 - reach, floor], [n0 + k, e0 + reach, floor]], colours.faint, 1);
-    draw([[n0 - reach, e0 + k, floor], [n0 + reach, e0 + k, floor]], colours.faint, 1);
-  }
-  const from = Math.max(0, i - Math.round(TRAIL_S / run.told.dt)), trail = [...run.rows.position.slice(from, i), here].filter((_, k, all) => k % 2 === 0 || k === all.length - 1);
-  draw(trail, colours.yellow, 4);
-  const part = p => rotate(state.attitude, p).map((v, k) => v + here[k]), arm = .2, hubs = [[arm, arm, 0], [arm, -arm, 0], [-arm, -arm, 0], [-arm, arm, 0]];
-  for (const k of [0, 1]) draw([part(hubs[k]), part(hubs[k + 2])], colours.ink, 5);
-  hubs.forEach(([a, b], k) => {
-    c.beginPath();
-    for (let j = 0; j < 24; j++) c.lineTo(...at(part([a + .12 * Math.cos(j / 12 * Math.PI), b + .12 * Math.sin(j / 12 * Math.PI), 0])));
-    c.closePath();
-    c.globalAlpha = .6;
-    c.fillStyle = colours.panel;
-    c.fill();
-    c.globalAlpha = 1;
-    c.strokeStyle = k < 2 ? colours.yellow : colours.ink;
-    c.lineWidth = 3.5;
-    c.stroke();
-  });
 }
