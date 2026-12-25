@@ -901,7 +901,7 @@ The dashboard's page "Flights" plays any flight again, live and in 3D. Beside it
 did, saw and believed at every moment: its laps, its tilt and sticks, the air to the nearest pipe, its
 motors or how fast it turns, and the joints that were found, missed or made up in the network's picture.
 
-**The list**, under "Flights" beside "Score", has every flight there is in one list, the best score first, with its track. It can be
+**The list**, under "Flights" beside "Score", has every flight there is, by track, then passed and failed. It can be
 searched, filtered by track, result and pilot, and put in order by score, time or date. It shows the logs in the folder `logs`
 beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's blackbox files.
 

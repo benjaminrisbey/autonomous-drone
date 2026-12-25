@@ -398,6 +398,7 @@ function text(i, {position, velocity}) {
 
 const SHOWN = {track: "", passed: "", pilot: "", by: "score", turned: false, find: ""};
 const TURNS = {score: ["Best first", "Worst first"], time: ["Quickest first", "Slowest first"], date: ["Newest first", "Oldest first"]};
+const shut = new Set();
 
 function filters() {
   const options = (id, all, names) => { $(id).innerHTML = `<option value="">${all}</option>` + names.map(name => `<option${name === SHOWN[id.slice(2)] ? " selected" : ""}>${esc(name)}</option>`).join(""); };
@@ -406,17 +407,17 @@ function filters() {
 }
 
 function folders() {
-  const there = ordered(runs, SHOWN), one = SHOWN.track;
+  const there = ordered(runs, SHOWN), tracks = [...new Set(there.map(r => r.track))].sort((a, b) => (a === "No track") - (b === "No track") || a.localeCompare(b));
   $("f-turn").textContent = TURNS[SHOWN.by][+SHOWN.turned];
   const entry = r => {
-    const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], laps = r.best_s ? `${one ? "Three laps in " : ""}${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
-    const what = r.kind === "blackbox" ? `${r.file}, flight ${r.number}` : one ? laps : r.track, more = r.kind === "blackbox" || one ? "" : laps;
-    return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><span class="pts ${look}">${points}</span><span class="what"><b>${esc(what)}</b><span>${esc([more, r.written, r.pilot, r.kind === "run" && "laps only, no take-off"].filter(Boolean).join(", "))}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span></button>`;
+    const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], what = r.kind === "blackbox" ? `${r.file}, flight ${r.number}` : r.best_s ? `Three laps in ${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
+    return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><span class="pts ${look}">${points}</span><span class="what"><b>${esc(what)}</b><span>${esc([r.written, r.pilot, r.kind === "run" && "laps only, no take-off"].filter(Boolean).join(", "))}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span></button>`;
   };
   const folder = (name, look, some) => some.length ? `<div class="folder ${look}">${name}, ${some.length}</div>${some.map(entry).join("")}` : "";
-  // Of one track what passed and what failed, and else all in one list, whichever the track.
-  $("folders").innerHTML = (one ? folder("Passed", "good", there.filter(r => r.passed)) + folder("Failed", "bad", there.filter(r => r.passed === false)) + folder("Without a score", "", there.filter(r => r.passed === null)) : there.map(entry).join(""))
-    || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
+  $("folders").innerHTML = tracks.map(track => {
+    const some = there.filter(r => r.track === track);
+    return `<details class="track" data-track="${esc(track)}"${shut.has(track) ? "" : " open"}><summary><b>${esc(track)}</b><span>${some.length}</span></summary>${folder("Passed", "good", some.filter(r => r.passed))}${folder("Failed", "bad", some.filter(r => r.passed === false))}${folder("Without a score", "", some.filter(r => r.passed === null))}</details>`;
+  }).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
 }
 
 // The column at the left has two sides: how the flight went, and which flights there are.
@@ -438,13 +439,6 @@ function showMotion(name) {
   }
   try { localStorage.setItem("flights motion", name); } catch { /* it is the motors again then */ }
   stale = true;
-}
-
-// Flights are made while the page is open too.
-async function refresh() {
-  try { runs = await ask("/flights/list"); } catch { return; }  // then it shows what it has
-  filters();
-  folders();
 }
 
 function turnTo(name) {
@@ -567,7 +561,7 @@ function fit() {
 const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing)};
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
-  if (at("tab")) { show(at("tab")); if (at("tab") === "list") refresh(); return; }
+  if (at("tab")) return show(at("tab"));
   if (at("motion")) return showMotion(at("motion"));
   if (at("side")) return turnTo(side === at("side") ? "flights" : at("side"));
   if (at("drive")) return bring(at("drive"), at("key"));
@@ -591,6 +585,7 @@ $("usual").addEventListener("click", () => pace(1));
 for (const name of ["track", "passed", "pilot", "by"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); folders(); });
 $("f-find").addEventListener("input", event => { SHOWN.find = event.target.value.trim(); folders(); });
 $("f-turn").addEventListener("click", () => { SHOWN.turned = !SHOWN.turned; $("f-turn").setAttribute("aria-pressed", String(SHOWN.turned)); folders(); });
+$("folders").addEventListener("toggle", event => { const {track} = event.target.dataset; event.target.open ? shut.delete(track) : shut.add(track); }, true);
 addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });
 addEventListener("dragleave", event => { if (!event.relatedTarget) $("scr").classList.remove("drop"); });
 addEventListener("drop", event => { event.preventDefault(); $("scr").classList.remove("drop"); take(event.dataTransfer.files[0]); });
