@@ -416,6 +416,12 @@ class Careful:
             raise ValueError("no line is planned yet: plan(), take_off() or begin() does that")
         return self._line
 
+    @property
+    def home(self) -> Home | None:
+        """Where each drone lands after its last lap. None without a plan, or among gates."""
+        line = self._straight or self._guide
+        return line.home if line else None
+
     def forget(self, mask: Tensor) -> None:
         self.down, self.off = self.down & ~mask, self.off & ~mask
         self.phase = self.phase.masked_fill(mask, WAITING)

@@ -36,6 +36,7 @@ from air65.records import footage
 from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
+from air65.trials import logged_run
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP, FRAMES, READY, recording, there
 
@@ -495,6 +496,21 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     for found in kept:  # the stand-in's joints are where the plan has them
         assert (found.joints - load([found.circuit]).joints[0]).abs().mean() < 0.01
         assert 0 < found.off_m < 0.01
+
+
+def test_put_down_beside_its_mark_it_says_where_it_will_land(tmp_path):
+    race = put_down(load(["track2"]), "cpu")
+    aircraft = SimulatedAir65(race, seed=4, off_m=0.15)
+    stood = aircraft.race.sim.position[0, :2].tolist()
+    aircraft.warm_up()
+    pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
+    pilot.warm_up()
+    fly(aircraft, pilot, tmp_path, circuit="track2", policy="pipes.pt")
+    [log] = tmp_path.glob("*.jsonl")
+    mark, flight = read(log).start["home"]["at"], logged_run.told(log)
+    assert math.dist(stood, mark) > 0.2
+    assert math.dist(stood, flight["home"]["at"]) < 0.06
+    assert sum("beside its mark" in words for _, words in flight["events"]) == 1
 
 
 @pytest.mark.parametrize(("pipes", "policy"), [(True, None), (True, "pipes.pt"), (False, None)])

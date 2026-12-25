@@ -49,6 +49,7 @@ BELIEF = {
     "action": 4,  # what the policy said, before it became sticks
     "sticks": 4,  # roll, pitch, yaw, throttle
 }
+HOME = {"at": 2, "facing": 2}  # where it is to land
 TRUTH = {"position": 3, "attitude": 4, "velocity": 3, "rate": 3}  # at the time of the belief
 BEGAN = {"position": 3, "velocity": 3, "attitude": 4, "charge": 1}
 
@@ -73,6 +74,7 @@ class _Copied:
     gates: int  # places on the map
     marks: int  # and how many numbers say what is known of them
     taken_at: float | None  # when the picture was taken, if the pilot knows
+    homes: bool  # whether where each is to land is among them
 
 
 class Recorder[S: AnySight]:
@@ -99,6 +101,7 @@ class Recorder[S: AnySight]:
         self.paths: list[Path] = []
         # Each drone's map as it was last written: the places, and what it knows of them.
         self.maps: dict[int, tuple[list[list[float]], list[bool]]] = {}
+        self.homes: dict[int, dict[str, Any]] = {}  # where each was last written to land
         self.video_delay: dict[int, float] = {}  # s, for each drone
         self.folder, self.about = folder, about
         self.film_hz, self.film = film_hz, None
@@ -115,14 +118,11 @@ class Recorder[S: AnySight]:
         race, f = sight.race, sight.filter
         began = torch.cat([x[row].view(len(row), -1) for x in sight.began], 1).tolist()
         joints = sight.joints[row].tolist() if isinstance(sight, OfJoints) else None
-        homes: list[dict[str, Any]] = [{} for _ in self.which]
         if isinstance(course := sight.map(), Circuits):  # where it is to land again
             way = torch.stack((course.facing.cos(), course.facing.sin()), -1)[row].tolist()
             spots = course.start[row, :2].tolist()
-            homes = [
-                {"home": {"at": at, "facing": facing}}
-                for at, facing in zip(spots, way, strict=True)
-            ]
+            for drone, at, facing in zip(self.which, spots, way, strict=True):
+                self.homes[drone] = {"at": at, "facing": facing}
         truths: list[dict[str, Any]] = [{} for _ in self.which]
         if self.simulated:
             truths = [{"truth": truth} for truth in self._truths(self.simulated)]
@@ -147,7 +147,7 @@ class Recorder[S: AnySight]:
                     "map_m": f.map_m,
                     **({"joints": joints[i]} if joints else {}),
                 },
-                **homes[i],
+                **({"home": self.homes[drone]} if drone in self.homes else {}),
                 **truths[i],
             )
             self.paths.append(log.path)
@@ -208,6 +208,9 @@ class Recorder[S: AnySight]:
         parts += [f.model.charge, f.voltage, sight.next_gate, action, to_sticks(action)]
         if self.simulated:
             parts += sight.truth
+        home = lander.home if isinstance(lander, Careful) else None
+        if home and self.homes:
+            parts += [home.spot[:, :2], home.facing.cos(), home.facing.sin()]
         gates, sure = self._map()
         parts += [gates, sure]
         if found is not None:
@@ -220,7 +223,13 @@ class Recorder[S: AnySight]:
             ready = torch.cuda.Event()
             ready.record()
         self.copied = _Copied(
-            self.time, numbers, ready, gates.shape[1], sure.shape[1], sight.taken_at
+            self.time,
+            numbers,
+            ready,
+            gates.shape[1],
+            sure.shape[1],
+            sight.taken_at,
+            home is not None and bool(self.homes),
         )
 
     def _catch_up(self) -> None:
@@ -239,6 +248,7 @@ class Recorder[S: AnySight]:
             belief = _named(numbers, BELIEF)
             truth = {"truth": _named(numbers, TRUTH)} if self.simulated else {}
             belief["next_gate"] = int(belief["next_gate"])
+            home = _named(numbers, HOME) if copied.homes else None
             places = [numbers[4 * i : 4 * i + 4] for i in range(g)]
             marks = [bool(v) for v in numbers[4 * g : 4 * g + m]]
             del numbers[: 4 * g + m]
@@ -256,6 +266,9 @@ class Recorder[S: AnySight]:
                 log.picture(t, corners, used, **when)
             log.frame(t, PHASES[now], passed, **belief, **truth)
             self._note_map(drone, log, t, places, marks)
+            if home and math.dist(home["at"], self.homes[drone]["at"]) > MOVED_M:
+                self.homes[drone] = home
+                log.event(t, "home", **home)
 
     def _map(self) -> tuple[Tensor, Tensor]:
         """Its map (n, g, 4), and what it knows of it: with a map of its own, which gates are on
