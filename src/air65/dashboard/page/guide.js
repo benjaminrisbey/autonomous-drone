@@ -42,27 +42,25 @@ function drawing(net, w) {
 
 function network(told, sizes) {
   const net = told.network;
-  if (!net) return `<div class="p network"><div class="h">The pilot's network</div><div class="note">${told.name ? `The network of ${esc(told.name)} cannot be drawn. Either it has saved no pilot that races round pipes, or its pilot is told something that this page does not know yet. Choose another run under Watching.` : "No run has saved a pilot yet."}</div></div>`;
-  const rows = net.inputs.map(t => `<div class="fact"><b>${esc(t.name)}</b><div>${esc(t.says)}</div></div>`).join("");
+  if (!net) return `<div class="p network"><div class="h">The pilot's network</div><div class="note">${told.name ? `The network of ${esc(told.name)} cannot be drawn. Choose another run under Watching.` : "No run has saved a pilot yet."}</div></div>`;
   return `<div class="p network"><div class="h">The pilot's network<span>${told.name ? "as " + esc(told.name) + " saved it" : ""}</span></div><div class="fit" data-fit="network">${drawing(net, sized(sizes, "network", 540, HIGH + HEADS).w)}</div>
-<div class="say">${esc(net.says)}</div><div class="note">${esc(net.judge.says)} It has ${count(net.judge.numbers)} numbers of its own and is not needed to fly.</div>
-<div class="h">What it is told</div><div class="scroll" data-keep="input">${rows}</div></div>`;
+<div class="say">${esc(net.says)}</div><div class="note">The judge, a second network of ${count(net.judge.numbers)} numbers, is only used in training.</div></div>`;
 }
 
 function update(told) {
-  const steps = told.update.map((s, i) => `<div class="step"><i>${i + 1}</i><div><div><b class="nm">${esc(s.name)}</b><b>${esc(s.does)}</b></div><p>${esc(s.says)}</p></div></div>`).join("");
-  return `<div class="p update"><div class="h">One update<span>a training does thousands of these</span></div><div class="steps">${steps}</div></div>`;
+  const steps = told.update.map((s, i) => `<div class="step"><i>${i + 1}</i><div><div><b class="nm">${esc(s.name)}</b><b>${esc(s.does)}</b></div></div></div>`).join("");
+  return `<div class="p update"><div class="h">One update</div><div class="steps">${steps}</div></div>`;
 }
 
 function earns(told) {
   const look = points => points.startsWith("+") ? " good" : /\d/.test(points) ? " bad" : "";
-  const rows = told.earns.map(e => `<div class="fact earn"><div class="mid${look(e.points)}">${esc(e.points)}</div><div><b>${esc(e.what)}</b><p>${esc(e.says)}</p></div></div>`).join("");
-  return `<div class="p earns"><div class="h">What earns points<span>the reward${told.name ? ", at the prices of " + esc(told.name) : ""}</span></div><div class="scroll" data-keep="prices">${rows}</div></div>`;
+  const rows = told.earns.map(e => `<div class="fact earn"><div class="mid${look(e.points)}">${esc(e.points)}</div><div><b>${esc(e.what)}</b>${e.says && `<p>${esc(e.says)}</p>`}</div></div>`).join("");
+  return `<div class="p earns"><div class="h">What earns points<span>${told.name ? "prices of " + esc(told.name) : ""}</span></div><div class="scroll" data-keep="prices">${rows}</div></div>`;
 }
 
 const stage = s => `<div class="stage">${flag(s.look, s.name)}<p>${esc(s.says)}</p></div>`;
 
-const stages = told => `<div class="p stages"><div class="h">From start to end<span>the word on the banner</span></div><div class="steps">${told.stages.map(stage).join("")}</div></div>`;
+const stages = told => `<div class="p stages"><div class="h">From start to end</div><div class="steps">${told.stages.map(stage).join("")}</div></div>`;
 
 const otherwise = told => `<div class="p otherwise"><div class="h">When it does not go to plan</div><div class="scroll" data-keep="otherwise">${told.otherwise.map(stage).join("")}</div></div>`;
 

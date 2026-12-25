@@ -359,7 +359,7 @@ def test_each_block_of_the_menu_says_what_goes_on_in_its_part(board, left, tmp_p
     assert says["learns"]["flights"] == ("8.09 s", f"Latest: <swift>, {TRACK1}")
     assert says["practised"]["flights"] == ("No time", f"Latest: slow lap, {TRACK1}")
     assert "Latest: &lt;swift&gt;" in drawn["learns"][1]
-    assert says["learns"]["fly"] == ("No drone", "Press to connect or practise")
+    assert says["learns"]["fly"] == ("No drone", "")
     assert says["nothing"]["training"] == ("None yet", "No trainings found")
     assert says["nothing"]["flights"] == ("None yet", "No flights found")
     assert says["air"]["fly"] == ("Slow lap", "Gate 5 next, 4.30 V")
@@ -839,7 +839,6 @@ def test_every_list_that_scrolls_keeps_its_place_when_its_screen_is_drawn_again(
         assert len(kept) == len(lists), name
         assert len(set(kept)) == len(kept), (name, kept)
     assert re.findall(r'data-keep="([a-z]+)"', screens["guide wild"]) == [
-        "input",
         "prices",
         "otherwise",
         "words",

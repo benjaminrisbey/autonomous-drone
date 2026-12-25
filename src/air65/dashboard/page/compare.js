@@ -14,7 +14,7 @@ const named = (run, i) => `<div class="named">${swatch(i)}<b class="nm">${esc(ru
 function slots(model) {
   const told = model.compare, all = model.state.runs;
   const slot = i => {
-    const run = told.runs[i], says = i ? "Compared with the first" : "The first";
+    const run = told.runs[i], says = ["First", "Second", "Third"][i];
     const option = r => `<option value="${esc(r.key)}" ${run && r.key === run.key ? "selected" : ""}>${esc(r.key)}</option>`;
     const name = model.still || !all.length ? `<div class="mid">${esc(run ? run.name : "–")}</div>`
       : `<select data-slot="${i}" aria-label="${says}">${i ? `<option value="">none</option>` : ""}${all.map(option).join("")}</select>`;
@@ -68,7 +68,7 @@ function tests(told) {
   const cell = f => f ? `<b>${count(f.finished)}</b> clean, ${fix(f.run_s, 2)} s` : `<span class="q">not flown</span>`;
   const rows = told.runs.map((run, i) => `<div class="tr">${named(run, i)}${tracks.map(t => `<div>${cell(run.tests.find(x => x.circuit === t.circuit))}</div>`).join("")}</div>`).join("");
   const records = tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)}`).join(", ")).join(" &nbsp;·&nbsp; ");
-  return `<div class="p theirs" style="--tracks:${tracks.length}"><div class="h">Their tests<span>clean flights of 1,000, best three laps</span></div>${tracks.length ? `${head}${rows}${records ? `<div class="k beat">Times to beat, s. ${records}</div>` : ""}` : `<div class="note">None of them has been tested.</div>`}</div>`;
+  return `<div class="p theirs" style="--tracks:${tracks.length}"><div class="h">Their tests</div>${tracks.length ? `${head}${rows}${records ? `<div class="k beat">Times to beat, s. ${records}</div>` : ""}` : `<div class="note">None of them has been tested.</div>`}</div>`;
 }
 
 export function compare(model) {

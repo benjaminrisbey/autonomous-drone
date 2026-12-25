@@ -10,8 +10,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from air65.clusters.record import WAITING
-from air65.physics.sim import STICK_HZ
-from air65.tracks.circuit import about, names
 from air65.training import journal as journals
 from air65.training.logs import Step
 from air65.training.ppo import CLIP, FADES_FROM, KL_TARGET, Crashes
@@ -34,7 +32,7 @@ from .runs import (
     unshared,
     watched,
 )
-from .words import NONE, big, clock, lasting, listed, many, percent, roughly, when
+from .words import NONE, clock, lasting, listed, many, percent, roughly, when
 
 POINTS = 500  # in a curve on the screen
 BESIDE_POINTS = 200  # in the curve of another run drawn behind it
@@ -259,32 +257,6 @@ def cells(run: Run) -> list[dict[str, Any]]:
     return found
 
 
-def gates_a_lap(run: Run) -> float | None:
-    """How many gates a lap of its tracks has, if it flies only tracks whose gates are known."""
-    circuits = run.settings.get("circuits") or []
-    if run.settings.get("made_up") or not circuits or any(c not in names() for c in circuits):
-        return None
-    return sum(about(circuit)["gates"] for circuit in circuits) / len(circuits)
-
-
-def plain(run: Run) -> str:
-    """Its numbers of the last minute as a sentence about one drone."""
-    steps = run.log.steps[-RECENT_LINES:]
-    if not steps or run.kind != "pilot" or "gates" not in steps[-1].values:
-        return ""
-    gates, crashes = middle(steps, "gates"), middle(steps, "crashes")
-    a_lap = gates_a_lap(run)
-    if not gates > 0:
-        told = "No gate reached yet"
-    elif a_lap:
-        told = f"A lap about every {a_lap / gates:.1f} s"
-    else:
-        told = f"A gate about every {1 / gates:.2f} s"
-    if crashes > 0:
-        return f"{told}, a crash about every {lasting(1 / crashes)}."
-    return told + (", no crash in the last minute." if crashes == 0 else ".")
-
-
 def _left_s(run: Run, state: str, now: float) -> float | None:
     """Seconds of training still to go while it learns. One that was fetched from another machine
     has gone on since then. If it should be through by now, that is known once it is fetched
@@ -319,8 +291,7 @@ def progress(run: Run, state: str, now: float) -> list[dict[str, str]]:
     elif not run.alive or state == "out of touch":
         rows.append(("Last heard from", _heard(run, state, now)))
     if told := flown(run, now):
-        frames = big(told.s * STICK_HZ)
-        rows.append(("Flown so far", f"{roughly(told.s)} of flying, {frames} frames"))
+        rows.append(("Flown so far", roughly(told.s)))
     rows.append(("Speed", f"{last.speed:g} {last.counts.replace('M ', 'million ')} a second"))
     return [{"name": name, "value": value} for name, value in rows]
 
@@ -759,7 +730,6 @@ def detail(
         "marks": marks(run),
         "progress": progress(run, state, now),
         "cells": cells(run),
-        "plain": plain(run),
         "facts": facts(run),
         "settings": settings(run),
         "origin": origin(run, now),
