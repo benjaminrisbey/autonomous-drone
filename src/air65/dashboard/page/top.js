@@ -1,9 +1,24 @@
 // What stands under the menu in Training: which run is watched, the machine's numbers, and whether
 // the graphics card is in use. The names of its screens are in the menu, in the block of Training.
+// For somebody new there are fewer of them, and none of the machine's numbers.
 
+import {acts} from "./answer.js";
 import {dot, esc, kv, past} from "./draw.js";
 
 export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"], ["guide", "Guide"]];
+export const FEW_TABS = [["now", "Now"], ["results", "Results"], ["guide", "Guide"]];
+const OF_RESULTS = ["results", "runs", "pilots", "compare"];
+
+// The screen that the address asks for, as `picks` has it, in what the page shows now. Where one of
+// the two ways has no such screen, it is the nearest there is, so that nobody gets lost who
+// changes from one to the other.
+export function stands({tab, run, compare}, simple) {
+  if (["fly", "start", "now", "guide"].includes(tab)) return tab;
+  if (!OF_RESULTS.includes(tab)) return "now";
+  if (!simple) return tab === "results" ? "pilots" : tab;
+  if (tab === "compare" && compare.length > 1) return "compare";
+  return tab === "runs" && run ? "runs" : "results";
+}
 
 // Which run is watched. A list to choose from, or only its name where the screen is a picture.
 function watching(model) {
@@ -15,7 +30,10 @@ function watching(model) {
 }
 
 // The names of the screens, for the menu.
-export const tabs = tab => TABS.map(([id, name]) => `<button class="tab${tab === id ? " on" : ""}" data-tab="${id}"${tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
+export function tabs(tab, simple = false) {
+  const on = simple && OF_RESULTS.includes(tab) ? "results" : tab;
+  return (simple ? FEW_TABS : TABS).map(([id, name]) => `<button class="tab${on === id ? " on" : ""}" data-tab="${id}"${on === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
+}
 
 // All there is to say of one of the machine's numbers: why its box is yellow or red, how it went
 // through the last hour, its details, and what it means.
@@ -43,5 +61,5 @@ export function top(model) {
   // When no answer comes any more, it says since when: that of the last one.
   const lost = state.lost ? `<div class="meta time lost"><span>No answer since</span><b>${esc(state.time)}</b></div>` : "";
   return `<header class="readings"><label class="meta watch"><span>Watching</span>${watching(model)}</label><div class="chips">${chips}</div>`
-    + `<div class="meta card"><span>Graphics card</span><b>${state.card_in_use ? "In use" : "Free"}</b></div><div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>${lost}</header>`;
+    + `<div class="meta card"><span>Graphics card</span><b>${state.card_in_use ? "In use" : "Free"}</b></div><div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>${lost}${model.still ? "" : acts({simple: false})}</header>`;
 }

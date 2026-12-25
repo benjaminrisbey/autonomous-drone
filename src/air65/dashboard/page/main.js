@@ -6,9 +6,11 @@ import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {resizable} from "./boxes.js";
 import {moving} from "./keys.js";
-import {TABS, tabs} from "./top.js";
+import {FEW_TABS, TABS, stands, tabs} from "./top.js";
 import {heading, tell} from "./heading.js";
 import {remember} from "./parts.js";
+import {choosing, simple, skip, skips} from "./simple.js";
+import {ticked} from "./results.js";
 import {airborne, attend} from "./fly.js";
 
 const app = document.getElementById("app");
@@ -19,12 +21,12 @@ const TICK_MS = 50;  // between two steps of the clock on Runs
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
+const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: "", first: ""};
 const picks = {...SAID, compare: []};
 // `menu` is what is open under the row of readings: one of the machine's numbers by its name, or "" for
 // nothing. `sizes` is the room that each drawing has.
 // `flown` is what the clock on Runs shows, in seconds.
-const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", sizes: {}};
+const model = {tab: "now", simple: simple(), skips: skips(), state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", sizes: {}};
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
 
 const kept = new Map();  // answers by address, each with when it came
@@ -93,16 +95,21 @@ async function look() {
     if (was && (news || flying(was))) return ask(address, 0);
     return ask(address, line && line.alive ? FRESH_MS.running : FRESH_MS.over);
   };
-  // The computer that only flies has no trainings, so there the site opens on Fly.
-  if (!model.state && !state.runs.length && state.here && !location.hash.slice(1)) { picks.tab = "fly"; writeAddress(); }
-  const tab = picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+  // Whoever comes to the site itself, and not to a page of it, is asked what for. Who knows it
+  // is not, and is on Fly on the computer that only flies, which has no trainings.
+  if (!model.state && !location.href.includes("#")) {
+    if (simple() && !skips()) picks.tab = "start";
+    else if (!state.runs.length && state.here) picks.tab = "fly";
+    writeAddress();
+  }
+  const tab = stands(picks, simple());
   const answers = {};
-  if (tab === "now") answers.run = await detail(watch);
+  if (tab === "now" || tab === "start") answers.run = await detail(tab === "now" && !simple() ? watch : known(picks.watch) || state.lead || "");
   if (tab === "runs") answers.chosen = await detail(chosen);
-  if (tab === "pilots") answers.pilots = await ask("/pilots", FRESH_MS.pilots);
+  if (tab === "pilots" || tab === "results") answers.pilots = await ask("/pilots", FRESH_MS.pilots);
   if (tab === "compare") answers.compare = await ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare);
   if (tab === "guide") answers.guide = await ask("/guide?name=" + encodeURIComponent(watch), FRESH_MS.guide);
-  Object.assign(model, answers, {state, tab, watch});
+  Object.assign(model, answers, {state, tab, watch, simple: simple()});
 }
 
 // Asks and draws. One at a time: a click during a look has it looked again right after.
@@ -170,7 +177,7 @@ function goOn() {
 
 function draw() {
   const fly = model.tab === "fly";
-  tell(fly ? {on: "fly", state: model.state} : {on: "training", state: model.state, inside: tabs(model.tab)});
+  tell(fly || model.tab === "start" ? {on: model.tab, state: model.state, inside: ""} : {on: "training", state: model.state, inside: tabs(model.tab, model.simple)});
   if (!model.state) {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
@@ -202,12 +209,12 @@ function seek() {
 
 // What the keys of keys.js do in Training: a number opens the screen in that place of the menu.
 function own() {
-  const screens = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
+  const some = model.simple ? FEW_TABS : TABS, screens = Object.fromEntries(some.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
   const back = () => { if (!picks.run || picks.tab !== "runs") return false; Object.assign(picks, {run: ""}); changed(true); };
   const enter = () => { const row = document.activeElement; if (!app.contains(row) || !row.matches(ROWS)) return false; row.click(); row.blur(); };
-  return [[`1 to ${TABS.length}`, TABS.map(([, name]) => name).join(", "), screens], ["l", "Open the run that is marked", {l: enter}], ["h", "Back to all runs", {h: back}]];
+  return [[`1 to ${some.length}`, some.map(([, name]) => name).join(", "), screens], ["l", "Open the run that is marked", {l: enter}], ["h", "Back to all runs", {h: back}]];
 }
-const ROWS = "#runs .pick[data-run],#pilots [data-run]";
+const ROWS = "#runs .pick[data-run],#pilots [data-run],#results [data-run]";
 const FLY = [["1  2", "The camera's picture, the track from above"], ["Space", "Held for a second: start"], ["L", "Land"], ["R", "Nobody is near the track"], ["Enter", "Clear a flight that is over"], ["Esc", "Stop the motors, always"], ["", "In the air only 1, 2, L and Esc do anything."]];
 
 // Draws at once what the list of runs is to show: nothing new has to be asked for that.
@@ -260,9 +267,16 @@ function press(event) {
   if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
   if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
-  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across],[data-show],[data-at],[data-sort]");
+  const ticks = event.target.closest("[data-tick]")?.dataset;
+  if (ticks) {
+    const compare = ticks.tick ? ticked(picks.compare, ticks.tick) : [];
+    if (!ticks.tab) { sift({compare}); return; }
+    if (ticks.tick && !picks.compare.includes(ticks.tick)) picks.compare = compare;
+  }
+  const el = event.target.closest("[data-first],[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across],[data-show],[data-at],[data-sort]");
   if (!el) return;
   const d = el.dataset;
+  if (d.first != null) { sift({first: d.first}); return; }
   if (!d.tab && d.show != null) { sift({show: d.show}); return; }
   if (d.at != null) { sift({at: d.at}); return; }
   if (d.sort != null) { sift({sort: d.sort === picks.sort ? "" : d.sort}); return; }  // a second press, and it is as it was
@@ -286,6 +300,7 @@ app.addEventListener("input", event => {
 app.addEventListener("change", event => {
   const el = event.target;
   if (el.id === "find") return;  // it was followed letter by letter
+  if (el.id === "skip") { skip(el.checked); model.skips = el.checked; return; }
   if (el.id === "watch") picks.watch = el.value;
   else if (el.dataset.slot != null) {
     const keys = model.compare ? model.compare.runs.map(r => r.key) : [];
@@ -316,6 +331,8 @@ history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
 resizable();
-moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => [...app.querySelectorAll(ROWS)].filter(row => row.offsetParent), find: seek, more: () => model.tab === "fly" ? FLY : own()});
+const PAGE_OF = {fly: "fly", guide: "guide", now: "training", start: "training"};
+moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", page: () => PAGE_OF[model.tab] || "results", rows: () => [...app.querySelectorAll(ROWS)].filter(row => row.offsetParent), find: seek, more: () => model.tab === "fly" ? FLY : own()});
+choosing(() => { if (model.state) refresh(); });
 enlarge();
 refresh();

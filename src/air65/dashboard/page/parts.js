@@ -11,7 +11,7 @@
 
 import {esc} from "./draw.js";
 
-export const PARTS = [["training", "Training", "/#"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
+export const PARTS = [["training", "Training", "/#tab=now"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
 
 const large = words => words ? words[0].toUpperCase() + words.slice(1) : "";
 
@@ -21,7 +21,7 @@ function training(state) {
   if (!state) return {};
   const run = state.runs.find(r => r.key === state.lead);
   if (!run) return {big: "None yet", small: "No trainings found"};
-  if (!run.alive) return {big: "Nothing running", small: `Last: ${run.name}`};
+  if (!run.alive) return {big: "None running", small: `Last: ${run.name}`};
   if (run.state === "out of touch") return {big: "No contact", small: run.name};
   return {big: run.share == null ? "Running" : `${Math.floor(100 * run.share)} %`, small: run.left ? `${run.name}, ${run.left} left` : run.name, share: run.share};
 }

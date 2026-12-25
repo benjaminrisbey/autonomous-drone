@@ -13,12 +13,14 @@ let drawn = "";
 // `on` is the part that is open, `state` the dashboard's answer to /state, `station` and `gone` the
 // ground station's and whether its answers stay away, and `own` what the page itself knows better
 // of a part. `note` is a word to whoever pressed what can't be done now, or,
-// where it is `urgent`, a warning. The rest is as in parts.js.
+// where it is `urgent`, a warning. The rest is as in parts.js. The first page has no menu, because it
+// is one, unless a drone is in the air and has to be stopped from here.
 export function tell(changes) {
   Object.assign(model, changes);
   const told = tells(model);
   for (const id in model.own) told[id] = {...told[id], ...model.own[id]};
   const html = parts(model.on, {...model, told}) + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${esc(model.note)}</p>` : "");
+  heading.hidden = model.on === "start" && !model.keys;
   if (html === drawn) return;
   drawn = html;
   const now = document.createElement("template");

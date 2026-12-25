@@ -8,7 +8,7 @@ import {percent} from "./now.js";
 const COLOURS = {reward: INK, gates: INK, crashes: MAG, gave_up: MAG, spread: GRN_TEXT, step: GRN_TEXT, speed: BLU_TEXT, loss: INK, change: GRN_TEXT, foreseen: INK, held: GRN_TEXT, miss: MAG, pull: GRN_TEXT};
 
 // The share of its tests' drones that flew clean, over all its tracks. None for a run without tests.
-const clean = r => r.tests.length ? r.tests.reduce((sum, t) => sum + t.share, 0) / r.tests.length : null;
+export const clean = r => r.tests.length ? r.tests.reduce((sum, t) => sum + t.share, 0) / r.tests.length : null;
 
 // What a run comes to, at the right of its line: how many of its test's drones flew clean, or
 // how far it is while it trains.

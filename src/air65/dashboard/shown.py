@@ -331,7 +331,8 @@ def marks(run: Run) -> list[dict[str, Any]]:
     """Where in a training its rules change, as shares of it."""
     if run.kind != "pilot" or run.share is None:
         return []
-    found = [{"share": FADES_FROM, "says": "Steps and trying out shrink from here"}]
+    says = "Steps and trying out shrink from here"
+    found: list[dict[str, Any]] = [{"share": FADES_FROM, "says": says, "settles": True}]
     crash = run.settings.get("last_crash")
     if crash is not None and not run.settings.get("carry_on"):
         start, end = Crashes().grows

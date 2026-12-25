@@ -78,6 +78,7 @@ from .runs import Run, Runs, in_order
 from .words import clean, clock
 
 PAGE = Path(__file__).with_name("page")
+JPEG = "image/jpeg"
 KINDS = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -85,10 +86,10 @@ KINDS = {
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",
     ".png": "image/png",
+    ".jpg": JPEG,
     ".svg": "image/svg+xml",
     ".txt": "text/plain; charset=utf-8",
 }
-JPEG = "image/jpeg"
 PACKED = KINDS[".woff2"], KINDS[".ico"], KINDS[".png"], JPEG  # what is as small as it gets already
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done

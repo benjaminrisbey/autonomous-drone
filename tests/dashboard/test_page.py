@@ -50,6 +50,7 @@ PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one scree
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
 MARKS |= {"menu"}  # of the machine's numbers
 MARKS |= {"show", "at", "sort"}  # of the list of runs
+ACTS = {"shows", "help"}  # what every page has at its top right: simple.js and keys.js listen
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
 LEADS = """
@@ -300,7 +301,7 @@ def test_no_screen_of_any_run_has_a_slip_in_it(screens):
 
 def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     marks = set().union(*(read(screen).marks for screen in screens.values()))
-    assert marks == MARKS | {KEEPS}
+    assert marks == MARKS | ACTS | {KEEPS}
     listens = "".join((PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "fly"))
     for mark in sorted(MARKS):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
@@ -353,7 +354,7 @@ def test_each_block_of_the_menu_says_what_goes_on_in_its_part(board, left, tmp_p
     }
     assert set(says["first"].values()) == {(None, None)}
     assert says["learns"]["training"] == ("20 %", "p, 9 min left")
-    assert says["air"]["training"] == ("Nothing running", "Last: p")
+    assert says["air"]["training"] == ("None running", "Last: p")
     assert says["learns"]["flights"] == ("8.09 s", f"Latest: <swift>, {TRACK1}")
     assert says["practised"]["flights"] == ("No time", f"Latest: slow lap, {TRACK1}")
     assert "Latest: &lt;swift&gt;" in drawn["learns"][1]
@@ -1084,3 +1085,69 @@ def test_the_style_sheets_have_rules_only_for_what_the_page_has():
     assert len(classes) > 100
     # The columns of the list of runs have theirs put together: c-state from "state".
     assert classes - set(re.findall(r"[\w-]+", code)) == {"c-state", "c-reward"}
+
+
+@pytest.fixture
+def simply(board, machines, draw) -> dict[str, str]:
+    """The screens of the same evening as somebody new has them: Now and the page of one pilot of
+    each run by "now NAME" and "one NAME", and the rest by their names."""
+    now = machines
+    state = board.state(now)
+    models = {}
+    for key in (run["key"] for run in state["runs"]):
+        detail = board.run(key, now)
+        models[f"now {key}"] = model(board, now, "now", key, run=detail)
+        models[f"one {key}"] = model(board, now, "runs", key, chosen=detail)
+    told = {"pilots": board.pilots(now)}
+    models["results"] = model(board, now, "results", **told)
+    models["ticked"] = model(board, now, "results", **told)
+    models["ticked"]["picks"] |= {"compare": ["sure10", "faster"], "first": "fastest"}
+    for one, other in (("sure10", "faster"), ("sure10", "far1"), ("sure10", "wild")):
+        compared = board.compare([one, other], now)
+        models[f"{one} and {other}"] = model(board, now, "compare", compare=compared)
+    models["guide"] = model(board, now, "guide", guide=board.guide(state["lead"], now))
+    models["start"] = model(board, now, "start", run=board.run("sure10", now))
+    for name in ("now", "runs", "results", "compare", "guide", "start"):
+        models[f"no {name}"] = model(board, now, name)
+    return draw({name: told | {"simple": True} for name, told in models.items()})
+
+
+def test_the_simple_screens_have_no_slip_and_no_mark_that_nobody_listens_for(simply):
+    assert {name: faults(screen) for name, screen in simply.items() if faults(screen)} == {}
+    marks = set().union(*(read(screen).marks for screen in simply.values()))
+    assert marks - MARKS - ACTS - {KEEPS} == {"tick", "first"}
+    listens = (PAGE / "main.js").read_text("utf-8")
+    assert "data-tick" in listens and "data-first" in listens
+    for name, screen in simply.items():
+        if "start" not in name:
+            assert screen.startswith('<section class="answer '), name
+            assert 'class="readings"' not in screen, name
+
+
+def test_the_first_line_says_how_a_training_is_doing_in_each_state(simply):
+    says = {
+        "fresh": "fresh is starting",
+        "wild": "wild is learning",
+        "flat": "flat is learning",
+        "through": "through is being tested",
+        "sure10": "sure10 has finished. 77 of 100 got round cleanly.",
+        "early": "early stopped early",
+        "old": "old is no longer running",
+        "silent": "silent has gone silent",
+        "broke": "broke ended with an error",
+        "far2": "far2 waits for its turn",
+        "lost": "No word from Laptop",
+    }
+    for name, said in says.items():
+        assert f'<b role="status">{said}</b>' in simply[f"now {name}"], name
+    assert "torch.OutOfMemoryError: CUDA out of memory." in simply["now broke"]
+
+
+def test_the_results_name_the_best_and_two_that_are_ticked_can_be_compared(simply):
+    assert '<b role="status">Track 1: ' in simply["results"]
+    assert "Compare them" not in simply["results"]
+    assert "sure10 and faster</b>" in simply["ticked"]
+    assert 'data-tab="compare"><span><b>Compare them</b>' in simply["ticked"]
+    assert simply["ticked"].count("tick-it on") == 2
+    assert "sure10 crashes less" in simply["sure10 and faster"]
+    assert "compared" in simply["sure10 and wild"]
