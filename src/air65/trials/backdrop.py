@@ -10,6 +10,7 @@ The browser is given the picture of the room, how far away everything in it is, 
 the pipes of its light.
 """
 
+import contextlib
 import json
 import math
 import subprocess
@@ -28,6 +29,10 @@ from air65.tracks.circuit import load, names
 from .best_run import track_of
 
 BACKDROP = "backdrop.pt"  # in a folder of runs
+READY = (
+    "backdrop.npz"  # and beside it, or in its place, one that is worked out already, for a computer
+)
+#                         that is too small to do that
 GAIN = 0.8  # of the light before it is developed, as best_film.py has it
 HIGH, WIDE = 360, 720  # pieces of the room that the page draws, up and round
 QUALITY = "3"  # of its picture: 2 is the best that ffmpeg makes, 31 the worst
@@ -243,9 +248,18 @@ def _made(path: Path | None, _changed: int) -> Backdrop:
     return Backdrop(json.dumps(said).encode(), shine + numbers, jpeg(developed(light.numpy())))
 
 
+def keep(folder: Path, to: Path) -> None:
+    """Writes the room of a folder of runs as READY, worked out."""
+    room = backdrop([folder])
+    parts = {name: np.frombuffer(part, np.uint8) for name, part in vars(room).items()}
+    np.savez(to, allow_pickle=False, **parts)
+
+
 def backdrop(folders: list[Path]) -> Backdrop:
     """The room beside the first of these folders that has one, or only light."""
     for folder in folders:
+        with contextlib.suppress(FileNotFoundError), np.load(folder / READY) as ready:
+            return Backdrop(*(ready[name].tobytes() for name in ("told", "numbers", "picture")))
         path = folder / BACKDROP
         if path.is_file():
             return _made(path, path.stat().st_mtime_ns)

@@ -16,9 +16,10 @@ let drawn = "";
 // where it is `urgent`, a warning. The rest is as in parts.js.
 export function tell(changes) {
   Object.assign(model, changes);
+  document.documentElement.classList.toggle("only-shows", !!model.state?.only_shows);
   const told = tells(model);
   for (const id in model.own) told[id] = {...told[id], ...model.own[id]};
-  const html = parts(model.on, {...model, told}) + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${esc(model.note)}</p>` : "");
+  const html = parts(model.on, {...model, told, flies: !model.state?.only_shows}) + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${esc(model.note)}</p>` : "");
   if (html === drawn) return;
   drawn = html;
   const now = document.createElement("template");

@@ -20,6 +20,10 @@ It listens on this machine only. Another device sees it where a program on this 
 page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
 such a device is shown everything, and can start nothing but practice with a simulated drone, and
 have a flight log brought here from Google Drive, where logbook.py keeps copies.
+
+With --door it stands on the internet instead, behind a program that speaks https. Then it answers
+only under those names, whoever comes is asked for a password first (door.py), and nothing can be
+flown. What it shows are copies: `air65 publish` sends them there.
 """
 
 import argparse
@@ -33,6 +37,7 @@ import threading
 import time
 from collections.abc import Iterable
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, override
@@ -59,6 +64,7 @@ from air65.trials.playable import (
 from air65.trials.sheets import Sheets
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
+from .door import COOKIE, STAYS_S, Door, RefusedError
 from .flights import Flights, pilot_of
 from .flying import (
     AFAR_ASKS,
@@ -98,6 +104,9 @@ MOST_COMPARED = 3
 NUMBERS = "application/octet-stream"
 # What a program adds to a request that it hands on from another device. A browser adds none.
 MOST_LOG = 64 << 20  # bytes: the drone's memory for logs has 16 MB
+MOST_SAID = 4096  # bytes that come with a password
+ICONS = {"favicon.ico", "icon-192.png", "apple-touch-icon.png"}
+AT_THE_DOOR = ICONS | {"site.css", "door.js", "Archivo.woff2"}
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 
 
@@ -129,9 +138,10 @@ class Dashboard:
         jobs: Jobs,
         station: Station,
         drive: Drive | None = None,
+        copies: bool = False,
     ) -> None:
         self.station, self.drive = station, drive or Drive()
-        self.book, self.machine, self.jobs = Runs(folders), machine, jobs
+        self.book, self.machine, self.jobs = Runs(folders, copies), machine, jobs
         self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
         keep_in(jobs.kept)
         self._lock, self._listing = threading.Lock(), threading.Lock()
@@ -193,6 +203,7 @@ class Dashboard:
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
+            "only_shows": self.book.copies,
             "station": self.station.told(),
             "page": version(now),
         }
@@ -321,14 +332,23 @@ class Dashboard:
 class Server(ThreadingHTTPServer):
     """Serves a dashboard on this machine only. `also_as` are the names under which a program on
     this machine hands its page on to other devices: `my-pc`, or `my-pc:8443` where that is on
-    another port than a browser's own."""
+    another port than a browser's own. With a `door` it listens to every machine that can reach it,
+    and answers only to those names and to whoever the door lets in."""
 
     daemon_threads = True
 
-    def __init__(self, port: int, dashboard: Dashboard, also_as: Iterable[str] = ()) -> None:
+    def __init__(
+        self,
+        port: int,
+        dashboard: Dashboard,
+        also_as: Iterable[str] = (),
+        door: Door | None = None,
+    ) -> None:
         self.dashboard = dashboard  # first: a port that cannot be had closes the server at once
-        super().__init__(("127.0.0.1", port), Handler)
-        self.here = frozenset(f"{name}:{self.server_port}" for name in ("localhost", "127.0.0.1"))
+        self.door = door
+        super().__init__(("0.0.0.0" if door else "127.0.0.1", port), Handler)  # noqa: S104
+        own = () if door else ("localhost", "127.0.0.1")
+        self.here = frozenset(f"{name}:{self.server_port}" for name in own)
         self.also_as = frozenset(name.lower() for name in also_as)
 
     @override
@@ -353,6 +373,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ours():
             return
         url = urlsplit(self.path)
+        if not self._let_in(url.path):
+            return
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         board, now = self.serving.dashboard, time.time()
         match url.path:
@@ -403,6 +425,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ours():
             return
         url = urlsplit(self.path)
+        if self.serving.door and url.path == "/door":
+            self._knock(self.serving.door)
+            return
+        if not self._let_in(url.path):
+            return
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         order = url.path.removeprefix("/station/")
         if url.path.startswith("/station/") and order in AFAR_ORDERS:
@@ -434,6 +461,57 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"asked": True})
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _let_in(self, path: str) -> bool:
+        """Whether this browser may see more than the door. If not, it is answered here."""
+        door = self.serving.door
+        if door is None:
+            return True
+        if path == "/door":
+            self._file(PAGE / "door.html")
+            return False
+        if path.removeprefix("/page/") in AT_THE_DOOR:
+            return True
+        try:
+            shown = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        except CookieError:
+            shown = None
+        if door.lets_in(shown.value if shown else None):
+            if not path.startswith("/station/"):
+                return True
+            self.close_connection = True
+            self.send_error(HTTPStatus.NOT_FOUND)  # flying is for the computers at home
+            return False
+        self.close_connection = True  # what else it sends is not read
+        if self.command == "GET" and path in ("/", "/flights"):
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Location", "/door")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+        else:
+            self.send_error(HTTPStatus.UNAUTHORIZED)
+        return False
+
+    def _knock(self, door: Door) -> None:
+        """Takes a password, or says why it isn't taken."""
+        size = int(self.headers.get("Content-Length") or 0)
+        try:
+            said = json.loads(self.rfile.read(size)) if 0 < size <= MOST_SAID else {}
+            password, code = str(said["password"]), str(said.get("code") or "")
+        except (ValueError, KeyError, TypeError, AttributeError):
+            self.close_connection = True
+            self.send_error(HTTPStatus.BAD_REQUEST)
+            return
+        # The last address is the one that the program in front of this one saw itself.
+        address = self.headers.get("X-Forwarded-For", "").rsplit(",", 1)[-1].strip()
+        try:
+            given = door.choose(code, password) if code else door.enter(password, address)
+        except RefusedError as error:
+            self._json({"why": str(error)})
+            return
+        stays = f"Max-Age={STAYS_S:.0f}; Path=/; Secure; HttpOnly; SameSite=Lax"
+        self._send(b"{}", "application/json", cookie=f"{COOKIE}={given}; {stays}")
 
     def _look_on(self, what: str, query: str) -> None:
         """The ground station as another device is shown it. A page that names itself flies a
@@ -553,7 +631,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def _send(
-        self, body: bytes, kind: str, status: int = HTTPStatus.OK, *, keep: bool = False
+        self,
+        body: bytes,
+        kind: str,
+        status: int = HTTPStatus.OK,
+        *,
+        keep: bool = False,
+        cookie: str = "",
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
@@ -564,6 +648,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "private, max-age=86400" if keep else "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
 
@@ -578,13 +664,15 @@ def serve(
     kept: Path,
     also_as: Iterable[str] = (),
     station: Station | None = None,
+    door: Door | None = None,
 ) -> Server:
     """A server for the dashboard of these folders, which keeps the flights it makes in `kept`
-    and also answers other devices, under the names `also_as`. Not yet serving. Raises OSError
-    if the port cannot be had."""
+    and also answers other devices, under the names `also_as`, or through the `door` the whole
+    internet. Not yet serving. Raises OSError if the port cannot be had."""
     machine = Machine(disk=next((folder for folder in folders if folder.exists()), Path.home()))
     station = station or Station(kept)
-    server = Server(port, Dashboard(folders, machine, Jobs(kept), station), also_as)
+    board = Dashboard(folders, machine, Jobs(kept), station, copies=door is not None)
+    server = Server(port, board, also_as, door)
     station.site = server.server_port
     machine.start()
     return server
@@ -612,7 +700,16 @@ def main() -> None:
     parser.add_argument(
         "--station-port", type=int, default=STATION_PORT, help="where the ground station listens"
     )
+    parser.add_argument(
+        "--door",
+        type=Path,
+        metavar="FOLDER",
+        help="stand on the internet, behind a program that speaks https, and ask for the password "
+        "that this folder keeps: see `air65 door --help`",
+    )
     args = parser.parse_args()
+    if args.door and not args.also_as:
+        parser.error("--door needs --also-as with the name that the site has on the internet")
     # The ground station looks at the drone's pictures on the card, so it gets things as they are.
     station = Station(args.kept, args.station_port, env=dict(os.environ))
     # The card belongs to the trainings. Nothing here asks torch for it, and with this torch
@@ -620,8 +717,9 @@ def main() -> None:
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     # Every request has a thread of its own, and each of those would start one more for each core.
     torch.set_num_threads(1)
+    door = Door(args.door) if args.door else None
     try:
-        server = serve(args.runs or trainings(), args.port, args.kept, args.also_as, station)
+        server = serve(args.runs or trainings(), args.port, args.kept, args.also_as, station, door)
     except OSError as error:
         parser.error(
             f"port {args.port} cannot be had: {error.strerror or error}. If a dashboard is "
@@ -632,6 +730,8 @@ def main() -> None:
     if server.also_as:
         names = ", ".join(sorted(server.also_as))
         told = f"Other devices may look at it, and practise in Fly, under these names: {names}"
+        if door:
+            told = f"Whoever knows the password may look at it under these names: {names}"
         print(told, flush=True)
     # So that whoever looks at the flights first needn't wait for it.
     threading.Thread(target=server.dashboard.listed, daemon=True).start()

@@ -95,6 +95,7 @@ async function look() {
   };
   // The computer that only flies has no trainings, so there the site opens on Fly.
   if (!model.state && !state.runs.length && state.here && !location.hash.slice(1)) { picks.tab = "fly"; writeAddress(); }
+  if (state.only_shows && picks.tab === "fly") { picks.tab = "now"; writeAddress(); }
   const tab = picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
   const answers = {};
   if (tab === "now") answers.run = await detail(watch);
