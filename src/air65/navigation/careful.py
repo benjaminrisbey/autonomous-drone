@@ -1,13 +1,14 @@
 """Careful flying along a known line, by what the filter believes. Nothing here is learned.
 
 It takes off, hovers, flies slow laps and lands, for the first flights of a real drone. It also
-takes over from a racing policy after the last lap among pipes: it slows down along the guide until
-there is free air all the way to the floor, and lands there.
+takes over from a racing policy after the last lap among pipes: it slows down along the guide, flies
+on to where the flight started, turns the way it faced there, and lands on that spot. Asked to land
+at once, it only goes on until there is free air all the way to the floor.
 """
 
 import copy
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import torch
 from torch import Tensor
@@ -30,6 +31,8 @@ ASIDE_MPS2 = 5.0  # in a bend
 BRAKE_MPS2 = 8.0  # from racing speed
 SINK_MPS = 0.3
 RISE_S, SETTLE_S = 1.5, 0.6
+HOME_S = 1.5  # to settle over the spot where it started, and to turn there
+NEAR_M = 1.0  # how far from where it should be on its line it looks for the nearest place
 JUMP_S, JUMP_MPS2 = 0.15, 4.0  # so that a drone weaker than it thinks doesn't touch the floor again
 FREE_M = 0.25  # from the drone's middle to the nearest pipe, all the way down
 PASS_M, MOVES = 0.3, 200  # how near its line passes a pipe, and steps to move it so far away
@@ -49,6 +52,15 @@ WAITING, RISING, HOVERING, FLYING, SETTLING, SINKING, OFF = range(7)
 
 
 @dataclass(frozen=True)
+class Home:
+    """Where each of n drones started and is to land."""
+
+    along: Tensor  # (n,), how far round its line, m
+    spot: Tensor  # (n, 3), on the floor
+    facing: Tensor  # (n,), rad
+
+
+@dataclass(frozen=True)
 class Line:
     """A closed line for each of n drones, evenly spaced points on it, and what to do there."""
 
@@ -57,6 +69,7 @@ class Line:
     free: Tensor  # (n, POINTS): nothing is between here and the floor, so it can land
     look: Tensor  # (n, STOPS): which way to face, rad
     pace: Tensor  # (n, POINTS): the most it should do there, m/s
+    home: Home | None = None  # none among gates: there it lands wherever there is free air
 
     @classmethod
     def through(cls, course: Tracks | Circuits, lens: Lens) -> "Line":
@@ -67,7 +80,9 @@ class Line:
             free = apart(points[:, :, None], floor[:, :, None], start, end).amin(-1) > FREE_M
             length = (points.roll(-1, 1) - points).norm(dim=-1).sum(1)
             views = best_views(points, course.joints, lens)
-            return cls(points, length, free, views, _slow_enough(points, length))
+            line = cls(points, length, free, views, _slow_enough(points, length))
+            over = torch.cat((course.start[:, :2], course.guide[:, 0, 2:]), -1)
+            return replace(line, home=Home(line.nearest(over), course.start, course.facing))
         fine = 4 * POINTS
         share = torch.arange(fine + 1, device=course.count.device) / fine
         there, _, _ = course.line(share * course.count[:, None])
@@ -100,11 +115,21 @@ class Line:
         way = way / way.norm(dim=-1, keepdim=True).clamp(min=1e-6)
         return here, way, (after - 2 * here + before) / h**2
 
-    def nearest(self, place: Tensor, flat: bool = False) -> Tensor:
-        """How far round it the nearest point is, seen from above if `flat`."""
+    def nearest(self, place: Tensor, flat: bool = False, near: Tensor | None = None) -> Tensor:
+        """How far round it the nearest point is, seen from above if `flat`. With `near`, only what
+        is within NEAR_M of being that far round it counts."""
         axes = place.new_tensor([1.0, 1.0, 0.0 if flat else 1.0])
         off = ((self.points - place[:, None]) * axes).square().sum(-1)
+        if near is not None:
+            each = torch.arange(POINTS, device=off.device) / POINTS * self.length[:, None]
+            gap = self.shorter(each - near[:, None]).abs()
+            off = off.masked_fill(gap > NEAR_M, math.inf)
         return off.argmin(-1) / POINTS * self.length
+
+    def shorter(self, along: Tensor) -> Tensor:
+        """This many metres round it, or backwards if that is the shorter way."""
+        length = self.length.view(-1, *[1] * (along.dim() - 1))
+        return torch.remainder(along + length / 2, length) - length / 2
 
     def pace_at(self, along: Tensor) -> Tensor:
         return self.pace.gather(1, (along / self.length * POINTS).long()[:, None] % POINTS)[:, 0]
@@ -220,7 +245,8 @@ class Careful:
         self.on_line = zeros(dtype=torch.bool)  # else it only rises and comes down
         self.spot = zeros(3)  # where it hovers, or stands
         self.high = zeros()  # how high it rises, m
-        self.off_by, self.off_pace = zeros(3), zeros(3)  # from the line when it began to follow it
+        self.off_by, self.off_pace = zeros(3), zeros(3)  # from where it is to be, when that changed
+        self.homing = zeros(dtype=torch.bool)  # whether it is to land where it started
         self.facing = zeros()
         self.down = zeros(dtype=torch.bool)  # whether this flies the drone, and no policy
         self.off = zeros(dtype=torch.bool)  # has landed and stopped its motors
@@ -269,36 +295,50 @@ class Careful:
         line = self.plan(course, f.lens)
         start = line.nearest(f.position, flat=True)
         spot = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
+        goal = line.landing_after(start + laps * line.length)
+        if line.home:
+            goal = start + laps * line.length + line.shorter(line.home.along - start)
         self._put(
             new,
             phase=RISING,
             time=0.0,
             hover_s=hover_s,
             along=start,
-            goal=line.landing_after(start + laps * line.length),
+            goal=goal,
             pace=0.0,
             on_line=laps > 0,
+            homing=line.home is not None,
             spot=spot,
             high=-line.at(start)[:, 2],
             facing=self._heading(f),
             down=True,
         )
 
-    def begin(self, new: Tensor, f: Filter, course: Tracks | Circuits, _last_gate: Tensor) -> None:
-        """Has the drones in `new`, which are racing, slow down and land."""
+    def begin(
+        self, new: Tensor, f: Filter, course: Tracks | Circuits, near: Tensor | None = None
+    ) -> None:
+        """Has the drones in `new`, which are racing, slow down and land: as soon as they can, or
+        where they started if it is told how far round the guide they are, `near`."""
         line = self.plan(course, f.lens)
-        along = line.nearest(f.position)
+        if near is not None and isinstance(course, Circuits):
+            near = near / course.lap_m * line.length
+        along = line.nearest(f.position, near=near)
         here, way, _ = line.motion(along)
         pace = (f.velocity * way).sum(-1).clamp(min=0.3)
         needs = (pace**2 - SLOW_MPS**2).clamp(min=0.0) / (2 * BRAKE_MPS2)
         needs = needs + SLOW_MPS**2 / (2 * STOP_MPS2) + 0.2
         off_by = f.position - here
+        homing = near is not None and line.home is not None
+        goal = line.landing_after(along + needs)
+        if homing and line.home:
+            goal = along + needs + torch.remainder(line.home.along - along - needs, line.length)
         self._put(
             new,
             phase=FLYING,
             time=0.0,
             along=along,
-            goal=line.landing_after(along + needs),
+            goal=goal,
+            homing=homing,
             pace=pace,
             on_line=True,
             off_by=off_by,
@@ -342,13 +382,22 @@ class Careful:
         def pick(on_line: Tensor, on_spot: Tensor) -> Tensor:
             return torch.where(flying[:, None], on_line, on_spot)
 
-        position = pick(here + aside, torch.cat((self.spot[:, :2], height[:, None]), -1))
-        velocity = pick(way * flat_out + aside_pace, torch.stack((zero, zero, vertical), -1))
-        accel = bend * flat_out**2 + way * speeding[:, None] + aside_accel
+        over = (self.homing & (self.phase == SETTLING))[:, None]  # to the spot from the line
+        aside, aside_pace, aside_accel = (
+            torch.where(flying[:, None] | over, x, 0.0) for x in (aside, aside_pace, aside_accel)
+        )
+        still = torch.stack((zero, zero, vertical), -1)
+        position = pick(here, torch.cat((self.spot[:, :2], height[:, None]), -1)) + aside
+        velocity = pick(way * flat_out, still) + aside_pace
+        accel = bend * flat_out**2 + way * speeding[:, None]
         jump = torch.where(rising & (self.time < JUMP_S), -JUMP_MPS2, 0.0)
-        accel = pick(accel, torch.stack((zero, zero, jump), -1))
+        accel = pick(accel, torch.stack((zero, zero, jump), -1)) + aside_accel
 
-        off = self.line.facing(self.along) - self.facing
+        look = self.line.facing(self.along)
+        if self.line.home:
+            landing = self.homing & ((self.phase == SETTLING) | (self.phase == SINKING))
+            look = torch.where(landing, self.line.home.facing, look)
+        off = look - self.facing
         off = torch.remainder(off + math.pi, 2 * math.pi) - math.pi
         yaw_rate = (4.0 * off).clamp(-TURN_RPS, TURN_RPS)
         self.facing = self.facing + yaw_rate * dt
@@ -366,10 +415,16 @@ class Careful:
         leave = (was == HOVERING) & (time >= self.hover_s) & self.on_line
         there = (was == FLYING) & (self.goal - self.along < 0.02)
         sink = (was == HOVERING) & (time >= self.hover_s) & ~self.on_line
-        sink = sink | ((was == SETTLING) & (time >= SETTLE_S))
+        settled = time >= torch.where(self.homing, HOME_S, SETTLE_S)
+        sink = sink | ((was == SETTLING) & settled)
         stop = (was == SINKING) & (height > PAST_M)
 
         self._put(hover | there, spot=position)
+        if self.line.home:
+            over = torch.cat((self.line.home.spot[:, :2], position[:, 2:]), -1)
+            off_by = position - over
+            home = there & self.homing
+            self._put(home, spot=over, off_by=off_by, off_pace=CALM * off_by)
         here, _, _ = self.line.motion(self.along)
         off_by = self.spot - here
         self._put(leave, off_by=off_by, off_pace=CALM * off_by)

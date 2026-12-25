@@ -7,6 +7,7 @@ They know only what their camera sees. Each is a little unlike the others, as in
 """
 
 import argparse
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
@@ -16,6 +17,7 @@ import torch
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.landing import gentle
 from air65.navigation.sight import GIVES_UP_S, GateSight, SeeingPilot, wanted_by
+from air65.physics import quat
 from air65.physics.fast import quickest
 from air65.physics.params import Drone, Value
 from air65.pilots.circuit_link import CIRCUIT_LOOK
@@ -54,10 +56,16 @@ class Rehearsal:
     drones: int
     flown: int  # so many went through every gate of their laps
     landed: int  # and so many of those then landed gently
+    off_m: float = math.nan  # how far from where they started these are, typically
+    turned_deg: float = math.nan  # and how far they are turned from how they stood
 
     @override
     def __str__(self) -> str:
         landed = f"{self.landed} of {self.drones} simulated drones {self.plan} and landed"
+        if self.landed and not math.isnan(self.off_m):
+            landed += (
+                f", typically {100 * self.off_m:.0f} cm and {self.turned_deg:.0f}° off the start"
+            )
         crashed = self.flown - self.landed
         return landed + (f". {crashed} more did but crashed at the end." if crashed else ".")
 
@@ -89,19 +97,25 @@ def rehearse(
     # A policy crosses the first gate once more, and its lap time ends there.
     count = race.mine.gates if isinstance(race, CircuitRace) else race.mine.count
     needs = plan.laps * count + (1 if policy else 0)
+    began, facing = sim.position.clone(), sim.attitude.clone()
     over = torch.zeros(n, dtype=torch.bool, device=sim.device)
+    off, turned = torch.zeros(2, n, device=sim.device)
     landed = over.clone()
     for frame in range(round(LONGEST_S / sim.stick_dt)):
         before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
         new = race.step(pilot.sticks()).crashed & ~over
         landed = landed | (new & gentle(*before) & pilot.lander.down)
         over = over | new
+        off = torch.where(new, (before[0] - began)[:, :2].norm(dim=-1), off)
+        turned = torch.where(new, quat.degrees_between(before[2], facing), turned)
         if frame * sim.stick_dt > GIVES_UP_S:
             over = over | pilot.looking  # they stay on the floor
         if frame % 100 == 0 and over.all():
             break
     flown = race.gates_passed >= needs if plan.laps else landed
-    return Rehearsal(plan, n, int(flown.sum()), int((flown & landed).sum()))
+    good = flown & landed
+    typical = [x[good].median().item() if good.any() else math.nan for x in (off, turned)]
+    return Rehearsal(plan, n, int(flown.sum()), int(good.sum()), *typical)
 
 
 def main() -> None:
