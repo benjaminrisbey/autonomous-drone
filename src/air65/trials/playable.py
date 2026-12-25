@@ -1,4 +1,4 @@
-"""The runs that the page of the best run can play: those that `air65 best-run` kept, in the folder
+"""The flights that the page of flights can play: the runs that `air65 best-run` kept, in the folder
 `best` of a folder of runs, and what is in the folder `logs` beside one: our flight logs, and the
 blackbox files of the drone's own flight controller."""
 
@@ -14,14 +14,17 @@ from pathlib import Path
 from typing import Any
 
 from air65.records import blackbox
-from air65.trials import blackbox_run, logged_run
+
+from . import blackbox_run, logged_run
+from .score import Verdict, judge
 
 KEPT = "best"  # in a folder of runs: where its best runs are, each in a folder of its own
 LOGS = "logs"  # beside a folder of runs: where flights are logged
 NO_LOG = "it is neither a blackbox file of Betaflight nor a flight log of ours round pipes"
 OURS = ".jsonl"  # how a flight log of our own ends
-BOX_FORMAT = 1  # raise it when blackbox_run.py tells other things
-RUN, FILM = "run.json", "run.mp4"
+BOX_FORMAT = 2  # raise it when blackbox_run.py tells other things
+RUN = "run.json"
+NO_TRACK = "No track"  # what a blackbox file has instead of one
 
 
 @dataclass(frozen=True)
@@ -29,11 +32,11 @@ class Playable:
     """A run or a flight that can be played."""
 
     path: Path  # of its folder, or of its log
-    listed: dict[str, Any] = field(hash=False)  # what the page lists of it
+    listed: dict[str, Any] = field(hash=False)  # what a list says of it
 
     @property
     def key(self) -> str:
-        """What the page asks for it by: it tells nothing of where the run is."""
+        """A name for it that no other has, and that fits in the name of a file."""
         which = f"{self.path}#{self.listed.get('number', '')}"
         return hashlib.sha256(which.encode()).hexdigest()[:16]
 
@@ -42,10 +45,15 @@ class Playable:
         """ "run", "log" or "blackbox"."""
         return self.listed["kind"]
 
+    @property
+    def track(self) -> str:
+        return self.listed.get("track", NO_TRACK)
+
     def told(self) -> dict[str, Any]:
-        """As the page lists it."""
-        written = time.strftime("%d %b, %H:%M", time.localtime(self.listed["written"]))
-        return self.listed | {"key": self.key, "written": written}
+        """As a list says it, with when it was written in words."""
+        at = self.listed["written"]
+        written = time.strftime("%d %b, %H:%M", time.localtime(at))
+        return self.listed | {"track": self.track, "key": self.key, "at": at, "written": written}
 
 
 def _mark(path: Path) -> int | None:
@@ -86,6 +94,69 @@ def _boxes(path: Path, changed: int) -> tuple[Playable, ...]:
         )
     except OSError:
         return ()
+
+
+@lru_cache(maxsize=4096)
+def _verdict(run: Playable, _changed: int) -> Verdict:
+    if run.kind == "blackbox":
+        return judge(run.listed)
+    if run.kind == "log":
+        return judge(logged_run.told(run.path))
+    return judge(json.loads((run.path / RUN).read_text(encoding="utf-8")) | {"kind": "run"})
+
+
+def verdict(run: Playable) -> Verdict:
+    """How well it went. The first time this reads the whole flight, which takes a moment."""
+    path = run.path / RUN if run.kind == "run" else run.path
+    return _verdict(run, _mark(path) or 0)
+
+
+@dataclass(frozen=True)
+class Order:
+    """What a list of flights shows, and what comes first."""
+
+    track: str | None = None  # None is every one
+    passed: bool | None = None
+    pilot: str | None = None
+    by: str = "score"  # or "time" or "date"
+    turned: bool = False  # the worst, slowest or oldest first
+
+
+def sorted_out(runs: Iterable[Playable], order: Order) -> list[Playable]:
+    """Those that are asked for, in order. What has no score or no time comes last either way."""
+
+    def value(run: Playable) -> float | None:
+        if order.by == "date":
+            return run.listed["written"]
+        if order.by == "time":
+            best = run.listed.get("best_s")
+            return -best if best else None
+        found = verdict(run)
+        return found.points if found.most else None
+
+    there = [
+        run
+        for run in runs
+        if order.track in (None, run.track)
+        and order.pilot in (None, run.listed.get("pilot"))
+        and (order.passed is None or verdict(run).passed == order.passed)
+    ]
+    known = sorted(
+        ((v, run) for run in there if (v := value(run)) is not None),
+        key=lambda pair: (pair[0], pair[1].listed["written"], pair[1].key),
+        reverse=not order.turned,
+    )
+    return [run for _, run in known] + [run for run in there if value(run) is None]
+
+
+def counted(runs: Iterable[Playable]) -> dict[str, tuple[int, int]]:
+    """For each track how many passed and failed, by name, and at the end what has no track."""
+    out: dict[str, tuple[int, int]] = {}
+    for run in sorted(runs, key=lambda run: (run.track == NO_TRACK, run.track)):
+        good, bad = out.get(run.track, (0, 0))
+        passed = verdict(run).passed
+        out[run.track] = good + (passed is True), bad + (passed is False)
+    return out
 
 
 def best_runs(folders: Sequence[Path]) -> list[Playable]:
@@ -143,23 +214,23 @@ def _whole(logs: list[blackbox.Blackbox]) -> None:
 
 
 class Made:
-    """What takes a while to make for the page, when it is first asked for: the film of a logged
-    flight from its video, and the same sticks in the simulator for a blackbox flight. It is kept in
-    a folder of the dashboard's own, and nothing is written beside the logs."""
+    """What the simulator makes of the sticks of a blackbox flight, which takes a while, and the
+    logs that were opened from elsewhere. Both are kept in a folder of their own, and nothing is
+    written beside the logs."""
 
     def __init__(self, kept: Path) -> None:
         self._kept, self._making = kept, threading.Lock()
 
-    def _made(self, run: Playable, ending: str = ".mp4") -> Path:
-        return self._kept / f"flight-{run.key}-{_mark(run.path)}{ending}"
+    def _made(self, run: Playable) -> Path:
+        return self._kept / f"flight-{run.key}-{_mark(run.path)}-{BOX_FORMAT}.json"
 
     @property
     def opened(self) -> Path:
-        """Beside this folder are the logs that were opened from the page."""
+        """Beside this folder are the logs that were opened from elsewhere."""
         return self._kept / "opened" / "runs"
 
     def open(self, name: str, data: bytes) -> str:
-        """Keeps a log that was sent from the page, and says by which key it plays. ValueError
+        """Keeps a copy of a log from elsewhere, and says by which key it plays. ValueError
         with the reason if it can't be played."""
         stem = re.sub(r"[^\w. -]", "_", Path(name.replace("\\", "/")).stem)[:80].strip(" .")
         box = blackbox.FIRST_LINE in data
@@ -186,9 +257,17 @@ class Made:
             return max(mine, key=lambda run: len(logs[run.listed["number"] - 1].packed)).key
         return mine[0].key
 
-    def told(self, run: Playable) -> bytes:
-        """All that the page is told of a blackbox flight. ValueError if it can't be read."""
-        out = self._made(run, f"-{BOX_FORMAT}.json")
+    def told(self, run: Playable) -> dict[str, Any]:
+        """All that is known of a flight. ValueError or OSError if it can't be read."""
+        if run.kind == "blackbox":
+            return json.loads(self._box(run))
+        if run.kind == "log":
+            return logged_run.told(run.path)
+        return json.loads((run.path / RUN).read_text(encoding="utf-8")) | {"kind": "run"}
+
+    def _box(self, run: Playable) -> bytes:
+        """What was made of a blackbox flight, as JSON."""
+        out = self._made(run)
         with self._making:
             if not out.is_file():
                 log = blackbox.read(run.path)[run.listed["number"] - 1]
@@ -198,22 +277,3 @@ class Made:
                 unfinished.write_text(told, encoding="utf-8")
                 unfinished.replace(out)
         return out.read_bytes()
-
-    def shape(self, run: Playable, *, may_make: bool) -> dict[str, int] | None:
-        """How the film of a logged flight is laid out, or None if there is none to be had."""
-        there = self._made(run).is_file()
-        if there or (may_make and logged_run.film_of(run.path)):
-            return logged_run.shape()
-        return None
-
-    def film(self, run: Playable, *, may_make: bool) -> Path:
-        """The file. FileNotFoundError if there is none, and none may be made."""
-        if run.kind == "blackbox":
-            raise FileNotFoundError(f"{run.path.name} has no pictures in it")
-        if run.kind == "run":
-            return run.path / FILM
-        out = self._made(run)
-        with self._making:
-            if not out.is_file() and may_make:
-                logged_run.make_film(run.path, out)
-        return out

@@ -69,9 +69,9 @@ console.log(JSON.stringify({
   tabs: TABS.map(([id]) => [id, parts("training", {inside: tabs(id)})]),
   led: [
     leads("training", "flights", "/#tab=runs&run=q", keeping),
-    leads("flights", "training", "/best#run=r", keeping),
+    leads("flights", "training", "/flights#run=r", keeping),
     leads("training", "flights", "/#", keeping),
-    leads("flights", "fly", "/best#", keeping),
+    leads("flights", "fly", "/flights#", keeping),
   ],
   refused: leads("training", "fly", "/#", {getItem: refuse, setItem: refuse}),
 }));
@@ -321,7 +321,7 @@ def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(
         assert re.findall(r'<button class="tab on" data-tab="(\w+)"', menu) == [name]
         assert re.findall(r'data-tab="(\w+)"', menu) == list(TABS)
     # A part that was never open is entered at its own address, and any other where it was left.
-    assert asked["led"] == [None, "/#tab=runs&run=q", "/best#run=r", None]
+    assert asked["led"] == [None, "/#tab=runs&run=q", "/flights#run=r", None]
     assert asked["refused"] is None
 
 

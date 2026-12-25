@@ -468,8 +468,14 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
     [log] = tmp_path.glob("*.jsonl")
     flight = read(log)
     phases = [e["to"] for e in flight.events if e["what"] == "phase"]
-    lap = ["slow lap"] if pipes else []
+    lap = ["slow lap", "flying back"] if pipes else []
     assert phases == ["look", "take-off", "hover", *lap, "landing", "motors off"]
+    if pipes:  # It says where it was to land, which is where it stood, and it did.
+        home, stood = flight.start["home"], load(["track1"])
+        assert home["at"] == pytest.approx(stood.start[0, :2].tolist())
+        facing = math.atan2(*reversed(home["facing"]))
+        assert facing == pytest.approx(float(stood.facing[0]), abs=1e-5)
+        assert math.dist(flight.frames[-1]["position"][:2], home["at"]) < 0.05
     assert flight.events[-1]["what"] == "landed"
     kept = [Measured.read(path) for path in tmp_path.glob("*.joints.toml")]
     assert [found.circuit for found in kept] == ([circuit] if pipes else [])
