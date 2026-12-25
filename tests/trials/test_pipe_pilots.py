@@ -2,41 +2,16 @@
 
 import hashlib
 import json
-from dataclasses import asdict
 
 import pytest
 import torch
 
 from air65.navigation.joint_sight import JointSight
 from air65.physics.params import FACTORY_TUNE
-from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
-from air65.pilots.policy import Policy
+from air65.pilots.circuit_link import CircuitLink
 from air65.trials.pipe_pilots import PipePilot
 
 TRACKS = ("track1", "track2")
-
-
-@pytest.fixture
-def left_behind(tmp_path):
-    """Puts a pilot in a folder as a training does, with some of what is told about it changed."""
-
-    def leave(**changed):
-        torch.manual_seed(0)
-        policy = Policy(look=CIRCUIT_LOOK)
-        torch.save(policy.state_dict(), tmp_path / "pipes.pt")
-        told = {
-            "name": "cam9",
-            "circuits": ["track1", "track2"],
-            "by_camera": True,
-            "controller": asdict(FACTORY_TUNE),
-            "conditions": {"video_frames": [3, 6], "gate_off_m": 0.03},
-            "policy_sha256": hashlib.sha256((tmp_path / "pipes.pt").read_bytes()).hexdigest(),
-            "written": "2026-01-02T12:00:00+00:00",
-        } | changed
-        (tmp_path / "pipes.json").write_text(json.dumps(told), encoding="utf-8")
-        return tmp_path, policy
-
-    return leave
 
 
 def test_the_newest_pilot_gets_the_drone_and_the_delays_it_learned_with(left_behind):
