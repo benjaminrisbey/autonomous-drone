@@ -208,7 +208,7 @@ def test_a_hover_from_the_checks_to_the_log_and_then_another(tmp_path):
     try:
         # Its first word comes a moment after the first look, so that is waited for.
         view = wait_for(station, st.NOT_READY, and_also=lambda v: missing(v) == ["Room"])
-        assert "press R" in view["why"]
+        assert "say so (R)" in view["why"]
         assert view["can"] == ["choose"]
         station.order("start")  # which does nothing while a check fails
         over = fly_one(station)

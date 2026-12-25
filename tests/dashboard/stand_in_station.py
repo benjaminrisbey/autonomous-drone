@@ -22,9 +22,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         Handler.asked += 1
-        told = {"path": self.path, "asked": self.asked, "argv": sys.argv[1:], "pid": os.getpid()}
-        told |= {"afar": self.headers.get(AFAR), "ours": self.headers.get(OURS)}
-        told["body"] = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        given = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        told = {
+            "path": self.path,
+            "asked": self.asked,
+            "argv": sys.argv[1:],
+            "pid": os.getpid(),
+            "afar": self.headers.get(AFAR),
+            "ours": self.headers.get(OURS),
+            "body": given,
+        }
         body = json.dumps(told | {"said_by": os.environ.get("SAID_BY")}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
