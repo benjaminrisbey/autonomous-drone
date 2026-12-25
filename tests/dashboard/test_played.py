@@ -37,7 +37,7 @@ import {pathToFileURL} from "node:url";
 
 const [page, given] = process.argv.slice(2);
 const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
-const [{Run}, {aboard, see}] = [await from("flight"), await from("look")];
+const [{Run, quickly}, {aboard, see}] = [await from("flight"), await from("look")];
 const {ordered} = await from("order");
 const {told, times, points, pose, list, asked} = JSON.parse(readFileSync(given, "utf8"));
 const run = new Run(told);
@@ -48,6 +48,13 @@ console.log(JSON.stringify({
   states: times.map(t => run.state(t)),
   seen: see(aboard(pose, told.lens, 2, 180), points),
   steps: times.map(t => [run.step(t, -1), run.step(t, 1), run.filled(t)]),
+  further: times.map(t => [-1, 1].map(way => {
+    let single = t;
+    for (let i = 0; i < 3; i++) single = run.step(single, way);
+    return [run.step(t, 3 * way), single];
+  })),
+  fine: [run.step(.5, 7, true), run.step(.5, -7, true), run.step(0, -7, true)],
+  paces: [false, true].map(fine => [0, .5, 1.5, 9].map(held => quickly(held, fine))),
   text: run.text,
   homing: times.map(t => run.homing(t)),
   pad: run.pad(),
@@ -440,6 +447,15 @@ def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
     # What has no score or time comes last, however the list is turned.
     listed = ["".join(keys) for keys in told["listed"]]
     assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b"]
+
+
+@needs_node
+def test_a_step_that_is_held_runs_on_ever_quicker_and_leaves_none_out(work_out):
+    told = work_out(told=a_run(), times=[0, 0.05, 1, 2.5], points=[], pose=LOOKING)
+    assert all(at_once == one_by_one for both in told["further"] for at_once, one_by_one in both)
+    assert told["fine"] == pytest.approx([0.507, 0.493, 0])
+    for slow, quicker, full, later in told["paces"]:
+        assert 0 < slow < quicker < full == later
 
 
 def test_the_page_has_every_part_that_its_code_asks_for():
