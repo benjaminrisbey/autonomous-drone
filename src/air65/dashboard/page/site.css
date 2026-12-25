@@ -17,11 +17,10 @@
   --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
   --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
 
-/* The menu: the site's icon and a box for each part of the site, the open one white and wider than
+/* The menu: a box for each part of the site, the open one white and wider than
    the others. The whole of a box leads to its part, but for the buttons in it. */
 #heading{position:sticky;top:0;z-index:12;flex:none;background:var(--page);zoom:var(--larger,1)}
 .parts{display:flex;gap:12px;padding:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
-.icon{flex:none;display:block;width:96px;height:96px}
 .block{--bar:var(--off);position:relative;flex:1 1 0;min-width:0;height:96px;display:flex;flex-direction:column;gap:7px;padding:9px 16px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden}
 .block.on{--bar:#C9CED5;flex:0 0 max(39%,430px);border-color:var(--ink);background:var(--ink);color:var(--black)}
 .titled{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:7px 14px}
@@ -44,7 +43,7 @@
 @media (hover:hover){.block:not(.on):hover{background-color:var(--off)} .tab:not(.on):hover{background:#C9CED5}}
 /* Land and Stop are whole in every window: where it is tight, their keys' names and what Flights says make room. */
 .parts:has(>.held) .block.on:not(.held){flex-basis:33%} .parts:has(>.held) .waits .gist{display:none}
-@media (max-width:1399px){.held{flex-basis:490px} .held.on{flex-basis:560px} .held kbd{display:none} .parts:has(>.held) .block.on:not(.held){flex-basis:400px}}
+@media (max-width:1399px){.held{flex-basis:490px} .held.on{flex-basis:560px} .held kbd{display:none} .parts:has(>.held) .block.on:not(.held){flex-basis:400px} .parts:has(>.held) .fuller{display:none} .waits .detail::first-letter{text-transform:uppercase}}
 /* A word to whoever pressed what can't be done now. It covers the page for a moment and moves nothing. */
 .warns{position:absolute;top:calc(100% + 6px);left:16px;right:16px;padding:10px 18px;background:var(--yellow);color:var(--black);font-weight:700;font-size:15px;line-height:20px}
 /* The readings under the menu: one box in which each number has a cell, its name above it. What is
@@ -56,9 +55,8 @@
 :is(.meta,.chip) span{font-size:13px;line-height:16px;color:var(--quiet)} .meta :is(b,select,input),.chip b{font-weight:800;overflow:hidden;text-overflow:ellipsis}
 .chip:is(.g,.n){background:var(--panel);color:var(--ink)} .chip.y{background:var(--yellow);color:var(--black)} .chip.r{background:var(--red);color:var(--white)} .chip:is(.y,.r) span{color:inherit}
 /* In a narrow window the boxes are alike and small, and what one holds stands in a row under all. */
-@media (max-width:1249px){
-  .parts{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:6px;padding-top:8px}
-  .icon{width:58px;height:58px}
+@media (max-width:1099px){
+  .parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:8px}
   .block{height:58px;padding:0;border:0} .block:has(>.inside,>.keys){display:contents}
   .titled{position:relative;display:block;height:58px;padding:7px 9px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden} .on>.titled{border-color:var(--ink);background:var(--ink);color:var(--black)} .live:not(.on)>.titled{border-color:var(--yellow)} .alarm:not(.on)>.titled{border-color:var(--red-text)}
   .part{display:block;font-size:17px;line-height:21px} .gist{display:block;font-size:14px;line-height:18px;font-weight:600;justify-self:auto} .block:not(.on,.live,.alarm) .gist{color:var(--quiet)} .titled .detail{display:none} .waits .gist{display:none} .waits .titled .detail{display:block;font-size:14px;line-height:18px} .detail::first-letter{text-transform:uppercase} .fuller{display:none} .done{height:4px}
@@ -69,4 +67,3 @@
 }
 /* And on a phone they reach nearer to the edges, as the panels do. */
 @media (max-width:759px){.parts{padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))} .readings{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))}}
-@media (max-width:399px){.parts{gap:5px} .titled{padding:7px}}

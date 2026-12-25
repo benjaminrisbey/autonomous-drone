@@ -221,11 +221,12 @@ def test_a_page_that_is_open_is_told_when_there_is_a_newer_one(ask, monkeypatch,
 def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
     named = set(re.findall(r"url\(([^)]+)\)", (PAGE / "site.css").read_text(encoding="utf-8")))
     for file in PAGE.glob("*.js"):
-        code = file.read_text(encoding="utf-8")
-        named |= set(
-            re.findall(r'from "\./([^"]+)"', code) + re.findall(r'src="/page/([^"]+)"', code)
-        )
-    assert {"Archivo.woff2", "icon.svg", "screen.js", "draw.js"} <= named
+        named |= set(re.findall(r'from "\./([^"]+)"', file.read_text(encoding="utf-8")))
+    for file in PAGE.glob("*.html"):  # each with the icon that a browser shows on its tab
+        needs = re.findall(r'(?:href|src)="/page/([^"]+)"', file.read_text(encoding="utf-8"))
+        assert "icon.svg" in needs, file.name
+        named |= set(needs)
+    assert {"Archivo.woff2", "screen.js", "draw.js"} <= named
     for name in sorted(named):
         assert ask(f"/page/{name}").status == 200, name
 
