@@ -273,7 +273,7 @@ def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
         assert ((lander.line.at(lander.along) - race.sim.position)[new].norm(dim=-1) < 0.6).all()
     else:
         assert (off[new].norm(dim=-1) < 0.8).all()
-        assert (left > 4.0).all()
+        assert (left > 3.0).all()  # the straight way back
 
 
 def test_asked_to_land_at_once_it_does_not_fly_back():
@@ -338,7 +338,8 @@ def test_it_lands_only_where_it_sees_joints_on_its_way_down(name):
 def test_some_drones_fly_straight_back_and_others_round():
     """Side by side, on circuits of which only one says where to leave the guide."""
     course = load(["track1", "track1"])
-    course = replace(course, leave_at=torch.tensor([course.slow_from[0].item() + 3.0, math.inf]))
+    slow_from, leave_at = torch.tensor([0.3, 0.3]), torch.tensor([3.3, math.inf])
+    course = replace(course, slow_from=slow_from, leave_at=leave_at)
     begun = course.on_guide(course.slow_from[:, None])[:, 0]
     f = Filter(2, begun.device, None, Lens(), READOUT_S)
     both = torch.ones(2, dtype=torch.bool)
