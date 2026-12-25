@@ -17,6 +17,7 @@ from air65.records import blackbox
 from air65.records.flightlog import NAMED, logs_in
 
 from . import blackbox_run, logged_run
+from .moving import moving
 from .score import Verdict, judge
 
 KEPT = "best"  # in a folder of runs: where its best runs are, each in a folder of its own
@@ -280,8 +281,10 @@ class Made:
         if run.kind == "blackbox":
             return json.loads(self._box(run))
         if run.kind == "log":
-            return logged_run.told(run.path)
-        return json.loads((run.path / RUN).read_text(encoding="utf-8")) | {"kind": "run"}
+            told = logged_run.told(run.path)
+        else:
+            told = json.loads((run.path / RUN).read_text(encoding="utf-8")) | {"kind": "run"}
+        return told | {"rows": told["rows"] | moving(told["rows"], told["dt"])}
 
     def _box(self, run: Playable) -> bytes:
         """What was made of a blackbox flight, as JSON."""

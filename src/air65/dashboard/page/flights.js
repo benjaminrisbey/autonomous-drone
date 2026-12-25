@@ -1,23 +1,22 @@
 // The page that plays flights: it draws one in its room, live, and round that what was so at the
 // moment that is shown. Beside it are all flights there are, in folders by track, passed and failed.
 
-import {Above} from "./above.js";
-import {Flown, curves, motors} from "./blackbox.js";
+import {Flown} from "./blackbox.js";
 import {resizable} from "./boxes.js";
 import {esc} from "./draw.js";
 import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
+import {ASKED, DRONE, SIMULATED, compared, curves, most, motors} from "./motion.js";
 import {ordered} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
 import {NO_3D, Scene} from "./scene.js";
-import {length, rotate} from "./vectors.js";
+import {length} from "./vectors.js";
 
 const $ = id => document.getElementById(id);
 const [SLOWEST, QUICKEST] = [.1, 4];  // times as fast as it was flown: the ends of the slider
-const [SLOW, FAST] = [3, 8.5];  // m/s, the two ends of the colours of the trail
-const TRAIL_S = 2.9, BEHIND_S = 1.6;  // of the way it came: from above, and in the large picture
+const BEHIND_S = 1.6;  // of the way it came
 const PAINTS = [[.93, .35, .67], [.97, .75, 0]];  // of the drone's way, and of the simulated one's
 const HOLD_S = .35;  // a step that is held goes on after so long, and then ever quicker
 const REST_S = 1;  // how long a flight stands still at its end before it begins again
@@ -34,7 +33,7 @@ const meta = (name, value, look = "") => `<div class="meta${look}"><span>${esc(n
 const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`;
 
 let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
-let scene = null, flat = "", room = {name: null}, sky = null, look = null, side = "flights", held = "";
+let scene = null, flat = "", room = {name: null}, look = null, side = "flights", motion = "motors", held = "";
 let point = new Viewpoint();
 const keys = new Set();
 
@@ -111,6 +110,7 @@ function kept() {
   try {
     const [name] = JSON.parse(localStorage.getItem("flights view"));
     if (VIEWS.includes(name)) point = new Viewpoint(name);
+    if (localStorage.getItem("flights motion") === "movement") showMotion("movement");
   } catch { /* nothing was kept */ }
 }
 function walks(ahead, right, over, passed) {
@@ -147,11 +147,8 @@ function still() {
   say("n-off", run.knows ? " cm off" : " cm unsure");
   const human = Object.entries(told.track.records).filter(([name]) => /human/i.test(name)).map(([, s]) => s).sort((a, b) => a - b)[0];
   say("human", human ? `best human, three: ${human.toFixed(2)} s` : "seconds");
-  say("gates", `${run.gates} gates`);
   say("leastsays", `Red mark: ${(run.least * 100).toFixed(0)} cm, its closest`);
   $("least").style.left = `${Math.min(run.least / .6, .99) * 100}%`;
-  say("slow", String(SLOW));
-  say("fast", String(FAST));
   const real = told.hall && !/simulated/i.test(told.hall);
   $("hall").hidden = !real;
   say("really", real ? told.hall[0].toUpperCase() + told.hall.slice(1).replaceAll("_", " ") : "");
@@ -221,7 +218,8 @@ function paint(passed = 0) {
   say("volts", `${rows.volts[i].toFixed(2)} V`);
   say("throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`);
   strip(laps, homing ? -1 : next);
-  above(i, state, homing || laps.over ? -1 : next);
+  if (motion === "motors") fill("told-motors", motors(rows.motors[i]));
+  else turning();
 }
 
 // The large picture, with the next gate and the one after it over it.
@@ -289,8 +287,8 @@ function paintBox(i) {
   fill("chips", (volts === null ? "" : chip("Battery", `${volts.toFixed(2)} V`, volts / told.cells > 3.3 ? "g" : volts / told.cells > 3 ? "y" : "r")) + (rows.amps ? chip("Current", `${rows.amps[i].toFixed(1)} A`, "n") : "") + chip("Throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`, "n"));
   const [across, down] = NARROW.matches ? [600, 420] : [800, 300];  // on a phone fewer units across make the words larger
   $("curves").setAttribute("viewBox", `0 0 ${across} ${down}`);
-  fill("curves", curves(run, time, across, down));
-  fill("motors", motors(run, i));
+  fill("curves", curves(run, time, [[rows.asked, ASKED], [rows.sim_rate, SIMULATED], [rows.rate, DRONE]], run.most, [across, down], 38));
+  fill("motors", compared(rows, i));
   say("x-volts", volts === null ? "\u2013" : volts.toFixed(2));
 }
 
@@ -301,6 +299,14 @@ function bars({lap}) {
     const high = 18 + (s - least) / spread * 54, now = i + 1 === lap;
     return `<rect x="${(i * wide + 3).toFixed(1)}" y="${(78 - high).toFixed(1)}" width="${(wide - 6).toFixed(1)}" height="${high.toFixed(1)}" fill="${now ? "var(--yellow)" : i + 1 < lap ? "var(--ink)" : "var(--off)"}"><title>Lap ${i + 1}: ${s.toFixed(2)} s</title></rect><text x="${((i + .5) * wide).toFixed(1)}" y="94" text-anchor="middle" font-size="13" fill="var(--quiet)">${i + 1}</text>`;
   }).join(""));
+}
+
+// How fast it turns, against how fast the sticks asked it to.
+function turning() {
+  const node = $("turning"), {asked, turned} = run.rows, size = [node.clientWidth, node.clientHeight];
+  if (!size[0]) return;
+  node.setAttribute("viewBox", `0 0 ${size.join(" ")}`);
+  fill("turning", curves(run, time, [[asked, ASKED], [turned, DRONE]], run.most, size, 0, turned));
 }
 
 // The gates of this lap: when each was passed, and which is next.
@@ -326,97 +332,6 @@ function timeline({lap: now}) {
   // Only every so often something was written down. Between that the drone is on a straight line.
   const number = run.rows.picture?.[run.frame(time)] ?? -1, frame = number < 0 ? "" : `frame ${number + 1} of ${run.told.pictures.length}, `;
   say("kept", playing ? "" : filled ? `filled in, ${filled} ms after a record` : `${frame}as recorded`);
-}
-
-// ---- The track from above.
-
-function sized() {
-  const canvas = $("sky"), wide = canvas.clientWidth, high = canvas.clientHeight, sharp = (devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide || 1);
-  if (!run || run.box || !wide) return;
-  [canvas.width, canvas.height] = [wide, high].map(x => Math.round(x * sharp));
-  const ramp = [0, 1, 2].map(i => css(`--ramp${i}`).split(",").map(Number));
-  const colour = v => { const s = Math.max(0, Math.min(1, (v - SLOW) / (FAST - SLOW))) * 2, i = Math.min(1, Math.floor(s)); return `rgb(${ramp[i].map((x, k) => Math.round(x + (ramp[i + 1][k] - x) * (s - i))).join(",")})`; };
-  const names = new Map(), pipes = run.told.track.pipes.flat(), flown = run.rows.position.filter((_, i) => i % 5 === 0);
-  run.told.track.middle.forEach((m, i) => { const at = m.map(x => x.toFixed(2)).join(); names.set(at, [...(names.get(at) || []), i]); });
-  sky = {context: canvas.getContext("2d"), wide, high, sharp, colour, above: new Above(pipes, [...pipes, ...flown, ...flown.map(([x, y]) => [x, y, 0])], wide - 24, high - 16), ink: css("--ink"), panel: css("--panel"), faint: css("--line-faint"), magenta: css("--magenta"), yellow: css("--yellow"), names: [...names.values()]};
-  sky.at = place => { const [x, y] = sky.above.at(place); return [x + 12, y + 8]; };
-}
-
-// Where the names of the gates stand: at the gate's middle, or beside the name that is there.
-function placed() {
-  const taken = [];
-  return sky.names.map(who => {
-    let [x, y] = sky.at(run.told.track.middle[who[0]]);
-    const text = who.map(i => i + 1).join(", "), wide = 9 * text.length + 10;
-    while (taken.some(([a, b, c]) => Math.abs(x - a) < (wide + c) / 2 + 2 && Math.abs(y - b) < 24)) { x += 2; y -= 3; }
-    taken.push([x, y, wide]);
-    return {who, text, wide, x, y};
-  });
-}
-
-function above(i, state, next) {
-  if (!sky) return;
-  const {context: c, at, ink, yellow} = sky, {track} = run.told;
-  const draw = (points, closed) => { c.beginPath(); points.map(at).forEach(([x, y], k) => k ? c.lineTo(x, y) : c.moveTo(x, y)); if (closed) c.closePath(); };
-  const stroke = (colour, wide) => { c.strokeStyle = colour; c.lineWidth = wide; c.stroke(); };
-  c.setTransform(sky.sharp, 0, 0, sky.sharp, 0, 0);
-  c.clearRect(0, 0, sky.wide, sky.high);
-  c.lineCap = c.lineJoin = "round";
-  for (let k = -5; k <= 5; k++) {
-    const a = k * .6096;
-    draw([[a, -2.4384, 0], [a, 2.4384, 0]]);
-    stroke(sky.faint, 1);
-    if (Math.abs(k) <= 4) { draw([[-3.048, a, 0], [3.048, a, 0]]); stroke(sky.faint, 1); }
-  }
-  c.fillStyle = yellow;
-  if (track.pipes.length) for (const line of run.pad()) { draw(line, true); c.fill(); }
-  const gate = next < 0 ? [] : run.outline(next, 1);
-  draw(gate, true);
-  c.globalAlpha = .16;
-  c.fillStyle = yellow;
-  c.fill();
-  c.globalAlpha = 1;
-  for (const pipe of track.pipes) { draw(pipe); stroke(ink, 4); }
-  draw(gate, true);
-  stroke(yellow, 3);
-  c.fillStyle = sky.magenta;
-  for (const joint of track.joints) { const [x, y] = at(joint); c.beginPath(); c.arc(x, y, 5, 0, 7); c.fill(); }
-  const from = Math.max(0, i - Math.round(TRAIL_S / run.told.dt));
-  for (let k = from; k < i; k += 2) { draw(run.rows.position.slice(k, Math.min(i, k + 2) + 1)); stroke(sky.colour(run.speeds[k]), 4); }
-  c.font = "800 15px Archivo";
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  for (const {who, text, wide, x, y} of placed()) {
-    const on = who.includes(next);
-    c.globalAlpha = on ? 1 : .82;
-    c.fillStyle = on ? yellow : sky.panel;
-    c.fillRect(x - wide / 2, y - 11, wide, 22);
-    c.globalAlpha = 1;
-    c.fillStyle = on ? "#15181C" : ink;
-    c.fillText(text, x, y + 1);
-  }
-  // The drone, drawn larger than it is, and where on the floor it is above.
-  const here = state.position, floor = [here[0], here[1], 0], [x, y] = at(floor);
-  c.setLineDash([2, 4]);
-  draw([here, floor]);
-  stroke(ink, 1);
-  c.setLineDash([]);
-  c.globalAlpha = .3;
-  c.fillStyle = ink;
-  c.beginPath();
-  c.ellipse(x, y, 9, 4, 0, 0, 7);
-  c.fill();
-  c.globalAlpha = 1;
-  const part = p => rotate(state.attitude, p).map((v, k) => v + here[k]), arm = .085, hubs = [[arm, arm, 0], [arm, -arm, 0], [-arm, -arm, 0], [-arm, arm, 0]];
-  for (const k of [0, 1]) { draw([part(hubs[k]), part(hubs[k + 2])]); stroke(ink, 3); }
-  hubs.forEach(([a, b], k) => {
-    draw(Array.from({length: 20}, (_, j) => part([a + .048 * Math.cos(j / 20 * 2 * Math.PI), b + .048 * Math.sin(j / 20 * 2 * Math.PI), 0])), true);
-    c.globalAlpha = .6;
-    c.fillStyle = sky.panel;
-    c.fill();
-    c.globalAlpha = 1;
-    stroke(k < 2 ? yellow : ink, 2.4);
-  });
 }
 
 // ---- What the network gets: its picture with what was found in it, and where it thinks it is.
@@ -514,6 +429,18 @@ function show(tab) {
   }
 }
 
+// The motors or the movement, which is kept for the next visit.
+function showMotion(name) {
+  motion = name;
+  $("motion").classList.toggle("turns", name !== "motors");
+  for (const button of document.querySelectorAll("[data-motion]")) {
+    button.classList.toggle("on", button.dataset.motion === name);
+    button.setAttribute("aria-pressed", String(button.dataset.motion === name));
+  }
+  try { localStorage.setItem("flights motion", name); } catch { /* it is the motors again then */ }
+  stale = true;
+}
+
 function turnTo(name) {
   side = name;
   document.querySelector("[data-side]").setAttribute("aria-pressed", String(name === "text"));
@@ -532,6 +459,7 @@ function views() {
 async function open(chosen, at = 0) {
   const told = await ask(`/flights/run?run=${encodeURIComponent(chosen)}`);
   run = told.kind === "blackbox" ? new Flown(told) : new Run(told);
+  run.most ??= most([told.rows.asked, told.rows.turned]);
   key = chosen;
   time = Math.min(at, run.seconds);
   sheets.clear();
@@ -625,7 +553,6 @@ function fit() {
   page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,0) scale(${scale})`;
   page.style.height = narrow ? "" : `${(high / scale).toFixed(1)}px`;
   if (run) line();
-  sized();
   stale = true;
 }
 
@@ -635,6 +562,7 @@ const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("tab")) return show(at("tab"));
+  if (at("motion")) return showMotion(at("motion"));
   if (at("side")) return turnTo(side === at("side") ? "flights" : at("side"));
   if (at("drive")) return bring(at("drive"), at("key"));
   if (at("run")) return open(at("run")).then(() => play(true)).catch(trouble);
@@ -688,11 +616,6 @@ turned($("view"), {
   drag: (across, down) => { if (point.view === "On board" || point.view === "Chase") choose("Around"); point.drag(across, down); },
   nearer: times => { if (point.view !== "On board") point.nearer(times); },
 });
-turned($("sky"), {
-  drag: (across, down, moves) => moves ? sky.above.move(across, down) : sky.above.turn(.006 * across, .006 * down),
-  nearer: (times, [x, y]) => { const box = $("sky").getBoundingClientRect(), scale = box.width / $("sky").clientWidth; sky.above.zoom(times, [(x - box.left) / scale - 12, (y - box.top) / scale - 8]); },
-});
-$("sky").addEventListener("dblclick", () => { sky?.above.back(); stale = true; });
 
 document.addEventListener("keydown", event => {
   if (!run || event.ctrlKey || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
@@ -731,6 +654,7 @@ const OWN = [
   [",  .", "Slower and faster", {",": paced(1 / QUICKER), ".": paced(QUICKER)}],
   ["1 to 6", "From where to look", Object.fromEntries(VIEWS.map((name, i) => [i + 1, flying(() => choose(name))]))],
   ["o", "The whole track in view", {o: flying(() => { choose("Free"); point.all(); views(); })}],
+  ["t", "Motors or movement", {t: flying(() => showMotion(motion === "motors" ? "movement" : "motors"))}],
   ["W A S D Q E", "Fly the free camera"],
 ];
 moving({

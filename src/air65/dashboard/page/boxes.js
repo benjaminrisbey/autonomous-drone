@@ -18,7 +18,7 @@ const FULL = ".replay,.lefts,.rights";  // the columns that are as high as the w
 const FIXED = ".f-deck .ban,.f-keys,.f-stage,.tabs,.scr>.replay .ban,.play";  // boxes whose height stays
 // How small a box can be made, in the page's own pixels, where that is not LEAST.
 const LEAST = {wide: 200, high: 80};
-const LEASTS = {"f-one": {wide: 300}, lefts: {wide: 300}, rights: {wide: 310}, eye: {wide: 640}, laps: {wide: 240}, gets: {wide: 420}, upper: {high: 440}, lower: {high: 200}, tilt: {high: 200}, power: {high: 160}};
+const LEASTS = {"f-one": {wide: 300}, lefts: {wide: 300}, rights: {wide: 310}, eye: {wide: 640}, laps: {wide: 240}, motion: {wide: 420}, gets: {wide: 420}, upper: {high: 440}, lower: {high: 200}, tilt: {high: 200}, power: {high: 160}};
 const MOST_HIGH = 4000;
 const GAP = 20;  // no gap is wider, in the same pixels: further off, nothing is taken hold of
 const CORNER = 14;  // so far from a corner, in the same pixels and either way, it is taken hold of
