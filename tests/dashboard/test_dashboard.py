@@ -60,11 +60,12 @@ from pathlib import Path
 import torch
 
 from air65.dashboard.dashboard import Dashboard
+from air65.dashboard.flying import Station
 from air65.dashboard.jobs import Jobs
 from air65.dashboard.machine import Machine
 
 folder, kept = (Path(given) for given in sys.argv[1:])
-board = Dashboard([folder], Machine(disk=folder), Jobs(kept))
+board = Dashboard([folder], Machine(disk=folder), Jobs(kept), Station(kept))
 now = time.time()
 state = board.state(now)
 for run in state["runs"]:
@@ -187,6 +188,7 @@ def test_the_page_and_every_file_of_it_are_served(ask):
     assert re.findall(r'(?:href|src)="([^"]+)"', start.body.decode()) == [
         "/page/site.css",
         "/page/style.css",
+        "/page/fly.css",
         "/page/main.js",
     ]
     files = [file for file in sorted(PAGE.iterdir()) if file.suffix in KINDS]

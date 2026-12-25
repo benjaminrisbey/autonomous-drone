@@ -156,7 +156,7 @@ function machine(state, run) {
 
 export function now(model) {
   const state = model.state, run = model.run;
-  if (!run) return `<div class="main"><div class="p"><div class="h">No trainings found</div><div class="note">Nothing has been written yet in ${esc((state.folders || []).join(" or "))}. A training shows up here by itself as soon as it starts.</div></div></div>`;
+  if (!run) return `<div class="main"><div class="p wide"><div class="h">No trainings found</div><div class="note">Nothing has been written yet in ${esc((state.folders || []).join(" or "))}. A training shows up here by itself as soon as it starts.</div></div></div>`;
   const third = run.checks.length ? healthy(run) : run.result ? against(run) : waiting(run);
   return `<div class="main now" id="now"><div class="col one">${banner(run)}${progress(run)}${about(run)}</div>
 <div class="col two">${curve(run, model.picks, model.sizes)}${run.result && !run.checks.length ? tested(run) : numbers(run)}</div>

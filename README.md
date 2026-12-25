@@ -91,7 +91,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `training/` | Teaching policies and detectors, and marking real video for a detector to learn from |
 | `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
 | `clusters/` | Sending trainings to a cluster of other machines or to Modal, and bringing back what they write |
-| `dashboard/` | The page in the browser that shows every training: what runs, its pilots, and how it learns |
+| `dashboard/` | The site in the browser: every training, the flights to play back, and the ground station's page |
 | `windows/` | The Raylib windows: many drones learning and racing, a few by camera, and logged flights |
 
 | In `physics/` | What |
@@ -209,7 +209,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `dashboard/` | What |
 | --- | --- |
-| `dashboard.py`, `page/` | The program that answers the page, and the page itself |
+| `dashboard.py`, `page/` | The program that answers the page, and the page itself, with Fly |
+| `flying.py` | Starts the ground station from the page, and shows its flights to other devices |
 | `runs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
 | `fetched.py` | The trainings of other machines, as `air65 cluster fetch` brings them here |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
@@ -744,8 +745,14 @@ were measured before the filter told joints apart as it does now.
 
 ## The training dashboard
 
-A page in the browser that shows every training: what is running and how far it is, what each run
-was told, how its pilot did, and how the learning works.
+One site in the browser, with three parts that a menu at the top left of every page goes between:
+
+- **Training** shows every training: what is running and how far it is, what each run was told, how its
+  pilot did, and how the learning works. That is what this section is about.
+- **Flights** plays a flight of a pilot back.
+- **Fly** is [the ground station](#the-ground-station), which flies the drone.
+
+Going back to Training from another part opens the screen that was left.
 
 ```bash
 uv run air65 dashboard                        # then open http://localhost:8780
@@ -768,10 +775,9 @@ one after the other. Tens of thousands fly at once and faster than the clock, so
 comes to months of flying. The clock goes on while trainings run, and the table says the same of each
 run.
 
-The settings open from the name "Training" at the top left, or from the wheel there on a phone: the
-page is light or dark, or as the device is. The browser extension Dark Reader is asked to leave the
-page as it is. A page that is left open starts anew by itself once there is a newer version of it, and
-shows what it showed before.
+The site is dark, and the browser extension Dark Reader is asked to leave it as it is. A page that is
+left open starts anew by itself once there is a newer version of it, and shows what it showed before.
+It waits with that while a drone is in the air.
 
 The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
 is on it, or once it is pressed: how it went through the last hour, the highest it was, what it means,
@@ -1429,13 +1435,12 @@ Training can use the same file: `air65 train-circuit --tune my-drone.txt --camer
 ### The ground station
 
 ```bash
-uv run --group real air65 station                    # the drone that my-drone.toml describes
-uv run air65 station --simulate                      # a stand-in, with no hardware at all
-uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
+uv run --group real air65 dashboard           # then open http://localhost:8780 and choose Fly
 ```
 
-Then open http://localhost:8770 in a browser on the same computer. It is `remote.py` with a page in
-front of it: the same pilot, the same limits, the same rehearsal and the same flight logs. **Like the
+Start it on the computer that the radio module and the video receiver are plugged into, in the folder
+with `my-drone.toml`. Fly then has a button that connects the drone, and one to practise with a
+simulated drone, which needs no hardware. It is `remote.py` with a page in front of it: the same pilot, the same limits, the same rehearsal and the same flight logs. **Like the
 rest of this section, it has only ever flown the stand-in**, and met a real video and a real serial
 line only as a recording and a pretend module.
 
@@ -1461,17 +1466,32 @@ What it adds is the time on the ground. It can be started before anything is plu
   or came too late to use.
 - **Copy report** puts all of that into the clipboard as text, with the list before take-off and
   what happened. The same lines are kept in `station.log` beside the flight logs.
-- **Flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
+- **Past flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
   and battery over the whole flight.
-- The page's name at the left end of the top bar opens the settings: light or dark, the pilot for a race,
-  the limits, what the setup file says of this drone, and the keys.
+- **Flight settings** has the pilot for a race, the limits, what the setup file says of this drone, the
+  keys, and the button that closes the ground station.
+
+The ground station is a program of its own, so nothing of the dashboard is between `Esc` and the motors,
+and a flight goes on if the dashboard ends. It can also be started without the button, and the page
+finds it:
+
+```bash
+uv run --group real air65 station                    # the drone that my-drone.toml describes
+uv run air65 station --simulate                      # a stand-in, with no hardware at all
+uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
+```
+
+Training can be looked at during a flight. A bar along the bottom of the window then says how the
+flight goes and keeps `L` and `Esc` at hand. Flights is another page, which would leave the drone alone,
+so the menu doesn't open it while the motors run. Another device that may look at the dashboard, such
+as a phone, can watch a flight, and has no buttons for it.
 
 Three things to know before trusting it with a real drone:
 
 - A browser only hears keys while its window is in front. Keep it in front during a flight.
-- If the page is closed or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
+- If the page that started the flight is closed, left for another page or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
   program itself dies, the radio process stops the motors, as above.
-- Only the ground station's own page can start a flight, and only when the computer is asked as
+- Only this site's own page can start a flight, and only when the computer is asked as
   `localhost`. Any other web page that tries is refused; it could stop the motors and nothing more.
 
 ### Its factory settings

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import torch
 
+from air65.dashboard.flying import SITE
 from air65.flight import preflight
 from air65.flight.rehearsal import Rehearsal
 from air65.flight.remote import Limits
@@ -297,6 +298,22 @@ def test_a_flight_ends_when_the_page_stops_asking(tmp_path):
         station.close()
 
 
+def test_only_the_page_that_started_a_flight_watches_over_it(tmp_path):
+    station = station_for(tmp_path)
+    station.asked_at = 0.0
+    station.look(None)  # another device, which could not stop it
+    assert station.asked_at == 0.0
+    station.look("any")
+    assert station.asked_at > 0.0
+    station.order("start", {"page": "mine"})
+    station.asked_at = 0.0
+    station.look("another window")
+    station.look(None)
+    assert station.asked_at == 0.0
+    station.look("mine")
+    assert station.asked_at > 0.0
+
+
 def test_a_track_that_isnt_there_is_said_and_can_be_put_right(tmp_path):
     station = station_for(tmp_path)
     station.start()
@@ -317,7 +334,17 @@ def test_the_page_and_what_it_may_ask(tmp_path):
     station = station_for(tmp_path)
     serving = st.server(station, 0)
     port = serving.server_address[1]
-    threading.Thread(target=serving.serve_forever, daemon=True).start()
+    answering = threading.Thread(target=serving.serve_forever, daemon=True)
+    answering.start()
+
+    def allowed(how: str, what: str, headers: dict[str, str]) -> str | None:
+        """Which page a browser may let read that answer."""
+        asking = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            asking.request(how, "/" + what, None, headers)
+            return asking.getresponse().getheader("Access-Control-Allow-Origin")
+        finally:
+            asking.close()
 
     def ask(how: str, what: str, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
         asking = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
@@ -332,8 +359,7 @@ def test_the_page_and_what_it_may_ask(tmp_path):
         return ask("POST", what, headers)[0]
 
     try:
-        assert b"Ground station" in ask("GET", "")[1]
-        assert ask("GET", "font")[1][:4] == b"wOF2"
+        assert ask("GET", "")[0] == 302  # to the site, which has the page
         assert json.loads(ask("GET", "state")[1])["state"] == st.GETTING_READY
         assert b"Ground station report" in ask("GET", "report")[1]
         # Only our own page may start the motors, but anyone may stop them.
@@ -348,6 +374,28 @@ def test_the_page_and_what_it_may_ask(tmp_path):
         assert ask("GET", "state", other)[0] == 403
         assert post("start", {st.OURS: "page", **other}) == 403
         assert post("stop", other) == 200
+        # Our own page comes from the dashboard's port, and a browser lets it read the answers
+        # and send its orders only if it is told so. It is told so of no other page.
+        page = {"Origin": f"http://localhost:{SITE}"}
+        assert allowed("GET", "state", page) == page["Origin"]
+        assert allowed("OPTIONS", "start", page) == page["Origin"]
+        assert post("start", {st.OURS: "page", **page}) == 200
+        for elsewhere in ("http://localhost:3000", "http://evil.example", "null"):
+            page = {"Origin": elsewhere}
+            assert ask("GET", "state", page)[0] == 403
+            assert allowed("GET", "state", page) is None
+            assert ask("OPTIONS", "start", page)[0] == 403
+            assert post("start", {st.OURS: "page", **page}) == 403
+            assert post("stop", page) == 200
+        # The page can end the program, but not under a drone in the air.
+        assert post("close", {}) == 403
+        station.show(state=st.HOVERING, motors=True)
+        assert post("close", {st.OURS: "page"}) == 409
+        assert answering.is_alive()
+        station.show(state=st.LANDED, motors=False)
+        assert post("close", {st.OURS: "page"}) == 200
+        answering.join(timeout=5)
+        assert not answering.is_alive()
     finally:
         serving.shutdown()
         serving.server_close()

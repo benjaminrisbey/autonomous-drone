@@ -1,0 +1,66 @@
+/* Fly: the drone that is flown. It has the colours and the small pieces of the other screens, from
+   site.css and style.css, and stands beside them in a part of the page of its own. The computer
+   that flies is often a laptop, so in every window the banner and the stop stay in sight:
+     wide     from 1600 across: three columns, as high as the window
+     laptop   from 1200: three columns, and what is under the video and the track scrolls
+     middle   the banner and the stop stand still at the left, and the rest scrolls beside them
+     narrow   under 900: one column, with the stop under the menu */
+.on-fly #app{position:sticky;top:0;z-index:10;min-height:0}
+#fly{min-height:calc(var(--high) - 56px);position:relative}
+#fly[hidden],#fly-dock[hidden],#fly-settings[hidden]{display:none}
+#fly-screen{flex:1 1 auto;display:flex;flex-direction:column}
+kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 9px;border:2px solid currentColor;white-space:nowrap}
+.f-strip{display:flex;flex-wrap:wrap;align-items:stretch;background:var(--panel);border-bottom:1px solid var(--line)}
+.f-set{padding:0 16px;min-height:52px;font-weight:700;border-right:1px solid var(--line)} .f-set.on{background:var(--ink);color:var(--panel)}
+.f-next{display:flex;flex:1 1 auto;flex-wrap:wrap} .f-next .meta{min-height:52px;border-left:0;border-right:1px solid var(--line)}
+.f-next :is(select,input):disabled{opacity:1;color:var(--quiet);cursor:default} .f-next option{background:var(--panel);color:var(--ink)}
+.f-next input{width:56px;font:inherit;font-size:16px;line-height:20px;font-weight:700;color:inherit;background:none;border:0}
+.f-chips{display:flex;gap:4px;align-items:center;padding:4px 0 4px 12px} .f-chips .chip{width:auto;min-width:98px} .f-chips .card{align-self:stretch;margin:-4px 0 -4px 8px;width:120px}
+.f-main{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)}
+.f-one,.f-mid,.f-right{display:flex;flex-direction:column;gap:12px;min-width:0}
+.f-main .ban{min-height:176px;gap:12px} .f-main .st:not(.m){font-size:min(60px,16cqi)}
+.f-keys{display:flex;flex-direction:column;gap:8px} .f-two{display:grid;grid-template-columns:1fr 1fr;gap:8px} .f-keys .note{font-size:13px;line-height:17px}
+.f-do{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:56px;padding:0 14px;font-weight:800;font-size:18px;line-height:22px;white-space:nowrap} .f-do.n{color:var(--quiet);cursor:default} .f-do.w{border:2px solid var(--ink)}
+.f-do i{position:absolute;left:0;top:0;bottom:0;background:var(--black);opacity:.3} .f-do :is(span,kbd){position:relative} .f-do kbd{order:1}
+.f-stop{min-height:84px;font-size:28px;line-height:32px;font-weight:900;text-transform:uppercase} .f-stop kbd{text-transform:none}
+.f-power .bar{margin:10px 0 6px} .f-power .kv:nth-of-type(5){margin-top:8px}
+.f-dials{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px} .f-stick{text-align:center} .f-stick svg{display:block;margin:0 auto 4px} .f-three{display:flex;justify-content:space-between;margin-top:12px}
+.f-video{position:relative;aspect-ratio:4/3;background:#000;overflow:hidden} .f-video :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%} .f-video canvas{image-rendering:pixelated}
+.f-tag{position:absolute;padding:5px 10px;background:var(--black);color:var(--white);font-weight:700;font-size:14px} .f-tag.tl{left:0;top:0} .f-tag.bl{left:0;bottom:0} .f-tag.br{right:0;bottom:0}
+.f-blind{position:absolute;left:12%;right:12%;top:44px;text-align:center;color:var(--white);font-weight:600} .f-blind b{display:block;font-weight:900;font-size:26px;line-height:32px}
+.f-under .chk{min-height:32px;padding:4px 0;grid-template-columns:22px 130px minmax(0,1fr)} .f-under .say{margin-bottom:4px}
+.find{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line-faint)} .find>b{flex:none;width:10px} .find .next{color:var(--blue-text)} .find .mk{margin-left:8px}
+.spin{flex:none;width:22px;height:22px;border:3px solid var(--off);border-top-color:var(--ink);border-radius:50%;animation:turn 1s linear infinite} @keyframes turn{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.f-bars{display:flex;margin:12px 0 10px} .f-bars>div{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:112px;font-size:13px;line-height:18px} .f-bars i{width:70%;max-width:44px} .f-bars span{color:var(--quiet)}
+#fly .p>svg{display:block;width:100%;height:auto} #fly svg text{font-family:Archivo;font-weight:800;font-size:14px} #fly svg text.m{font-weight:500;font-size:13px}
+.f-gates{display:flex;gap:3px;margin-top:10px} .f-gates>div{flex:1 1 0;min-width:0;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center} .f-gates b{font-weight:900;font-size:17px} .f-gates span{font-size:13px;line-height:16px;font-weight:600}
+.f-log .ev .t{width:70px} .f-log .ev .t+.dot+div{min-width:0}
+.f-start{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;width:min(100%,960px);margin:0 auto;padding:40px 16px} .f-start .note{margin-bottom:16px} .f-start .f-do{margin-top:auto}
+.f-trouble{grid-column:1/-1;padding:14px 16px;border:2px solid var(--red-text)} .f-trouble .code{margin-top:6px}
+.f-past{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)} .f-both{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.f-curve{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:center;margin-top:10px} .f-curve svg{display:block;width:100%;height:64px} .f-laps .tr{grid-template-columns:40px 90px 1fr 80px} .f-laps .tr span:last-child{text-align:right}
+#fly-settings{position:absolute;left:8px;top:60px;z-index:20;width:640px;max-width:calc(100% - 16px);max-height:calc(var(--high) - 150px);overflow:auto;padding:14px 16px 16px;background:var(--panel);border:2px solid var(--ink)}
+#fly-settings :is(input:not([type=checkbox]),select){font:inherit;font-weight:600;color:inherit;height:40px;padding:0 10px;border:1px solid var(--grey);background:var(--panel)} #fly-settings option{background:var(--panel)}
+.f-field{display:flex;flex-direction:column;gap:4px;margin-top:10px} .f-check{display:flex;align-items:center;gap:10px;margin-top:12px} .f-check input{width:22px;height:22px}
+.f-limit{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-limit>div{flex:1 1 0} .f-limit input{width:100px} .f-limit i{width:20px;font-weight:700}
+.f-use{display:flex;align-items:center;gap:12px;margin-top:12px} .f-use .mk{flex:none;min-height:40px} .mk:disabled{border-color:var(--line);color:var(--grey);cursor:default}
+.f-key{display:flex;align-items:center;gap:14px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-key kbd{width:110px}
+#fly-dock{position:fixed;left:0;right:0;bottom:0;z-index:15;zoom:var(--larger,1)}
+.f-dock{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;background:var(--panel);border-top:4px solid var(--yellow)} .f-dock .who{flex:1 1 220px} .f-dock .who b{font-weight:900;font-size:18px;line-height:22px} .f-dock .f-do{width:auto;min-width:150px} .f-dock .f-stop{min-height:56px;min-width:270px;font-size:22px}
+@media (max-width:759px){#fly-dock{bottom:calc(54px + env(safe-area-inset-bottom))} .on-fly #fly-dock{bottom:0} .f-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:8px;width:100%} .f-chips .chip{min-width:0} .f-chips .card{grid-column:1/-1;width:auto;height:28px;margin:0} .f-next{width:100%} .f-main,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
+@media (max-width:899px){
+  .f-one{display:contents} .f-main .ban{order:1} .f-keys{order:2;position:sticky;top:56px;z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}
+}
+@media (min-width:900px){
+  .f-main{grid-template-columns:minmax(300px,380px) minmax(0,1fr)} .f-right{grid-column:2} .f-one{grid-row:1/3;align-self:start;position:sticky;top:68px}
+  .f-past{grid-template-columns:320px minmax(0,1fr);align-items:start} .f-past .list{position:sticky;top:68px;max-height:calc(var(--high) - 84px)} .f-past .list>.scroll{flex:1 1 auto;overflow:hidden auto}
+}
+@media (min-width:1200px){
+  .f-main{grid-template-columns:360px minmax(0,1fr) minmax(0,1fr)} .f-one,.f-right{grid-row:1} .f-right{grid-column:3}
+}
+@media (min-width:1200px) and (max-width:1599px){.f-two .f-do{padding:0 10px;font-size:16px} .f-two kbd{font-size:13px;padding:0 7px}}
+@media (min-width:1600px){
+  #fly{min-height:calc(var(--high) - 64px)} .f-main{flex:1 1 auto;grid-template-columns:420px minmax(0,1fr) minmax(0,.86fr);grid-template-rows:minmax(0,1fr)} .f-one{top:76px}
+  .f-under,.f-log{flex:1 1 0px;min-height:180px} .f-under{overflow:hidden auto} .f-log>.scroll{flex:1 1 0px;overflow:hidden auto} .f-both{grid-template-columns:repeat(2,minmax(0,1fr))}
+}

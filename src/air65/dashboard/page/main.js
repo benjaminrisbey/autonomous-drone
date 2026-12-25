@@ -6,6 +6,7 @@ import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {TABS} from "./top.js";
 import {remember} from "./parts.js";
+import {airborne, attend} from "./fly.js";
 
 const app = document.getElementById("app");
 const EVERY_MS = 2000;  // between two looks at the state
@@ -59,17 +60,20 @@ async function ask(address, fresh) {
 }
 
 // Starts the page anew once the program would serve a newer one, as after an update: its address
-// keeps what is shown. Never under somebody's hands: then a later look does it.
+// keeps what is shown. Never under somebody's hands or with a drone in the air: then a later look
+// does it.
 function renew(mark) {
   if (!mark) return;  // the files are being changed, or the program is from before it told this
   made ||= mark;
-  if (mark !== made && Date.now() - touched > CALM_MS) location.reload();
+  if (mark !== made && !airborne() && Date.now() - touched > CALM_MS) location.reload();
 }
 
 // Whether a flight of this run is being made for the screens, or waits its turn.
 const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
 
 async function look() {
+  // Fly asks for itself, so it is shown at once, and also when the dashboard's program is gone.
+  if (model.state && picks.tab === "fly" && model.tab !== "fly") { model.tab = "fly"; draw(); }
   // The page is read anew whenever it is opened, its program only when that starts. A program from
   // before it could say where the page is open answers to its own computer alone.
   const state = {here: true, ...await ask("/state", 0), came: Date.now()};
@@ -86,7 +90,9 @@ async function look() {
     if (was && (news || flying(was))) return ask(address, 0);
     return ask(address, line && line.alive ? FRESH_MS.running : FRESH_MS.over);
   };
-  const tab = TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+  // The computer that only flies has no trainings, so there the site opens on Fly.
+  if (!model.state && !state.runs.length && state.here && !location.hash.slice(1)) { picks.tab = "fly"; writeAddress(); }
+  const tab = picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
   const answers = {};
   if (tab === "now") answers.run = await detail(watch);
   if (tab === "runs") answers.chosen = await detail(chosen);
@@ -164,6 +170,7 @@ function draw() {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
   }
+  attend(model.tab, model.state);
   tick();
   const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));
@@ -213,8 +220,8 @@ async function make(kind, circuit) {
   refresh();
 }
 
-// What there is to say more of the machine's numbers. A click on one of them opens that, or shuts it
-// if it is open; a click anywhere else but in what is open shuts it, and then does what it does
+// What there is to say more of the machine's numbers. A click on one of them opens that, or shuts
+// it if it is open; a click anywhere else but in what is open shuts it, and then does what it does
 // otherwise.
 document.addEventListener("click", event => {
   const sets = event.target.closest("[data-menu]");

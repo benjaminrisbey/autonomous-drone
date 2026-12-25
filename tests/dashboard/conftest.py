@@ -6,10 +6,12 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
+from urllib.request import urlopen
 
 import pytest
 
@@ -18,6 +20,7 @@ from air65.clusters.record import GONE, RUNNING, WAITING, Record
 from air65.clusters.site import Site
 from air65.clusters.slurm import Queued
 from air65.dashboard.dashboard import Dashboard
+from air65.dashboard.flying import Station
 from air65.dashboard.jobs import Jobs
 from air65.dashboard.machine import Machine
 from air65.dashboard.runs import Run, Runs
@@ -256,10 +259,25 @@ def jobs(stand_in: StandIn, tmp_path: Path) -> Iterator[Jobs]:
 
 
 @pytest.fixture
-def board(left: Left, jobs: Jobs) -> Dashboard:
+def station(tmp_path: Path) -> Iterator[Station]:
+    """The ground station of a dashboard, at a port that nothing listens at, until a test starts
+    the stand-in for its program."""
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    program = (sys.executable, str(Path(__file__).with_name("stand_in_station.py")))
+    station = Station(
+        tmp_path / "kept", port, env=os.environ | {"SAID_BY": "test"}, program=program
+    )
+    yield station
+    if station.up():
+        urlopen(f"http://127.0.0.1:{port}/end", timeout=PATIENCE_S).close()
+
+
+@pytest.fixture
+def board(left: Left, jobs: Jobs, station: Station) -> Dashboard:
     """A dashboard of the runs that `left` leaves. It does not look at the machine: a test says
     what is seen of it."""
-    return Dashboard([left.folder], Machine(disk=left.folder), jobs)
+    return Dashboard([left.folder], Machine(disk=left.folder), jobs, station)
 
 
 @pytest.fixture
