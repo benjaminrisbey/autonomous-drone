@@ -60,11 +60,12 @@ from pathlib import Path
 import torch
 
 from air65.dashboard.dashboard import Dashboard
+from air65.dashboard.flying import Station
 from air65.dashboard.jobs import Jobs
 from air65.dashboard.machine import Machine
 
 folder, kept = (Path(given) for given in sys.argv[1:])
-board = Dashboard([folder], Machine(disk=folder), Jobs(kept))
+board = Dashboard([folder], Machine(disk=folder), Jobs(kept), Station(kept))
 now = time.time()
 state = board.state(now)
 for run in state["runs"]:
@@ -185,7 +186,9 @@ def test_the_page_and_every_file_of_it_are_served(ask):
     assert start.body == (PAGE / "index.html").read_bytes()
     assert start.headers["Cache-Control"] == "no-store"  # a browser never shows an old answer
     assert re.findall(r'(?:href|src)="([^"]+)"', start.body.decode()) == [
+        "/page/site.css",
         "/page/style.css",
+        "/page/fly.css",
         "/page/main.js",
     ]
     files = [file for file in sorted(PAGE.iterdir()) if file.suffix in KINDS]
@@ -215,7 +218,7 @@ def test_a_page_that_is_open_is_told_when_there_is_a_newer_one(ask, monkeypatch,
 
 
 def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
-    named = set(re.findall(r"url\(([^)]+)\)", (PAGE / "style.css").read_text(encoding="utf-8")))
+    named = set(re.findall(r"url\(([^)]+)\)", (PAGE / "site.css").read_text(encoding="utf-8")))
     for file in PAGE.glob("*.js"):
         named |= set(re.findall(r'from "\./([^"]+)"', file.read_text(encoding="utf-8")))
     assert {"Archivo.woff2", "screen.js", "draw.js"} <= named

@@ -5,9 +5,10 @@ import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {TABS} from "./top.js";
-import {chosen, choose, dark} from "./display.js";
+import {remember} from "./parts.js";
+import {airborne, attend} from "./fly.js";
 
-const app = document.getElementById("app"), root = document.documentElement;
+const app = document.getElementById("app");
 const EVERY_MS = 2000;  // between two looks at the state
 const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
 const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
@@ -17,12 +18,10 @@ const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, gui
 // What the address keeps, each with what it is where the address does not say.
 const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
 const picks = {...SAID, compare: []};
-// `menu` is what is open under the top bar: "settings", one of the machine's numbers by its name,
-// or "" for nothing. `display` is how the page was chosen to be
-// shown on this device: "device", "light" or "dark". `sizes` is the room that each drawing has.
+// `menu` is what is open under the top bar: one of the machine's numbers by its name, or "" for
+// nothing. `sizes` is the room that each drawing has.
 // `flown` is what the clock on Runs shows, in seconds.
-const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", display: chosen(), sizes: {}};
-const device = matchMedia("(prefers-color-scheme: dark)");  // whether the device is set to dark
+const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", sizes: {}};
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
 
 const kept = new Map();  // answers by address, each with when it came
@@ -61,17 +60,20 @@ async function ask(address, fresh) {
 }
 
 // Starts the page anew once the program would serve a newer one, as after an update: its address
-// keeps what is shown. Never under somebody's hands: then a later look does it.
+// keeps what is shown. Never under somebody's hands or with a drone in the air: then a later look
+// does it.
 function renew(mark) {
   if (!mark) return;  // the files are being changed, or the program is from before it told this
   made ||= mark;
-  if (mark !== made && Date.now() - touched > CALM_MS) location.reload();
+  if (mark !== made && !airborne() && Date.now() - touched > CALM_MS) location.reload();
 }
 
 // Whether a flight of this run is being made for the screens, or waits its turn.
 const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
 
 async function look() {
+  // Fly asks for itself, so it is shown at once, and also when the dashboard's program is gone.
+  if (model.state && picks.tab === "fly" && model.tab !== "fly") { model.tab = "fly"; draw(); }
   // The page is read anew whenever it is opened, its program only when that starts. A program from
   // before it could say where the page is open answers to its own computer alone.
   const state = {here: true, ...await ask("/state", 0), came: Date.now()};
@@ -88,7 +90,9 @@ async function look() {
     if (was && (news || flying(was))) return ask(address, 0);
     return ask(address, line && line.alive ? FRESH_MS.running : FRESH_MS.over);
   };
-  const tab = TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+  // The computer that only flies has no trainings, so there the site opens on Fly.
+  if (!model.state && !state.runs.length && state.here && !location.hash.slice(1)) { picks.tab = "fly"; writeAddress(); }
+  const tab = picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
   const answers = {};
   if (tab === "now") answers.run = await detail(watch);
   if (tab === "runs") answers.chosen = await detail(chosen);
@@ -166,6 +170,7 @@ function draw() {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
   }
+  attend(model.tab, model.state);
   tick();
   const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));
@@ -191,21 +196,12 @@ function changed(step = false) {
   refresh();
 }
 
-// Shows the page light or dark, as model.display and the device have it, and gives the
-// browser's own bar the colour of the page's bar.
-function display() {
-  if (dark(model.display, device.matches)) root.dataset.display = "dark";
-  else delete root.dataset.display;
-  const bar = document.querySelector('meta[name="theme-color"]');
-  if (bar) bar.content = getComputedStyle(root).getPropertyValue("--panel").trim();
-}
-
 // In a window larger than the screens were drawn for, all of it is drawn larger, by as much as
 // both sides of the window allow. What the browser itself is set to enlarge comes on top: by that
 // much the window is wider from outside than the page finds it from within.
 function enlarge() {
   const set = outerWidth > 0 ? outerWidth / innerWidth : 1;
-  root.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1920, innerHeight * set / 1080)).toFixed(3));
+  document.documentElement.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1920, innerHeight * set / 1080)).toFixed(3));
 }
 
 // Opens what has that name under the top bar, or with "" shuts what is open.
@@ -224,18 +220,13 @@ async function make(kind, circuit) {
   refresh();
 }
 
-// The settings, and what there is to say more of the machine's numbers. A click on what opens one
-// of them opens it, or shuts it if it is open; a click anywhere else but in what is open shuts it,
-// and then does what it does otherwise.
+// What there is to say more of the machine's numbers. A click on one of them opens that, or shuts
+// it if it is open; a click anywhere else but in what is open shuts it, and then does what it does
+// otherwise.
 document.addEventListener("click", event => {
-  const sets = event.target.closest("[data-menu],[data-choose]");
+  const sets = event.target.closest("[data-menu]");
   if (!sets) {
-    if (model.menu && !event.target.closest(".menu,.tip")) menu("");
-  } else if (sets.dataset.choose) {
-    model.display = sets.dataset.choose;
-    choose(model.display);
-    display();
-    draw();
+    if (model.menu && !event.target.closest(".tip")) menu("");
   } else menu(model.menu === sets.dataset.menu ? "" : sets.dataset.menu);
 });
 
@@ -289,7 +280,6 @@ document.addEventListener("keydown", event => {
   app.querySelector(opened)?.focus({preventScroll: true});
 });
 for (const touch of ["pointerdown", "keydown", "scroll"]) addEventListener(touch, () => { touched = Date.now(); }, {capture: true, passive: true});
-device.addEventListener("change", display);
 addEventListener("resize", enlarge);
 addEventListener("hashchange", () => { readAddress(); refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -297,6 +287,6 @@ setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);  // a hidden 
 setInterval(goOn, TICK_MS);
 history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
-display();
+remember();
 enlarge();
 refresh();

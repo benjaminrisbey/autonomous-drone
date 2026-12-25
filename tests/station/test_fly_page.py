@@ -1,0 +1,103 @@
+"""Fly, drawn by the page's own code from what a station answers through a whole flight."""
+
+import copy
+import json
+import re
+import time
+from typing import Any
+
+import pytest
+
+from air65.dashboard.words import clean
+from air65.station import station as st
+from air65.station.station import PRACTICE, SLOW, Choice, Station
+from drawn import NODE, answer, faults
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
+
+DRAWS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const {fly, dock, settings} = await import(pathToFileURL(`${page}/fly-screen.js`).href);
+const models = Object.entries(JSON.parse(readFileSync(given, "utf8")));
+// The settings can't be opened before the station has answered.
+const set = model => model.state ? settings(model) : "";
+const drawn = models.map(([name, model]) => [name, [fly(model), dock(model), set(model)]]);
+console.log(JSON.stringify(Object.fromEntries(drawn)));
+"""
+PROGRAM = {"up": True, "port": 8770, "starting": False, "trouble": ""}
+
+
+def model(state: Any, scene: Any, here: bool = True, **more: Any) -> dict[str, Any]:
+    """What fly.js holds."""
+    held = {"here": here, "station": PROGRAM, "state": state, "scene": scene, "gone": False}
+    held |= {"held": 0, "wish": {}, "past": None, "set": False, "says": "", "copied": False}
+    return copy.deepcopy(held | {"sent": False} | more)
+
+
+def flown(folder, choice: Choice) -> dict[str, dict[str, Any]]:
+    """What the page holds in each state of a flight, by the state's name, and with the logs."""
+    station = Station(choice, folder, None, simulate=True, real_time=False, needs_page=False)
+    models: dict[str, dict[str, Any]] = {}
+    station.start()
+    try:
+        end = time.monotonic() + 100
+        while "over" not in models:
+            assert time.monotonic() < end, list(models)
+            view = station.look()
+            name = "over" if view.get("ended") else view["state"]
+            models[name] = model(view, station.scene | {"version": station.version})
+            if view["state"] == st.NOT_READY:
+                station.order("room")
+            elif view["state"] == st.READY:
+                station.order("start")
+            time.sleep(0.02)
+        flights = station.flights()
+        past = {"list": flights, "open": station.flight(flights[0]["name"])}
+        models["past"] = models["over"] | {"past": past}
+    finally:
+        station.close()
+    return models
+
+
+@pytest.mark.parametrize("track", ["track1", PRACTICE])
+def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
+    (tmp_path / "logs").mkdir()
+    models = flown(tmp_path / "logs", Choice(track=track, plan=SLOW))
+    assert {st.READY, st.SLOW_LAP, "over", "past"} <= set(models)
+    flying = models[st.SLOW_LAP]
+    # The flights that are over can only be opened on the computer that flies.
+    models |= {
+        f"{name} from afar": model | {"here": False}
+        for name, model in models.items()
+        if name != "past"
+    }
+    models["gone"] = flying | {"gone": True}
+    models["off"] = model(None, {})
+    models["off from afar"] = model(None, {}, here=False)
+    models["ended"] = model(None, {}, station=PROGRAM | {"up": False, "trouble": "<no> drone"})
+    given = tmp_path / "models.json"
+    given.write_text(json.dumps(clean(models)), encoding="utf-8")
+    drawn = answer(tmp_path, DRAWS, str(given))
+    wrong = {name: [faults(part) for part in parts] for name, parts in drawn.items()}
+    assert {name: found for name, found in wrong.items() if any(found)} == {}
+    orders = {
+        name: set(re.findall(r'<button class="[^"]*" data-order="([\w-]+)">', "".join(parts)))
+        for name, parts in drawn.items()
+    }
+    # In the air it can be landed and stopped, from Fly as from the bar in Training. From another
+    # device nothing can be done, whatever the state.
+    assert orders[st.SLOW_LAP] == {"stop", "land"}
+    assert 'data-order="stop"' in drawn[st.SLOW_LAP][1]
+    assert orders[st.READY] == {"stop", "start"}
+    assert orders["over"] == orders["past"] | {"clear"}
+    assert orders["gone"] == {"stop"}
+    for name in models:
+        if name.endswith("afar"):
+            fly, dock, _ = drawn[name]
+            assert "<button" not in fly + dock, name
+            assert "<select" not in fly, name
+    assert "&lt;no&gt; drone" in drawn["ended"][0]
+    assert drawn["ended"][0].count("data-start=") == 2
