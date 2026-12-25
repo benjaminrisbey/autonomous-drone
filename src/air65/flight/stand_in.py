@@ -147,6 +147,10 @@ class SimulatedAir65:
         self.crashed_into_something |= bool(
             self.race.step(torch.tensor([sticks]).to(sim.position)).crashed
         )
+        if self.phase == Phase.SAFE:
+            # Its electronics empty a battery on the ground too, and nobody can swap this one. So
+            # it has a full one until it is started, however long it was waited for.
+            sim.charge.fill_(1.0)
         self.frames += 1
         if self.frames % SAYS_EVERY == 0:
             self._say()
