@@ -11,6 +11,7 @@ def test_both_forms_of_the_update_agree():
     weight = torch.rand(n, k).double() * (torch.rand(n, k) < 0.7)  # some of them aren't seen
     cov = root @ root.mT
     move, new = by_beliefs(h, off, weight, cov)
-    again, too = by_points(h, off, weight, cov)
+    felt = h.flatten(1, 2) @ cov
+    again, too = by_points(felt, felt @ h.flatten(1, 2).mT, off, weight, cov)
     assert torch.allclose(move, again) and torch.allclose(new, too)
     assert (new.diagonal(dim1=1, dim2=2) <= cov.diagonal(dim1=1, dim2=2)).all()

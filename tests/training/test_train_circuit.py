@@ -6,8 +6,8 @@ from dataclasses import replace
 import pytest
 import torch
 
-from air65.navigation.estimator import PLACE
 from air65.navigation.joint_sight import JointSight
+from air65.navigation.slopes import PLACE
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink

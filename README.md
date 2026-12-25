@@ -142,6 +142,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | --- | --- |
 | `estimator.py` | The filter that works out position, speed and tilt, and where a track's joints really stand |
 | `matching.py`, `kalman.py` | Its two steps with each picture: which answer is which joint, and what follows from that |
+| `slopes.py` | What it keeps track of, and what errors in that do in the picture |
 | `eyes.py` | Each drone's camera, and a quick stand-in for the detector |
 | `sight.py` | Flying by camera: from what was found in the pictures to the sticks |
 | `joint_sight.py` | Flying round pipes by camera |
