@@ -281,7 +281,7 @@ function press(event) {
   if (d.at != null) { sift({at: d.at}); return; }
   if (d.sort != null) { sift({sort: d.sort === picks.sort ? "" : d.sort}); return; }  // a second press, and it is as it was
   if (d.tab) {
-    if (d.tab === "runs" && (picks.tab === "runs" || d.show != null)) picks.run = "";  // back to all of them
+    if (d.tab === "results" || d.tab === "runs" && (picks.tab === "runs" || d.show != null)) picks.run = "";  // back to all of them
     if (d.show != null) Object.assign(picks, {show: d.show, at: "", find: ""});
     picks.tab = d.tab;
   } else if (d.watch) picks.watch = d.watch;
