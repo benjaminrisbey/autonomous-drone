@@ -48,9 +48,7 @@ BESIDE = "air65-files"  # in the home folder: the other places, where places.tom
 SKIPPED = {"__pycache__", ".git", ".venv", ".ipynb_checkpoints"}
 UNFINISHED = {".lock", ".part", ".pyc"}
 SETTLED_S = 120.0  # a file that was written to since is perhaps still being written
-LIVE_S = (
-    1800.0  # what a running training leaves is sent this often
-)
+LIVE_S = 1800.0  # what a running training leaves is sent this often
 LARGE = 50 << 20  # bytes: above it, a file is brought only when it is asked for by name
 AT_ONCE = 8
 FIRST = {".pt", ".progress", ".journal", ".log"}  # what a training leaves goes before the rest
