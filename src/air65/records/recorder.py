@@ -27,8 +27,8 @@ from air65.tracks.race import Outcome, Race
 from .flightlog import FILM_ENDING, FlightLog
 from .footage import Footage
 
-PHASES = ("look", "slow lap", "race", "landing", "motors off", "take-off", "hover")
-LOOK, SLOW, RACE, LANDING, OFF, TAKE_OFF, HOVER = range(len(PHASES))
+PHASES = ("look", "slow lap", "race", "landing", "motors off", "take-off", "hover", "flying back")
+LOOK, SLOW, RACE, LANDING, OFF, TAKE_OFF, HOVER, BACK = range(len(PHASES))
 # The same for each phase that Careful has.
 CAREFUL = (RACE, TAKE_OFF, HOVER, SLOW, LANDING, LANDING, OFF)
 FAINT = 0.1  # corners the detector is less sure of than this are left out
@@ -115,6 +115,14 @@ class Recorder[S: AnySight]:
         race, f = sight.race, sight.filter
         began = torch.cat([x[row].view(len(row), -1) for x in sight.began], 1).tolist()
         joints = sight.joints[row].tolist() if isinstance(sight, OfJoints) else None
+        homes: list[dict[str, Any]] = [{} for _ in self.which]
+        if isinstance(course := sight.map(), Circuits):  # where it is to land again
+            way = torch.stack((course.facing.cos(), course.facing.sin()), -1)[row].tolist()
+            spots = course.start[row, :2].tolist()
+            homes = [
+                {"home": {"at": at, "facing": facing}}
+                for at, facing in zip(spots, way, strict=True)
+            ]
         truths: list[dict[str, Any]] = [{} for _ in self.which]
         if self.simulated:
             truths = [{"truth": truth} for truth in self._truths(self.simulated)]
@@ -139,6 +147,7 @@ class Recorder[S: AnySight]:
                     "map_m": f.map_m,
                     **({"joints": joints[i]} if joints else {}),
                 },
+                **homes[i],
                 **truths[i],
             )
             self.paths.append(log.path)
@@ -184,6 +193,8 @@ class Recorder[S: AnySight]:
             phase = torch.where(explorer.done, RACE, torch.where(looking, LOOK, SLOW))
         if isinstance(lander, Careful):
             phase = torch.tensor(CAREFUL, device=phase.device)[lander.phase]
+            done = sight.passed >= (self.pilot.laps or 0) * sight.lap_gates
+            phase = torch.where((phase == SLOW) & lander.homing & done, BACK, phase)
         else:
             phase = torch.where(lander.down, LANDING, phase)
             phase = torch.where(lander.off, OFF, phase)

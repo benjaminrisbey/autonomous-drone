@@ -47,6 +47,8 @@ console.log(JSON.stringify({
   seen: see(aboard(pose, told.lens, 2, 180), points),
   steps: times.map(t => [run.step(t, -1), run.step(t, 1), run.filled(t)]),
   text: run.text,
+  homing: times.map(t => run.homing(t)),
+  pad: run.pad(),
   listed: (asked ?? []).map(how => ordered(list, how).map(r => r.key)),
 }));
 """
@@ -300,6 +302,25 @@ def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path)
         assert math.dist(view["eye"], (0, 1, 0)) < 3
     ((*found,),) = answer["known"]
     assert joints[first].tolist() in found and len(found) < inside.sum()
+
+
+@needs_node
+def test_after_its_laps_a_logged_flight_flies_back_to_where_it_stood(work_out):
+    phase = ["race"] * 200 + ["flying back"] * 30 + ["landing"] * 30
+    told = a_run(kind="log", planned=2, ending={"what": "landed"}, ended="landed", events=[])
+    told["rows"] |= {"phase": phase, "doubt": [0.01] * 260, "believed": told["rows"]["position"]}
+    told["home"] = {"at": [2.0, 1.0], "facing": [0.0, 1.0]}
+    answer = work_out(told=told, times=[1.3, 1.8, 2.2, 2.5], points=[], pose=LOOKING)
+    assert answer["homing"] == [False, False, True, True]
+    assert [laps["over"] for laps in answer["laps"]] == [False, True, True, True]
+    assert answer["laps"][3]["now"] == 0.5  # The last lap's time stands still.
+    middle, nose, *_ = answer["pad"]
+    assert middle == [2.0, 1.0, 0]
+    assert nose[0] == pytest.approx(2.0) and nose[1] > 1.1  # east of it, where it faced
+    # Fewer laps than planned are no finish, and an older log doesn't say where it stood.
+    told |= {"planned": 3, "home": None}
+    answer = work_out(told=told, times=[2.2], points=[], pose=LOOKING)
+    assert not answer["laps"][0]["over"] and answer["homing"] == [False] and not answer["pad"]
 
 
 @needs_node

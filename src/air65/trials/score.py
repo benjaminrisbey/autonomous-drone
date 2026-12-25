@@ -111,7 +111,7 @@ def _landing(told: dict[str, Any]) -> Part:
     if told["kind"] == "run":
         return Part("Landing", "none was flown", None, 10)
     if not (home := told.get("home")):
-        return Part("Landing", "this track has no landing spot yet", None, 10)
+        return Part("Landing", "its log doesn't say where it was to land", None, 10)
     (north, east), facing = home["at"], home["facing"]
     place, (w, x, y, z) = (told["rows"][name][-1] for name in ("position", "attitude"))
     far = math.hypot(place[0] - north, place[1] - east)

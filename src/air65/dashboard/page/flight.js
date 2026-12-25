@@ -7,6 +7,8 @@ import {add, dot, length} from "./vectors.js";
 export const [FOUND, MISSED, MISTAKEN] = [0, 1, 2];
 const NEAR_PX = 12;  // from where a joint should be in the picture: then it is that joint
 const CLOSE_M = .05;  // to a pipe: worth a word
+const HOMING = ["flying back", "landing", "motors off"];  // after the laps, as a log calls it
+const PAD_M = .12;  // round the spot where it stood and is to land
 
 export class Run {
   constructor(told) {
@@ -47,19 +49,34 @@ export class Run {
   // The lap it is in, from 1; 0 before the first, and one more than there are after the last.
   lap(t) { return this.crossings.filter(x => x <= t + 1e-9).length; }
 
+  // Whether that is after the last lap. A flight that was logged may end within one, so its last
+  // crossing is a finish only if so many were planned.
+  over(lap) { return this.logged ? this.told.planned > 0 && lap > this.told.planned : lap > this.told.laps.length; }
+
+  // Whether it is on its way back to where it stood, or down there again.
+  homing(t) { return this.logged && Boolean(this.told.home) && HOMING.includes(this.rows.phase[this.frame(t)]); }
+
+  // A ring on the floor round that spot, and a line from its middle to where the nose was. Nothing
+  // if the log doesn't say.
+  pad() {
+    if (!this.told.home) return [];
+    const {at: [north, east], facing: [n, e]} = this.told.home, start = Math.atan2(e, n);
+    return [[north, east, 0], ...Array.from({length: 33}, (_, i) => start + i / 16 * Math.PI).map(a => [north + PAD_M * Math.cos(a), east + PAD_M * Math.sin(a), 0])];
+  }
+
   // The laps flown by time t, and the best of them.
   laps(t) {
     const all = this.told.laps, lap = this.lap(t), done = all.slice(0, Math.max(0, lap - 1)), threes = done.slice(2).map((_, i) => done[i] + done[i + 1] + done[i + 2]);
     const least = times => times.length ? Math.min(...times) : null;
-    // A flight that was logged may end within a lap, so its last crossing is no finish.
-    const over = !this.logged && lap > all.length, now = lap === 0 ? null : over ? done.at(-1) : Math.max(0, t - this.crossings[lap - 1]);
+    const over = this.over(lap), now = lap === 0 ? null : over ? done.at(-1) : Math.max(0, t - this.crossings[lap - 1]);
     return {lap, now, last: done.at(-1) ?? null, best: least(done), three: least(threes), over};
   }
 
   // What became of each gate in this lap: when it was passed, in seconds of the lap, or null.
   passed(t) {
-    const lap = this.lap(t), over = !this.logged && lap > this.told.laps.length, from = lap ? this.crossings[over ? this.told.laps.length - 1 : lap - 1] : 0, out = Array(this.gates).fill(null);
-    if (lap) for (const {gate, at} of this.passes) if (at > from + 2 * this.told.dt && at <= t && (gate || !over)) out[gate] = at - from;
+    const lap = this.lap(t), over = this.over(lap), from = lap ? this.crossings[over ? this.told.laps.length - 1 : lap - 1] : 0, out = Array(this.gates).fill(null);
+    const until = over ? Math.min(t, this.crossings[this.told.laps.length]) : t;  // it may fly on after its laps
+    if (lap) for (const {gate, at} of this.passes) if (at > from + 2 * this.told.dt && at <= until && (gate || !over)) out[gate] = at - from;
     return out;
   }
 

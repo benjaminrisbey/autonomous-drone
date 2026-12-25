@@ -183,6 +183,7 @@ def told(path: Path) -> dict[str, Any]:
         "planned": start.get("laps") or 0,
         "passed": _passed(side),
         "ending": _ended(side),
+        "home": start.get("home"),  # where it stood, and was to land
         "events": _events(side),
         "hall": _hall(start),
         "blind_s": round(sum(until - since for since, until in side.without_video()), 2),

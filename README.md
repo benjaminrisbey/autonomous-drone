@@ -862,7 +862,10 @@ result and pilot, and put in order by score, time or date. It shows the logs in 
 beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's blackbox files.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot
-tell is not counted. A crash, also one while landing, is a failed flight.
+tell is not counted. A crash, also one while landing, is a failed flight. For the landing it counts
+how far the drone came down from the spot where it stood, by its own reckoning, and how far it was
+turned from how it faced there. A ring on the floor marks that spot. The logs of older flights don't
+have it, and those were not flown back to it.
 
 **A flight repeats** until it is paused. The slider sets the speed, from a tenth to four times. The
 left and right arrow keys, and the two buttons "Frame", go exactly one picture of the drone's camera

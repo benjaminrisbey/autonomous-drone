@@ -20,7 +20,7 @@ const HOLD_S = .35, EACH_S = .05;  // a step that is held goes on after so long,
 const REST_S = 1;  // how long a flight stands still at its end before it begins again
 const NARROW = matchMedia("(max-width: 999px)");  // the parts stand under each other then, as flights.html has it too
 const LOOKS = {"On board": "From the drone's camera, drawn sharp", Chase: "From behind the drone", Around: "From beside the drone", Above: "From above the track", Trackside: "From beside the track", Free: "From where you like"};
-const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
+const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", "flying back": "Flying back", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const signed = x => `${x < -.5 ? "\u2212" : ""}${Math.abs(x).toFixed(0)}`;
 const seconds = x => x === null ? "\u2013" : x.toFixed(2);
@@ -194,13 +194,14 @@ function paint(passed = 0) {
   const {rows} = run, i = run.frame(time), state = run.state(time), laps = run.laps(time), next = rows.gate[i];
   const picture = run.box ? null : run.picture(time), off = run.knows ? length(run.error(i)) * 100 : null, unsure = rows.doubt ? rows.doubt[i] * 100 : null;
   if (!run.box) gets(picture, i, off, unsure);
-  view(state, laps, next, passed, picture);
+  const homing = !run.box && run.homing(time);
+  view(state, homing || laps.over, next, passed, picture);
   dials(i, state);
   timeline(laps);
   if (side === "text") text(i, state);
   if (run.box) return paintBox(i);
   const air = Math.max(0, rows.air[i]) * 100;
-  banner(laps, i, next);
+  banner(laps, i, next, homing);
   const cell = (name, value, look = "") => `<div class="lapc ${look}"><div class="k">${name}</div><div class="big">${seconds(value)}</div></div>`;
   fill("four", cell(laps.over ? "Last lap flown" : laps.lap ? `This lap, lap ${laps.lap}` : "This lap", laps.now, "y") + cell("Last lap", laps.last) + cell("Best lap", laps.best) + cell("Best three in a row", laps.three, "n"));
   bars(laps);
@@ -213,12 +214,12 @@ function paint(passed = 0) {
   $("airbar").style.width = `${Math.min(1, air / 60) * 100}%`;
   say("volts", `${rows.volts[i].toFixed(2)} V`);
   say("throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`);
-  strip(laps, next);
-  above(i, state, next);
+  strip(laps, homing ? -1 : next);
+  above(i, state, homing || laps.over ? -1 : next);
 }
 
 // The large picture, with the next gate and the one after it over it.
-function view(state, laps, next, passed, picture) {
+function view(state, over, next, passed, picture) {
   const canvas = $("view"), wide = canvas.clientWidth, high = canvas.clientHeight;
   if (!wide || !scene) return;
   const sharp = Math.min(NARROW.matches ? 1.5 : 2, devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide), size = [wide, high].map(x => Math.round(x * sharp));
@@ -232,8 +233,9 @@ function view(state, laps, next, passed, picture) {
   scene.draw(look, {drones, size: point.size, empty: run.box});
   say("into", `${time.toFixed(run.filled(time) ? 3 : 2)} s into the flight`);
   $("ahead").setAttribute("viewBox", `0 0 ${wide} ${high}`);
-  const marked = !run.box && !laps.over, aboard = point.view === "On board", edge = marked ? run.outline(next) : [];
-  fill("ahead", !marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="#F7BE00" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>` + (aboard && picture ? squares(look, run.known(picture.number), wide, high) : ""));
+  const marked = !run.box && !over, aboard = point.view === "On board", edge = marked ? run.outline(next) : [];
+  const pad = run.box ? "" : path(look, run.pad(), wide, high);  // where it stood, and lands again
+  fill("ahead", (pad ? `<path d="${pad}" fill="none" stroke="${over ? "#F7BE00" : "#fff"}" stroke-width="${over ? 4 : 2}" stroke-linejoin="round" opacity="${over ? 1 : .6}"/>` : "") + (!marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="#F7BE00" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>` + (aboard && picture ? squares(look, run.known(picture.number), wide, high) : "")));
   const inside = see(look, edge).filter(p => p.ahead > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1), label = $("gatename");
   label.hidden = !inside.length;
   if (label.hidden) return;
@@ -286,11 +288,11 @@ function state(words, look, tag, says) {
 }
 
 // What it is doing. A logged flight says that itself, and how it ended.
-function banner(laps, i, next) {
+function banner(laps, i, next, homing) {
   const {told} = run, phase = run.logged ? told.rows.phase[i] : null, last = run.logged && time >= run.seconds - .05;
   const words = last ? told.crashed ? "Crashed" : "Ended" : phase ? PHASES[phase] || phase : laps.over ? "Finished" : laps.lap ? "Racing" : "Starting";
   const look = last ? told.crashed ? "r" : "g" : phase ? phase === "race" || phase === "slow lap" ? "y" : "n" : laps.over ? "g" : laps.lap ? "y" : "n";
-  state(words, look, laps.over ? `${told.laps.length} laps` : laps.lap ? run.logged ? `Lap ${laps.lap}` : `Lap ${laps.lap} of ${told.laps.length}` : "Before lap 1", last ? `End: ${told.ended}` : laps.over ? "No pipe was touched" : `Gate ${next + 1} is next`);
+  state(words, look, laps.over ? `${told.laps.length} laps` : laps.lap ? run.logged ? `Lap ${laps.lap}` : `Lap ${laps.lap} of ${told.laps.length}` : "Before lap 1", last ? `End: ${told.ended}` : homing ? "Back to where it stood" : laps.over ? run.logged ? "All laps done" : "No pipe was touched" : `Gate ${next + 1} is next`);
 }
 
 function paintBox(i) {
@@ -379,7 +381,8 @@ function above(i, state, next) {
     stroke(sky.faint, 1);
     if (Math.abs(k) <= 4) { draw([[-3.048, a, 0], [3.048, a, 0]]); stroke(sky.faint, 1); }
   }
-  const gate = run.outline(next, 1);
+  if (track.pipes.length && run.told.home) { draw(run.pad()); stroke(next < 0 ? yellow : ink, 2); }
+  const gate = next < 0 ? [] : run.outline(next, 1);
   draw(gate, true);
   c.globalAlpha = .16;
   c.fillStyle = yellow;
