@@ -175,8 +175,10 @@ function laps(model) {
   const cell = (name, value, look = "") => `<div class="cell ${look}"><div class="k">${name}</div><div class="big">${value}</div></div>`;
   const own = s.own_map, says = own && !own.whole ? `Finding gates: ${own.gates.length} found, ${own.sure.filter(Boolean).length} of them sure` : `${want} to fly`;
   const records = Object.entries(scene.records || {}).map(([who, t]) => `${esc(who)} <b>${(+t).toFixed(2)}</b>`).join(" &nbsp; ");
+  // The careful pilot comes down on its start spot before it is back at gate 1.
+  const untimed = scene.choice?.plan === "slow" ? " A lap is timed from gate 1 to gate 1. The last slow lap ends with the landing instead, so it gets no time." : "";
   return `<div class="h">Laps<span>${says}</span></div><div class="cells">${cell(flying ? `This lap, lap ${rows.length + 1}` : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", fix(rows.at(-1), 2))}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(s.best_three, 2), real(s.best_three) ? "b" : "n")}</div>`
-    + `<div class="f-bars">${bars}</div><div class="note">${records ? `Three-lap times to beat: ${records}` : "No times to beat are known for this track."}</div>`;
+    + `<div class="f-bars">${bars}</div><div class="note">${records ? `Three-lap times to beat: ${records}` : "No times to beat are known for this track."}${untimed}</div>`;
 }
 
 const under = model => `<div class="p f-under">${model.state.ended ? ended(model) : model.state.checks && !model.state.motors ? checks(model) : laps(model)}</div>`;
