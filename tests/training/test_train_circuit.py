@@ -29,7 +29,15 @@ from air65.training.ppo import (
     save_policy,
     save_progress,
 )
-from air65.training.train_circuit import ENOUGH_AIR_M, CircuitEnv, Lesson, _lesson, _parser, train
+from air65.training.train_circuit import (
+    ENOUGH_AIR_M,
+    MISSED_S,
+    CircuitEnv,
+    Lesson,
+    _lesson,
+    _parser,
+    train,
+)
 from air65.trials import racers
 
 
@@ -187,6 +195,18 @@ def test_flying_close_to_a_pipe_costs_by_the_metre(monkeypatch):
     close, free = (env.reward(before, still, still, out) for env in envs)
     dear = torch.tensor([-0.02, -0.005, -0.02, 0.0, 0.0])
     torch.testing.assert_close(close - free, dear, atol=1e-6, rtol=0)
+
+
+def test_flying_past_a_gate_costs_points_and_ends_the_flight_soon(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--missed -15").patience_s == MISSED_S < lesson_for("").patience_s
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    envs = [CircuitEnv(race, CircuitLink(race, Wants(), REAL), -5.0, missed=c) for c in (-15.0, 0)]
+    before, still = envs[0].before(), torch.zeros(3, 4)
+    out = race.step(still)
+    out = replace(out, gave_up=torch.tensor([False, True, False]))
+    dear, free = (env.reward(before, still, still, out) for env in envs)
+    torch.testing.assert_close(dear - free, torch.tensor([0.0, -15.0, 0.0]))
 
 
 def test_options_for_a_rougher_simulator():

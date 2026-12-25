@@ -122,6 +122,14 @@ def test_flying_close_to_pipes_costs_points_only_in_a_training_that_says_so(left
     assert f"nothing from {100 * train_circuit.ENOUGH_AIR_M:g} cm on" in added[0]["says"]
 
 
+def test_a_missed_gate_costs_points_only_in_a_training_that_says_so(left):
+    left.run("strict", replace(WENT_ON, missed=-15.0), upto=20)
+    left.run("free", WENT_ON, upto=20)
+    strict, free = (guide.earns(left.one(name)[0]) for name in ("strict", "free"))
+    [row] = [row for row in strict if row not in free]
+    assert (row["points"], row["what"]) == (f"{words.MINUS}15", "for a missed gate")
+
+
 def test_flying_fast_costs_points_only_in_a_training_that_was_given_a_pace(left):
     left.run("slow", replace(WENT_ON, pace=4.5), upto=20)
     left.run("free", WENT_ON, upto=20)
