@@ -129,7 +129,7 @@ class Dashboard:
         self.station, self.drive = station, drive or Drive()
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
         self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
-        self._lock = threading.Lock()
+        self._lock, self._listing = threading.Lock(), threading.Lock()
         self._runs: list[Run] = []
         self._at = 0.0
 
@@ -266,8 +266,10 @@ class Dashboard:
 
     def listed(self) -> list[dict[str, Any]]:
         """What the list of flights says of each. The first time it reads every log, which takes
-        a few seconds, and after that only the new ones."""
-        return [run.told() | verdict(run).summary() for run in self.playable()]
+        a few seconds, and after that only the new ones. Who asks meanwhile waits for that,
+        instead of reading them all as well."""
+        with self._listing:
+            return [run.told() | verdict(run).summary() for run in self.playable()]
 
     def latest(self) -> dict[str, Any] | None:
         """What the menu says of the flight that was written last on this machine, if any was."""

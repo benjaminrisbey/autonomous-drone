@@ -77,10 +77,7 @@ const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
   point.inside = within(room, near);
   const [first, later] = [0, 1].map(t =>
     point.from(run.state(t), told.lens, run.back(t), shape, .1));
-  point.hidden = .3;
-  const beside = see(point.from(run.state(0), told.lens, run.back(0), shape, .1), places);
-  return {eye: first.eye, stays: String(first.eye) === String(later.eye), edge: edge(first),
-    left: Math.min(...beside.map(p => p.x)), right: Math.max(...beside.map(p => p.x))};
+  return {eye: first.eye, stays: String(first.eye) === String(later.eye), edge: edge(first)};
 }));
 console.log(JSON.stringify({views, known: told.pictures.map((_, i) => run.known(i))}));
 """
@@ -310,7 +307,6 @@ def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path)
     for view in answer["views"]:
         assert view["stays"]
         assert 0.4 < view["edge"] < 1
-        assert 0.28 < view["left"] < view["right"] < 1  # free of what lies over the picture
         assert math.dist(view["eye"], (0, 1, 0)) < 3
     ((*found,),) = answer["known"]
     assert joints[first].tolist() in found and len(found) < inside.sum()

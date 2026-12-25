@@ -74,7 +74,6 @@ export class Viewpoint {
     this.view = view;
     this.spots = [[-1, 0, -1], [1, 1, 1]];  // what the views that stay have to show
     this.stays = {Above: {turn: 0, times: 1}, Trackside: {turn: -.6, times: 1}};  // rad, and how much nearer
-    this.hidden = 0;  // the share of the picture's left that something lies over
     this.inside = eye => eye;  // the same place, or one on this side of the wall
     [this.turn, this.lift] = [.6, .35];  // rad: round the drone, or where the free one looks
     this.away = {Chase: .55, Around: 1.6};  // m
@@ -157,12 +156,7 @@ export class Viewpoint {
     const wanted = over ? [middle[0], high[1] + HIGH_M, middle[2]] : add([middle[0], EYES_M, middle[2]], way, reach + BESIDE_M);
     [this.eye, this.middle, this.jumps] = [this.inside(wanted), middle, false];
     const ahead = over ? [0, -1, 0] : unit(less(middle, this.eye)), right = over ? [-way[2], 0, way[0]] : unit(cross(ahead, [0, 1, 0]));
-    // Beside what lies over the picture it has to be that much wider, and look that far to the left.
-    const free = 1 - this.hidden, wide = eye => around(eye, ahead, right, this.spots, shape).whole.map(x => x / free / times);
-    const whole = wide(this.eye), aside = -this.hidden / 2 * whole[0];
-    if (over) return towards(add(this.eye, right, aside * (this.eye[1] - middle[1])), ahead, right, whole);
-    const turned = unit(add(ahead, right, aside));
-    return towards(this.eye, turned, unit(cross(turned, [0, 1, 0])), whole);
+    return towards(this.eye, ahead, right, around(this.eye, ahead, right, this.spots, shape).whole.map(x => x / times));
   }
 
   // How much larger than they are drones are drawn, or from afar they could not be seen.
