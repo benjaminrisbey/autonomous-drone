@@ -112,7 +112,7 @@ def test_a_training_that_was_given_up_says_why_until_it_goes_on(left):
     went_on = ["resuming after 990 s, update 495", left.line(500)]
     left.run("p", LESSON, upto=500, then=[why, *went_on])
     run, now = left.one("p")
-    assert "goes on from where it saved" in shown.summary(run, now)["why"]
+    assert "with --resume to go on" in shown.summary(run, now)["why"]
 
 
 def test_a_detectors_training_is_through_when_its_minutes_are_used_up(left):

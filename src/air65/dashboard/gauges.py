@@ -1,11 +1,11 @@
 """The machine's numbers at the top of every screen, each with what there is to say more of it: its
-details, how it went through the last hour, what it means, and why its box is yellow or red.
+details, how it went through the last hour, and why its box is yellow or red.
 """
 
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from .machine import HOT_C, Card, Seen, chips
+from .machine import Card, Seen, chips
 from .past import Went
 from .words import DAY, HOUR, MINUTE, clock, listed, percent, when
 
@@ -15,16 +15,6 @@ NAMED = 4  # of the trainings that run, before the rest are only counted
 HEAT_C = (20.0, 90.0)  # from the bottom of the heat's curve to its top
 HELD_BY = {"": "no", "heat": "yes, it is too warm", "power": "yes, it draws all it may"}
 NO_CARD = "This machine has no graphics card that nvidia-smi knows of."
-MEANS = {
-    "Card": "How much of the time the graphics card computes. The drones fly on it and the pilot "
-    "learns on it, so busy is good: a training that leaves it idle is waiting for something.",
-    "Card memory": "What the trainings hold on the card. Another one needs room here to start.",
-    "Card heat": f"It is made to run warm: up to {HOT_C[0]:.0f} °C is usual. When it gets too warm "
-    "it slows itself down, which costs time and does no harm.",
-    "Processor": "A training needs little of it. It flies the pilots again for replays.",
-    "Memory": "The computer's own, not the card's.",
-    "Disk": "The room that is left for runs and replays.",
-}
 WHY = {  # a box is yellow or red
     ("Card", "y"): "A training runs, and yet the card is idle more than half of the time.",
     ("Card memory", "y"): "Little room is left on it. Another training may not fit.",
@@ -153,8 +143,7 @@ def told(seen: Seen, trains: Sequence[str]) -> list[dict[str, Any]]:
         more = {
             "rows": [{"name": says, "value": value} for says, value in rows[name]],
             "hour": curves.get(name),
-            "means": MEANS[name] if seen.card or name != "Card" else NO_CARD,
-            "why": WHY.get((name, chip["look"]), ""),
+            "why": WHY.get((name, chip["look"]), "") if seen.card or name != "Card" else NO_CARD,
         }
         found.append({**chip, "more": more})
     return found

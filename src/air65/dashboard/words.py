@@ -1,6 +1,5 @@
 """How times and numbers are said on the screens, and how they are made safe to send."""
 
-import calendar
 import math
 import time
 from typing import Any
@@ -71,14 +70,6 @@ def when(at: float, now: float) -> str:
     date = f"{then.tm_mday} {time.strftime('%b', then)}"
     near = {-1: "tomorrow", 0: "today", 1: "yesterday"}
     return f"{near.get(round(days), date)} {clock(at)}"
-
-
-def month_ago(seconds: float, now: float) -> str:
-    """The month that it was so long ago: November 2002. From before our calendar, the year."""
-    today = time.localtime(now)
-    months = 12 * today.tm_year + today.tm_mon - 1 + (today.tm_mday - 1) / 31
-    year, month = divmod(math.floor(months - 12 * seconds / YEAR), 12)
-    return f"{calendar.month_name[month + 1]} {year}" if year > 0 else f"{1 - year} BC"
 
 
 def listed(things: list[str]) -> str:

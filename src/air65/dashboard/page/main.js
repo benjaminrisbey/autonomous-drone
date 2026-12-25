@@ -179,7 +179,7 @@ function draw() {
   const fly = model.tab === "fly";
   tell(fly || model.tab === "start" ? {on: model.tab, state: model.state, inside: ""} : {on: "training", state: model.state, inside: tabs(model.tab, model.simple)});
   if (!model.state) {
-    show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
+    show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>.</div></div></div>`);
     return;
   }
   attend(model.tab, model.state);

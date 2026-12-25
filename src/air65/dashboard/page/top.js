@@ -36,11 +36,11 @@ export function tabs(tab, simple = false) {
 }
 
 // All there is to say of one of the machine's numbers: why its box is yellow or red, how it went
-// through the last hour, its details, and what it means.
-function tip({name, value, look, more: {rows, hour, means, why}}) {
+// through the last hour, and its details.
+function tip({name, value, look, more: {rows, hour, why}}) {
   const reason = why ? `<div class="reason">${dot(look)}<div>${esc(why)}</div></div>` : "";
   const went = hour ? `<div class="went">${past(hour.shares, 52)}<div class="scale"><span>${esc(hour.high)}</span><span>${esc(hour.low)}</span></div><div class="ends"><span>${esc(hour.since)}</span><span>now</span></div></div>` : "";
-  return `<div class="tip" role="group" aria-label="More about: ${esc(name)}"><div class="h">${esc(name)}<span>${esc(value)}</span></div>${reason}${went}${kv(rows)}<div class="note">${esc(means)}</div></div>`;
+  return `<div class="tip" role="group" aria-label="More about: ${esc(name)}"><div class="h">${esc(name)}<span>${esc(value)}</span></div>${reason}${went}${kv(rows)}</div>`;
 }
 
 // One of the machine's numbers, in a box of the colour that says how it is. All there is to say of

@@ -36,7 +36,7 @@ def test_a_learning_training_in_a_few_words(left):
     assert (told["state"], told["banner"], told["look"]) == ("learning", "Learning", "y")
     assert told["tag"] == "Update 995 of 3,000"
     assert told["line"] == "Update 995 of 3,000, about 1 h 7 min left"
-    assert told["why"].startswith("16,384 simulated drones fly at once. After every 0.32 s of")
+    assert told["why"] == ""  # its numbers say it
     assert (told["key"], told["update"], told["of"], told["alive"]) == ("p", 995, 3000, True)
     assert told["share"] == pytest.approx(995 / 3000)
     assert (told["left"], told["left_s"]) == ("1 h 7 min", pytest.approx(4010))
@@ -56,7 +56,7 @@ def test_a_training_that_is_over_in_a_few_words(left):
     assert told["through"]["tests"][0]["title"] == "Track 1"
     assert (told["through"]["left"], told["through"]["left_s"]) == (None, None)
     assert told["untested"]["tag"] == "3,000 updates, not tested"
-    assert told["untested"]["why"] == "It did all it was asked to. Its log has no tests."
+    assert told["untested"]["why"] == "Its log has no tests."
     assert (told["cut_short"]["banner"], told["cut_short"]["look"]) == ("Stopped early", "w")
     assert told["cut_short"]["line"].startswith("Stopped early ")
     assert told["cut_short"]["line"].endswith(" at update 495 of 3,000")
@@ -86,7 +86,6 @@ def test_how_far_a_training_is_and_how_long_it_has_left(left):
         "Ends at about",
         "Flown so far",
         "Speed",
-        "After that",
     ]
     assert rows["Training for"] == "33 min"
     assert rows["Time left"] == "about 1 h 7 min"
@@ -146,15 +145,9 @@ def test_the_last_minute_as_a_sentence_about_one_drone(left):
     left.run("lost", SHORT, gates=0.0, crashes=0.5)
     by = {run.name: run for run in left.look()[0]}
     lap = about("track1")["gates"] / 3.0
-    assert shown.plain(by["named"]) == (
-        f"A drone flies a lap about every {lap:.1f} s, and crashes about once in 20 s of flying."
-    )
-    assert shown.plain(by["made_up"]) == (
-        "A drone flies through a gate about every 0.33 s, and none crashed in the last minute."
-    )
-    assert shown.plain(by["lost"]) == (
-        "A drone does not reach a gate yet, and crashes about once in 2 s of flying."
-    )
+    assert shown.plain(by["named"]) == (f"A lap about every {lap:.1f} s, a crash about every 20 s.")
+    assert shown.plain(by["made_up"]) == ("A gate about every 0.33 s, no crash in the last minute.")
+    assert shown.plain(by["lost"]) == ("No gate reached yet, a crash about every 2 s.")
 
 
 def test_where_the_rules_of_a_training_change(left):
@@ -384,7 +377,7 @@ def test_of_many_sisters_those_most_like_it_are_shown_and_all_are_counted(left, 
     runs, now = left.look()
     mine = next(run for run in runs if run.name == "mine")
     told = shown.detail(mine, runs, now, Flights(jobs, [], now))
-    assert (told["sisters"], len(told["beside"])) == (15, 12)
+    assert len(told["beside"]) == shown.NEAREST
     assert told["beside"][0]["name"] == "near"  # nothing but its seed is another
     against = told["result"]["against"]
     assert (len(against), against[0]["name"]) == (12, "near")

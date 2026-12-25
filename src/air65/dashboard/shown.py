@@ -14,7 +14,7 @@ from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
 from air65.training import journal as journals
 from air65.training.logs import Step
-from air65.training.ppo import CLIP, FADES_FROM, FRAMES, KL_TARGET, Crashes
+from air65.training.ppo import CLIP, FADES_FROM, KL_TARGET, Crashes
 
 from . import lessons, pilots
 from .airtime import flown
@@ -275,14 +275,14 @@ def plain(run: Run) -> str:
     gates, crashes = middle(steps, "gates"), middle(steps, "crashes")
     a_lap = gates_a_lap(run)
     if not gates > 0:
-        told = "A drone does not reach a gate yet"
+        told = "No gate reached yet"
     elif a_lap:
-        told = f"A drone flies a lap about every {a_lap / gates:.1f} s"
+        told = f"A lap about every {a_lap / gates:.1f} s"
     else:
-        told = f"A drone flies through a gate about every {1 / gates:.2f} s"
+        told = f"A gate about every {1 / gates:.2f} s"
     if crashes > 0:
-        return f"{told}, and crashes about once in {lasting(1 / crashes)} of flying."
-    return told + (", and none crashed in the last minute." if crashes == 0 else ".")
+        return f"{told}, a crash about every {lasting(1 / crashes)}."
+    return told + (", no crash in the last minute." if crashes == 0 else ".")
 
 
 def _left_s(run: Run, state: str, now: float) -> float | None:
@@ -322,8 +322,6 @@ def progress(run: Run, state: str, now: float) -> list[dict[str, str]]:
         frames = big(told.s * STICK_HZ)
         rows.append(("Flown so far", f"{roughly(told.s)} of flying, {frames} frames"))
     rows.append(("Speed", f"{last.speed:g} {last.counts.replace('M ', 'million ')} a second"))
-    if state in LEARNING and run.kind == "pilot":
-        rows.append(("After that", "tested with 1,000 new drones"))
     return [{"name": name, "value": value} for name, value in rows]
 
 
@@ -610,19 +608,13 @@ def _tag(run: Run, state: str, now: float) -> str:
 
 
 WHY = {  # what a state means, where that is the same for every training
-    "starting": "It is building its simulator. The first numbers come within a minute or two.",
+    "starting": "The first numbers come within a minute or two.",
     "testing": (
-        "Its training is over. Its pilot now flies 1,000 drones it never trained with, ten laps "
-        "on each track. A test prints nothing until it is done."
+        "Its pilot flies 1,000 new drones, ten laps on each track. A test prints nothing until it "
+        "is done."
     ),
-    "stopped": (
-        "It ended before it was through, with no error in its log. Started again with --resume, "
-        "it goes on from where it saved."
-    ),
-    "ended": (
-        "It is no longer running. Its files do not say how long it was meant to train, so "
-        "whether it finished cannot be told."
-    ),
+    "stopped": "It ended early, with no error. Start it again with --resume to go on.",
+    "ended": "Its files do not say whether it finished.",
 }
 
 
@@ -636,15 +628,15 @@ def _there(run: Run, far: Fetched, now: float) -> str:
 
 
 def _why(run: Run, state: str, now: float) -> str:
-    """A sentence or two on what it is doing, for someone who does not know the program."""
+    """What its numbers don't say of its state, in a sentence or two. Often that is nothing."""
     says = _doing(run, state, now)
     if run.far and run.far.every_s is None and (run.alive or state == "waiting"):
-        says += f" That is how it was when it was last fetched, {when(run.far.came, now)}."
-    return says
+        says += f" Last fetched {when(run.far.came, now)}."
+    return says.strip()
 
 
 def _doing(run: Run, state: str, now: float) -> str:
-    drones, there = run.settings.get("drones"), run.job.why if run.job else ""
+    there = run.job.why if run.job else ""
     match state:
         case "waiting" if run.far:
             why = f": {there}" if there else ""
@@ -657,20 +649,16 @@ def _doing(run: Run, state: str, now: float) -> str:
         case "stopped" if there:
             again = "" if "batch again" in there else " Its batch, sent again, goes on with it."
             return f"It ended before it was through: {there}.{again}"
-        case "learning" | "levelling off" if run.kind == "pilot":
-            fleet = f"{drones:,} simulated drones" if drones else "Simulated drones"
-            every = f"After every {FRAMES / STICK_HZ:g} s of flying"
-            says = f"{fleet} fly at once. {every} the pilot is nudged towards what earned more."
-            level = " It has not beaten its best of ten minutes ago."
-            return says + (level if state == "levelling off" else "")
-        case "learning" | "levelling off":
-            return "It is shown pictures and corrected after each batch of them."
+        case "learning":
+            return ""  # its numbers say it
+        case "levelling off":
+            return "It has not beaten its best of ten minutes ago."
         case "finished":
-            return "It did all it was asked to." + ("" if run.tests() else " Its log has no tests.")
+            return "" if run.tests() else "Its log has no tests."
         case "stalled":
             silent, every = lasting(run.quiet_s(now)), 20 if run.kind == "detector" else 10
             still = f"Its program is still there but has printed nothing for {silent}."
-            return f"{still} While it learns it prints every {every} s."
+            return f"{still} It should print every {every} s."
         case "failed":
             return f"It ended with an error: {run.log.broke or there}"
         case _:
@@ -768,7 +756,6 @@ def detail(
         "series": series(run.log.steps, POINTS, run.journal),
         "measures": measures(run),
         "beside": beside,
-        "sisters": len(run.sisters),
         "marks": marks(run),
         "progress": progress(run, state, now),
         "cells": cells(run),

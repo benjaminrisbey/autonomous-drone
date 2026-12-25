@@ -74,12 +74,12 @@ function banner(model) {
 }
 
 function controls(model) {
-  if (!commands(model)) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">The real drone can only be started, landed or stopped on the computer that flies it.</div></div>`;
+  if (!commands(model)) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">Only the computer that flies the real drone can control it.</div></div>`;
   const over = can(model, "clear"), start = can(model, "start");
   const near = (model.state.checks || []).some(row => row.name === "Room" && !row.ok) ? button("room", "w", "Nobody is near the track", `<kbd>R</kbd>`) : "";
   const go = over ? button("clear", "w", "Next flight", `<kbd>Enter</kbd>`) : button("start", start ? "g" : "n", "Start", `<i style="width:${start ? Math.round(100 * model.held) : 0}%"></i><kbd class="hold">Hold<span>&nbsp;Space</span></kbd>`);
   return `<div class="f-keys">${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}<div class="f-two">${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${go}</div>${near}`
-    + `<div class="note">Esc works in Training too, but only while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop by themselves, and the drone drops." : "If this page closes, or loses its connection for six seconds, the practice flight ends."}</div></div>`;
+    + `<div class="note">Esc only works while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop and the drone falls." : "The flight ends if this page closes or is offline for six seconds."}</div></div>`;
 }
 
 export const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc(value)}</b></div>`;
@@ -87,9 +87,9 @@ export const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc
 function power(model) {
   const s = model.state, least = limits(model).volts || 3, at = v => 100 * Math.max(0, Math.min(1, (v - EMPTY_V) / (FULL_V - EMPTY_V)));
   const colour = real(s.volts) && s.volts < least + 0.15 ? RED_TEXT : INK;
-  return `<div class="p f-power"><div class="h">Battery and radio<span>from the drone</span></div><div class="much"><div class="big" style="color:${colour}">${fix(s.volts, 2)} <small>V</small></div><div class="mid">${real(s.charge) ? `${fix(100 * s.charge, 0)} % left` : ""}</div></div>`
+  return `<div class="p f-power"><div class="h">Battery and radio</div><div class="much"><div class="big" style="color:${colour}">${fix(s.volts, 2)} <small>V</small></div><div class="mid">${real(s.charge) ? `${fix(100 * s.charge, 0)} % left` : ""}</div></div>`
     + `<div class="bar"><i style="width:${real(s.volts) ? at(s.volts) : 0}%;background:${colour}"></i><s style="left:${at(least)}%;background:${RED_TEXT}"></s></div><div class="k">Red mark: motors stop at ${fix(least, 2)} V</div>`
-    + kv("Used, by the pilot's reckoning", real(s.used_mah) ? `${s.used_mah} mAh` : "–") + kv("Link quality", real(s.link) ? `${fix(s.link, 0)} %` : "–") + kv("Tilt, as the drone says it", real(s.said_tilt) ? `${fix(s.said_tilt, 0)}°` : "–") + `</div>`;
+    + kv("Used, estimated", real(s.used_mah) ? `${s.used_mah} mAh` : "–") + kv("Link quality", real(s.link) ? `${fix(s.link, 0)} %` : "–") + kv("Tilt, by the drone", real(s.said_tilt) ? `${fix(s.said_tilt, 0)}°` : "–") + `</div>`;
 }
 
 function horizon(roll, pitch) {
@@ -114,7 +114,7 @@ function video(model) {
   const {state: s, scene} = model, seen = s.video || {}, health = s.health || {}, found = seen.things || [], blind = !s.picture;
   const [w, h] = scene.camera || [320, 240], standIn = scene.real === false, row = (s.checks || []).find(check => check.name === "Video");
   const marks = found.map(([x, y]) => `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="none" stroke="${blind ? YEL : "#fff"}" stroke-width="1"/>`).join("");
-  const why = standIn ? `A stand-in only says what it found. The squares are the ${things(model)}.` : row?.fix || "The camera's pictures appear here as soon as the setup file is read and the receiver gives some.";
+  const why = standIn ? `The squares are the ${things(model)} it found.` : row?.fix || "Waiting for the video receiver.";
   const late = [];
   if (real(health.worst_ms)) late.push(`Sticks ${fix(health.loop_ms, 0)} ms late, ${fix(health.worst_ms, 0)} at worst`);
   if (real(health.dropped)) late.push(`${health.dropped} pictures dropped`);
@@ -139,10 +139,10 @@ function checks(model) {
 export function delay(told, here) {
   if (!told) return "";
   const loop = fix(1000 * told.loop_s, 0), unsure = fix(told.unsure_ms, 0);
-  if (told.state === "working") return find(SPIN, "Working out from this hover how late the drone obeys. That takes a few minutes.");
+  if (told.state === "working") return find(SPIN, "Working out how late the drone obeys. That takes a few minutes.");
   if (told.state === "failed") return find(BAD, `How late it obeys couldn't be worked out: ${esc(told.why)}`);
   if (told.state === "vague") return find(BAD, `This hover says too little about how late the drone obeys: ${loop} ms, but only to about ${unsure} ms. Nothing is changed. Fly another hover.`);
-  if (told.state === "saved") return find(PLAIN, `loop_s = ${esc(told.loop_s)} is in the setup file now. The file as it was is kept beside it, ending in .before.`);
+  if (told.state === "saved") return find(PLAIN, `loop_s = ${esc(told.loop_s)} is in the setup file now. The old file ends in .before.`);
   const was = real(told.was_s) ? `. The setup file says ${fix(1000 * told.was_s, 0)} ms` : "";
   return find(PLAIN, `It obeys <b>${loop} ms</b> after the sticks are sent, to about ${unsure} ms${was}. ${here ? `<button class="mk" data-order="save-delay">Write it to the setup file</button>` : ""}`);
 }
@@ -168,9 +168,10 @@ function laps(model) {
   const own = s.own_map, says = own && !own.whole ? `Finding gates: ${own.gates.length} found, ${own.sure.filter(Boolean).length} of them sure` : `${want} to fly`;
   const records = Object.entries(scene.records || {}).map(([who, t]) => `${esc(who)} <b>${(+t).toFixed(2)}</b>`).join(" &nbsp; ");
   // The careful pilot comes down on its start spot before it is back at gate 1.
-  const untimed = scene.choice?.plan === "slow" ? " A lap is timed from gate 1 to gate 1. The last slow lap ends with the landing instead, so it gets no time." : "";
+  const untimed = scene.choice?.plan === "slow" ? "The last slow lap ends with the landing and gets no time." : "";
+  const notes = [records && `Three-lap times to beat: ${records}`, untimed].filter(Boolean);
   return `<div class="h">Laps<span>${says}</span></div><div class="cells">${cell(flying ? `This lap, lap ${rows.length + 1}` : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", fix(rows.at(-1), 2))}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(s.best_three, 2), real(s.best_three) ? "b" : "n")}</div>`
-    + `<div class="f-bars">${bars}</div><div class="note">${records ? `Three-lap times to beat: ${records}` : "No times to beat are known for this track."}${untimed}</div>`;
+    + `<div class="f-bars">${bars}</div>${notes.map(says => `<div class="note">${says}</div>`).join("")}`;
 }
 
 const under = model => `<div class="p f-under">${model.state.ended ? ended(model) : model.state.checks && !model.state.motors ? checks(model) : laps(model)}</div>`;
@@ -296,14 +297,14 @@ function flown(model, flight) {
   const most = (values, digits) => fix(Math.max(...values.filter(real)), digits), volts = flight.volts.filter(real);
   const rows = flight.rows.map((row, i) => `<div class="tr"><span>${i + 1}</span><b class="${row.s === best ? "good" : ""}">${row.s.toFixed(2)} s</b><span>${row.speed.toFixed(1)} m/s</span><span>${row.doubt_cm} cm</span></div>`).join("");
   return `<div class="col f-flown"><div class="p"><div class="h">${when(flight)}<span>${esc(flight.name)}</span></div><div class="cells">${cell("How it ended", esc(ending(flight)), "lead")}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(flight.best_three, 2))}${cell("In the air", `${fix(flight.seconds)} <small>s</small>`)}</div></div>`
-    + `<div class="f-both"><div class="p f-whole"><div class="h">The whole flight<span>lines are the starts of laps</span></div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
-    + `<div class="p f-where"><div class="h">Where it flew<span>by its own reckoning</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
+    + `<div class="f-both"><div class="p f-whole"><div class="h">The whole flight</div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
+    + `<div class="p f-where"><div class="h">Where it flew<span>its own estimate</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
 }
 
 function past(model) {
   const {list, open} = model.past;
   const row = f => `<button class="pick${f.name === open?.name ? " on" : ""}" data-flight="${esc(f.name)}"><div class="dot" style="background:${f.good ? GRN : f.ended === "stopped by hand" ? YEL : RED}"></div><div class="who"><b>${when(f)}, ${f.source === "real" ? "real drone" : "stand-in"}${f.plan ? `, ${esc(f.plan)}` : ""}</b><div>${esc(ending(f))}</div></div><div class="mid">${f.laps.length ? Math.min(...f.laps).toFixed(2) : "–"}</div></button>`;
-  return `<div class="f-past"><div class="p list"><div class="h">Past flights<span>${list.length} in the log folder</span></div><div class="scroll" data-keep="flights">${list.map(row).join("") || `<div class="note">No flights yet. Every flight is written here.</div>`}</div></div>${flown(model, open)}</div>`;
+  return `<div class="f-past"><div class="p list"><div class="h">Past flights<span>${list.length}</span></div><div class="scroll" data-keep="flights">${list.map(row).join("") || `<div class="note">No flights yet.</div>`}</div></div>${flown(model, open)}</div>`;
 }
 
 // All of it, once there is a station that answers.

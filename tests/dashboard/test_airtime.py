@@ -6,7 +6,6 @@ import pytest
 
 from air65.dashboard.airtime import Airtime, flown, together
 from air65.dashboard.runs import Runs
-from air65.dashboard.words import month_ago
 from air65.physics.sim import STICK_HZ
 from air65.training.ppo import FRAMES
 from air65.training.train_circuit import Lesson
@@ -66,7 +65,7 @@ def test_a_run_that_lies_in_two_folders_has_flown_once(left):
     assert told["s"] == pytest.approx(100 * AN_UPDATE_S)
 
 
-def test_all_runs_together_say_what_flies_now_and_since_when_one_drone_would_have(left):
+def test_all_runs_together_say_what_flies_now_and_how_long_they_trained(left):
     left.run("over", LESSON)
     left.run("p", LESSON, upto=50)
     runs, now = left.look(["p"], quiet_s=6.0)
@@ -77,7 +76,6 @@ def test_all_runs_together_say_what_flies_now_and_since_when_one_drone_would_hav
         "adds": "44 min",
         "drones": LESSON.drones,
         "trained": "4 min 40 s",
-        "since": month_ago(told["s"], now),
     }
     runs, now = left.look()
     told = there(together(runs, now))

@@ -228,7 +228,7 @@ def test_what_was_fetched_by_hand_says_when_that_was(left, cluster):
     then = shown.when(now - 3000.0, now)
     told = said(left, "p", now)
     assert told["line"] == f"Update 495 of 3,000, about 33 min left, as of {then}"
-    assert told["why"].endswith(f" That is how it was when it was last fetched, {then}.")
+    assert told["why"].endswith(f"Last fetched {then}.")
     assert said(left, "q", now)["line"] == f"Waiting, no numbers yet, as of {then}"
     assert said(left, "p", now + 3600.0)["left"] is None  # by now it should be through
 
