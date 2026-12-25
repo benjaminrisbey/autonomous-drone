@@ -234,12 +234,11 @@ function view(state, over, next, passed, picture) {
   look = point.from(state, run.told.lens, run.back(time), wide / high, passed);
   const drones = [{...state, paint: PAINTS[0], trail: run.trail(time, BEHIND_S)}];
   if (run.box) drones.push({...run.state(time, "sim_position"), paint: PAINTS[1], ghost: true, trail: run.trail(time, BEHIND_S, "sim_position")});
-  scene.draw(look, {drones, size: point.size, empty: run.box});
+  scene.draw(look, {drones, size: point.size, empty: run.box, home: run.told.home});
   say("into", `${time.toFixed(run.filled(time) ? 3 : 2)} s into the flight`);
   $("ahead").setAttribute("viewBox", `0 0 ${wide} ${high}`);
   const marked = !run.box && !over, aboard = point.view === "On board", edge = marked ? run.outline(next) : [];
-  const pad = run.box ? "" : path(look, run.pad(), wide, high);  // where it stood, and lands again
-  fill("ahead", (pad ? `<path d="${pad}" fill="none" stroke="${over ? "#F7BE00" : "#fff"}" stroke-width="${over ? 4 : 2}" stroke-linejoin="round" opacity="${over ? 1 : .6}"/>` : "") + (!marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="#F7BE00" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>` + (aboard && picture ? squares(look, run.known(picture.number), wide, high) : "")));
+  fill("ahead", !marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="#F7BE00" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>` + (aboard && picture ? squares(look, run.known(picture.number), wide, high) : ""));
   const inside = see(look, edge).filter(p => p.ahead > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1), label = $("gatename");
   label.hidden = !inside.length;
   if (label.hidden) return;
@@ -371,7 +370,8 @@ function above(i, state, next) {
     stroke(sky.faint, 1);
     if (Math.abs(k) <= 4) { draw([[-3.048, a, 0], [3.048, a, 0]]); stroke(sky.faint, 1); }
   }
-  if (track.pipes.length && run.told.home) { draw(run.pad()); stroke(next < 0 ? yellow : ink, 2); }
+  c.fillStyle = yellow;
+  if (track.pipes.length) for (const line of run.pad()) { draw(line, true); c.fill(); }
   const gate = next < 0 ? [] : run.outline(next, 1);
   draw(gate, true);
   c.globalAlpha = .16;

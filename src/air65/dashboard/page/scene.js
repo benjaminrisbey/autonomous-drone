@@ -2,6 +2,7 @@
 // scanned, the pipes in its light, the drones and the way they came.
 
 import {PER_CORNER, pipework} from "./pipework.js";
+import {PAD_M} from "./flight.js";
 import {up} from "./look.js";
 
 const FARTHEST_M = 60, PIPE_M = .0107;
@@ -53,6 +54,30 @@ vec3 light_of(vec3 shown) {
   return (sqrt(b * b + 0.56 * a * y) - b) / (2.0 * a);
 }`;
 
+const BLOTCHES = `
+float chance(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.547); }
+float blotches(vec2 p) {
+  vec2 cell = floor(p), u = p - cell;
+  u = u * u * (3.0 - 2.0 * u);
+  return mix(mix(chance(cell), chance(cell + vec2(1, 0)), u.x), mix(chance(cell + vec2(0, 1)), chance(cell + vec2(1, 1)), u.x), u.y);
+}`;
+
+// The X that is painted on the floor where the drone stood and lands again. `painted` is how much of
+// the floor its paint covers there: it is worn, and its edges are not quite straight.
+const X = BLOTCHES + `
+uniform vec4 pad;  // its middle and where the drone faced, both north and east; all 0 for none
+const vec3 YELLOW = vec3(0.90, 0.43, 0.012);
+float painted(vec2 place) {
+  if (pad.zw == vec2(0.0)) return 0.0;
+  vec2 off = place - pad.xy, turned = vec2(dot(off, pad.zw), pad.z * off.y - pad.w * off.x);
+  vec2 along = abs(vec2(turned.x + turned.y, turned.x - turned.y)) * 0.70711;
+  float edge = min(max(along.x - LONG, along.y - WIDE), max(along.y - LONG, along.x - WIDE));
+  float soft = max(fwidth(edge), 1e-5), fine = 1.0 - smoothstep(0.001, 0.006, soft);
+  edge += 0.002 * (blotches(place * 160.0) - 0.5);
+  float bare = smoothstep(0.66, 0.9, 0.6 * blotches(place * 45.0) + 0.4 * blotches(place * 230.0));
+  return (1.0 - smoothstep(-0.7 * soft, 0.7 * soft, edge)) * (0.94 - 0.5 * bare * fine);
+}`.replaceAll("LONG", PAD_M.long.toFixed(4)).replaceAll("WIDE", PAD_M.wide.toFixed(4));
+
 const ROOM_VS = HEAD + LOOK + `
 layout(location = 0) in vec3 corner;
 layout(location = 1) in vec2 where;
@@ -62,11 +87,11 @@ out float angle;
 void main() { at = where; place = corner; gl_Position = put(corner, angle); }`;
 
 // The room with the shadows that the pipes throw in it.
-const ROOM_FS = HEAD + DEVELOPED + `
+const ROOM_FS = HEAD + DEVELOPED + X + `
 in vec2 at;
 in vec3 place;
 in float angle;
-uniform sampler2D light, pipes;  // both ends of each pipe, one below the other
+uniform sampler2D light, soft, pipes;  // both ends of each pipe, one below the other
 uniform vec3 eye;
 uniform int many;
 uniform vec4 lamp;  // the way to it, and its share of the light on the floor
@@ -93,7 +118,19 @@ void main() {
   if (angle > 2.4) discard;  // behind the lens
   vec3 facing = normalize(cross(dFdx(place), dFdy(place)) + 1e-12);
   if (dot(facing, eye - place) < 0.0) facing = -facing;
-  colour = vec4(developed(light_of(texture(light, at).rgb) * left_by_pipes(facing)), 1.0);
+  vec3 shown = light_of(texture(light, at).rgb);
+  float paint = abs(place.y) < 0.15 && facing.y > 0.0 ? painted(place.xz) : 0.0;
+  if (paint > 0.0) {
+    // It gets as much light as the floor round about, which throws back a fifth of it, and as unevenly.
+    vec3 round_ = vec3(0.0);
+    for (int i = 0; i < 8; i++) round_ += light_of(texture(light, at + 0.012 * vec2(cos(float(i) * 0.785), sin(float(i) * 0.785))).rgb) / 8.0;
+    const vec3 GREY = vec3(0.3, 0.6, 0.1);
+    float floor_ = dot(round_, GREY), uneven = clamp((dot(shown, GREY) + 0.02) / (floor_ + 0.02), 0.6, 1.5);
+    vec3 falls = max(vec3(floor_ / 0.2), 0.8 * textureLod(soft, vec2(0.5, 0.02), 0.0).rgb);
+    shown = mix(shown, YELLOW * falls * uneven, paint);
+  }
+  // The paint is dimmed less than the room, as the pipes are, or it would be brown.
+  colour = vec4(developed(shown * left_by_pipes(facing)) * mix(1.0, min(1.0 / dim, 1.45), paint), 1.0);
 }`;
 
 const PIPE_VS = HEAD + LOOK + `
@@ -105,7 +142,7 @@ out vec3 tint, facing, place, mark;
 out float angle;
 void main() { tint = paint; facing = outward; place = corner; mark = where; gl_Position = put(corner, angle); }`;
 
-const PIPE_FS = HEAD + DEVELOPED + `
+const PIPE_FS = HEAD + DEVELOPED + BLOTCHES + `
 in vec3 tint, facing, place;
 in vec3 mark;  // metres along the pipe, metres round it, and its number, or -1 for a joint
 in float angle;
@@ -117,12 +154,6 @@ vec2 at(vec3 way) {  // where that is in the panorama
   float c = cos(turn), s = sin(turn);
   vec2 level = vec2(c * way.x + s * way.z, c * way.z - s * way.x);
   return vec2(atan(level.y, level.x) / 6.28318 + 0.5, clamp(0.5 - asin(clamp(way.y, -1.0, 1.0)) / 3.14159, 0.02, 0.98));
-}
-float chance(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.547); }
-float blotches(vec2 p) {
-  vec2 cell = floor(p), u = p - cell;
-  u = u * u * (3.0 - 2.0 * u);
-  return mix(mix(chance(cell), chance(cell + vec2(1, 0)), u.x), mix(chance(cell + vec2(0, 1)), chance(cell + vec2(1, 1)), u.x), u.y);
 }
 void main() {
   if (angle > 2.4) discard;
@@ -151,7 +182,7 @@ const vec2 CORNERS[3] = vec2[3](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
 void main() { spot = CORNERS[gl_VertexID]; gl_Position = vec4(spot, 0.0, 1.0); }`;
 
 // A dark floor with a line every metre, for a flight without a room.
-const GROUND_FS = HEAD + LOOK + `
+const GROUND_FS = HEAD + LOOK + X + `
 in vec2 spot;
 out vec4 colour;
 void main() {
@@ -162,6 +193,7 @@ void main() {
     float line = 1.0 - smoothstep(0.6, 2.2, min(off.x, off.y));
     line *= 1.0 - smoothstep(0.15, 0.5, max(wide.x, wide.y));  // too fine to be seen there
     paint = mix(sky, mix(vec3(0.085, 0.095, 0.11), vec3(0.3, 0.33, 0.38), line), exp(-far / 25.0));
+    paint = mix(paint, vec3(0.78, 0.6, 0.02), painted(at));
   }
   colour = vec4(paint, 1.0);
 }`;
@@ -341,8 +373,9 @@ export class Scene {
   }
 
   // `drones` are {position, attitude, trail, paint, ghost}, drawn `size` times as large as they are.
-  draw(look, {drones, size, empty}) {
-    const gl = this.gl, {canvas} = this, bends = look.lens[0] > 0, room = empty ? null : this.room;
+  // `home` is where the drone stood and how it faced, for the X that is painted there.
+  draw(look, {drones, size, empty, home}) {
+    const gl = this.gl, {canvas} = this, bends = look.lens[0] > 0, room = empty ? null : this.room, pad = home ? [...home.at, ...home.facing] : [0, 0, 0, 0];
     const {width: wide, height: high} = canvas;
     gl.viewport(0, 0, wide, high);
     gl.depthMask(true);
@@ -350,14 +383,15 @@ export class Scene {
     if (!room) {
       gl.disable(gl.DEPTH_TEST);
       this.programs.ground.use(look);
+      this.programs.ground.set({pad});
       gl.bindVertexArray(this.nothing);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.enable(gl.DEPTH_TEST);
     }
     if (room) {
       const program = this.programs.room;
-      program.use(look, {light: room.light, ...(this.pipes ? {pipes: this.pipes.ends} : {pipes: room.light})});
-      program.set({dim: bends ? 1 : DIM[0], lamp: this.shine.lamp});
+      program.use(look, {light: room.light, soft: this.shine.soft, ...(this.pipes ? {pipes: this.pipes.ends} : {pipes: room.light})});
+      program.set({dim: bends ? 1 : DIM[0], lamp: this.shine.lamp, pad});
       gl.uniform1i(program.at("many"), this.pipes?.many ?? 0);
       gl.bindVertexArray(room.array);
       gl.drawElements(gl.TRIANGLES, room.count, gl.UNSIGNED_INT, 0);

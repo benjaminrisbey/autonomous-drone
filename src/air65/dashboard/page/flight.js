@@ -8,7 +8,7 @@ export const [FOUND, MISSED, MISTAKEN] = [0, 1, 2];
 const NEAR_PX = 12;  // from where a joint should be in the picture: then it is that joint
 const CLOSE_M = .05;  // to a pipe: worth a word
 const HOMING = ["flying back", "landing", "motors off"];  // after the laps, as a log calls it
-const PAD_M = .12;  // round the spot where it stood and is to land
+export const PAD_M = {long: .2, wide: .032};  // half a stroke of the X where it stood and is to land
 
 // How many steps a second one that is held takes, so many seconds after it began to run: ever more.
 const PACES = {frames: [40, 400], fine: [100, 3000]}, FULL_S = 1;
@@ -63,12 +63,14 @@ export class Run {
   // Whether it is on its way back to where it stood, or down there again.
   homing(t) { return this.logged && Boolean(this.told.home) && HOMING.includes(this.rows.phase[this.frame(t)]); }
 
-  // A ring on the floor round that spot, and a line from its middle to where the nose was. Nothing
-  // if the log doesn't say.
+  // The corners of the two strokes of the X on that spot. Nothing if the log doesn't say.
   pad() {
     if (!this.told.home) return [];
-    const {at: [north, east], facing: [n, e]} = this.told.home, start = Math.atan2(e, n);
-    return [[north, east, 0], ...Array.from({length: 33}, (_, i) => start + i / 16 * Math.PI).map(a => [north + PAD_M * Math.cos(a), east + PAD_M * Math.sin(a), 0])];
+    const {at: [north, east], facing: [n, e]} = this.told.home, {long, wide} = PAD_M;
+    return [1, -1].map(way => {
+      const turn = Math.atan2(e, n) + way * Math.PI / 4, [c, s] = [Math.cos(turn), Math.sin(turn)];
+      return [[long, wide], [long, -wide], [-long, -wide], [-long, wide]].map(([a, b]) => [north + a * c - b * s, east + a * s + b * c, 0]);
+    });
   }
 
   // The laps flown by time t, and the best of them.
