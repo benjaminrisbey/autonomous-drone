@@ -470,7 +470,7 @@ def test_the_page_has_every_part_that_its_code_asks_for():
     assert len(asked) > 30
     assert asked <= ids
     assert '<meta name="darkreader-lock">' in page
-    assert asked >= {"found", "really", "shown-in"}  # what a flight can't be debugged without
+    assert asked >= {"found", "really"}  # what a flight can't be debugged without
 
 
 def test_the_pages_style_has_rules_only_for_what_it_has():

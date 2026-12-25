@@ -22,7 +22,6 @@ const PAINTS = [[.93, .35, .67], [.97, .75, 0]];  // of the drone's way, and of 
 const HOLD_S = .35;  // a step that is held goes on after so long, and then ever quicker
 const REST_S = 1;  // how long a flight stands still at its end before it begins again
 const NARROW = matchMedia("(max-width: 999px)");  // the parts stand under each other then, as flights.html has it too
-const LOOKS = {"On board": "From the drone's camera, drawn sharp", Chase: "From behind the drone", Around: "From beside the drone", Above: "From above the track", Trackside: "From beside the track", Free: "From where you like"};
 const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", "flying back": "Flying back", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const signed = x => `${x < -.5 ? "\u2212" : ""}${Math.abs(x).toFixed(0)}`;
@@ -135,7 +134,7 @@ function still() {
   $("scr").classList.toggle("box", Boolean(run.box));
   say("n-speed", run.box ? "Speed, worked out" : "Speed");
   say("n-height", run.box ? "Height, worked out" : "Height");
-  say("fastest", `Full bar: ${run.fastest.toFixed(1)} m/s, its fastest`);
+  say("fastest", `Fastest: ${run.fastest.toFixed(1)} m/s`);
   say("total", ` of ${run.seconds.toFixed(1)} s`);
   $("none").hidden = true;
   if (run.box) return stillBox();
@@ -144,9 +143,8 @@ function still() {
   $("metas").innerHTML = meta("Track", told.track.title, " flown") + meta("Pilot", pilot, " flown")
     + meta(run.logged ? told.source : "Simulated", when(told.written)) + meta("Best three laps", told.best_s === null ? "\u2013" : `${told.best_s.toFixed(2)} s`);
   score(told.verdict);
-  say("n-cross", run.knows ? "Cross: where it really is" : "Its own estimate, no cross");
+  say("n-cross", run.knows ? "Cross: where it really is" : "Its own estimate");
   say("n-off", run.knows ? " cm off" : " cm unsure");
-  say("n-key", run.knows ? "" : "By its own estimate of where it was.");
   const human = Object.entries(told.track.records).filter(([name]) => /human/i.test(name)).map(([, s]) => s).sort((a, b) => a - b)[0];
   say("human", human ? `best human, three: ${human.toFixed(2)} s` : "seconds");
   say("gates", `${run.gates} gates`);
@@ -154,8 +152,9 @@ function still() {
   $("least").style.left = `${Math.min(run.least / .6, .99) * 100}%`;
   say("slow", String(SLOW));
   say("fast", String(FAST));
-  say("really", told.hall ? told.hall[0].toUpperCase() + told.hall.slice(1).replaceAll("_", " ") : "not known");
-  say("shown-in", room.name ?? "no room");
+  const real = told.hall && !/simulated/i.test(told.hall);
+  $("hall").hidden = !real;
+  say("really", real ? told.hall[0].toUpperCase() + told.hall.slice(1).replaceAll("_", " ") : "");
   $("seen").getContext("2d").clearRect(0, 0, 320, 240);
   $("unseen").hidden = Boolean(told.sheets);
   say("unseen", "The pictures of this flight were not kept.");
@@ -325,9 +324,8 @@ function timeline({lap: now}) {
   $("line").setAttribute("aria-valuenow", time.toFixed(1));
   say("now", time.toFixed(3));
   // Only every so often something was written down. Between that the drone is on a straight line.
-  const every = Math.round(run.told.dt * 1000);
   const number = run.rows.picture?.[run.frame(time)] ?? -1, frame = number < 0 ? "" : `frame ${number + 1} of ${run.told.pictures.length}, `;
-  say("kept", playing ? `recorded every ${every} ms` : filled ? `filled in, ${filled} ms after a record` : `${frame}as recorded`);
+  say("kept", playing ? "" : filled ? `filled in, ${filled} ms after a record` : `${frame}as recorded`);
 }
 
 // ---- The track from above.
@@ -529,7 +527,6 @@ function turnTo(name) {
 
 function views() {
   fill("views", VIEWS.map((name, i) => `<button data-view="${name}" class="${name === point.view ? "on" : ""}" aria-pressed="${name === point.view}" title="Key ${i + 1}"><i>${i + 1}</i>${name}</button>`).join(""));
-  say("n-eye", LOOKS[point.view]);
 }
 
 async function open(chosen, at = 0) {

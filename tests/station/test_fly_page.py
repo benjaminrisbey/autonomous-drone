@@ -122,8 +122,8 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
     # The gates are under the large picture whatever it shows.
     track = drawn["seen from above"][0]
     camera = drawn[st.SLOW_LAP][0]
-    assert 'id="picture"' in camera and "Where it believes it is" not in camera
-    assert 'id="picture"' not in track and "Where it believes it is" in track
+    assert 'id="picture"' in camera and "Its own estimate" not in camera
+    assert 'id="picture"' not in track and "Its own estimate" in track
     assert 'class="f-gates"' in camera and 'class="f-gates"' in track
     assert "&lt;no&gt; drone" in drawn["ended"][0]
     starts = {name: re.findall(r'data-start="([\w-]+)"', drawn[name][0]) for name in drawn}

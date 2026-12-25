@@ -46,7 +46,6 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-field{display:flex;flex-direction:column;gap:4px;margin-top:10px} .f-check{display:flex;align-items:center;gap:10px;margin-top:12px} .f-check input{width:22px;height:22px}
 .f-limit{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-limit>div{flex:1 1 0} .f-limit input{width:100px} .f-limit i{width:20px;font-weight:700}
 .f-use{display:flex;align-items:center;gap:12px;margin-top:12px} .f-use .mk{flex:none;min-height:40px} .mk:disabled{border-color:var(--line);color:var(--grey);cursor:default}
-.f-key{display:flex;align-items:center;gap:14px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-key kbd{width:110px}
 @media (max-width:759px){.f-deck,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
 @media (max-width:899px){
   .f-one{display:contents} .f-deck .ban{order:1} .f-keys{order:2;position:sticky;top:var(--head);z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}

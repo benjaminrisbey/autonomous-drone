@@ -22,19 +22,18 @@ const LOOKS = {
   "slow lap": "b", "racing": "y", "flying back": "b", "landing": "y", "landed": "g", "motors stopped": "r", "link lost": "r", "not started": "r"};
 const LIMITS = {
   video_s: ["No picture", "", "s"],
-  unsure_s: ["Lost, while racing", "No picture fits where it believes it is.", "s"],
+  unsure_s: ["Lost, while racing", "", "s"],
   unsure_slowly_s: ["Lost, while flying slowly", "", "s"],
-  stuck_s: ["Stuck", "No gate reached while racing.", "s"],
+  stuck_s: ["Stuck", "", "s"],
   fit: ["What counts as agreeing", "Share of the corners it sees that fit its map.", ""],
-  silent_s: ["Drone silent", "Nothing heard over the radio.", "s"],
-  slow_s: ["Computer too slow", "Sticks leave this late.", "s"],
+  silent_s: ["Drone silent", "", "s"],
+  slow_s: ["Computer too slow", "", "s"],
   outside_m: ["Outside the room", "Beyond the walls by this much.", "m"],
   tilt_deg: ["Crashed, by its tilt", "Drone and pilot disagree by this much.", "°"],
-  volts: ["Battery empty", "With the motors running.", "V"],
+  volts: ["Battery empty", "", "V"],
   volts_s: ["for this long", "", "s"],
   flight_s: ["Out of time", "", "s"]};
 const PLANS = [["hover", "Hover"], ["slow", "Slow lap"], ["race", "Race"]];
-const KEYS = [["Esc", "Stop the motors, while this window is in front"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"], ["1", "The camera's picture"], ["2", "The track from above"], ["?", "Every key"]];
 const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar
 const ROOM = [-5, 5, -3.5, 3.5];  // drawn until a track is known
 
@@ -124,14 +123,14 @@ function video(model) {
   const {state: s, scene} = model, seen = s.video || {}, health = s.health || {}, found = seen.things || [], blind = !s.picture;
   const [w, h] = scene.camera || [320, 240], standIn = scene.real === false, row = (s.checks || []).find(check => check.name === "Video");
   const marks = found.map(([x, y]) => `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="none" stroke="${blind ? YEL : "#fff"}" stroke-width="1"/>`).join("");
-  const why = standIn ? `The squares are the ${things(model)} it found.` : row?.fix || "Waiting for the video receiver.";
+  const why = standIn ? "" : row?.fix || "Waiting for the video receiver.";
   const late = [];
   if (real(health.worst_ms)) late.push(`Sticks ${fix(health.loop_ms, 0)} ms late, ${fix(health.worst_ms, 0)} at worst`);
   if (real(health.dropped)) late.push(`${health.dropped} pictures dropped`);
   if (health.too_late) late.push(`${health.too_late} came too late to use`);
   return `<div class="f-view f-video"><canvas id="picture" width="${w}" height="${h}"></canvas><svg viewBox="0 0 ${w} ${h}">${marks}</svg>`
-    + (blind ? `<div class="f-blind"><b>${standIn ? "No pictures from a stand-in" : "No video yet"}</b>${esc(why)}</div>` : "")
-    + `<div class="f-tag tl">${standIn ? "From the stand-in" : "Live from the drone"}${real(seen.late_ms) ? `, ${seen.late_ms} ms old when they arrive` : ""}</div>${late.length ? `<div class="f-tag bl">${late.join(". ")}</div>` : ""}<div class="f-tag br">${found.length} ${things(model, found.length)} found${s.motors ? `, ${seen.used || 0} match the map` : ""}</div></div>`;
+    + (blind ? `<div class="f-blind"><b>${standIn ? "No pictures in practice" : "No video yet"}</b>${esc(why)}</div>` : "")
+    + `${real(seen.late_ms) ? `<div class="f-tag tl">${seen.late_ms} ms old</div>` : ""}${late.length ? `<div class="f-tag bl">${late.join(". ")}</div>` : ""}<div class="f-tag br">${found.length} ${things(model, found.length)} found${s.motors ? `, ${seen.used || 0} match the map` : ""}</div></div>`;
 }
 
 const SPIN = `<div class="spin"></div>`;
@@ -268,7 +267,7 @@ function map(model) {
   const {state: s, scene} = model, own = s.own_map, gates = own ? own.gates : scene.gates || [];
   const drone = s.place ? [s.place[0], s.place[1], s.heading || 0, s.height || 0] : null;
   const says = own ? (own.whole ? "its own map, finished" : "its own map, so far") : `${gates.length} gates, map given`;
-  return `<div class="f-view f-map">${fromAbove(model, 640, 400, drone, gates, own?.sure)}${fromSide(model, 640, 90, 400, drone, gates)}<div class="f-tag tl">Where it believes it is</div><div class="f-tag right">${says}</div></div>`;
+  return `<div class="f-view f-map">${fromAbove(model, 640, 400, drone, gates, own?.sure)}${fromSide(model, 640, 90, 400, drone, gates)}<div class="f-tag tl">Its own estimate</div><div class="f-tag right">${says}</div></div>`;
 }
 
 // What the large picture can show, each on the key of its place.
@@ -357,12 +356,11 @@ export function settings(model) {
   const wrong = state?.settings || [];
   const rest = `<div class="h">This drone</div>${facts.map(([name, value]) => kv(name, value)).join("") || `<div class="k">${scene.real === false ? "A stand-in, with no setup file." : "No setup file is read yet."}</div>`}`
     + (wrong.length ? `<div class="h">What doesn't fit in the drone's settings</div>${wrong.map(says => find(BAD, esc(says))).join("")}` : "")
-    + `<div class="h">Keys</div>${KEYS.map(([key, says]) => `<div class="f-key"><kbd>${key}</kbd><div>${says}</div></div>`).join("")}`
     + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button></div>`;
   if (!choice) return `<div class="h">The next flight</div><div class="k">The track is still loading.</div>${rest}`;
-  return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`, "Not for hovers and slow laps.")}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
+  return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`)}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
     + (scene.real === false ? field("Practice track and drone, number", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`) : "")
     + `<label class="f-check${gates ? "" : " q"}"><input type="checkbox" id="find-gates"${choice.find_gates ? " checked" : ""}${gates ? "" : " disabled"}><b>Before a race, find the gates on a slow lap</b></label>`
-    + `<div class="h">When the motors are stopped</div><div class="k">Each limit stops the motors in the air.</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
+    + `<div class="h">When the motors are stopped</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
     + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "" : "Not during a flight."}</div></div>` + rest;
 }

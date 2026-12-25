@@ -14,7 +14,7 @@ function progress(run) {
   const left = (run.progress.find(r => r.name === "Time left") || {}).value;
   const stands = left ? left + " left" : run.alive ? "" : run.state === "finished" ? "done" : "not running";
   const marks = run.marks.map(m => `<s style="left:${m.share * 100}%" title="${esc(m.says)}"></s>`).join("");
-  return `<div class="p far"><div class="h">How far it is<span>${run.of ? count(run.update) + " of " + count(run.of) + " updates" : count(run.update) + " updates"}</span></div>
+  return `<div class="p far"><div class="h">How far it is</div>
 <div class="much"><div class="big">${percent(run.share)}</div><div class="mid">${esc(stands)}</div></div>
 <div class="bar"><i style="width:${(run.share ?? 0) * 100}%"></i>${marks}</div>${kv(run.progress.filter(r => r.name !== "Time left"))}</div>`;
 }
@@ -68,7 +68,7 @@ function numbers(run) {
   };
   const curves = run.kind === "pilot" ? through("gates", INK) + through("crashes", MAG) + through("spread", GRN_TEXT) : through("loss", INK) + through("speed", GRN_TEXT);
   return `<div class="p nums"><div class="h">${live ? "Right now" : "Its last numbers"}</div>
-<div class="cells">${blocks}</div>${run.plain ? `<div class="say">${esc(run.plain)}</div>` : ""}<div class="sparks">${curves}</div></div>`;
+<div class="cells">${blocks}</div><div class="sparks">${curves}</div></div>`;
 }
 
 // How its pilot did in the tests that ended its training, track by track. Green: faster than a

@@ -50,7 +50,7 @@ function flying(state, station, gone) {
     return {big: large(station.state) || "Getting ready", small: ["Motors off", volts].filter(Boolean).join(", ")};
   }
   if (!state) return {};
-  return state.station?.starting || state.station?.up ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: "Press to connect or practise"};
+  return state.station?.starting || state.station?.up ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: ""};
 }
 
 // What each block says, by the name of its part.

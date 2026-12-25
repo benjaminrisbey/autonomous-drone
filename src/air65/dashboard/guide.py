@@ -10,12 +10,11 @@ from typing import Any
 from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK, GATES_TOLD, GUIDE_TOLD_M, PIPES_TOLD
 from air65.pilots.policy import ITSELF, MOTION
-from air65.tracks.circuit_race import LAPS_TIMED
 from air65.training import ppo, train_circuit
 
 from .runs import LEVEL_LINES, QUIET_S, STATES, Run
 from .shown import inner, measure
-from .words import MINUS, big, percent
+from .words import MINUS, percent
 
 STICKS = ("Roll", "Pitch", "Yaw", "Throttle")
 Shapes = dict[str, tuple[int, ...]]  # the size of each table of numbers in a saved pilot
@@ -36,43 +35,16 @@ def numbers(shapes: Shapes, part: str) -> int:
 def told(inputs: int) -> list[dict[str, Any]]:
     """What a pilot that races round pipes is told, in the order of its inputs."""
     itself = _itself(inputs)
-    sticks, points = inputs - CIRCUIT_LOOK - itself, len(GUIDE_TOLD_M)
-    near, far = GUIDE_TOLD_M[0], GUIDE_TOLD_M[-1]
+    sticks = inputs - CIRCUIT_LOOK - itself
     rows = (
-        (
-            "How it is moving",
-            MOTION,
-            "Its speed, which way is up, how fast it turns, its height and its battery.",
-        ),
-        (
-            "Its own last sticks",
-            sticks,
-            (
-                f"The last {sticks // 4} it sent. With a delay they are still on their way when it "
-                "decides."
-            ),
-        ),
-        (
-            f"The next {GATES_TOLD} gates",
-            12 * GATES_TOLD,
-            "Where each one is, seen from the drone, and how it is turned.",
-        ),
-        (f"The {PIPES_TOLD} nearest pipes", 3 * PIPES_TOLD, "So that it can keep clear of them."),
-        (
-            "The line ahead",
-            3 * points,
-            f"{points} points of the line through the gates, {near:g} to {far:g} m ahead.",
-        ),
-        (
-            "Its own drone",
-            itself,
-            (
-                "What it has worked out in flight: how strong this drone is, how late it obeys, "
-                "how much the air slows it, and how sure it is of where it is."
-            ),
-        ),
+        ("How it is moving", MOTION),
+        ("Its own last sticks", sticks),
+        (f"The next {GATES_TOLD} gates", 12 * GATES_TOLD),
+        (f"The {PIPES_TOLD} nearest pipes", 3 * PIPES_TOLD),
+        ("The line ahead", 3 * len(GUIDE_TOLD_M)),
+        ("Its own drone", itself),
     )
-    return [{"name": name, "count": count, "says": says} for name, count, says in rows if count]
+    return [{"name": name, "count": count} for name, count in rows if count]
 
 
 def _itself(inputs: int) -> int:
@@ -88,65 +60,27 @@ def network(shapes: Shapes | None) -> dict[str, Any] | None:
     if len(act) < 2 or act[0] < CIRCUIT_LOOK or (act[0] - CIRCUIT_LOOK - _itself(act[0])) % 4:
         return None
     learnt, judge = numbers(shapes, "act."), layers(shapes, "judge.")
-    judged = "A second network, the judge, is used only in training."
-    if judge and judge[0] > act[0]:
-        judged += (
-            f" It is shown {judge[0] - act[0]} numbers more than the pilot: where everything "
-            "truly is at that moment, which the pilot cannot know in flight."
-        )
     return {
         "layers": act,
         "numbers": learnt,
         "inputs": told(act[0]),
         "outputs": list(STICKS),
-        "judge": {"layers": judge, "numbers": numbers(shapes, "judge."), "says": judged},
-        "says": (
-            f"{act[0]} numbers go in, {STICK_HZ:g} times a second, and four sticks come out. In "
-            f"between are {len(act) - 2} layers of sums. All that the pilot has learnt is the "
-            f"{learnt:,} numbers those sums use."
-        ),
+        "judge": {"layers": judge, "numbers": numbers(shapes, "judge.")},
+        "says": f"{learnt:,} learnt numbers move the sticks {STICK_HZ:g} times a second.",
     }
 
 
 def update(run: Run | None) -> list[dict[str, str]]:
     """What one update does, in four steps."""
     drones = (run.settings.get("drones") if run else None) or train_circuit.Lesson(()).drones
-    frames, flown = ppo.FRAMES * drones, ppo.FRAMES / STICK_HZ
+    flown = ppo.FRAMES / STICK_HZ
     rows = (
-        (
-            "Fly",
-            f"{drones:,} drones fly for {flown:g} s",
-            (
-                "Each adds a little chance to its sticks, to try things out. That gives "
-                f"{big(frames)} frames to learn from."
-            ),
-        ),
-        (
-            "Score",
-            "Every frame gets its points",
-            (
-                "Metres along the line and gates earn points. A crash, spinning and jerky sticks "
-                "cost points."
-            ),
-        ),
-        (
-            "Judge",
-            "Which sticks did better than expected?",
-            (
-                "A second network, the judge, guesses the points to come from each moment. Sticks "
-                "that earned more than its guess were good ones."
-            ),
-        ),
-        (
-            "Nudge",
-            f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps",
-            (
-                "Towards the sticks that did better, and never far from what it did before, so "
-                "that one bad batch cannot undo what it knows."
-            ),
-        ),
+        ("Fly", f"{drones:,} drones fly for {flown:g} s"),
+        ("Score", "Every moment gets its points"),
+        ("Judge", "Which sticks did better than expected?"),
+        ("Nudge", f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps towards those"),
     )
-    return [{"name": name, "does": does, "says": says} for name, does, says in rows]
+    return [{"name": name, "does": does} for name, does in rows]
 
 
 def earns(run: Run | None) -> list[dict[str, str]]:
@@ -155,62 +89,34 @@ def earns(run: Run | None) -> list[dict[str, str]]:
     crash, grows = ppo.Crashes(), ""
     if not settings.get("carry_on"):
         start, end = crash.grows
-        grows = (
-            f" From scratch it starts at {-crash.first:g} and grows between {percent(start)} and "
-            f"{percent(end)} of the training: a pilot that fears a crash from the start never "
-            "dares to move."
-        )
+        when = f"from {percent(start)} to {percent(end)} of the training"
+        grows = f"{-crash.first:g} at first, and more {when}"
     pace = settings.get("pace")
-    limit = ". There is no speed limit." if pace is None else f", up to {pace:g} m/s."
     rows = [
-        ("+1", "for every metre along the line", f"So whoever is quicker earns more{limit}"),
-        (f"+{train_circuit.GATE:g}", "for every gate", "For flying through it, not round it."),
+        ("+1", "for every metre along the line", "" if pace is None else f"Up to {pace:g} m/s"),
+        (f"+{train_circuit.GATE:g}", "for every gate", ""),
         (
             f"{MINUS}{-settings.get('last_crash', train_circuit.LAST_CRASH):g}",
             "for a crash",
-            "The flight ends there." + grows,
+            grows,
         ),
-        (
-            "a little",
-            "off for spinning and jerky sticks",
-            "Enough against needless spinning and twitching, too little to stop a fast turn.",
-        ),
+        ("a little", "off for spinning and jerky sticks", ""),
     ]
     if pace is not None:
-        too_fast = (
-            f"{MINUS}{-train_circuit.TOO_FAST:g}",
-            f"a second for each m/s above {pace:g}",
-            "That is more than the speed earns, so it learns to keep to that pace.",
-        )
-        rows.insert(1, too_fast)  # right after what its speed earns
+        too_fast = f"{MINUS}{-train_circuit.TOO_FAST:g}"
+        # Right after what its speed earns.
+        rows.insert(1, (too_fast, f"a second for each m/s above {pace:g}", ""))
     if settings.get("missed"):
-        missed = (
-            f"{MINUS}{-settings['missed']:g}",
-            "for a missed gate",
-            f"If the next one takes over {train_circuit.MISSED_S:g} s, the flight ends there.",
-        )
-        rows.append(missed)
+        late = f"Or none within {train_circuit.MISSED_S:g} s"
+        rows.append((f"{MINUS}{-settings['missed']:g}", "for a missed gate", late))
     if settings.get("close"):
-        close = (
-            f"{MINUS}{-settings['close']:g}",
-            "for every metre right beside a pipe",
-            (
-                "Less of it the more air there is, and nothing from "
-                f"{100 * train_circuit.ENOUGH_AIR_M:g} cm on. It teaches the pilot not to cut "
-                "corners too finely."
-            ),
+        close = f"Less with more air, nothing from {100 * train_circuit.ENOUGH_AIR_M:g} cm on"
+        rows.append(
+            (f"{MINUS}{-settings['close']:g}", "for every metre right beside a pipe", close)
         )
-        rows.append(close)
     if settings.get("unsure"):
-        doubt = (
-            f"{MINUS}{-settings['unsure']:g}",
-            "a second for each metre of doubt",
-            (
-                f"About where it is, for up to {train_circuit.MOST_DOUBT_M:g} m of it. It teaches "
-                "the pilot to fly so that its camera keeps seeing joints."
-            ),
-        )
-        rows.append(doubt)
+        doubt = f"About where it is, for up to {train_circuit.MOST_DOUBT_M:g} m of it"
+        rows.append((f"{MINUS}{-settings['unsure']:g}", "a second for each metre of doubt", doubt))
     return [{"points": points, "what": what, "says": says} for points, what, says in rows]
 
 
@@ -218,46 +124,14 @@ def stages(run: Run | None) -> list[dict[str, str]]:
     """How a training goes from start to end."""
     settings = run.settings if run else {}
     updates = settings.get("updates")
-    much = f"{updates:,} updates" if updates else "its updates"
-    if settings.get("carry_on"):
-        start = "It goes on from a pilot that can already fly."
-    else:
-        start = "It starts from a pilot that knows nothing: for the first minutes its drones fall."
+    much = f"{updates:,} updates" if updates else "All its updates"
+    start = "a pilot that can already fly" if settings.get("carry_on") else "nothing"
     rows = (
-        (
-            "Starting",
-            "n",
-            (
-                "It builds its simulator: the drones, the tracks and their delays. A minute or two "
-                "go by without numbers."
-            ),
-        ),
-        ("Learning", "y", f"It does {much}. {start}"),
-        (
-            "Settling",
-            "y",
-            (
-                f"From {percent(ppo.FADES_FROM)} on, its steps and its trying out shrink, to "
-                "nothing at the end. The pilot stops exploring and polishes what it has."
-            ),
-        ),
-        (
-            "Testing",
-            "b",
-            (
-                "Its pilot flies 1,000 drones it never trained with, ten laps on each track. "
-                "What counts is how many get round cleanly, and how long the middle one of those "
-                f"takes for its best {LAPS_TIMED} laps in a row."
-            ),
-        ),
-        (
-            "Finished",
-            "g",
-            (
-                "The pilot is in its .pt file. It can be flown in the race window, replayed in the "
-                "browser, or trained on."
-            ),
-        ),
+        ("Starting", "n", "Builds its simulator, for a minute or two."),
+        ("Learning", "y", f"{much}, from {start}."),
+        ("Settling", "y", f"From {percent(ppo.FADES_FROM)} on its steps shrink to nothing."),
+        ("Testing", "b", "1,000 new drones fly ten laps on each track."),
+        ("Finished", "g", "The pilot can be raced, replayed or trained on."),
     )
     return [{"name": name, "look": look, "says": says} for name, look, says in rows]
 
@@ -266,72 +140,24 @@ def otherwise() -> list[dict[str, str]]:
     """The states of a training that does not go from start to end, each with what to do."""
     minutes = LEVEL_LINES * ppo.SHOW_EVERY_S / 60
     rows = (
-        (
-            "levelling off",
-            (
-                f"It has not beaten its best of {minutes:g} minutes ago. Late in a training that "
-                "is the pilot settling. Early, it is stuck: look at its curve."
-            ),
-        ),
-        (
-            "stalled",
-            (
-                f"Its program is there but has printed nothing for {QUIET_S:g} s. Look at the "
-                "machine's numbers along the top."
-            ),
-        ),
-        ("failed", "It ended with an error. Now shows the error from its log."),
-        (
-            "stopped",
-            (
-                "It ended early, with no error. Started again with --resume, it goes on from where "
-                "it saved."
-            ),
-        ),
-        ("waiting", "It is on another machine, in the queue for a graphics card there."),
-        (
-            "out of touch",
-            (
-                "It is on another machine, of which nothing has come for a while: see whether "
-                "`air65 cluster fetch` still runs here. The training does not need it."
-            ),
-        ),
+        ("levelling off", f"No better than {minutes:g} minutes ago. Early on, it is stuck."),
+        ("stalled", f"Nothing printed for {QUIET_S:g} s."),
+        ("failed", "Ended with an error, which Now shows."),
+        ("stopped", "Ended early, with no error. Start it again with --resume to go on."),
+        ("waiting", "In the queue of another machine."),
+        ("out of touch", "No word from its machine. See whether `air65 cluster fetch` runs."),
     )
     return [{"name": STATES[key][0], "look": STATES[key][1], "says": says} for key, says in rows]
 
 
 WORDS = (
-    ("Update", "One round of fly, score, judge and nudge. A training is a few thousand of them."),
-    (
-        "Frame",
-        f"One step of one drone: {1000 / STICK_HZ:g} ms, the time between two sets of sticks.",
-    ),
-    ("Reward", "The points a drone earns in a second of flying. Training pushes it up."),
-    ("Trying things out", "The chance added to the sticks. Without it no better way is found."),
-    ("Step size", "How far one nudge may move the pilot's numbers."),
-    ("Flew clean", "A drone that flew all ten laps of its test without touching anything."),
-    (
-        "Best three laps",
-        (
-            "Three in a row from a flying start, which is what a track's records are measured in. "
-            "Each drone's quickest three of its ten laps count, and a pilot's time is that of the "
-            "middle drone. Any other three laps take longer."
-        ),
-    ),
-    ("Goes on from", "A training can start from a finished pilot instead of from nothing."),
-    (
-        "By its camera",
-        "The pilot is not told where it is: it works it out from the joints it sees.",
-    ),
-    ("Late video and sticks", "The radio takes time. The simulator is as late as the real one."),
-    (
-        "Replay",
-        "A few drones flown again by a finished pilot and drawn, to watch in the browser.",
-    ),
-    (
-        "Where they crash",
-        "A finished pilot's test flown again, counting the crashes on the way to each gate.",
-    ),
+    ("Update", "One round of fly, score, judge and nudge."),
+    ("Reward", "The points a drone earns in a second."),
+    ("Trying things out", "The chance added to the sticks, to find better ways."),
+    ("Step size", "How far one nudge may move the pilot."),
+    ("Flew clean", "All ten laps without touching anything."),
+    ("Best three laps", "The quickest three in a row of ten. A pilot's is its middle drone's."),
+    ("By its camera", "It works out where it is from the joints it sees."),
 )
 
 

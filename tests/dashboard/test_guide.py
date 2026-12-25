@@ -31,20 +31,14 @@ def test_the_network_is_described_as_its_file_holds_it(tmp_path):
     assert sum(told["count"] for told in network["inputs"]) == inputs
     assert network["outputs"] == ["Roll", "Pitch", "Yaw", "Throttle"]
     assert network["numbers"] == sum(table.numel() for table in policy.act.parameters())
-    between = len(network["layers"]) - 2
-    assert network["says"] == (
-        f"{inputs} numbers go in, {STICK_HZ:g} times a second, and four sticks come out. In "
-        f"between are {between} layers of sums. All that the pilot has learnt is the "
-        f"{network['numbers']:,} numbers those sums use."
-    )
+    learnt = f"{network['numbers']:,} learnt numbers"
+    assert network["says"] == f"{learnt} move the sticks {STICK_HZ:g} times a second."
 
 
 def test_the_judge_is_shown_what_the_pilot_cannot_know(tmp_path):
     judge = there(network_of(Policy(look=CIRCUIT_LOOK), tmp_path))["judge"]
     assert (judge["layers"][0], judge["layers"][-1]) == (2 * CIRCUIT_LOOK + 4 * HISTORY, 1)
-    assert f"It is shown {CIRCUIT_LOOK} numbers more than the pilot" in judge["says"]
     blind = there(network_of(Policy(judge_sees_truth=False, look=CIRCUIT_LOOK), tmp_path))["judge"]
-    assert blind["says"] == "A second network, the judge, is used only in training."
     assert blind["numbers"] < judge["numbers"]
 
 
@@ -52,7 +46,6 @@ def test_a_pilot_that_remembers_more_of_its_sticks_is_told_more(tmp_path):
     network = there(network_of(Policy(history=12, look=CIRCUIT_LOOK), tmp_path))
     sticks = network["inputs"][1]
     assert (sticks["name"], sticks["count"]) == ("Its own last sticks", 48)
-    assert sticks["says"].startswith("The last 12 it sent.")
     assert network["layers"][0] == CIRCUIT_LOOK + 48
 
 
@@ -83,8 +76,7 @@ def test_one_update_is_told_at_the_trainings_own_size(left):
         "Nudge",
     ]
     assert fly["does"] == f"4,096 drones fly for {ppo.FRAMES / STICK_HZ:g} s"
-    assert fly["says"].endswith(f"That gives {ppo.FRAMES * 4096:,} frames to learn from.")
-    assert nudge["does"] == f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps"
+    assert nudge["does"].startswith(f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps")
     assert guide.update(None)[0]["does"].startswith(f"{Lesson(()).drones:,} drones fly for ")
 
 
@@ -100,11 +92,9 @@ def test_what_earns_points_is_told_at_the_trainings_own_prices(left, monkeypatch
         "a little",
     ]
     first, (start, end) = ppo.Crashes().first, ppo.Crashes().grows
-    assert crash["says"].startswith(
-        f"The flight ends there. From scratch it starts at {-first:g} and grows between "
-        f"{words.percent(start)} and {words.percent(end)} of the training"
-    )
-    assert guide.earns(by["went_on"])[2]["says"] == "The flight ends there."
+    grows = f"{words.percent(start)} to {words.percent(end)} of the training"
+    assert crash["says"] == f"{-first:g} at first, and more from {grows}"
+    assert guide.earns(by["went_on"])[2]["says"] == ""
     assert guide.earns(None)[2]["points"] == f"{words.MINUS}{-train_circuit.LAST_CRASH:g}"
 
     monkeypatch.setattr(train_circuit, "GATE", 0.75)  # the page follows the code that trains
@@ -134,8 +124,8 @@ def test_flying_fast_costs_points_only_in_a_training_that_was_given_a_pace(left)
     left.run("slow", replace(WENT_ON, pace=4.5), upto=20)
     left.run("free", WENT_ON, upto=20)
     slow, free = (guide.earns(left.one(name)[0]) for name in ("slow", "free"))
-    assert slow[0]["says"] == "So whoever is quicker earns more, up to 4.5 m/s."
-    assert free[0]["says"] == "So whoever is quicker earns more. There is no speed limit."
+    assert slow[0]["says"] == "Up to 4.5 m/s"
+    assert free[0]["says"] == ""
     assert (slow[1]["points"], slow[1]["what"]) == (
         f"{words.MINUS}{-train_circuit.TOO_FAST:g}",
         "a second for each m/s above 4.5",
@@ -166,20 +156,20 @@ def test_how_a_training_goes_from_start_to_end(left):
         ("Testing", "b"),
         ("Finished", "g"),
     ]
-    assert stages[1]["says"].startswith("It does 100 updates. It starts from a pilot that knows")
-    assert stages[2]["says"].startswith(f"From {words.percent(ppo.FADES_FROM)} on, its steps")
+    assert stages[1]["says"] == "100 updates, from nothing."
+    assert stages[2]["says"].startswith(f"From {words.percent(ppo.FADES_FROM)} on its steps")
     assert guide.stages(by["went_on"])[1]["says"] == (
-        "It does 100 updates. It goes on from a pilot that can already fly."
+        "100 updates, from a pilot that can already fly."
     )
-    assert guide.stages(None)[1]["says"].startswith("It does its updates. ")
+    assert guide.stages(None)[1]["says"].startswith("All its updates, ")
 
 
 def test_the_states_off_that_way_are_named_as_everywhere_else():
     off = ("levelling off", "stalled", "failed", "stopped", "waiting", "out of touch")
     told = guide.otherwise()
     assert [(row["name"], row["look"]) for row in told] == [STATES[key] for key in off]
-    assert told[0]["says"].startswith("It has not beaten its best of 10 minutes ago.")
-    assert told[1]["says"].startswith("Its program is there but has printed nothing for 60 s.")
+    assert told[0]["says"].startswith("No better than 10 minutes ago.")
+    assert told[1]["says"] == "Nothing printed for 60 s."
 
 
 def test_the_numbers_of_a_journal_are_explained_only_for_a_run_that_keeps_one(left):
