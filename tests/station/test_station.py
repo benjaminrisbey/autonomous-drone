@@ -4,6 +4,7 @@ the ground with a real video and a real serial line."""
 import http.client
 import json
 import math
+import os
 import shutil
 import socket
 import sys
@@ -161,6 +162,7 @@ def test_a_port_that_isnt_there_is_said_before_anything_is_opened(tmp_path):
 def test_a_second_station_opens_nothing(tmp_path, monkeypatch):
     opened: list[bool] = []
     monkeypatch.setattr(Station, "start", lambda _: opened.append(True))
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0")
     with socket.create_server(("127.0.0.1", 0)) as first:
         port = str(first.getsockname()[1])
         told = ["station", "--simulate", "--logs", str(tmp_path), "--port", port]
@@ -168,6 +170,7 @@ def test_a_second_station_opens_nothing(tmp_path, monkeypatch):
         with pytest.raises(SystemExit, match=f"port {port}"):
             st.main()
     assert not opened
+    assert os.environ["CUDA_VISIBLE_DEVICES"] == ""  # the card is not for a stand-in
 
 
 def station_for(tmp_path, **told) -> Station:

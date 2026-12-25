@@ -1819,6 +1819,8 @@ def main() -> None:
     )
     parser.add_argument("--camera-deg", type=float, default=Lens.tilt_deg)
     args = parser.parse_args()
+    if args.simulate:  # a stand-in is flown on the processor, and leaves the card to the trainings
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
     torch.set_num_threads(1)  # with one drone, more only get in each other's way
     args.logs.mkdir(parents=True, exist_ok=True)
     setup = args.setup or (None if args.simulate else SETUP)
