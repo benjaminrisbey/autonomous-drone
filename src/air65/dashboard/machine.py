@@ -251,6 +251,16 @@ class Machine:
         self._stop.set()
 
 
+def at_work(seen: Seen) -> bool:
+    """Whether anything computes on the card, be it a test or a program that isn't ours. Between
+    two parts of its work it pauses, so the card is free only once a minute or two were quiet."""
+    if not seen.card:
+        return False
+    went = seen.went.get("Card")
+    lately = [busy for busy in went.hour[-2:] if busy is not None] if went else []
+    return max([seen.card.busy, *lately]) >= AT_WORK
+
+
 def rows(seen: Seen) -> list[dict[str, str]]:
     """The machine in words, for where there is room to say more than a chip does."""
     card, (used, total) = seen.card, seen.memory_gb
@@ -274,6 +284,9 @@ HOT_C = (80.0, 87.0)
 BUSY = (0.9, 2.0)  # a busy processor is never wrong
 LITTLE_DISK_GB = (25.0, 5.0)
 IDLE = 0.5  # a training that leaves the card this idle is being held up by something
+AT_WORK = (
+    0.25  # what only draws windows, or a flight in 3D, mostly keeps the card less busy than this
+)
 
 
 def _look(value: float, worth_a_look: float, wrong: float) -> str:

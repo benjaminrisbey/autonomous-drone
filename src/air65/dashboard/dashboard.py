@@ -71,7 +71,7 @@ from .flying import PORT as STATION_PORT
 from .flying import SITE as PORT
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
-from .machine import Machine, rows
+from .machine import Machine, at_work, rows
 from .replays import keyed, replays
 from .runs import Run, Runs, in_order
 from .words import clean, clock
@@ -177,7 +177,7 @@ class Dashboard:
         return {
             "time": clock(now, seconds=True),
             "chips": gauges.told(seen, sorted(mine)),
-            "card_in_use": bool(mine),
+            "card_in_use": bool(mine) or at_work(seen),
             "machine": machine,
             "machines": shown.machines(self.book.machines, runs, now),
             "race": race and pilots.told_of(race),

@@ -10,6 +10,7 @@ import pytest
 
 from air65.dashboard import machine
 from air65.dashboard.machine import Card, Machine, Seen, Training
+from air65.dashboard.past import Went
 from shared import there
 
 CARD = Card(
@@ -205,6 +206,18 @@ def test_a_number_that_is_worth_a_look_or_wrong_is_coloured(chip, seen, look):
 
 def test_what_is_not_known_of_the_machine_is_left_out():
     assert looks(Seen()) == {"Card": ("not found", "n"), "Disk": ("0 GB free", "r")}
+
+
+def test_the_card_is_at_work_whatever_uses_it_and_through_short_pauses():
+    def seen(busy: float, *minutes: float | None) -> Seen:
+        went = {"Card": Went(list(minutes), BOOT, 1.0, BOOT, BOOT)} if minutes else {}
+        return Seen(card=replace(CARD, busy=busy), went=went)
+
+    assert machine.at_work(seen(0.98))  # with no training known, such as during a test
+    assert machine.at_work(seen(0.0, 0.0, 0.9, 0.1))  # it was busy a minute ago
+    assert not machine.at_work(seen(0.1, 0.9, 0.1, 0.1))
+    assert not machine.at_work(seen(0.1, None))
+    assert not machine.at_work(Seen())
 
 
 def test_the_machine_in_words():
