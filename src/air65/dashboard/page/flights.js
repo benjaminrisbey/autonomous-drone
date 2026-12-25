@@ -8,7 +8,7 @@ import {FOUND, MISTAKEN, Run} from "./flight.js";
 import {PIXELS, VIEWS, Viewpoint, aboard, path, see} from "./look.js";
 import {ordered} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
-import {remember} from "./parts.js";
+import {flown, remember} from "./parts.js";
 import {Scene} from "./scene.js";
 import {length, rotate} from "./vectors.js";
 
@@ -137,7 +137,7 @@ function still() {
   $("none").hidden = true;
   if (run.box) return stillBox();
   const pilot = run.logged ? told.pilot : `${told.pilot}, by camera`;
-  tellMenu({own: {flights: {big: told.best_s === null ? "" : `${told.best_s.toFixed(2)} s`, small: `${told.track.title}, ${pilot}`}}});
+  tellMenu({own: {flights: flown({...told, pilot, track: told.track.title})}});
   $("metas").innerHTML = meta("Track", told.track.title, " flown") + meta("Pilot", pilot, " flown")
     + meta(run.logged ? told.source : "Simulated", when(told.written)) + meta("Best three laps in a row", told.best_s === null ? "\u2013" : `${told.best_s.toFixed(2)} s`);
   score(told.verdict);
