@@ -575,7 +575,7 @@ def test_the_detector_reads_whole_pictures(tmp_path):
         if sight.found:
             off.append((sight.filter.position - aircraft.race.sim.position).norm().item())
             used += sight.filter.used.item()
-        return aircraft.now() > aircraft.began + 0.8
+        return aircraft.now() > aircraft.began + 1.2
 
     fly(aircraft, pilot, tmp_path, asked_to_stop=look)
     [log] = tmp_path.glob("*.jsonl")

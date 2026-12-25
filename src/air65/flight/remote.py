@@ -474,7 +474,8 @@ class Guard:
         self.low_since = min(self.low_since, heard.volts_at) if low else math.inf
         if low and heard.volts_at - self.low_since >= limits.volts_s:
             return "the battery is empty"
-        if late > limits.slow_s:
+        # On the floor it may take its time: it works out where it stands and its way back there.
+        if late > limits.slow_s and not pilot.looking.any():
             return "the computer is too slow"
         if now - self.picture_at > limits.video_s:
             return "no video"
