@@ -409,6 +409,40 @@ def test_a_track_that_isnt_there_is_said_and_can_be_put_right(tmp_path):
         station.close()
 
 
+def test_the_usual_pilot_is_a_trainings_newest_on_the_tracks_it_practised_on(
+    left_behind, monkeypatch
+):
+    monkeypatch.setattr(st, "NEWEST_PILOT", left_behind(name="cam9")[0])
+    known = st.policies("track1")
+    first, *others = known
+    assert first.startswith("cam9 of 2 January")
+    assert known[first] == st.NEWEST_PILOT / "pipes.pt"
+    assert others == ["pipes.pt", "any-pipes.pt"]  # the saved ones can still be chosen
+    assert list(st.policies("track3")) == ["pipes.pt", "any-pipes.pt"]
+    assert list(st.policies()) == ["seeing.pt"]  # through gates
+
+
+def test_the_page_can_tell_the_newest_pilot_from_the_saved_one(left_behind, monkeypatch, tmp_path):
+    (tmp_path / "logs").mkdir()
+    monkeypatch.setattr(st, "NEWEST_PILOT", left_behind(name="cam9")[0])
+    station = station_for(tmp_path / "logs", track="track1", plan=RACE)
+    station.start()
+    try:
+        wait_for(station, st.NOT_READY, and_also=lambda v: v["why"].startswith("Room"))
+        assert station.scene["pilot"] == station.scene["policies"][0]
+        assert station.scene["pilot"].startswith("cam9")
+        assert station.bench
+        assert station.bench.plan.policy == st.NEWEST_PILOT / "pipes.pt"
+        station.order("choose", {"policy": "pipes.pt"})
+        wait_for(station, st.NOT_READY, and_also=lambda _: station.scene["pilot"] == "pipes")
+        assert station.bench.plan.policy == st.SAVED / "pipes.pt"
+        station.order("choose", {"track": "track3", "policy": "cam9"})
+        view = wait_for(station, st.NOT_READY, and_also=lambda v: "can't race" in v["why"])
+        assert view["checks"][-1]["name"] == "Track and pilot"
+    finally:
+        station.close()
+
+
 def test_the_page_and_what_it_may_ask(tmp_path):
     station = station_for(tmp_path)
     serving = st.server(station, 0)
