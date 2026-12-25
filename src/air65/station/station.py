@@ -1,11 +1,14 @@
-"""The ground station: a page in the browser for flying the real drone, from plugging in to the log.
+"""The ground station: the program behind Fly on the site, from plugging in to the log.
 
     air65 station                           # the drone that my-drone.toml describes
     air65 station --setup other.toml
     air65 station --simulate                # a stand-in, to try the page without any hardware
     air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
 
-Then open http://localhost:8770 on the same computer.
+Its page is Fly on the site that `air65 dashboard` serves, http://localhost:8780/#tab=fly, opened on
+the same computer. That page can also start this program. The two are apart so that nothing the
+site does can hold up the pilot: the page asks here directly, and once it is open a flight needs
+nothing of the dashboard any more.
 
 It is remote.py with a page in front of it: the same pilot, the same limits, the same rehearsal
 before a flight and the same flight logs. What it adds is the time on the ground. The video, the
@@ -37,7 +40,6 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field, fields, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib.resources import files
 from itertools import pairwise
 from pathlib import Path
 from statistics import median
@@ -47,6 +49,7 @@ from urllib.parse import unquote
 import torch
 from torch import Tensor
 
+from air65.dashboard.flying import PORT, SITE
 from air65.flight import preflight
 from air65.flight.rehearsal import Plan, rehearse
 from air65.flight.remote import (
@@ -83,8 +86,6 @@ from air65.vision.detector import SURE, Found, corners_in
 
 from .aside import aside
 
-PAGE = Path(__file__).with_name("page.html")
-PORT = 8770
 SETUP = Path("my-drone.toml")  # the setup file it looks for when none is named
 JOURNAL = "station.log"  # in the log folder: everything the station noticed, flights or not
 PRACTICE, GATES = "practice", "gates"  # a random track for the stand-in; the setup file's gates
@@ -689,7 +690,8 @@ class Station:
         self.lock = threading.Lock()
         self.orders: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
         self.stop_now, self.land_now, self.closing = (threading.Event() for _ in range(3))
-        self.asked_at = time.monotonic()  # when the page last asked
+        self.asked_at = time.monotonic()  # when the page that watches over a flight last asked
+        self.watcher = ""  # the page that started the last flight; "" for any
         self.view: dict[str, Any] = {"state": GETTING_READY, "why": "Starting."}
         self.scene: dict[str, Any] = {}
         self.version = 0  # of the scene
@@ -722,6 +724,8 @@ class Station:
     # What the page may do. None of these wait for the drone.
 
     def order(self, what: str, told: Any = None) -> None:
+        if what == "start" and isinstance(told, dict):
+            self.watcher = str(told.get("page", ""))
         if what == "stop":
             self.stop_now.set()
         elif what == "land":
@@ -729,8 +733,12 @@ class Station:
         else:
             self.orders.put((what, told))
 
-    def look(self) -> dict[str, Any]:
-        self.asked_at = time.monotonic()
+    def look(self, page: str | None = "") -> dict[str, Any]:
+        """What the page shows. `page` is the name that the asking page has for itself. A flight
+        goes on only while the page that started it asks: another window that was left open
+        somewhere may have nobody in front of it. None is a look that doesn't count at all."""
+        if page is not None and self.watcher in ("", page):
+            self.asked_at = time.monotonic()
         with self.lock:
             return self.view | {
                 "events": list(self.events)[:12],
@@ -1633,9 +1641,10 @@ class Telling:
             station.pace(t, self.began[1])
 
 
-def server(station: Station, port: int) -> ThreadingHTTPServer:
-    """Answers the page, on this computer only. `serve_forever` starts it."""
-    font = files("air65.dashboard").joinpath("page", "Archivo.woff2")
+def server(station: Station, port: int, site: int = SITE) -> ThreadingHTTPServer:
+    """Answers the page, on this computer only. The page is served at the port `site`, by the
+    dashboard. `serve_forever` starts it."""
+    pages = frozenset(f"http://{host}:{site}" for host in HOSTS)
 
     class Handler(BaseHTTPRequestHandler):
         @override
@@ -1647,31 +1656,52 @@ def server(station: Station, port: int) -> ThreadingHTTPServer:
             self.send_header("Content-Type", kind)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.let_read()
             self.end_headers()
             self.wfile.write(body)
+
+        def let_read(self) -> None:
+            """Has the browser let our page read this, which came from another port. It lets no
+            other page."""
+            self.send_header("Vary", "Origin")
+            if (origin := self.headers.get("Origin")) in pages:
+                self.send_header("Access-Control-Allow-Origin", origin)
 
         def tell(self, thing: object, status: int = 200) -> None:
             self.reply("application/json", json.dumps(thing, allow_nan=False).encode(), status)
 
         def ours(self) -> bool:
-            """Whether this computer was asked by its own name. A page from elsewhere can have a
-            name of its own point here, and would then be let read what this one says."""
+            """Whether this computer was asked by its own name, and by no other page than ours. A
+            page from elsewhere can have a name of its own point here, and would then be let read
+            what this one says."""
             host = self.headers.get("Host", "").rsplit(":", 1)[0]
-            if host in HOSTS:
+            if host in HOSTS and self.headers.get("Origin", "") in {"", *pages}:
                 return True
-            self.reply("text/plain", b"the ground station only answers as localhost", 403)
+            self.reply("text/plain", b"the ground station only answers its own page", 403)
             return False
+
+        def do_OPTIONS(self) -> None:
+            """What a browser asks before it sends an order from our page to this port."""
+            if not self.ours():
+                return
+            self.send_response(204)
+            self.let_read()
+            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+            self.send_header("Access-Control-Allow-Headers", OURS)
+            self.send_header("Access-Control-Max-Age", "600")
+            self.end_headers()
 
         def do_GET(self) -> None:
             if not self.ours():
                 return
             path, _, query = self.path.partition("?")
             if path == "/":
-                self.reply("text/html; charset=utf-8", PAGE.read_bytes())
-            elif path == "/font":
-                self.reply("font/woff2", font.read_bytes())
-            elif path == "/state":
-                self.tell(_clean(station.look()))
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{site}/#tab=fly")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            elif path == "/state":  # only a page that names itself watches over a flight
+                self.tell(_clean(station.look(unquote(query) or None)))
             elif path == "/scene":
                 with station.lock:
                     self.tell(_clean(station.scene | {"version": station.version}))
@@ -1696,7 +1726,8 @@ def server(station: Station, port: int) -> ThreadingHTTPServer:
             # Anyone may stop the motors, whatever they call this computer.
             if what != "stop" and not self.ours():
                 return
-            if what not in ("start", "stop", "land", "clear", "room", "choose", "save-delay"):
+            known = ("start", "stop", "land", "clear", "room", "choose", "save-delay", "close")
+            if what not in known:
                 self.reply("text/plain", b"not here", 404)
                 return
             # A browser lets any web page post here, but only our own page can add this, so no
@@ -1710,8 +1741,21 @@ def server(station: Station, port: int) -> ThreadingHTTPServer:
             except json.JSONDecodeError:
                 self.reply("text/plain", b"not JSON", 400)
                 return
+            if what == "close":
+                self.close_down()
+                return
             station.order(what, told)
             self.tell({"ok": True})
+
+        def close_down(self) -> None:
+            """Ends the program, unless the motors run."""
+            with station.lock:
+                flying = bool(station.view.get("motors"))
+            if flying:
+                self.tell({"error": "the motors are running"}, 409)
+                return
+            self.tell({"ok": True})
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
 
     return ThreadingHTTPServer(("127.0.0.1", port), Handler)
 
@@ -1741,6 +1785,9 @@ def main() -> None:
     parser.add_argument("--logs", type=Path, default=Path("logs"), help="where flight logs go")
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument(
+        "--site", type=int, default=SITE, metavar="PORT", help="the port that its page is served on"
+    )
+    parser.add_argument(
         "--tune", default="air65", help="the stand-in's flight controller, without a setup file"
     )
     parser.add_argument("--camera-deg", type=float, default=Lens.tilt_deg)
@@ -1754,14 +1801,16 @@ def main() -> None:
     stand_in = (tuned(args.tune), args.camera_deg)
     station = Station(choice, args.logs, setup, args.simulate, card, stand_in=stand_in)
     try:  # before anything of the drone's is opened, which another station may be flying
-        page = server(station, args.port)
+        page = server(station, args.port, args.site)
     except OSError as error:
         sys.exit(f"port {args.port}: {error.strerror}. Does another ground station run already?")
     with page as answering:
         atexit.register(station.close)
         station.start()
         print(
-            f"The ground station is at http://localhost:{args.port}  (Ctrl+C ends it)", flush=True
+            f"The ground station runs. Its page is http://localhost:{args.site}/#tab=fly, where "
+            "`air65 dashboard` runs too. Ctrl+C ends it.",
+            flush=True,
         )
         try:
             answering.serve_forever()

@@ -1,5 +1,6 @@
 """Circuits of pipes: their layouts, the rules, and what the policy is told."""
 
+import json
 import math
 
 import pytest
@@ -20,8 +21,11 @@ from air65.tracks.circuit import (
     load,
     names,
     nearest_on,
+    races,
 )
 from air65.tracks.circuit_race import CircuitRace, Starts, apart
+from air65.tracks.ground import stand
+from air65.vision.camera import Lens
 
 BALL_M = 0.05
 
@@ -72,7 +76,8 @@ def test_what_is_said_of_a_track_is_as_it_is_built(name):
     told = about(name)
     assert told["gates"] == int(load([name]).gates[0])
     assert told["title"]
-    assert told["records"]  # the times to beat over three laps, by who flew them
+    # The times to beat over three laps, by who flew them. Nobody races on those to start with.
+    assert bool(told["records"]) is (name in races())
     assert all(seconds > 0 for seconds in told["records"].values())
 
 
@@ -136,6 +141,47 @@ def test_starts_fly_along_the_guide_or_stand_before_the_first_gate():
     assert (race.next_gate[standing] == 0).all() and race.next_gate.unique().numel() == 14
     assert (sim.velocity[standing] == 0).all()
     assert (race.to_go <= race.mine.leg_m.gather(1, race.next_gate[:, None])[:, 0] + 1e-5).all()
+
+
+def test_a_drone_that_is_put_down_sees_the_pipes():
+    """Going round the box it would look past it, if it faced the way it is about to fly."""
+    for name in names():
+        race = racing(name)
+        there = quat.rotate_inverse(
+            race.sim.attitude[:, None], race.mine.joints - race.sim.position
+        )
+        _, inside = Lens().pixels(there)
+        assert inside.sum() >= 4, name
+
+
+@pytest.mark.parametrize(("name", "heading"), [("box", 0.0), ("orbit", -30.0), ("clover", 20.0)])
+def test_the_spot_to_start_from_is_marked(name, heading):
+    sim = Sim(AIR65, 1)
+    race = stand(load([name]), sim)
+    north, east = json.loads(LAYOUTS.read_text(encoding="utf-8"))[name]["start"]["at"]
+    spot = torch.tensor([[north, -east, 0.0]]) * PIPE_M
+    torch.testing.assert_close(sim.position, spot, atol=1e-3, rtol=0)
+    facing = quat.from_heading(torch.tensor([math.radians(heading)]))
+    assert quat.degrees_between(sim.attitude, facing).item() < 0.5
+    torch.testing.assert_close(race.mine.guide[0, 0, :2], spot[0, :2], atol=1e-3, rtol=0)
+
+
+def test_the_clover_goes_through_the_box_from_every_side():
+    course = load(["clover"])
+    assert torch.equal(course.pipes, load(["box"]).pipes)
+    ways = course.front[0, ::2, :2]
+    torch.testing.assert_close(course.front[0, 1::2, :2], ways)  # out the way it came in
+    assert {tuple(way) for way in ways.round().int().tolist()} == {(1, 0), (0, 1), (-1, 0), (0, -1)}
+
+
+def test_the_orbit_goes_round_the_box_and_never_into_it():
+    course = load(["orbit"])
+    assert torch.equal(course.pipes, load(["box"]).pipes)
+    off = course.guide[0, :, :2]
+    assert off.norm(dim=-1).min() > 1.2  # m from its middle
+    turned = torch.atan2(off[:, 1], off[:, 0]).diff().remainder(2 * math.pi)
+    turned = torch.where(turned > math.pi, turned - 2 * math.pi, turned)
+    assert (turned < 0).all() or (turned > 0).all()
 
 
 def test_what_it_is_told_does_not_depend_on_where_north_is():

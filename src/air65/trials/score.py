@@ -71,6 +71,9 @@ def _share(value: float, none: float, all_: float) -> float:
 def _smooth(told: dict[str, Any]) -> list[Part]:
     rows, dt = told["rows"], told["dt"]
     begin, end = (round(told["crossings"][i] / dt) for i in (0, -1))
+    if told.get("slow"):  # The last lap ends where the landing begins, with no gate there.
+        laps = rows["phase"][begin]
+        end = max(i for i, phase in enumerate(rows["phase"]) if phase == laps)
     closest = max(min(rows["air"][begin : end + 1]), 0.0)
     out = [
         Part("Air to the pipes", f"{100 * closest:.0f} cm at its closest", 15, 15),
@@ -128,13 +131,14 @@ def judge(told: dict[str, Any]) -> Verdict:
     well = ending["what"] in WELL
     if not planned:
         return Verdict(well, "no laps were planned" if well else _why(told))
-    if len(told["laps"]) >= planned:
+    # A race ends at the first gate. Slow laps end with a landing, before that gate comes again.
+    due = planned * len(told["track"]["middle"]) + (not told.get("slow"))
+    if told["passed"] >= due:
         if well:
             return Verdict(True, "", (_whole(), *_smooth(told), _speed(told), _landing(told)))
         words = f"laps done, landing failed: {_ended(ending)}"
         return Verdict(False, words, (Part("Got through", "all laps", LAPS_DONE, 49),))
-    due = planned * len(told["track"]["middle"]) + 1
-    gates = min(told["passed"], due)
+    gates = told["passed"]
     part = Part("Got through", f"{gates} of {due} gates", LAPS_DONE * gates / due, 49)
     return Verdict(False, _why(told), (part,))
 

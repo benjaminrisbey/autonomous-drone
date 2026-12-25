@@ -9,6 +9,12 @@ pipe, with z up. The positions come from GeddyV's track previews at racegow.gedd
 rough line to fly, the guide, which says which way round everything goes. Where a preview lets
 people choose between two gates, over a post or beside it, the layout has the one that the
 preview's own line goes through.
+
+It also has three of our own to start with, which nobody races and which have no records: a box of
+12 pipes to fly through, an orbit round that box, whose gates are only air, and a clover, which goes
+through the box from each of its four sides. Each has a start, the
+spot on the floor below the beginning of its guide, and which way a drone that is put down there
+faces.
 """
 
 import json
@@ -35,6 +41,7 @@ AT_JOINT_M = 0.05  # what is this near a joint is held by it
 MARGIN_M = 1.5  # free air round the pipes, up to the walls
 CEILING_M = 2.6
 GUIDE_POINTS = 512  # in a lap
+START_M = 0.05  # a drone that is put down faces the guide this far on
 LEG_POINTS = 48  # on the stretch of guide up to each gate
 
 # Which way a gate's width, height and front point, by the axis it faces along.
@@ -79,6 +86,7 @@ class Circuits:
     holds: Tensor  # (c, p, 2), which joint each end of a pipe moves with
     around: Tensor  # (c, g, j), the share that each joint has in where the middle of a gate is
     guide: Tensor  # (c, GUIDE_POINTS, 3), evenly spaced round a lap, starting before gate 0
+    aside: Tensor  # (c,), how far to the right of the guide a drone looks that is put down, rad
     lap_m: Tensor  # (c,), the length of the guide
     gate_at: Tensor  # (c, g), how far along the guide each gate is, m
     legs: Tensor  # (c, g, LEG_POINTS, 3), the guide from the gate before up to each gate
@@ -162,6 +170,11 @@ def names() -> list[str]:
     return list(_layouts())
 
 
+def races() -> list[str]:
+    """The names of the real race tracks, without the ones to start with."""
+    return [name for name, layout in _layouts().items() if layout["records"]]
+
+
 def about(name: str) -> dict[str, Any]:
     """Its title, how many gates a lap has, and its records: the best times known for three laps
     in a row, s, by who flew them."""
@@ -237,12 +250,14 @@ def _held(pipes: Tensor, joints: Tensor) -> Tensor:
 
 def _around(middle: Tensor, axes: Tensor, joints: Tensor) -> Tensor:
     """The share (g, j) that each joint has in where the middle (g, 3) of a gate is. Those round it
-    are in its plane and on one of its sides, and share alike."""
+    are in its plane and on one of its sides, and share alike. A gate of nothing but air goes along
+    with all there are."""
     size = axes.norm(dim=-1, keepdim=True)
     off = torch.einsum("gjx,gax->gja", joints - middle[:, None], axes / size).abs()
     outside = (off[..., :2] - size[:, None, :2, 0]).amax(-1).abs()
     around = ((off[..., 2] < AT_JOINT_M) & (outside < AT_JOINT_M)).to(off)
-    return around / around.sum(-1, keepdim=True).clamp(min=1.0)
+    around = torch.where(around.any(-1, keepdim=True), around, 1.0)
+    return around / around.sum(-1, keepdim=True)
 
 
 def build(name: str, layout: Layout) -> dict[str, Tensor]:
@@ -279,6 +294,14 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
         leg, length = resample(on_leg, LEG_POINTS)
         legs.append(leg)
         leg_m.append(length)
+    guide = resample(line, GUIDE_POINTS + 1)[0][:-1]
+    # Whoever flies past the pipes, not through them, would see none of them if it faced ahead.
+    aside = torch.tensor(0.0, dtype=torch.float64)
+    if "start" in layout:
+        north, east, _ = world([*layout["start"]["facing"], 0])
+        begin, _ = resample(line[: int((along < START_M).sum()) + 1], 2)
+        ahead = begin[1] - begin[0]
+        aside = torch.atan2(east, north) - torch.atan2(ahead[1], ahead[0])
     room = torch.cat((pipes.flatten(0, 1), lap))
     low, high = room.amin(0) - MARGIN_M, room.amax(0) + MARGIN_M
     low[2], high[2] = -CEILING_M, 0.0
@@ -292,7 +315,8 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
         "joints": joints,
         "holds": _held(pipes, joints),
         "around": _around(middle, axes, joints),
-        "guide": resample(line, GUIDE_POINTS + 1)[0][:-1],
+        "guide": guide,
+        "aside": aside,
         "lap_m": along[-1],
         "gate_at": at,
         "legs": torch.stack(legs),

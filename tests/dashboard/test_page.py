@@ -3,14 +3,11 @@
 import json
 import os
 import re
-import shutil
-import subprocess
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from html.parser import HTMLParser
 from pathlib import Path
-from typing import Any, override
+from typing import Any
 
 import numpy as np
 import pytest
@@ -26,9 +23,9 @@ from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
+from drawn import NODE, answer, faults, read
 from shared import there
 
-NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
 TABS = ("now", "runs", "pilots", "compare", "guide")
@@ -48,7 +45,6 @@ const screens = models.map(([name, model]) => [name, screen(model)]);
 console.log(JSON.stringify(Object.fromEntries(screens)));
 """
 PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one screen into another
-SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in that code leaves
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice,
 # and measures the room that a drawing has.
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
@@ -71,9 +67,9 @@ console.log(JSON.stringify({
   menus: PARTS.map(([id]) => parts(id)),
   led: [
     leads("training", "flights", "/#tab=runs&run=q", keeping),
-    leads("flights", "training", "/best#run=r", keeping),
+    leads("flights", "training", "/flights#run=r", keeping),
     leads("training", "flights", "/#", keeping),
-    leads("flights", "fly", "/best#", keeping),
+    leads("flights", "fly", "/flights#", keeping),
   ],
   refused: leads("training", "fly", "/#", {getItem: refuse, setItem: refuse}),
 }));
@@ -156,42 +152,6 @@ console.log(JSON.stringify({
 """
 
 
-class Tags(HTMLParser):
-    """Follows a screen's tags: each one that opens is to be closed again, in its turn, but for
-    the field to type in, which holds nothing."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.open: list[str] = []
-        self.wrong: list[str] = []
-        self.marks: set[str] = set()  # of its elements, as in MARKS
-
-    @override
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag != "input":
-            self.open.append(tag)
-        self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
-
-    @override
-    def handle_endtag(self, tag: str) -> None:
-        if not self.open or self.open.pop() != tag:
-            self.wrong.append(tag)
-
-
-def read(screen: str) -> Tags:
-    tags = Tags()
-    tags.feed(screen)
-    tags.close()
-    return tags
-
-
-def faults(screen: str) -> list[str]:
-    """What is wrong with a drawn screen: what a slip in the page's code leaves in it, and the
-    tags that are not closed in their turn."""
-    tags = read(screen)
-    return [slip for slip in SLIPS if slip in screen] + tags.wrong + tags.open
-
-
 def model(
     board, now: float, tab: str, watch: str = "", here: bool = True, **more: Any
 ) -> dict[str, Any]:
@@ -206,16 +166,6 @@ def model(
     held |= {"picks": picks, "menu": ""}
     held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
-
-
-def answer(folder: Path, script: str, *given: str) -> Any:
-    """What a script says when Node runs it with the page's folder and what else it is given."""
-    path = folder / "asks.mjs"
-    path.write_text(script, encoding="utf-8")
-    asked = [there(NODE), str(path), str(PAGE), *given]  # without Node, none of these run
-    said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
-    assert said.returncode == 0, said.stderr
-    return json.loads(said.stdout)
 
 
 def flew(left, on_track1: int, on_track2: int) -> list[str]:
@@ -353,7 +303,7 @@ def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(
     for name, screen in screens.items():
         assert asked["menus"][0] in screen, name
     # A part that was never open is entered at its own address, and any other where it was left.
-    assert asked["led"] == [None, "/#tab=runs&run=q", "/best#run=r", None]
+    assert asked["led"] == [None, "/#tab=runs&run=q", "/flights#run=r", None]
     assert asked["refused"] is None
 
 
@@ -1044,16 +994,17 @@ def test_the_mark_of_the_race_windows_pilot_shows_where_the_top_bar_has_no_room_
     assert '<div class="flag race">Race window</div>' in screens["pilots"]
 
 
-def test_the_style_sheet_has_rules_only_for_what_the_page_has():
-    sheet = (PAGE / "style.css").read_text(encoding="utf-8")
+def test_the_style_sheets_have_rules_only_for_what_the_page_has():
+    sheet = "".join((PAGE / f"{name}.css").read_text("utf-8") for name in ("site", "style", "fly"))
     heads = re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", sheet, flags=re.DOTALL))
     classes = {
         name
         for head in heads
         if not head.strip().startswith("@")
-        for name in re.findall(r"\.([a-z]\w*)", head)
+        for name in re.findall(r"\.([a-z][\w-]*)", head)
     }
     files = [PAGE / "index.html", *sorted(PAGE.glob("*.js"))]
     code = "".join(path.read_text(encoding="utf-8") for path in files)
     assert len(classes) > 100
-    assert classes - set(re.findall(r"\w+", code)) == set()
+    # The columns of the list of runs have theirs put together: c-state from "state".
+    assert classes - set(re.findall(r"[\w-]+", code)) == {"c-state", "c-reward"}

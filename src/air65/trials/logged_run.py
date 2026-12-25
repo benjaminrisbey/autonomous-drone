@@ -108,17 +108,24 @@ def _hall(start: dict[str, Any]) -> str | None:
     return "none, simulated" if start.get("source") in SIMULATED else None
 
 
+def _passed(side: Side) -> int:
+    return max(side.passes, default=0)
+
+
 def _summary(side: Side) -> dict[str, Any]:
     start = side.flight.start
     _, laps = _laps(side)
     policy = start.get("policy") or "none"
     plan = start.get("plan")
+    track = track_of(load([start["circuit"]]), start["circuit"])
+    slow = policy == "none"
     return {
         "source": side.name,
         "pilot": policy if policy != "none" else f"none, a {plan}" if plan else "none",
-        "track": track_of(load([start["circuit"]]), start["circuit"])["title"],
+        "track": track["title"],
         "seconds": round(side.end, 1),
-        "laps": len(laps),
+        "slow": slow,  # laps of the careful pilot, the last of which no gate ends
+        "laps": _passed(side) // len(track["middle"]) if slow else len(laps),
         "best_s": _best(laps)[0],
         "ended": _ending(side),
         "written": side.written.timestamp(),
@@ -174,7 +181,7 @@ def told(path: Path) -> dict[str, Any]:
         "crossings": [round(t, 3) for t in crossings],
         "crashed": side.ends_badly,
         "planned": start.get("laps") or 0,
-        "passed": max(side.passes, default=0),
+        "passed": _passed(side),
         "ending": _ended(side),
         "events": _events(side),
         "hall": _hall(start),

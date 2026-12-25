@@ -4,9 +4,11 @@
     air65 dashboard --runs runs ../elsewhere/runs
     air65 dashboard --also-as my-pc        # for a phone to look at it too: the last lines here
 
-Now is what is running and how far it is, Runs every run with its settings, Pilots the pilots they
-made with their tests, Compare some runs side by side, and Guide how the learning works. A page
-of its own, Flights, plays what was flown: logged flights, and runs that `air65 best-run` kept.
+The site has three parts. In Training, Now is what is running and how far it is, Runs every run with
+its settings, Pilots the pilots they made with their tests, Compare some runs side by side, and
+Guide how the learning works. Flights plays what was flown: logged flights, and runs that
+`air65 best-run` kept. Fly is the page of the ground station, which is a program of its own
+(flying.py).
 
 It only reads what trainings write and never uses the graphics card, so it can be opened and
 closed while they run. A training that is running is found by itself, wherever it writes. Those of
@@ -43,6 +45,9 @@ from air65.trials.sheets import Sheets
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
 from .flights import Flights, pilot_of
+from .flying import LOOKS, Station
+from .flying import PORT as STATION_PORT
+from .flying import SITE as PORT
 from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
 from .machine import Machine, rows
@@ -51,7 +56,6 @@ from .runs import Run, Runs, in_order
 from .words import clean, clock
 
 PAGE = Path(__file__).with_name("page")
-PORT = 8780
 KINDS = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -92,7 +96,8 @@ def version(now: float) -> str | None:
 class Dashboard:
     """Everything the page can ask for."""
 
-    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs) -> None:
+    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs, station: Station) -> None:
+        self.station = station
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
         self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
         self._lock = threading.Lock()
@@ -153,6 +158,7 @@ class Dashboard:
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
+            "station": self.station.told(),
             "page": version(now),
         }
 
@@ -240,8 +246,9 @@ class Server(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    """Answers the page's questions with GET. The one thing it does when asked, with POST, is to
-    have a flight made, and that only for a page that is open on this machine itself."""
+    """Answers the page's questions with GET. What it does when asked, with POST, is to have a
+    flight made or the ground station started, and that only for a page that is open on this
+    machine itself."""
 
     @property
     def serving(self) -> Server:
@@ -291,6 +298,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(backdrop(board.book.folders).picture, JPEG)
             case "/flights/drone":
                 self._send(np.load(SMALL_MODEL).astype("<f4").tobytes(), NUMBERS)
+            case path if path.startswith("/station/"):
+                self._look_on(path.removeprefix("/station/"))
             case path if path.startswith("/page/"):
                 self._file(PAGE / path.removeprefix("/page/"))
             case _:
@@ -307,13 +316,32 @@ class Handler(BaseHTTPRequestHandler):
             return
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
-        wanted = (asked.get(name, "") for name in ("kind", "run", "circuit"))
+        wanted = [asked.get(name, "") for name in ("kind", "run", "circuit")]
         if url.path == "/flights/open":
             self._open(asked.get("name", ""))
-        elif url.path == "/make" and self.serving.dashboard.make(*wanted, time.time()):
+            return
+        board = self.serving.dashboard
+        match url.path:
+            case "/station/start":
+                done = board.station.start(wanted[0])
+            case "/make":
+                done = board.make(*wanted, time.time())
+            case _:
+                done = False
+        if done:
             self._json({"asked": True})
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
+
+    def _look_on(self, what: str) -> None:
+        """The ground station as another device is shown it."""
+        said = self.serving.dashboard.station.look(what) if what in LOOKS else None
+        if said is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+        else:
+            self._send(
+                said, "application/octet-stream" if what == "picture" else "application/json"
+            )
 
     def _open(self, name: str) -> None:
         """Takes a log that was chosen on the page, or says why it can't be played."""
@@ -411,12 +439,20 @@ class Handler(BaseHTTPRequestHandler):
         """Says nothing: the page asks every two seconds."""
 
 
-def serve(folders: list[Path], port: int, kept: Path, also_as: Iterable[str] = ()) -> Server:
+def serve(
+    folders: list[Path],
+    port: int,
+    kept: Path,
+    also_as: Iterable[str] = (),
+    station: Station | None = None,
+) -> Server:
     """A server for the dashboard of these folders, which keeps the flights it makes in `kept`
     and also answers, to look at only, under the names `also_as`. Not yet serving. Raises OSError
     if the port cannot be had."""
     machine = Machine(disk=next((folder for folder in folders if folder.exists()), Path.home()))
-    server = Server(port, Dashboard(folders, machine, Jobs(kept)), also_as)
+    station = station or Station(kept)
+    server = Server(port, Dashboard(folders, machine, Jobs(kept), station), also_as)
+    station.site = server.server_port
     machine.start()
     return server
 
@@ -440,12 +476,17 @@ def main() -> None:
         help="names under which a program on this machine hands the page on to other devices, "
         "as Tailscale Serve does. They are shown everything and can start nothing",
     )
+    parser.add_argument(
+        "--station-port", type=int, default=STATION_PORT, help="where the ground station listens"
+    )
     args = parser.parse_args()
+    # The ground station looks at the drone's pictures on the card, so it gets things as they are.
+    station = Station(args.kept, args.station_port, env=dict(os.environ))
     # The card belongs to the trainings. Nothing here asks torch for it, and with this torch
     # could not have it either.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     try:
-        server = serve(args.runs, args.port, args.kept, args.also_as)
+        server = serve(args.runs, args.port, args.kept, args.also_as, station)
     except OSError as error:
         parser.error(
             f"port {args.port} cannot be had: {error.strerror or error}. If a dashboard is "

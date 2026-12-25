@@ -41,6 +41,7 @@ function gauge(chip, model) {
 }
 
 export function top(model) {
+  if (model.tab === "fly") return `<header class="top"><div class="t1">${parts("fly")}</div></header>`;  // whose own row is under it
   const state = model.state, race = state.race;
   const tabs = TABS.map(([id, name]) => `<button class="tab${model.tab === id ? " on" : ""}" data-tab="${id}"${model.tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
   const chips = state.chips.map(chip => gauge(chip, model)).join("");

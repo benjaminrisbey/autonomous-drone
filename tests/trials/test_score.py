@@ -54,6 +54,20 @@ def test_a_clean_flight_as_quick_as_the_best_human():
     )
 
 
+def test_slow_laps_end_with_the_landing_and_not_at_the_first_gate():
+    phase = ["slow lap"] * 900 + ["landing"] * 201
+    air = [0.2] * 850 + [0.04] * 50 + [0.0] * 201
+    slow = {"slow": True, "laps": [3.0, 3.0], "crossings": [1.0, 4.0, 7.0], "best_s": None}
+    rows = {"phase": phase, "air": air}
+    found = judge(a_flight(**slow, passed=6, rows=rows))
+    assert found.passed
+    # The last lap counts too, and what comes after it doesn't.
+    assert found.parts[1].measured == "4 cm at its closest"
+    short = judge(a_flight(**slow, passed=5, rows=rows))
+    assert not short.passed and short.parts[0].measured == "5 of 6 gates"
+    assert not judge(a_flight(laps=[3.0, 3.0], passed=6)).passed  # but a race isn't over then
+
+
 def test_what_goes_badly_costs_points():
     k = 1101
     low = points(a_flight(blind_s=0.4, rows={"air": [0.04] * k, "doubt": [0.3] * k}, best_s=6.0))

@@ -160,3 +160,10 @@ def test_it_flies_a_slow_lap_with_late_video():
     flown = rehearse(Plan(None, 1, 0.5), load(["track1"]), AIR65, 16, LATE)
     assert flown.flown >= 14
     assert flown.landed >= flown.flown - 1
+
+
+@pytest.mark.parametrize("name", ["box", "orbit", "clover"])
+def test_it_flies_the_tracks_to_start_with(name):
+    flown = rehearse(Plan(None, 1, 0.5), load([name]), AIR65, 16, LATE)
+    assert flown.flown >= 15
+    assert flown.landed >= flown.flown - 1

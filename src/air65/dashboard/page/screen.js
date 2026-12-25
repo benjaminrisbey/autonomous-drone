@@ -1,5 +1,6 @@
 // A whole screen as text, from what the dashboard's program answered. `model` holds:
-//   tab      which screen: now, runs, pilots, compare or guide
+//   tab      which screen: now, runs, pilots, compare or guide, or fly, of which only the top bar is
+//            drawn here, and the rest by fly.js
 //   state    the answer to /state
 //   watch    the key of the run that is watched
 //   run      the answer to /run for that run (Now)
@@ -16,7 +17,7 @@ import {pilots} from "./pilots.js";
 import {compare} from "./compare.js";
 import {guide} from "./guide.js";
 
-const VIEWS = {now, runs, pilots, compare, guide};
+const VIEWS = {now, runs, pilots, compare, guide, fly: () => ""};
 
 export function screen(model) {
   return top(model) + (VIEWS[model.tab] || now)(model);
