@@ -700,10 +700,12 @@ new name after `--out`, and some of these:
 | Option | What it does |
 | --- | --- |
 | `--standing 0.3` | Three flights in ten start from the floor, as every race does, instead of one in ten |
+| `--start-off 1 90` | Those stand up to 1 m from the spot of their track and turned by up to 90°, as a hand puts them down. A pilot that never practised it lost a quarter to a half of its flights from 50 cm off |
 | `--crash -15` | A crash costs 15 points instead of 5 |
 | `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
 | `--close -3` | A metre flown right beside a pipe costs 3 points, and less the more air there is, up to 12 cm |
 | `--missed -15` | Flying past a gate costs 15 points, and the flight ends after a second without a gate instead of three. Otherwise it costs nothing, and pilots that trained long came to miss gates more often than they hit pipes |
+| `--guarded` | A flight also ends when no picture has fitted for half a second, which is when the guard of a real drone switches its motors off. That costs what `--missed` says. Only with `--by-camera`. |
 | `--pace 4` | Flying faster than 4 m/s costs points. It does not make a policy steadier by itself: kept slow, it cuts corners |
 | `--weak-motor 0.15 --freezes 0.2` | A rougher simulator: one motor up to 15 % weaker, and video that stands still for a moment every five seconds |
 | `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |
@@ -1373,32 +1375,53 @@ What is still missing or unknown:
 
 Without a policy, `careful.py` flies. It knows the course and nothing was learned, so there is less that
 can surprise it. It stands and looks first, to find out to a centimetre or two where it was put down
-(`standing.py`). Then it rises to the line's height, hovers, and flies its laps at up to 1.3 m/s, on the
+(`standing.py`): it puts its first twelve pictures together and searches the whole floor for the one place
+and direction that they fit. If there is none, or two fit about as well, it stays down. Then it rises to the line's height, hovers, and flies its laps at up to 1.3 m/s, on the
 racing line moved to at least 0.3 m from every pipe, facing wherever it sees most joints rather than
 where it goes.
 
-**A flight round pipes ends where it began.** After the last lap the drone flies on to the spot where it
+**A flight round pipes ends where it began.** After the last lap the drone flies back to the spot where it
 stood, turns the way it faced there, and sinks. So one flight can be compared with the next, and a
-simulated one with a real one. The spot is `[start]` in the setup file, or `start` in `circuits.json`
-without one. After a race `careful.py` takes over from the policy for that, and flies the rest of the lap
-slowly. Where it does so matters: right after the first gate of Track 3, only about half of
-the drones got out of the next bend without hitting a pipe. So the policy flies on to `slow_from_m`, a place found for each
-track with 2,000 flights that slowed down all over the lap. Of 1,000 simulated drones with a policy trained
-on all five tracks, joints 1 cm off, weak motors and a video that freezes now and then, so many flew three
-laps and landed:
+simulated one with a real one. The mark to put it on is `[start]` in the setup file, or `start` in
+`circuits.json` without one. If a drone with a policy finds itself more than 15 cm or 15° off the mark, it
+lands where it really stood, unless a pipe is above that, and its log says so.
+
+After a race `careful.py` takes over from the policy for that. On `track1` to `track5` it leaves the
+racing line and flies straight back, at the height of the line and bent round pipes that are near. Where it
+slows down (`slow_from_m`) and leaves the line (`leave_at_m`) was found for each track, by flights from all
+over the lap and by what the camera sees on the way: with fewer than three joints in view for about a second
+it loses its place. Flying up and back over the pipes was worse, because a camera that is tilted up sees
+no joints from there. Without `leave_at_m`, as on the small tracks, and without a policy it flies on round
+the lap instead, and lands on the mark. Of about 965 simulated drones that had flown three laps, joints
+1 cm off, weak motors and a video that freezes now and then, so many landed:
 
 | | `track1` | `track2` | `track3` | `track4` | `track5` |
 |---|---|---|---|---|---|
-| Wherever there was free air, slowing down after the first gate | 988 | 984 | 523 | 853 | 983 |
-| Where they started, slowing down at the place for the track | 985 | 982 | 969 | 975 | 976 |
+| Straight back | 99.1 % | 100 % | 99.9 % | 98.9 % | 100 % |
+| Seconds from the last lap to the floor | 8.6 | 6.4 | 8.0 | 8.6 | 6.1 |
+| Round the lap | 99.1 % | 100 % | 98.8 % | 99.3 % | 99.3 % |
+| Seconds from the last lap to the floor | 10.7 | 8.6 | 10.6 | 10.4 | 11.3 |
 
-On the small tracks, a policy trained on those three went from 956 to 964 on `box`, from 857 to 965 on
-`orbit` and from 861 to 963 on `clover`.
+They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm. A real drone, with a worse camera,
+will be further off. Asked to land at once, as with `L` at the ground station, it doesn't fly back, but
+lands where nothing is under it and it sees three joints or more all the way down.
 
-They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm and 1°. Only that comes from
-the landing: nearly all the others hit a pipe while still racing. A real drone, with a worse camera, will be
-further off. Asked to land at once, as with `L` at the ground station, it doesn't fly back, but lands where
-nothing is under it.
+The ground station's stand-in was also put down beside the mark, with the pilot told only where the mark
+is: 50 flights a row, ten on each of the five tracks, without the few that would have stood in a pipe.
+
+| Put down | Landed | Stayed down, unsure | Lost or crashed |
+|---|---|---|---|
+| on the mark | 49 | 0 | 1 |
+| 10 cm off | 50 | 0 | 0 |
+| 25 cm off | 40 | 2 | 8 |
+| 25 cm off, turned by 20° | 43 | 1 | 6 |
+| 50 cm off | 23 of 48 | 5 | 20 |
+| 1 m off | 19 of 49 | 13 | 17 |
+| turned by 45° | 32 | 17 | 1 |
+| turned by 90° | 16 | 31 | 3 |
+
+3 of the 397 took off while more than 15 cm or 10° wrong about where they were; the rest of those lost knew
+it, but the policy had never started from there. So a real drone belongs within about 10 cm of its mark.
 
 It steers by where the drone will be once the sticks already on their way have taken effect
 (`foresee.py`). Without that, a video 60 ms late made it swing into the pipes.

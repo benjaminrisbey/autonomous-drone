@@ -48,6 +48,7 @@ GOING_ON = (
     "no gates seen",
     "gates seen",
     "gates seen again",
+    "home",
     "end of recording",
 )
 
@@ -288,6 +289,8 @@ def describe(event: Record) -> str:
         return f"gate {more['passed']}"
     if what == "crash":
         return f"crash: hit {more['into']} at {more['speed']:.1f} m/s"
+    if what == "home":
+        return "it stands beside its mark, and will land there"
     if "after_s" in more:
         return f"{what}, after {more['after_s']:.2f} s"
     if "speed" in more:
