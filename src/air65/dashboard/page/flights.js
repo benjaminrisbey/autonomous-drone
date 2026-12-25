@@ -7,11 +7,14 @@ import {resizable} from "./boxes.js";
 import {esc} from "./draw.js";
 import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
+import {FROM, SPEEDS, marks as worth, rows, some, top} from "./flights-simple.js";
+import {acts} from "./answer.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ordered} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
 import {NO_3D, Scene} from "./scene.js";
+import {choosing, simple} from "./simple.js";
 import {length, rotate} from "./vectors.js";
 
 const $ = id => document.getElementById(id);
@@ -92,6 +95,7 @@ function pace(to) {
   rate = Math.abs(Math.log(to)) < .12 ? 1 : to;
   $("pace").value = Math.log(rate / SLOWEST) / Math.log(QUICKEST / SLOWEST);
   say("usual", `${rate < 1 ? rate.toFixed(2) : rate.toFixed(1)}\u00d7`);
+  fill("speeds", SPEEDS.map(([name, times]) => `<button data-pace="${times}" class="${times === rate ? "on" : ""}" aria-pressed="${times === rate}">${name}</button>`).join(""));
 }
 
 // ---- From where it is looked at. What was chosen last holds for the next flight too, and is kept
@@ -111,8 +115,9 @@ function chosen() {
 function kept() {
   try {
     const [name] = JSON.parse(localStorage.getItem("flights view"));
-    if (VIEWS.includes(name)) point = new Viewpoint(name);
+    if (VIEWS.includes(name)) { point = new Viewpoint(name); return; }
   } catch { /* nothing was kept */ }
+  if (simple()) point = new Viewpoint("Trackside");  // the whole track in view, which from on board nobody new can make out
 }
 function walks(ahead, right, over, passed) {
   if (!ahead && !right && !over) return false;
@@ -123,9 +128,11 @@ function walks(ahead, right, over, passed) {
   return true;
 }
 
-// The flight and the moment stand in the address, so that one comes back to them.
+// The flight and the moment stand in the address, so that one comes back to them. Fly, which has
+// only just written a log, names that by its file.
 function address() { if (key) history.replaceState(null, "", `#run=${encodeURIComponent(key)}&t=${time.toFixed(3)}`); }
-const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); return {run: said.get("run"), t: Number(said.get("t")) || 0}; };
+const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); return {run: said.get("run"), log: said.get("log"), t: Number(said.get("t")) || 0}; };
+const named = ({run: which, log}) => runs?.find(r => which ? r.key === which : log && r.file === log);
 
 // ---- What stands still while a flight plays.
 
@@ -184,15 +191,22 @@ function stillBox() {
 // The bar to jump in: the flight's speed, its laps, and yellow under the best three.
 let playhead = null;
 function line() {
-  const wide = $("line").clientWidth || 1000, high = $("line").clientHeight || 56, x = t => t / run.seconds * wide, y = v => high - 6 - v / run.fastest * (high - 24);
+  const few = simple(), wide = $("line").clientWidth || 1000, whole = $("line").clientHeight || 56, high = few ? whole - 20 : whole, x = t => t / run.seconds * wide, y = v => high - 6 - v / run.fastest * (high - 24);
   const curve = run.speeds.map((v, i) => i % 3 ? "" : `${x(i * run.told.dt).toFixed(1)} ${y(Math.min(v, run.fastest)).toFixed(1)}`).filter(Boolean).join("L");
   const n = run.told.laps.length, [from, to] = run.told.best_laps || [];
-  const laps = run.crossings.slice(0, n + 1).map((t, i) => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--line)"/>` + (i < n ? `<text data-lap="${i + 1}" x="${(x(t) + 6).toFixed(1)}" y="14" font-size="13" font-weight="500" fill="var(--quiet)">${wide < 700 ? "" : "Lap "}${i + 1}</text>` : "")).join("");
+  const laps = run.crossings.slice(0, n + 1).map((t, i) => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--line)"/>` + (i < n ? `<text data-lap="${i + 1}" x="${(x(t) + 6).toFixed(1)}" y="14" font-size="13" font-weight="500" fill="var(--quiet)">${few && x(run.told.laps[i]) > 110 ? `Lap ${i + 1}, ${run.told.laps[i].toFixed(2)} s` : `${wide < 700 ? "" : "Lap "}${i + 1}`}</text>` : "")).join("");
   const best = !from ? "" : `<rect x="${x(run.crossings[from - 1]).toFixed(1)}" y="${high - 4}" width="${(x(run.crossings[to]) - x(run.crossings[from - 1])).toFixed(1)}" height="4" fill="var(--yellow)"/>`;
-  $("line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
-  $("line").innerHTML = `${laps}${best}<path d="M${curve}" stroke="var(--grey)" stroke-width="2" fill="none"/><clipPath id="flown"><rect height="${high}" width="0"/></clipPath><path d="M${curve}" stroke="var(--ink)" stroke-width="3" fill="none" clip-path="url(#flown)"/><path id="hand" stroke="var(--ink)" stroke-width="2"/><circle id="knob" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2"/>`;
+  // Under the bar stands what is worth a look. Two that are close to each other share no place.
+  let free = wide;
+  const notes = (few ? worth(run) : []).reverse().map(({at, says, bad}) => {
+    const long = 8 * says.length, left = Math.max(0, Math.min(free - long, x(at) - long / 2)), look = bad ? "var(--red-text)" : "var(--quiet)";
+    free = left - 12;
+    return `<path d="M${Math.min(x(at), wide - 1.5).toFixed(1)} 0V${high}" stroke="${look}" stroke-width="3"/><text data-at="${at.toFixed(3)}" x="${(left + long / 2).toFixed(1)}" y="${high + 16}" text-anchor="middle" font-size="14" font-weight="700" fill="${look}">${esc(says)}</text>`;
+  }).join("");
+  $("line").setAttribute("viewBox", `0 0 ${wide} ${whole}`);
+  $("line").innerHTML = `${laps}${few ? "" : best}${notes}<path d="M${curve}" stroke="var(--grey)" stroke-width="2" fill="none"/><clipPath id="flown"><rect height="${high}" width="0"/></clipPath><path d="M${curve}" stroke="var(--ink)" stroke-width="3" fill="none" clip-path="url(#flown)"/><path id="hand" stroke="var(--ink)" stroke-width="2"/><circle id="knob" r="7" fill="var(--yellow)" stroke="var(--ink)" stroke-width="2"/>`;
   $("line").setAttribute("aria-valuemax", run.seconds.toFixed(1));
-  playhead = {x, y, flown: $("line").querySelector("clipPath rect"), hand: $("hand"), knob: $("knob"), laps: [...$("line").querySelectorAll("[data-lap]")]};
+  playhead = {x, y, high, flown: $("line").querySelector("clipPath rect"), hand: $("hand"), knob: $("knob"), laps: [...$("line").querySelectorAll("[data-lap]")]};
 }
 
 // ---- What changes with every moment.
@@ -205,6 +219,7 @@ function paint(passed = 0) {
   view(state, homing || laps.over, next, passed, picture);
   dials(i, state);
   timeline(laps);
+  if (simple()) return counts(i, state);
   if (side === "text") text(i, state);
   if (run.box) return paintBox(i);
   const air = Math.max(0, rows.air[i]) * 100;
@@ -223,6 +238,13 @@ function paint(passed = 0) {
   say("throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`);
   strip(laps, homing ? -1 : next);
   above(i, state, homing || laps.over ? -1 : next);
+}
+
+// The three numbers that stand over the picture where little is shown.
+function counts(i, {velocity, position}) {
+  say("c-speed", `${length(velocity).toFixed(1)} m/s`);
+  say("c-height", `${Math.max(0, -position[2]).toFixed(2)} m`);
+  say("c-air", `${(Math.max(0, run.rows.air[i]) * 100).toFixed(0)} cm`);
 }
 
 // The large picture, with the next gate and the one after it over it.
@@ -244,7 +266,7 @@ function view(state, over, next, passed, picture) {
   if (label.hidden) return;
   const top = inside.reduce((a, b) => b.y < a.y ? b : a);
   say("gatename", `Gate ${next + 1}`);
-  label.style.transform = `translate(${Math.max(8, Math.min(wide - 82, top.x * wide - 34)).toFixed(0)}px,${Math.max(38, Math.min(high - 84, top.y * high - 32)).toFixed(0)}px)`;
+  label.style.transform = `translate(${Math.max(8, Math.min(wide - 82, top.x * wide - 34)).toFixed(0)}px,${Math.max(simple() && !NARROW.matches ? 64 : 38, Math.min(high - 84, top.y * high - 32)).toFixed(0)}px)`;
 }
 
 // The joints that it found in its newest picture, where they are in the large one now.
@@ -315,7 +337,7 @@ function strip(laps, next) {
 function timeline({lap: now}) {
   const x = playhead.x(time), filled = run.filled(time);
   playhead.flown.setAttribute("width", x.toFixed(1));
-  playhead.hand.setAttribute("d", `M${x.toFixed(1)} 0V60`);
+  playhead.hand.setAttribute("d", `M${x.toFixed(1)} 0V${playhead.high}`);
   playhead.knob.setAttribute("cx", x.toFixed(1));
   playhead.knob.setAttribute("cy", playhead.y(Math.min(run.fastest, run.speeds[run.frame(time)])).toFixed(1));
   for (const [i, name] of playhead.laps.entries()) {
@@ -494,7 +516,16 @@ function filters() {
 }
 
 function folders() {
-  const there = ordered(runs, SHOWN), tracks = [...new Set(there.map(r => r.track))].sort((a, b) => (a === "No track") - (b === "No track") || a.localeCompare(b));
+  const there = ordered(runs, SHOWN);
+  if (simple()) {
+    fill("f-some", some(runs, SHOWN));
+    const box = $("folders");
+    box.innerHTML = rows(there, key) || (runs.length ? '<div class="nothing">No flight is like that.</div>' : "");
+    const on = box.querySelector(".run.on"), from = on && on.offsetTop - box.offsetTop;
+    if (on && (from < box.scrollTop || from + on.offsetHeight > box.scrollTop + box.clientHeight)) box.scrollTop = from - (box.clientHeight - on.offsetHeight) / 2;
+    return;
+  }
+  const tracks = [...new Set(there.map(r => r.track))].sort((a, b) => (a === "No track") - (b === "No track") || a.localeCompare(b));
   $("f-turn").textContent = TURNS[SHOWN.by][+SHOWN.turned];
   const entry = r => {
     const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], what = r.kind === "blackbox" ? `${r.file}, flight ${r.number}` : r.best_s ? `Three laps in ${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
@@ -528,8 +559,8 @@ function turnTo(name) {
 }
 
 function views() {
-  fill("views", VIEWS.map((name, i) => `<button data-view="${name}" class="${name === point.view ? "on" : ""}" aria-pressed="${name === point.view}" title="Key ${i + 1}"><i>${i + 1}</i>${name}</button>`).join(""));
-  say("n-eye", LOOKS[point.view]);
+  fill("views", VIEWS.map((name, i) => `<button data-view="${name}" class="${name === point.view ? "on" : ""}" aria-pressed="${name === point.view}" title="Key ${i + 1}"><i>${i + 1}</i>${simple() ? FROM[name] : name}</button>`).join(""));
+  say("n-eye", !simple() ? LOOKS[point.view] : point.view === "Free" ? "Drag to look round, scroll to come nearer" : "");
 }
 
 async function open(chosen, at = 0) {
@@ -539,6 +570,7 @@ async function open(chosen, at = 0) {
   time = Math.min(at, run.seconds);
   sheets.clear();
   still();
+  answered();
   if (flat) { $("none").hidden = false; say("none", flat); }
   scene?.track(run.box ? null : told.track);
   if (run.box && point.view === "On board") point = new Viewpoint("Chase");
@@ -619,13 +651,37 @@ async function take(file) {
   } catch (error) { tell(`${file.name} could not be opened (${error.message}).`); }
 }
 
+// How much the page shows. Where that is little, the list has no filters but its own, so none that
+// was set before goes on without being seen.
+let failed = false;
+const answered = () => fill("answer", simple() ? top({run, there: runs && runs.length, trouble: failed}) : "");
+function few() {
+  $("scr").classList.toggle("few", simple());
+  fill("acts", simple() ? "" : acts({simple: false}));
+  if (simple()) {
+    Object.assign(SHOWN, {track: "", pilot: "", turned: false, by: SHOWN.by === "date" ? "date" : "score"});
+    $("f-turn").setAttribute("aria-pressed", "false");
+    turnTo("flights");
+  }
+  answered();
+}
+function shown() {
+  $("f-passed").value = SHOWN.passed;
+  $("f-by").value = SHOWN.by;
+  if (!runs) return;
+  filters();
+  folders();
+}
+
 // A wide window shows the whole page at once, made as large as it fits under the menu. What is
 // left under it goes to the pictures and the lists. A narrow one has a layout of its own.
 function fit() {
   const narrow = NARROW.matches, page = $("scr"), root = document.documentElement;
   root.classList.toggle("narrow", narrow);
-  const [wide, high] = [root.clientWidth, root.clientHeight - heading.offsetHeight], scale = Math.min(wide / 1920, high / 1000);
-  page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,0) scale(${scale})`;
+  // With little on it the page is as wide as the window, and only larger where that is a large one.
+  const [wide, high] = [root.clientWidth, root.clientHeight - heading.offsetHeight], fits = Math.min(wide / 1920, high / 1000), scale = simple() ? Math.max(1, fits) : fits, across = simple() ? wide / scale : 1920;
+  page.style.width = narrow ? "" : `${across.toFixed(1)}px`;
+  page.style.transform = narrow ? "" : `translate(${((wide - across * scale) / 2).toFixed(1)}px,0) scale(${scale})`;
   page.style.height = narrow ? "" : `${(high / scale).toFixed(1)}px`;
   if (run) line();
   sized();
@@ -640,9 +696,11 @@ document.addEventListener("click", event => {
   if (at("tab")) return show(at("tab"));
   if (at("side")) return turnTo(side === at("side") ? "flights" : at("side"));
   if (at("drive")) return bring(at("drive"), at("key"));
+  for (const name of ["passed", "by"]) if (at(name) !== undefined) { SHOWN[name] = at(name); return shown(); }
   if (at("run")) return open(at("run")).then(() => play(true)).catch(trouble);
   if (!run) return;
   if (at("view")) choose(at("view"));
+  if (at("pace")) pace(Number(at("pace")));
   if (at("line")) step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
   if (at("step") && !event.detail) step(run.step(time, Number(at("step")), at("fine") !== undefined));  // by a key, or by a program that reads the page out
@@ -666,7 +724,7 @@ addEventListener("dragleave", event => { if (!event.relatedTarget) $("scr").clas
 addEventListener("drop", event => { event.preventDefault(); $("scr").classList.remove("drop"); take(event.dataTransfer.files[0]); });
 
 const jump = event => { const box = $("line").getBoundingClientRect(); go((event.clientX - box.left) / box.width * run.seconds); };
-$("line").addEventListener("pointerdown", event => { if (run) { $("line").setPointerCapture(event.pointerId); held = "line"; jump(event); } });
+$("line").addEventListener("pointerdown", event => { if (run) { $("line").setPointerCapture(event.pointerId); const mark = event.target.dataset.at; if (mark) return go(Number(mark)); held = "line"; jump(event); } });
 $("line").addEventListener("pointermove", event => { if (held === "line") jump(event); });
 for (const name of ["pointerup", "pointercancel"]) $("line").addEventListener(name, () => { held = ""; address(); });
 
@@ -737,11 +795,14 @@ addEventListener("blur", () => { keys.clear(); letGo(); });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
 addEventListener("resize", fit);
 addEventListener("pagehide", address);
-addEventListener("hashchange", () => { const to = asked(); if (to.run && to.run !== key) open(to.run, to.t).catch(trouble); else if (run) go(to.t); });
+addEventListener("hashchange", () => { const to = asked(), which = to.run || named(to)?.key; if (which && which !== key) open(which, to.t).catch(trouble); else if (run) go(to.t); });
+choosing(() => { few(); show(simple() ? "list" : "score"); shown(); views(); fit(); });
 document.fonts.ready.then(() => { stale = true; });
 
 function trouble(error) {
   run = null;
+  failed = true;
+  answered();
   $("scr").classList.add("empty");
   $("none").hidden = false;
   say("none", `The flight could not be read (${error.message}). Reload the page to try again.`);
@@ -771,13 +832,16 @@ async function start() {
   kept();
   pace(1);
   play(false);
+  runs = null;
+  few();
   resizable(fit);
   requestAnimationFrame(tick);
   $("folders").innerHTML = '<div class="nothing">Reading the flights.</div>';
   [runs] = await Promise.all([ask("/flights/list"), furnish().catch(without)]);
   filters();
   folders();
-  const to = asked(), first = runs.find(r => r.key === to.run) || ordered(runs, SHOWN)[0];
+  answered();
+  const to = asked(), first = named(to) || ordered(runs, SHOWN)[0];
   if (first) { await open(first.key, first.key === to.run ? to.t : 0); return play(true); }
   $("none").hidden = false;
   say("none", "Open a log to play it: a blackbox file of Betaflight, or a flight log of ours. Every flight that the drone logs shows up here by itself.");

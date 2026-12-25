@@ -6,6 +6,7 @@ const WORDS = {
   clean: ["Clean", "Without touching anything."],
   test: ["Test", "1,000 simulated drones that the pilot never flew before."],
   points: ["Points earned", "For getting on along the track. Crashes cost some."],
+  score: ["Points", "Up to 100 for a flight: for getting round, then for how smooth and fast it was and how it landed."],
   gate: ["Gate", "An opening between the pipes. A lap goes through all of them."],
   joint: ["Joint", "A coloured corner, by which the camera finds its way."],
   lap: ["Lap", "Once round, from gate 1 to gate 1."],
@@ -18,7 +19,7 @@ const PAGES = {
   training: ["A pilot learns to fly here, in a simulator.", ["pilot", "clean", "test", "points"]],
   results: ["Every training there has been, the best at the top.", ["pilot", "clean", "test", "lap"]],
   guide: ["How it all works, step by step.", ["pilot", "gate", "joint"]],
-  flights: ["Flights that are over, to watch again.", ["pilot", "lap", "gate", "joint"]],
+  flights: ["Flights that are over, to watch again.", ["clean", "score", "lap", "gate"]],
   fly: ["The drone flies from here, or a simulated one to practise with.", ["practice", "stop", "land", "gate", "joint"]]};
 
 const keys = lines => lines.map(([some, says]) => `<div class="pair">${some ? `<span>${some.split("  ").map(key => `<kbd>${key}</kbd>`).join("")}</span>` : "<span></span>"}<p>${says}</p></div>`).join("");

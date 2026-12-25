@@ -26,6 +26,7 @@ from air65.trials.playable import best_runs
 from air65.trials.sheets import EACH
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from betaflight_writer import FIELDS, NAMES, OVER, headers, packed
+from drawn import answer, faults
 
 NODE = shutil.which("node")
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -534,6 +535,82 @@ def test_a_logged_flight_is_played_from_where_it_believed_it_was(ask, log):
     assert told["sheets"] is None
     assert told["hall"] is None  # and nobody wrote down where it was
     assert told["events"] == [[1.0, "landed"]]
+
+
+SAYS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const [{Run}, {Flown}, few] = await Promise.all(["flight", "blackbox", "flights-simple"].map(from));
+const {flights, listed} = JSON.parse(readFileSync(given, "utf8"));
+const run = told => told.kind === "blackbox" ? new Flown(told) : new Run(told);
+const each = does => Object.fromEntries(
+  Object.entries(flights).map(([name, told]) => [name, does(run(told))]));
+const tops = [
+  {run: run(flights.landed), there: 3},
+  {run: null, there: null},
+  {run: null, there: 0},
+  {run: null, there: 3, trouble: true},
+];
+console.log(JSON.stringify({
+  says: each(few.told),
+  marks: each(few.marks),
+  tops: tops.map(few.top),
+  list: few.rows(listed, listed[0].key),
+  some: few.some(listed, {passed: "no", by: "date"}),
+}));
+"""
+
+
+@needs_node
+def test_somebody_new_is_told_in_a_line_what_a_flight_came_to(ask, log, tmp_path):
+    well = {"passed": True, "points": 91, "most": 100, "parts": [{"points": 91, "most": 100}]}
+    half = {"passed": False, "points": 19, "most": 49, "parts": [{"points": 19, "most": 49}]}
+    none = {"passed": False, "points": 0, "most": 0, "parts": []}
+    three = {"laps": [3.0, 3.0, 2.96], "best_s": 8.96, "pilot": "swift", "slow": False, "passed": 9}
+    one = {"laps": [1.0], "best_s": None, "pilot": "swift", "slow": False, "passed": 4}
+    still = {"laps": [], "best_s": None, "pilot": "none, a hover", "slow": True, "passed": 0}
+
+    def flight(verdict: dict[str, Any], what: str, about: dict[str, Any]):
+        ending = {"what": what, "into": "a pipe"}
+        return a_run(kind="log", verdict=verdict, ending=ending, **about)
+
+    flights = {
+        "landed": flight(well, "landed", three),
+        "stopped": flight(half, "stopped by hand", one),
+        "hit": flight(half, "crash", one),
+        "lost": flight(half, "lost: it gets through no more gates", one),
+        "hover": flight(none, "landed", still),
+        "kept": a_run(kind="run", verdict=well) | three,
+    }
+    log("one")
+    log("two", circuit="track2")
+    listed = json.loads(ask("/flights/list")[2])
+    assert {flight["file"] for flight in listed} == {"one.jsonl", "two.jsonl"}  # as Fly names them
+    given = tmp_path / "flights.json"
+    given.write_text(json.dumps({"flights": flights, "listed": listed}), encoding="utf-8")
+    told = answer(tmp_path, SAYS, str(given))
+    assert {name: said["says"] for name, said in told["says"].items()} == {
+        "landed": "Three laps in 8.96 s, then it landed",
+        "stopped": "One lap, then it was stopped",
+        "hit": "One lap, then it hit a pipe",
+        "lost": "One lap. It got stuck and stopped itself",
+        "hover": "A hover, then it landed",
+        "kept": "Three laps in 8.96 s",
+    }
+    assert told["says"]["landed"]["more"] == "91 of 100 points"
+    assert told["says"]["stopped"]["more"] == "19 of 100 points"
+    assert told["says"]["hover"]["more"] == ""
+    marked = {name: [(m["says"], m["bad"]) for m in some] for name, some in told["marks"].items()}
+    assert marked["landed"] == [("Landed", False)]
+    assert marked["hit"] == [("Hit a pipe", True)]
+    for screen in (*told["tops"], told["list"], told["some"]):
+        assert faults(screen) == []
+    assert told["list"].count('class="run on"') == 1
+    assert "Track 2" in told["list"]
+    assert 'data-passed="no" aria-pressed="true">Not clean ' in told["some"]
 
 
 def test_logs_that_the_page_cannot_play_are_left_out(ask, log, left):

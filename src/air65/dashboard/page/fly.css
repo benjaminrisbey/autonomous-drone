@@ -9,7 +9,6 @@
 #fly{position:relative}
 #fly[hidden],#fly-settings[hidden]{display:none}
 #fly-screen{flex:1 1 auto;display:flex;flex-direction:column}
-kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 9px;border:2px solid currentColor;white-space:nowrap}
 .f-next :is(select,input):disabled{opacity:1;color:var(--ink);cursor:default}
 .f-next input{width:44px;font:inherit;font-weight:800;padding:0;color:inherit;background:none;border:0}
 .f-deck{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)}

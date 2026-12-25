@@ -13,13 +13,16 @@
 <link rel="apple-touch-icon" href="/page/apple-touch-icon.png">
 <link rel="stylesheet" href="/page/site.css">
 <link rel="stylesheet" href="/page/flights.css">
+<link rel="stylesheet" href="/page/simple.css">
 </head>
 <body>
 <header id="heading"></header>
 <div class="scr empty" id="scr">
+  <div id="answer"></div>
   <div class="readings">
     <div class="metas" id="metas"></div>
     <div class="chips" id="chips"></div>
+    <div id="acts"></div>
   </div>
 
   <main class="replay" id="replay">
@@ -31,6 +34,7 @@
           <div class="side" id="side-flights">
             <div class="asks"><input type="search" id="f-find" placeholder="Find a flight" aria-label="Find a flight" autocomplete="off" spellcheck="false"><select id="f-track" aria-label="Track"></select><select id="f-passed" aria-label="Result"><option value="">Passed and failed</option><option value="yes">Passed</option><option value="no">Failed</option></select><select id="f-pilot" aria-label="Pilot"></select>
               <div class="by"><select id="f-by" aria-label="Order"><option value="score">By score</option><option value="time">By time</option><option value="date">By date</option></select><button class="flat" id="f-turn" aria-pressed="false"></button></div></div>
+            <div class="some" id="f-some"></div>
             <div class="scroll" id="folders"></div>
           </div>
           <div class="side" id="side-drive" hidden><div class="asks"><button class="flat" id="from-file" title="A blackbox file of Betaflight, or a flight log of ours">A file of this device</button></div><h2>From Google Drive</h2><div class="scroll" id="drive"></div></div>
@@ -44,6 +48,7 @@
         <canvas id="view"></canvas>
         <svg id="ahead" aria-hidden="true"></svg>
         <div class="gatename y" id="gatename"></div>
+        <div class="counts" id="counts"><div><span>Speed</span><b id="c-speed"></b></div><div><span>Height</span><b id="c-height"></b></div><div class="of-track"><span>Nearest pipe</span><b id="c-air"></b></div></div>
         <div class="vt tl" id="n-eye"></div><div class="vt tr" id="into"></div>
         <div class="seg views" id="views" role="group" aria-label="From where to look"></div>
         <div class="none" id="none" hidden></div>
@@ -76,6 +81,7 @@
       <div class="seg steps"><button data-step="-1" title="One frame back, and on while it is held: left arrow">&#9664; Frame</button><button data-step="1" title="One frame on, and on while it is held: right arrow">Frame &#9654;</button></div>
       <div class="seg fine"><button data-step="-1" data-fine title="A millisecond back, and on while it is held: Alt and left">&#8722;1 ms</button><button data-step="1" data-fine title="A millisecond on, and on while it is held: Alt and right">+1 ms</button></div>
       <label class="pace"><span>Speed</span><input type="range" id="pace" min="0" max="1" step="0.001" aria-label="Speed"><button id="usual" title="Back to as fast as it was flown"></button></label>
+      <div class="seg speeds" id="speeds" role="group" aria-label="Speed"></div>
       <svg class="line" id="line" role="slider" tabindex="0" aria-label="Where in the flight" aria-valuemin="0"></svg>
       <div class="time"><div><b id="now"></b><span id="total"></span></div><div class="k" id="kept"></div></div></section>
   </main>

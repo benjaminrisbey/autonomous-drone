@@ -57,7 +57,12 @@ class Playable:
         """As a list says it, with when it was written in words."""
         at = self.listed["written"]
         written = time.strftime("%d %b, %H:%M", time.localtime(at))
-        return self.listed | {"track": self.track, "key": self.key, "at": at, "written": written}
+        named = {"file": self.path.name} if self.kind == "log" else {}  # as Fly has just called it
+        return (
+            self.listed
+            | named
+            | {"track": self.track, "key": self.key, "at": at, "written": written}
+        )
 
 
 def _mark(path: Path) -> int | None:

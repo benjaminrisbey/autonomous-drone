@@ -33,6 +33,7 @@ export class Run {
     // One by one: a long flight has more numbers than a call takes.
     this.fastest = this.speeds.slice(0, end).reduce((a, b) => Math.max(a, b), 0);
     this.least = Math.max(0, told.rows.air.slice(off, end).reduce((a, b) => Math.min(a, b), Infinity));
+    this.closest = Math.max(off, told.rows.air.findIndex((air, i) => i >= off && air <= this.least)) * told.dt;  // when that was
     this.knows = Boolean(told.rows.was);  // whether where it really was is known
     this.passes = [];  // which gate was flown through, and when
     for (let i = 1; i < this.frames; i++) if (told.rows.gate[i] !== told.rows.gate[i - 1]) this.passes.push({gate: told.rows.gate[i - 1], at: i * told.dt});

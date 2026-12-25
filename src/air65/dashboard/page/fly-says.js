@@ -35,6 +35,8 @@ const ENDS = {
   "the drone didn't start its motors": "The drone didn't start its motors",
   "the drone doesn't answer": "The drone doesn't answer, so it wasn't started",
   "the drone isn't in acro mode: look at its mode switch": "The drone is in the wrong mode, so it wasn't started"};
+// The same for a flight that is only known by its log.
+export const ended = why => ENDS[why] || (why.startsWith("lost") ? "It got lost and stopped itself" : "It stopped itself");
 const OWN_STOPS = ["You pressed Esc.", "You stopped the motors."];
 
 // Whether somebody stopped this flight on purpose, which is no fault.
@@ -46,7 +48,7 @@ function over(model) {
   const {state: s, scene} = model, last = s.last || {}, laps = s.laps || [];
   if (landed(model)) return {look: "go", says: laps.length ? `Landed. ${large(counted(laps.length, "lap"))} in ${laps.reduce((a, b) => a + b, 0).toFixed(2)} s.` : "Landed"};
   if (stopped(model)) return {says: scene.choice?.plan === "hover" || !real(s.next_gate) ? "You stopped it" : `You stopped it in lap ${Math.min(laps.length + 1, scene.choice?.laps || 1)}`};
-  const why = last.why || "", says = ENDS[why] || (why.startsWith("lost") ? "It got lost and stopped itself" : s.state === "not started" ? "The motors were not started" : "It stopped itself");
+  const why = last.why || "", says = !ENDS[why] && s.state === "not started" ? "The motors were not started" : ended(why);
   return {look: "r", says, more: last.happened || s.why || ""};
 }
 

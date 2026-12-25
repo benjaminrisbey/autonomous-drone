@@ -71,6 +71,7 @@
 .grip.corner::after{width:50%;height:50%;background:none;border:0 solid var(--blue-text)} .grip.corner.dragged::after{border-color:var(--ink)}
 .grip.top::after{top:50%;border-top-width:4px} .grip.low::after{bottom:50%;border-bottom-width:4px} .grip.left::after{left:50%;border-left-width:4px} .grip.right::after{right:50%;border-right-width:4px}
 .put-back{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);font-weight:600;white-space:nowrap} .put-back button{min-height:36px;padding:0 12px;background:var(--ink);color:var(--panel);font-weight:800}
+kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 9px;border:2px solid currentColor;white-space:nowrap}
 /* The keys: a label on each thing that can be pressed. keys.js puts them there, and the help, whose look is in simple.css. */
 .marks[hidden],.marks b[hidden]{display:none} .marks b{position:fixed;z-index:40;padding:1px 5px;background:var(--yellow);color:var(--black);box-shadow:0 0 0 2px var(--black);font-weight:800;font-size:calc(14px*var(--larger,1));line-height:1.3;text-transform:uppercase;pointer-events:none}
 /* And on a phone they reach nearer to the edges, as the panels do. */
