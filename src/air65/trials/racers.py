@@ -1,5 +1,6 @@
 """Races a trained policy round circuits of pipes, and says how it did."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import override
@@ -75,6 +76,51 @@ class Racers:
 
 
 @torch.no_grad()
+def test_all(
+    path: Path,
+    names: Sequence[str],
+    n: int = 1000,
+    laps: int = 10,
+    given: Given = USUAL,
+    circuits: Circuits | None = None,
+) -> list[Raced]:
+    """Tests a policy on each of these circuits with n drones, all of them at the same time: a GPU
+    hardly takes longer for that than for one circuit. `circuits` are flown instead of the ones with
+    these names: one for each name, or any number under a single one."""
+    racers = Racers(path, circuits or load(list(names)), n * len(names), given)
+    race = racers.race
+    finished = failed = torch.zeros_like(race.sim.crashed)
+    best_run, best_lap = (torch.full_like(race.time, torch.inf) for _ in range(2))
+    fastest = torch.zeros_like(race.time)
+    for frame in range(12000):
+        out = racers.step()
+        going = ~finished & ~failed & ~out.done
+        for best, new in ((best_run, race.run_time), (best_lap, race.lap_time)):
+            torch.where(going, torch.fmin(best, new), best, out=best)
+        fastest = torch.maximum(fastest, race.sim.velocity.norm(dim=-1) * going)
+        finished = finished | (going & (race.laps >= laps))
+        failed = failed | (out.done & ~finished)
+        if frame % 100 == 0 and (finished | failed).all():
+            break
+    raced = []
+    for i, name in enumerate(names):
+        its = torch.arange(len(finished), device=finished.device) % len(names) == i
+        runs = best_run[its & finished]
+        raced.append(
+            Raced(
+                name,
+                n,
+                laps,
+                len(runs),
+                runs.median().item() if len(runs) else float("nan"),
+                best_run[its].min().item(),
+                best_lap[its].min().item(),
+                fastest[its].max().item(),
+            )
+        )
+    return raced
+
+
 def test(
     path: Path,
     circuit: str,
@@ -83,30 +129,5 @@ def test(
     given: Given = USUAL,
     circuits: Circuits | None = None,
 ) -> Raced:
-    racers = Racers(path, circuits or load([circuit]), n, given)
-    race = racers.race
-    device = race.sim.device
-    finished, failed = (torch.zeros(n, dtype=torch.bool, device=device) for _ in range(2))
-    best_run, best_lap = (torch.full((n,), torch.inf, device=device) for _ in range(2))
-    fastest = torch.zeros((), device=device)
-    for frame in range(12000):
-        out = racers.step()
-        going = ~finished & ~failed & ~out.done
-        for best, new in ((best_run, race.run_time), (best_lap, race.lap_time)):
-            torch.where(going, torch.fmin(best, new), best, out=best)
-        fastest = torch.maximum(fastest, (race.sim.velocity.norm(dim=-1) * going).max())
-        finished |= going & (race.laps >= laps)
-        failed |= out.done & ~finished
-        if frame % 100 == 0 and (finished | failed).all():
-            break
-    run = best_run[finished].median().item() if finished.any() else float("nan")
-    return Raced(
-        circuit,
-        n,
-        laps,
-        int(finished.sum()),
-        run,
-        best_run.min().item(),
-        best_lap.min().item(),
-        fastest.item(),
-    )
+    """The same for one circuit, or for all of `circuits` under one name."""
+    return test_all(path, [circuit], n, laps, given, circuits)[0]
