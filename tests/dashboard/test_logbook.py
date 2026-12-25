@@ -86,15 +86,15 @@ def test_logs_are_filed_by_track_and_result_with_their_videos_and_keep_their_key
     assert {path.parent for path in logs_in(logs)} == {logs}
 
 
-def test_each_log_is_copied_once_without_its_video(tmp_path, logs, fly):
+def test_each_log_is_copied_once_with_its_video(tmp_path, logs, fly):
     google, kept = Google(), tmp_path / "kept"
     drive = Drive(google.signed_in(tmp_path), google.send)
     fly(1)
     fly(2, circuit=None)
     file_away(logs)
-    assert Copying(logs, kept, drive).copy() == 2
+    assert Copying(logs, kept, drive).copy() == 4
     there = {one.name: one for one in drive.files()}
-    assert there.keys() == {f"{NAME.format(i)}.jsonl" for i in (1, 2)}
+    assert there.keys() == {f"{NAME.format(i)}{end}" for i in (1, 2) for end in (".jsonl", ".mkv")}
     first = there[f"{NAME.format(1)}.jsonl"]
     assert first.folders == ("RaceGOW 6, Track 1", "Passed")
     assert "swift" in first.about and "landed" in first.about
@@ -116,7 +116,7 @@ def test_without_a_network_the_copies_wait(tmp_path, logs, fly):
     with pytest.raises(DriveError):
         copying.copy()
     google.up = True
-    assert copying.copy() == 1
+    assert copying.copy() == 2  # with its video
 
 
 def test_only_the_newest_pilot_and_later_ones_fly_and_each_track_once(tmp_path, left, logs):

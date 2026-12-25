@@ -6,8 +6,8 @@
 It looks every minute. When a training that flies by camera is finished, its pilot flies each track
 it was tested on once more, from the floor to the landing, on the processor and at low priority. The
 logs of all flights that are over go into folders by track, passed and failed, and a copy of each
-goes to the same folders in Google Drive, once somebody has signed in there. Videos stay here: one
-is twenty times as large as its log, and that of a real flight shows the room.
+goes to the same folders in Google Drive, once somebody has signed in there, with its video. So does
+what is new of the other files that git doesn't have, such as trainings: see store.py.
 
 Nothing is ever deleted, here or in Drive. What was copied once isn't copied again, also if somebody
 deleted it there. Without a network the copies wait.
@@ -26,6 +26,8 @@ from pathlib import Path
 from air65.records import blackbox
 from air65.records.drive import Drive, DriveError, client_of, sign_in
 from air65.records.flightlog import logs_in
+from air65.records.store import Store, store, trainings
+from air65.records.store import kept as noted
 from air65.tracks.circuit import names
 from air65.trials.filing import file_away, put_back, settled
 from air65.trials.playable import OURS, log_of, verdict
@@ -35,7 +37,7 @@ from .flights import pilot_of
 from .runs import Run, Runs
 from .saved import fingerprint
 
-COPIED = (OURS, ".toml", *blackbox.ENDINGS)  # of what is in the folder of logs
+COPIED = (OURS, ".toml", ".mkv", *blackbox.ENDINGS)  # of what is in the folder of logs
 OTHERS = "Other flights"  # the folder in Drive for what isn't filed by track here
 REMOTE = (sys.executable, "-m", "air65", "remote")  # the program that flies one
 NICE = 15  # of 19: it gives way to everything else on the machine
@@ -162,7 +164,14 @@ class Copying:
         return count
 
 
-def keep_on(runs: Runs, logs: Path, flying: Flying | None, copying: Copying, every: float) -> None:
+def keep_on(
+    runs: Runs,
+    logs: Path,
+    flying: Flying | None,
+    copying: Copying,
+    files: Store,
+    every: float,
+) -> None:
     """Looks after the logs until the program is ended."""
     trouble = ""
     while True:
@@ -171,8 +180,10 @@ def keep_on(runs: Runs, logs: Path, flying: Flying | None, copying: Copying, eve
         try:
             if count := copying.copy():
                 _say(f"copied {count} to Google Drive")
+            if files.drive.signed_in and ((done := files.send()).files or done.failed):
+                _say(f"stored {done.told()}")
             now = ""
-        except (DriveError, OSError) as error:
+        except (DriveError, OSError, ValueError) as error:
             now = str(error)
         if now != trouble:
             _say(now or "Google Drive works again")
@@ -201,7 +212,7 @@ def _asked_to_go(_signal: int, _frame: object) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--runs", type=Path, nargs="+", default=[Path("runs")], metavar="FOLDER")
+    parser.add_argument("--runs", type=Path, nargs="+", metavar="FOLDER")
     parser.add_argument("--logs", type=Path, default=Path("logs"), help="where flight logs are")
     parser.add_argument("--every", type=float, default=60.0, metavar="SECONDS")
     parser.add_argument("--kept", type=Path, default=kept(), help="where it notes what was done")
@@ -228,7 +239,8 @@ def main() -> None:
     copying = Copying(logs, args.kept, Drive())
     _say(f"looking after {logs}")
     with contextlib.suppress(KeyboardInterrupt):
-        keep_on(Runs(args.runs), logs, flying, copying, args.every)
+        files = store(Path.cwd(), noted())
+        keep_on(Runs(args.runs or trainings()), logs, flying, copying, files, args.every)
 
 
 if __name__ == "__main__":
