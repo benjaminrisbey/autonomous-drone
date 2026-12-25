@@ -81,6 +81,20 @@ def test_another_computer_gets_what_the_first_one_had(computer):
     assert names(second) == [*there, "runs/wild.pt"]
 
 
+def test_places_that_a_computer_does_not_know_are_beside_it_in_the_home_folder(computer):
+    first = computer("first")
+    leave(first.root / "home/photos/hall.hdr", b"hall")
+    first.send()
+    second = computer("second")
+    (second.root / "places.toml").unlink()
+    second.fetch()
+    hall = second.root / "home/air65-files/real rooms/hall.hdr"
+    assert hall.read_bytes() == b"hall"
+    leave(hall, b"brighter", age_s=300)
+    assert second.send().files == 1
+    assert names(first) == ["real rooms/hall.hdr"]
+
+
 def test_the_newer_file_wins_and_nothing_is_there_twice(computer):
     first, second = computer("first"), computer("second")
     leave(first.root / "runs/a.pt", b"one")
@@ -127,7 +141,7 @@ def test_large_files_go_in_parts_and_come_only_when_they_are_named(computer, goo
     monkeypatch.setattr("air65.records.store.LARGE", 30)
     first, held = computer("first"), bytes(range(35))
     leave(first.root / "runs/rooms/all.pt", held)
-    google.busy = 2
+    google.busy = google.cut = 2
     assert not first.send().failed
     second = computer("second")
     assert second.fetch().files == 0
