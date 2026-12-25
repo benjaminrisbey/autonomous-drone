@@ -20,8 +20,10 @@ import contextlib
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -46,6 +48,7 @@ BESIDE = "air65-files"  # in the home folder: the other places, where places.tom
 SKIPPED = {"__pycache__", ".git", ".venv", ".ipynb_checkpoints"}
 UNFINISHED = {".lock", ".part", ".pyc"}
 SETTLED_S = 120.0  # a file that was written to since is perhaps still being written
+LIVE_S = 1800.0  # what a running training leaves is sent this often
 LARGE = 50 << 20  # bytes: above it, a file is brought only when it is asked for by name
 AT_ONCE = 8
 FIRST = {".pt", ".progress", ".journal", ".log"}  # what a training leaves goes before the rest
@@ -158,6 +161,7 @@ class Store:
         self.places, self.notes = places(root, told), Notes(kept / "files.json")
         self._told = told
         self._git: set[str] | None = None
+        self._live: dict[Way, float] = {}  # when each file of a running training was last sent
 
     def here(self) -> Iterator[tuple[Way, Path]]:
         """Every file in the places, but for what programs make again by themselves."""
@@ -182,7 +186,10 @@ class Store:
         for way, path in self.here():
             with contextlib.suppress(FileNotFoundError):
                 stat = path.stat()
-                if time.time() - stat.st_mtime > SETTLED_S and not self.notes.of(way, stat):
+                due = _settled(stat) or (
+                    path.suffix in FIRST and time.time() - self._live.get(way, 0.0) > LIVE_S
+                )
+                if due and not self.notes.of(way, stat):
                     found.append((stat.st_size, way, path))
         found.sort(
             key=lambda one: (one[0] > LARGE, _rank(one[1]), one[2].suffix not in FIRST, one[0])
@@ -229,7 +236,13 @@ class Store:
         def one(item: tuple[Way, Path]) -> None:
             way, path = item
             try:
-                sent = self._send(way, path, there.get(way))
+                if _settled(path.stat()):
+                    sent = self._send(way, path, there.get(way))
+                else:
+                    self._live[way] = time.time()
+                    with tempfile.TemporaryDirectory() as still:  # a copy, which stays as it is
+                        copy = Path(shutil.copy2(path, still))
+                        sent = self._send(way, copy, there.get(way))
             except (DriveError, OSError) as error:
                 with lock:
                     done.failed.append(f"{'/'.join(way)}: {error}")
@@ -329,6 +342,10 @@ class Store:
             list(pool.map(one, self.missing(wanted)))
         self.notes.keep()
         return done
+
+
+def _settled(stat: os.stat_result) -> bool:
+    return time.time() - stat.st_mtime > SETTLED_S
 
 
 def _rank(way: Way) -> int:

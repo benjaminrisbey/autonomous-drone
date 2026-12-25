@@ -51,7 +51,7 @@ def test_another_computer_gets_what_the_first_one_had(computer):
     leave(first.root / "runs/best/wild/seen.npy", b"")
     leave(first.root / ".worktrees/gates/runs/own.log", b"log")
     leave(first.root / "home/photos/hall.hdr", b"hall")
-    leave(first.root / "runs/now.progress", b"still written", age_s=1)
+    leave(first.root / "runs/now.txt", b"still written", age_s=1)
     leave(first.root / "runs/__pycache__/x.py", b"made again")
     leave(first.root / "home/photos/tools/pyvenv.cfg", b"installed")
     assert first.send().files == 4
@@ -93,6 +93,22 @@ def test_places_that_a_computer_does_not_know_are_beside_it_in_the_home_folder(c
     leave(hall, b"brighter", age_s=300)
     assert second.send().files == 1
     assert names(first) == ["real rooms/hall.hdr"]
+
+
+def test_the_state_of_a_running_training_is_sent_now_and_then(computer, monkeypatch):
+    store = computer("first")
+    state = store.root / "runs/wild.progress"
+    leave(state, b"one", age_s=0)
+    leave(store.root / "runs/notes.txt", b"half a line", age_s=0)
+    assert store.send().files == 1
+    assert names(store) == ["runs/wild.progress"]
+    leave(state, b"two", age_s=0)
+    assert store.send().files == 0
+    monkeypatch.setattr("air65.records.store.LIVE_S", 0)
+    assert store.send().files == 1
+    assert names(store) == ["runs/wild.progress"]
+    (there,) = store.drive.files()
+    assert store.drive.get(there.id) == b"two"
 
 
 def test_the_newer_file_wins_and_nothing_is_there_twice(computer):

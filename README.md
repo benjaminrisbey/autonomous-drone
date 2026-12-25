@@ -1164,7 +1164,7 @@ uv run air65 dashboard                       # shows the trainings, and Drive's 
 
 Programs work with the files on their own computer, since Drive is far too slow for a training.
 `air65 store` alone says how much is here and in Drive, and `--send` copies what is new to Drive, which
-the logbook does by itself while it runs. A training is sent once it is over. If a file differs, the newer
+the logbook does by itself while it runs. The state of a running training is sent every half an hour. If a file differs, the newer
 one wins, and nothing is deleted. Drive keeps the older one for 30 days.
 
 Left out are files that git has too and those that programs make again. Folders outside the repository
