@@ -4,8 +4,8 @@ import math
 
 import pytest
 
-from air65.dashboard import logs
-from air65.dashboard.logs import Log, Reader, step
+from air65.training import logs
+from air65.training.logs import Log, Reader, step
 from air65.trials.racers import Raced
 from shared import there
 

@@ -18,11 +18,11 @@ from typing import Any
 from air65.clusters.fetch import MACHINES, STATE
 from air65.clusters.record import FAILED, FINISHED, RUNNING, WAITING
 from air65.training import journal as journals
+from air65.training.logs import Log, Reader, Step, Tested
 from air65.training.ppo import Crashes
 
 from . import lessons, saved
 from .fetched import Fetched, Job, fetched
-from .logs import Log, Reader, Step, Tested
 
 # A training prints every 10 or 20 s. Silent for this long, it has stalled.
 QUIET_S = 60.0
@@ -175,6 +175,8 @@ class Run:
         program counts too: that one may have been ended before it could print why."""
         if self.log.broke or self.queued == FAILED:
             return "failed"
+        if self.log.gave_up:
+            return "stopped"
         if self.trained or self.queued == FINISHED or (self.share is None and self.log.tests):
             return "finished"
         return "ended" if self.share is None and not self.job else "stopped"
