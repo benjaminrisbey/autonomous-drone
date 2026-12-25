@@ -277,6 +277,21 @@ def test_who_is_not_logged_in_is_told_how(far, account, monkeypatch):
         far.look()
 
 
+def test_a_record_that_is_just_being_written_is_read_again(far, account, code, small, monkeypatch):
+    send(far, batch.read(small), code)
+    monkeypatch.setattr(modal_far, "TRY_AGAIN_S", 0.0)
+    usual, empty = account.disk.read_file, ["runs/try-s1.job"] * 3
+    monkeypatch.setattr(
+        account.disk,
+        "read_file",
+        lambda path: iter((empty.pop() and b"",)) if path in empty else usual(path),
+    )
+    assert set(far.look().records) == {"try-s1", "try-s2"}
+    empty += ["runs/try-s1.job"] * 4
+    with pytest.raises(UnreachableError, match=r"try-s1\.job can't be read"):
+        far.look()
+
+
 def test_the_function_needs_nothing_from_here(tmp_path, monkeypatch):
     """Modal unpacks it where there is no air65 to import. There it starts the training with the
     code of its commit, and ends it when Modal interrupts."""

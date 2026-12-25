@@ -26,6 +26,7 @@ DISK = "air65"  # what Modal calls the disk
 MOUNTED = "/air65"  # where a training finds it
 CALLS = "calls"  # the folder there with what Modal calls each training that was started
 STARTS_S = 600  # for a machine to be found and to load the packages
+TRIES, TRY_AGAIN_S = 4, 2.0  # to read a record
 SPARE_S = 600  # after a training's own time is up, before Modal ends it
 
 
@@ -72,12 +73,14 @@ def app_for(site: ModalSite, project: Path, python: str, disk: modal.Volume) -> 
         import os
         import subprocess
         import sys
+        from pathlib import Path
 
         import modal
 
         source, cache = f"{folder}/versions/{code}/src", "/tmp/cache"  # noqa: S108
         line = [sys.executable, "-m", "air65", "cluster-job", name]
         line += [f"--job={modal.current_function_call_id()}", f"--most-hours={most_hours}"]
+        Path(cache).mkdir(parents=True, exist_ok=True)
         # What it prints, on Modal's own page too, which can be read while this computer is off.
         log = f"{folder}/runs/{name}.log"
         shown = subprocess.Popen(["tail", "-n", "0", "-F", log], stderr=subprocess.DEVNULL)
@@ -137,7 +140,7 @@ class ModalFar:
                 seen.files[name] = File(float(entry.mtime), entry.size)
             for name in seen.files:
                 if name.endswith(ENDING):
-                    record = Record.read(self._read(f"{RUNS}/{name}"))
+                    record = self._record(name)
                     seen.records[record.name] = record
             calls = self.calls()
         for name, record in seen.records.items():
@@ -147,6 +150,17 @@ class ModalFar:
                 why = "" if going else "Modal is finding a card for it"
                 seen.queue[name] = Queued(calls[name], going, node=record.card, why=why)
         return seen
+
+    def _record(self, name: str) -> Record:
+        """A training's record. While its job writes a new one, the disk may show it empty."""
+        for _ in range(TRIES - 1):
+            with contextlib.suppress(ValueError):
+                return Record.read(self._read(f"{RUNS}/{name}"))
+            time.sleep(TRY_AGAIN_S)
+        try:
+            return Record.read(self._read(f"{RUNS}/{name}"))
+        except ValueError as error:
+            raise UnreachableError(f"Modal: {name} can't be read: {error}") from error
 
     def calls(self) -> Mapping[str, str]:
         """What Modal calls each training that was started, by the training's name."""
