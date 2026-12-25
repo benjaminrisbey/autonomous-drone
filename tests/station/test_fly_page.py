@@ -78,9 +78,10 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
             real = copy.deepcopy(seen)
             real["scene"]["real"] = True
             models[f"{name} from afar"] = real
+    # The station answers a moment before it has loaded the track and the pilot.
+    early = flying["state"] | {"state": st.GETTING_READY}
+    models["nothing loaded yet"] = model(early, {"version": 0})
     models["gone"] = flying | {"gone": True}
-    # Its first words come before it has loaded a track.
-    models["no track yet"] = model({"state": st.GETTING_READY, "why": "Starting."}, {})
     models["starting"] = model(None, {})
     none = PROGRAM | {"up": False}
     models["off"] = model(None, {}, station=none)
@@ -103,10 +104,10 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
     assert orders["over"] == orders["past"] | {"clear"}
     assert orders["gone"] == {"stop"}
     # The station can be closed from the settings, also when it never gets as far as a track.
-    for name in (st.READY, "no track yet"):
+    for name in (st.READY, "nothing loaded yet"):
         assert drawn[name][2].count('data-end="station"') == 1, name
     assert 'data-use="these"' in drawn[st.READY][2]
-    assert 'data-use="these"' not in drawn["no track yet"][2]
+    assert 'data-use="these"' not in drawn["nothing loaded yet"][2]
     # From another device all of that can be done to a stand-in, and nothing to the real drone.
     for name in models:
         if name.endswith("practised afar"):

@@ -183,6 +183,13 @@ def earns(run: Run | None) -> list[dict[str, str]]:
             "That is more than the speed earns, so it learns to keep to that pace.",
         )
         rows.insert(1, too_fast)  # right after what its speed earns
+    if settings.get("missed"):
+        missed = (
+            f"{MINUS}{-settings['missed']:g}",
+            "for a missed gate",
+            f"If the next one takes over {train_circuit.MISSED_S:g} s, the flight ends there.",
+        )
+        rows.append(missed)
     if settings.get("close"):
         close = (
             f"{MINUS}{-settings['close']:g}",

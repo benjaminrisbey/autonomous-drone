@@ -36,6 +36,9 @@ class Starts:
     fastest_mps: float = 8.0
 
 
+PATIENCE_S = 3.0  # the longest it may take to the next gate
+
+
 class CircuitRace:
     """Call step(sticks) once per radio frame instead of sim.step, then restart(outcome.done).
 
@@ -47,7 +50,7 @@ class CircuitRace:
         sim: Sim,
         circuits: Circuits,
         radius_m: float = 0.05,  # 65 mm between opposite motors, and 31 mm propellers
-        patience_s: float = 3.0,  # the longest it may take to the next gate
+        patience_s: float = PATIENCE_S,
         starts: Starts | None = None,
         seed: int = 0,
     ) -> None:

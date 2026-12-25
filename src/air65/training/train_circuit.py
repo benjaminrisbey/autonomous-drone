@@ -36,7 +36,7 @@ from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, names, races, together
-from air65.tracks.circuit_race import CircuitRace, Starts
+from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Starts
 from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
@@ -54,6 +54,11 @@ JERKY = -0.002  # per unit^2 the action changes, each frame
 MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
 TOO_FAST = -3.0  # a second, for each m/s above its pace. Each m/s quicker earns about 1.5
 ENOUGH_AIR_M = 0.12  # a pipe that is further away than this costs nothing
+# The longest a gate may take where missing one costs something: steady pilots take longer for fewer
+# than one gate in a thousand. The sooner a flight ends after its mistake, the more it learns from
+# it. With the usual discount a point counts a third as much a second earlier, and 5 % three seconds
+# earlier.
+MISSED_S = 1.0
 NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
 LAST_CRASH = -5.0
@@ -70,13 +75,14 @@ class CircuitEnv(Env[CircuitRace]):
         unsure: float = 0.0,  # reward a second for each metre of doubt about its position
         pace: float | None = None,  # m/s: flying faster costs reward
         close: float = 0.0,  # reward for each metre flown right beside a pipe
+        missed: float = 0.0,  # reward for not getting through the next gate in time
     ) -> None:
         if unsure and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         self.unsure = unsure * race.sim.stick_dt
         self.pace, self.too_fast = pace, TOO_FAST * race.sim.stick_dt
-        self.close = close * race.sim.stick_dt
+        self.close, self.missed = close * race.sim.stick_dt, missed
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     @property
@@ -113,6 +119,8 @@ class CircuitEnv(Env[CircuitRace]):
             earned = earned + self.close * _closeness(
                 race.air(race.sim.position), race.sim.velocity
             )
+        if self.missed:
+            earned = earned + self.missed * out.gave_up
         return earned
 
 
@@ -154,6 +162,7 @@ class Lesson:
     unsure: float = 0.0  # reward a second for each metre of doubt about its position
     pace: float | None = None  # m/s: flying faster than this costs reward
     close: float = 0.0  # reward for each metre flown right beside a pipe
+    missed: float = 0.0  # reward for not getting through the next gate within MISSED_S
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
     last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
@@ -170,6 +179,11 @@ class Lesson:
         return policy.knowing_itself() if self.know_itself else policy
 
     @property
+    def patience_s(self) -> float:
+        """How long a drone may take to the next gate."""
+        return MISSED_S if self.missed else PATIENCE_S
+
+    @property
     def kind(self) -> Kind:
         return HARD if self.hard else PLAIN
 
@@ -183,8 +197,8 @@ class Lesson:
 
     def race(self, seed: int) -> CircuitRace:
         sim = FastSim(fleet(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones)
-        starts = Starts(self.standing)
-        return CircuitRace(sim, self.tracks().to(sim.device), starts=starts, seed=seed)
+        tracks, starts = self.tracks().to(sim.device), Starts(self.standing)
+        return CircuitRace(sim, tracks, patience_s=self.patience_s, starts=starts, seed=seed)
 
 
 def train(
@@ -213,7 +227,8 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace, lesson.close)
+    costs = lesson.unsure, lesson.pace, lesson.close, lesson.missed
+    env = CircuitEnv(race, link, crashes.first, *costs)
     how = lesson.entropy, lesson.discount, lesson.last_spread
     learner = Learner(env, policy, out, settings, saved, *how, rival)
     budget = Budget(updates=lesson.updates)
@@ -280,6 +295,13 @@ def _parser() -> argparse.ArgumentParser:
         f"air there is, up to {100 * ENOUGH_AIR_M:.0f} cm",
     )
     parser.add_argument(
+        "--missed",
+        type=float,
+        default=usual.missed,
+        help="reward for flying past a gate, such as -15: for not getting through the next one "
+        f"within {MISSED_S:g} s, where the flight then ends. Without it that costs nothing",
+    )
+    parser.add_argument(
         "--standing",
         type=float,
         default=usual.standing,
@@ -338,6 +360,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         unsure=args.unsure,
         pace=args.pace,
         close=args.close,
+        missed=args.missed,
         standing=args.standing,
         entropy=args.entropy,
         last_spread=args.last_spread,
