@@ -20,9 +20,8 @@ function progress(run) {
 }
 
 function about(run) {
-  const tries = run.tries.length ? `<div class="k">Only in this run</div><div class="tries">${run.tries.map(t => flag("y", t)).join("")}</div>` : "";
   return `<div class="p what"><div class="h">What this run is<span>${esc(run.name)}</span></div>
-${tries}<div class="scroll" data-keep="facts">${kv(run.facts)}</div></div>`;
+<div class="scroll" data-keep="facts">${kv(run.facts)}</div></div>`;
 }
 
 // The names of what can be drawn, as buttons. The one chosen is a block of ink.
