@@ -57,7 +57,7 @@ function strip(model) {
     ? `<label class="meta"><span>Laps</span><input id="laps" data-pick="laps" type="number" min="1" max="50" value="${choice.laps}"${free ? "" : " disabled"}></label>`
     : `<div class="meta"><span>Laps</span><b>${choice.laps}</b></div>`;
   const pilot = !scene.pilot ? "–" : (scene.pilot === "careful" ? "Careful, no racing" : scene.pilot) + (scene.real ? "" : ", stand-in");
-  return `<div class="f-strip"><div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
+  return `<div class="readings"><div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
 }
 
 function chips(model) {

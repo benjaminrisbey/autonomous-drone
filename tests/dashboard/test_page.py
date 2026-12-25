@@ -295,7 +295,7 @@ def test_no_screen_of_any_run_has_a_slip_in_it(screens):
     assert len(screens) == 4 + 3 * 16
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
-        assert screen.startswith('<header class="top"><label class="meta watch">'), name
+        assert screen.startswith('<header class="readings"><label class="meta watch">'), name
 
 
 def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
@@ -461,7 +461,7 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
         assert re.search(rf'<div class="st( m)?">{banner}</div>', screens[f"now {name}"]), name
     tally = "1 stalled, 2 learning, 1 levelling off, 1 starting, 1 testing, 1 out of touch"
     assert f"Training now<span>{tally}</span>" in screens["now wild"]
-    assert "Card in use" in screens["now wild"]
+    assert "<span>Graphics card</span><b>In use</b>" in screens["now wild"]
     assert "Is it healthy?" in screens["now wild"]
     assert "It has printed no numbers yet." in screens["now fresh"]
     assert "The error it ended with" in screens["now broke"]
@@ -862,7 +862,7 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     assert "No pilot has been tested yet." in drawn["pilots"]
     assert "There are no runs to compare yet." in drawn["compare"]
     assert "No run has saved a pilot yet." in drawn["guide"]
-    assert all("Card free" in screen for screen in drawn.values())
+    assert all("<span>Graphics card</span><b>Free</b>" in screen for screen in drawn.values())
 
 
 def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, left, draw):

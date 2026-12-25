@@ -8,13 +8,12 @@ body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:
 button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 svg text{font-family:Archivo}
 :focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
-.scr{width:1920px;height:984px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:var(--head);transform-origin:0 0}
-/* A row of plain numbers under the menu. Track and pilot are in the menu, where it has room for them. */
-.top{height:44px;flex:none;display:flex;align-items:center;gap:26px;padding:0 20px;font-size:14px}
-.metas,.chips,.seg,.strip{display:flex}
-.metas,.chips{gap:26px} .metas{margin-right:auto} .meta,.chip{display:flex;gap:7px;white-space:nowrap;font-variant-numeric:tabular-nums} .meta span,.chip span{color:var(--quiet)} .meta.flown{display:none}
-.chip:is(.g,.y,.r,.n){background:none;color:var(--ink)} .chip.y b{color:var(--yellow)} .chip.r b{color:var(--red-text)}
-@media (max-width:1099px){.meta.flown{display:flex}}
+.scr{width:1920px;height:1000px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:var(--head);transform-origin:0 0}
+/* Track and pilot are in the menu, where it has room for them. The numbers change with the picture,
+   so the cells are as wide as each other whatever is in them. */
+.readings{margin-block:10px} .readings :is(.meta,.chip){flex:1 1 0;min-height:40px;padding-block:2px} .meta.flown{display:none}
+@media (max-width:1249px){.meta.flown{display:flex}}
+.seg,.strip{display:flex}
 .k{font-size:13px;line-height:16px;color:var(--quiet)}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .n{background:var(--off);color:var(--ink)}
 
@@ -79,8 +78,7 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 /* A phone, or a narrow window: one part under the other, and what plays the flight stays in reach. */
 .narrow{height:auto;overflow:auto} .narrow body{height:auto;overflow:visible}
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:150px}
-.narrow .top{height:auto;flex-wrap:wrap;gap:2px 16px;padding:6px 12px}
-.narrow :is(.metas,.chips){flex-wrap:wrap;gap:2px 16px;margin:0} .narrow .says{position:fixed}
+.narrow .readings{margin-bottom:8px} .narrow .readings :is(.meta,.chip){flex:1 1 30%} .narrow .readings .flown{flex-basis:40%} .narrow .says{position:fixed}
 .narrow .replay{display:flex;flex-direction:column;padding:10px} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .list{order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
 .narrow .views{left:0;right:0;bottom:0} .narrow .views button{padding:0 2px;height:38px;font-size:12px;flex:1 1 auto;justify-content:center} .narrow .views i{display:none} .narrow .within{left:0;top:0;bottom:auto;width:36%;height:auto;aspect-ratio:4/3} .narrow .within.shut{width:auto;aspect-ratio:auto;height:36px} .narrow #n-small{display:none} .narrow .large,.narrow #open{display:none}
 .narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%} .narrow .sky{height:230px;flex:none}

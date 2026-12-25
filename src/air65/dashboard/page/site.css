@@ -5,7 +5,6 @@
    --panel       panels and the top bar
    --page        what lies behind the panels
    --ground      the ground of a chart
-   --block       a part's block in the menu, while another part is open
    --off         a block that says nothing, and the part of a bar that is not filled
    --line        the edge of a panel          --line-faint   between rows, and a chart's grid
    --quiet       quiet text                   --grey         fainter still: switched off, a sister's curve
@@ -14,41 +13,60 @@
    --red-text --green-text --blue-text   a state as text or as a thin line on a panel
    --magenta     crashes, the race window, the joint of a gate. Nothing is written on it */
 @font-face{font-family:Archivo;font-weight:100 900;src:url(Archivo.woff2) format("woff2")}
-:root{color-scheme:dark;--ink:#F2F4F6;--panel:#181B20;--page:#0D0F12;--ground:#121519;--off:#2C3139;--line:#3B414A;--line-faint:#272B32;--quiet:#A0A8B2;--grey:#6B737D;--block:#1E2228;--head:100px;
+:root{color-scheme:dark;--ink:#F2F4F6;--panel:#181B20;--page:#0D0F12;--ground:#121519;--off:#2C3139;--line:#3B414A;--line-faint:#272B32;--quiet:#A0A8B2;--grey:#6B737D;--head:100px;
   --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
   --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
 
-/* The menu: a block for each part of the site, the open one light and wider than the others. The
-   whole of a block leads to its part, but for the buttons in it. */
+/* The menu: the site's icon and a box for each part of the site, the open one white and wider than
+   the others. The whole of a box leads to its part, but for the buttons in it. */
 #heading{position:sticky;top:0;z-index:12;flex:none;background:var(--page);zoom:var(--larger,1)}
-.parts{display:flex;gap:10px;padding:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
-.block{position:relative;flex:1 1 0;min-width:0;height:84px;display:flex;flex-direction:column;justify-content:center;gap:5px;padding:0 18px;border-radius:12px;background:var(--block);color:var(--ink);overflow:hidden}
-.block.on{flex:0 0 max(39%,430px);background:var(--ink);color:var(--black)}
-.titled{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:4px 14px}
-.part{font-weight:800;font-size:24px;line-height:30px;color:inherit;text-decoration:none;white-space:nowrap} .part::after{content:"";position:absolute;inset:0;border-radius:inherit}
-.gist{justify-self:end;max-width:100%;font-weight:700;font-size:20px;line-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.parts{display:flex;gap:12px;padding:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
+.icon{flex:none;display:block;width:96px;height:96px}
+.block{--bar:var(--off);position:relative;flex:1 1 0;min-width:0;height:96px;display:flex;flex-direction:column;gap:7px;padding:9px 16px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden}
+.block.on{--bar:#C9CED5;flex:0 0 max(39%,430px);border-color:var(--ink);background:var(--ink);color:var(--black)}
+.titled{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:7px 14px}
+.part{font-weight:900;font-size:24px;line-height:28px;color:inherit;text-decoration:none;white-space:nowrap} .part::after{content:"";position:absolute;inset:0}
+.gist{justify-self:end;max-width:100%;font-weight:900;font-size:22px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .titled .detail{grid-column:1/-1;font-size:15px;line-height:20px;font-weight:500;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.on :is(.gist,.detail){color:var(--off)}
-.done{position:absolute;left:0;bottom:0;height:5px;background:var(--blue-text)} .on .done{background:var(--blue)}
-.live:not(.on) :is(.gist,.detail){color:var(--yellow)} .alarm:not(.on) :is(.gist,.detail){color:var(--red-text)} .alarm.on :is(.gist,.detail){color:var(--red)}
-.waits .part{color:var(--grey)}
-.inside{position:relative;z-index:1;align-self:flex-start;display:flex;gap:4px;margin-left:-10px}
-.tab{padding:5px 10px;border-radius:6px;font-weight:600;font-size:15px;line-height:20px;color:var(--off);white-space:nowrap} .tab.on{background:var(--black);color:var(--white);font-weight:700}
-.held,.held.on{flex:0 0 max(42%,560px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:center;align-items:center;gap:5px 14px;padding-right:8px;border:3px solid var(--yellow)} .held .titled .gist{justify-self:start} .held .inside{grid-row:2} .held.on kbd{display:none}
-.keys{position:relative;z-index:1;grid-column:2;grid-row:1/3;display:flex;gap:8px} .keys .f-do{width:auto;min-height:62px;border-radius:8px} .keys .f-stop{font-size:20px;line-height:24px}
+.on .titled .detail{color:var(--off);font-weight:600}
+/* How far the training is: a bar along the foot of its box. */
+.block:has(.done){background-image:linear-gradient(var(--bar),var(--bar));background-size:100% 8px;background-position:bottom;background-repeat:no-repeat}
+.done{position:absolute;left:0;bottom:0;height:8px;background:var(--blue)}
+.live:not(.on){border-color:var(--yellow)} .live:not(.on) :is(.gist,.detail){color:var(--yellow)} .alarm:not(.on){border-color:var(--red-text)} .alarm:not(.on) :is(.gist,.detail){color:var(--red-text)} .alarm.on :is(.gist,.detail){color:var(--red)}
+.waits :is(.part,.gist){color:var(--grey)}
+/* The names of the open part's screens: buttons that share their edges, as in the panels. */
+.inside{position:relative;z-index:1;align-self:flex-start;display:flex}
+.tab{min-height:32px;padding:0 13px;border:2px solid var(--black);font-weight:700;font-size:15px;line-height:20px;color:var(--black);white-space:nowrap} .tab+.tab{margin-left:-2px} .tab.on{background:var(--black);color:var(--white)}
+/* In the air the box of Fly holds Land and Stop, as high as the box itself. */
+.held,.held.on{flex:0 0 max(42%,560px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 14px;padding:0 0 0 16px;border-color:var(--yellow)} .held .titled{gap:3px 14px} .held .titled .gist{justify-self:start} .held .inside{grid-row:2;align-self:start} .held.on kbd{display:none}
+.keys{position:relative;z-index:1;grid-column:2;grid-row:1/3;display:flex} .held:not(:has(>.inside)) .keys{grid-row:1} .keys .f-do{width:auto;min-height:92px;padding:0 18px} .keys .f-stop{font-size:20px;line-height:24px}
 .part:focus-visible{outline:none} .part:focus-visible::after{outline:3px solid var(--blue-text);outline-offset:-3px}
-@media (hover:hover){.block:not(.on):hover{background:var(--off)} .tab:not(.on):hover{color:var(--black);text-decoration:underline}}
+@media (hover:hover){.block:not(.on):hover{background-color:var(--off)} .tab:not(.on):hover{background:#C9CED5}}
 /* Land and Stop are whole in every window: where it is tight, their keys' names and what Flights says make room. */
-@media (max-width:1399px){.held{flex-basis:490px} .held.on{flex-basis:560px} .held kbd{display:none} .parts:has(>.held) .block.on:not(.held){flex-basis:400px} .parts:has(>.held) .waits .gist{display:none}}
+.parts:has(>.held) .block.on:not(.held){flex-basis:33%} .parts:has(>.held) .waits .gist{display:none}
+@media (max-width:1399px){.held{flex-basis:490px} .held.on{flex-basis:560px} .held kbd{display:none} .parts:has(>.held) .block.on:not(.held){flex-basis:400px}}
 /* A word to whoever pressed what can't be done now. It covers the page for a moment and moves nothing. */
-.warns{position:absolute;top:calc(100% + 6px);left:16px;right:16px;padding:10px 18px;border-radius:10px;background:var(--yellow);color:var(--black);font-weight:700;font-size:15px;line-height:20px}
-/* In a narrow window the blocks are alike and small, and what one holds stands in a row under all. */
-@media (max-width:1099px){
-  .parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:8px calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left))}
-  .block{height:auto;padding:0;border:0} .block:has(>.inside,>.keys){display:contents}
-  .titled{position:relative;display:block;padding:8px 11px;border-radius:10px;background:var(--block);color:var(--ink);overflow:hidden} .on>.titled{background:var(--ink);color:var(--black)}
-  .part{display:block;font-size:17px;line-height:21px} .gist{display:block;font-size:14px;line-height:18px;font-weight:500;min-height:18px;justify-self:auto} .block:not(.on,.live,.alarm) .gist{color:var(--quiet)} .titled .detail{display:none} .waits .gist{display:none} .waits .titled .detail{display:block;font-size:14px;line-height:18px} .detail::first-letter{text-transform:uppercase} .fuller{display:none} .done{height:4px}
-  .inside{grid-column:1/-1;grid-row:auto;order:1;align-self:stretch;margin:0;gap:0;min-height:40px;align-items:center;overflow-x:auto;scrollbar-width:none} .inside::-webkit-scrollbar{display:none}
-  .inside .tab{min-height:40px;padding:0 9px;color:var(--quiet);background:none} .inside .tab.on{color:var(--ink);background:none;box-shadow:inset 0 -3px var(--yellow);border-radius:0}
-  .keys{grid-column:1/-1;grid-row:auto;order:2;display:grid;grid-template-columns:1fr 2fr;gap:6px} .keys .f-do{width:100%;min-height:54px}
+.warns{position:absolute;top:calc(100% + 6px);left:16px;right:16px;padding:10px 18px;background:var(--yellow);color:var(--black);font-weight:700;font-size:15px;line-height:20px}
+/* The readings under the menu: one box in which each number has a cell, its name above it. What is
+   as it should be is plain, and only the rest has a colour. The cells share their edges, also where
+   they take more than one row. */
+.readings{position:relative;z-index:9;flex:none;display:flex;flex-wrap:wrap;gap:1px;margin:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));font-variant-numeric:tabular-nums}
+.readings>div:not(.meta){display:contents}
+.meta,.chip{display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:46px;padding:4px 14px;box-shadow:0 0 0 1px var(--line);background:var(--panel);color:var(--ink);font-size:15px;line-height:18px;text-align:left;white-space:nowrap} .meta,.chip,.gauge{flex:1 1 auto}
+:is(.meta,.chip) span{font-size:13px;line-height:16px;color:var(--quiet)} .meta :is(b,select,input),.chip b{font-weight:800;overflow:hidden;text-overflow:ellipsis}
+.chip:is(.g,.n){background:var(--panel);color:var(--ink)} .chip.y{background:var(--yellow);color:var(--black)} .chip.r{background:var(--red);color:var(--white)} .chip:is(.y,.r) span{color:inherit}
+/* In a narrow window the boxes are alike and small, and what one holds stands in a row under all. */
+@media (max-width:1249px){
+  .parts{display:grid;grid-template-columns:auto repeat(3,minmax(0,1fr));gap:6px;padding-top:8px}
+  .icon{width:58px;height:58px}
+  .block{height:58px;padding:0;border:0} .block:has(>.inside,>.keys){display:contents}
+  .titled{position:relative;display:block;height:58px;padding:7px 9px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden} .on>.titled{border-color:var(--ink);background:var(--ink);color:var(--black)} .live:not(.on)>.titled{border-color:var(--yellow)} .alarm:not(.on)>.titled{border-color:var(--red-text)}
+  .part{display:block;font-size:17px;line-height:21px} .gist{display:block;font-size:14px;line-height:18px;font-weight:600;justify-self:auto} .block:not(.on,.live,.alarm) .gist{color:var(--quiet)} .titled .detail{display:none} .waits .gist{display:none} .waits .titled .detail{display:block;font-size:14px;line-height:18px} .detail::first-letter{text-transform:uppercase} .fuller{display:none} .done{height:4px}
+  .inside{grid-column:1/-1;order:1;align-self:stretch;overflow-x:auto;scrollbar-width:none} .inside::-webkit-scrollbar{display:none}
+  .inside .tab{flex:1 0 auto;min-height:40px;padding:0 8px;border-color:var(--ink);background:none;color:var(--ink)} .inside .tab.on{background:var(--ink);color:var(--black)}
+  .keys{grid-column:1/-1;grid-row:auto;order:2;display:grid;grid-template-columns:1fr 2fr} .held:not(:has(>.inside)) .keys{grid-row:auto} .keys .f-do{width:100%;min-height:54px}
+  .readings{margin-top:8px} .meta,.chip{padding:4px 9px}
 }
+/* And on a phone they reach nearer to the edges, as the panels do. */
+@media (max-width:759px){.parts{padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))} .readings{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))}}
+@media (max-width:399px){.parts{gap:5px} .titled{padding:7px}}

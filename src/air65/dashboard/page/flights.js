@@ -139,7 +139,7 @@ function still() {
   const pilot = run.logged ? told.pilot : `${told.pilot}, by camera`;
   tellMenu({own: {flights: flown({...told, pilot, track: told.track.title})}});
   $("metas").innerHTML = meta("Track", told.track.title, " flown") + meta("Pilot", pilot, " flown")
-    + meta(run.logged ? told.source : "Simulated", when(told.written)) + meta("Best three laps in a row", told.best_s === null ? "\u2013" : `${told.best_s.toFixed(2)} s`);
+    + meta(run.logged ? told.source : "Simulated", when(told.written)) + meta("Best three laps", told.best_s === null ? "\u2013" : `${told.best_s.toFixed(2)} s`);
   score(told.verdict);
   say("n-cross", run.knows ? "Cross: where it really is" : "Its own estimate, no cross");
   say("n-off", run.knows ? " cm off" : " cm unsure");
@@ -589,7 +589,7 @@ async function take(file) {
 function fit() {
   const narrow = NARROW.matches, page = $("scr"), root = document.documentElement;
   root.classList.toggle("narrow", narrow);
-  const [wide, high] = [root.clientWidth, root.clientHeight - heading.offsetHeight], scale = Math.min(wide / 1920, high / 984);
+  const [wide, high] = [root.clientWidth, root.clientHeight - heading.offsetHeight], scale = Math.min(wide / 1920, high / 1000);
   page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,0) scale(${scale})`;
   page.style.height = narrow ? "" : `${(high / scale).toFixed(1)}px`;
   if (run) line();

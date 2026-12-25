@@ -20,19 +20,16 @@ i{font-style:normal}
 @supports (height:100dvh){.scr{--high:calc(100dvh/var(--larger,1) - var(--head))}}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .b{background:var(--blue);color:var(--white)} .n{background:var(--off);color:var(--ink)} .w{background:var(--panel);color:var(--ink)}
 
-/* The readings under the menu. What is as it should be is plain, and only the rest has a colour. */
-.top{position:relative;z-index:9;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;min-height:42px;padding:4px calc(20px + var(--right)) 0 calc(20px + var(--left));font-size:14px}
-.meta,.chip{display:flex;align-items:baseline;gap:7px;white-space:nowrap;line-height:34px} .meta span,.chip span{color:var(--quiet)} .meta b,.meta select,.chip b{font-weight:700}
-.meta select{min-width:0;max-width:210px;text-overflow:ellipsis} .meta option{background:var(--panel);color:var(--ink)} .watch{min-width:0}  /* a long name gives way */
+/* The run that is watched and the machine's numbers, in the readings under the menu. */
+.meta select{min-width:0;max-width:240px;margin-left:-4px} .meta option{background:var(--panel);color:var(--ink)}
+.gauge .chip{width:100%}
 .k{font-size:13px;line-height:16px;color:var(--quiet)}
-.time{margin-left:auto} .lost :is(span,b){color:var(--red-text)}
-.chips{position:relative;display:flex;flex-wrap:wrap;gap:0 24px;min-width:0}
-.chip.y b{color:var(--yellow)} .chip.r b{color:var(--red-text)} .chip:is(.g,.y,.r,.n){background:none;color:var(--ink)}
+.lost :is(span,b){color:var(--red-text)}
 /* All there is to say of a number is in a panel under its box, while the mouse is on either or once
    the box was pressed. The gap between the two counts as the panel, so that the mouse can cross it.
    The panel waits a moment, so that a mouse on its way elsewhere opens none. */
-.gauge.on .chip{box-shadow:inset 0 -3px var(--ink)}
-.tip{--gap:8px;position:absolute;top:calc(100% + var(--gap));left:0;right:0;z-index:20;padding:12px 14px 14px;background:var(--panel);border:2px solid var(--ink);visibility:hidden;transition:visibility 0s .12s}
+.gauge.on .chip{box-shadow:0 0 0 1px var(--line),inset 0 -3px var(--ink)}
+.tip{--gap:8px;position:absolute;top:calc(100% + var(--gap));left:0;width:min(100%,900px);z-index:20;padding:12px 14px 14px;background:var(--panel);border:2px solid var(--ink);visibility:hidden;transition:visibility 0s .12s}
 .tip::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:calc(var(--gap) + 2px)}
 .gauge.on .tip{visibility:visible;transition:none}
 @media (hover:hover){.gauge:hover .tip{visibility:visible} .chips:has(.gauge:not(.on):hover) .gauge.on .tip{visibility:hidden}}
@@ -241,14 +238,14 @@ i{font-style:normal}
   .back{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);font-weight:800} .back::before{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(45deg)}
 }
 @media (max-width:759px){
-  .top{gap:0 16px;padding:0 calc(12px + var(--right)) 0 calc(12px + var(--left))} .chips{gap:0 16px} .meta,.chip{line-height:30px} .time{margin-left:0} .tip{--gap:0px}
+  .tip{--gap:0px}
   .main{gap:8px;padding:8px calc(8px + var(--right)) calc(16px + env(safe-area-inset-bottom)) calc(8px + var(--left))} .col{gap:8px}
   .st{font-size:min(46px,17cqi)} .p{padding:12px} .list,.training{padding:12px 0 0}
   .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px} .seg::-webkit-scrollbar{display:none}
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:759px),(pointer:coarse){
-  .seg button,.mk,.slot select,#find{height:40px} .meta select{min-height:34px} .pl{min-height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
+  .seg button,.mk,.slot select,#find{height:40px} .pl{min-height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
   .play{width:40px;height:40px} .flown .play{height:38px} .blocks .flown{grid-template-columns:minmax(0,1fr) 40px 92px 58px 42px}
   .rows .tr:not(.gr){grid-template-columns:minmax(164px,1fr) 112px repeat(var(--tracks),40px 104px 58px 50px) 104px} .rows.tight .tr:not(.gr){grid-template-columns:minmax(140px,1fr) repeat(var(--tracks),40px 104px 58px) 104px} .title{padding-left:46px}
 }

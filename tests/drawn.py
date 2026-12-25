@@ -16,7 +16,7 @@ SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in th
 
 class Tags(HTMLParser):
     """Follows a screen's tags: each one that opens is to be closed again, in its turn, but for
-    the field to type in, which holds nothing."""
+    a field to type in and a picture, which hold nothing."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -26,7 +26,7 @@ class Tags(HTMLParser):
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag != "input":
+        if tag not in {"input", "img"}:
             self.open.append(tag)
         self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
 

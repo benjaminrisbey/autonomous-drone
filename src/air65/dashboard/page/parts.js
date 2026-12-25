@@ -1,5 +1,5 @@
-// The menu that every page of the site has along its top: a block for each part of the site, which
-// says what goes on there now and leads to it in the same window. The block of the part that is
+// The menu that every page of the site has along its top: the site's icon and a block for each part
+// of the site, which says what goes on there now and leads to it in the same window. The block of the part that is
 // open holds that part's own screens, and the one of Fly holds Land and Stop while the drone is in
 // the air. Its look is in site.css, and heading.js puts it on the page.
 //
@@ -66,7 +66,7 @@ export function parts(on, {told = {}, inside = "", keys = "", shut = false} = {}
     return `<div class="${looks}" data-block="${id}"><div class="titled"><a class="part${here ? " on" : ""}" href="${address}" data-part="${id}"${here ? ` aria-current="page"` : ""}>${name}</a><b class="gist">${esc(big)}</b>${says && !holds ? `<span class="detail">${says}</span>` : ""}`
       + `${share == null ? "" : `<i class="done" style="width:${(100 * share).toFixed(1)}%"></i>`}</div>${holds ? `<div class="inside">${inside}</div>` : ""}${id === "fly" && keys ? `<div class="keys">${keys}</div>` : ""}</div>`;
   };
-  return `<nav class="parts" aria-label="Parts of the site">${PARTS.map(block).join("")}</nav>`;
+  return `<nav class="parts" aria-label="Parts of the site"><img class="icon" src="/page/icon.svg" alt="">${PARTS.map(block).join("")}</nav>`;
 }
 
 // Where a press on the menu leads: to the address that the part was left at. `kept` is where the

@@ -10,10 +10,8 @@
 #fly[hidden],#fly-settings[hidden]{display:none}
 #fly-screen{flex:1 1 auto;display:flex;flex-direction:column}
 kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 9px;border:2px solid currentColor;white-space:nowrap}
-.f-strip{display:flex;flex-wrap:wrap;gap:0 24px;padding:4px 20px 0;font-size:14px}
-.f-next,.f-chips{display:flex;flex-wrap:wrap;gap:0 24px;min-width:0}
 .f-next :is(select,input):disabled{opacity:1;color:var(--ink);cursor:default}
-.f-next input{width:44px;font:inherit;font-weight:700;color:inherit;background:none;border:0}
+.f-next input{width:44px;font:inherit;font-weight:800;padding:0;color:inherit;background:none;border:0}
 .f-main{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)}
 .f-one,.f-mid,.f-right{display:flex;flex-direction:column;gap:12px;min-width:0}
 .f-main .ban{min-height:176px;gap:12px} .f-main .st:not(.m){font-size:min(60px,16cqi)} .f-main .st.m{font-size:min(41px,10.2cqi)}
@@ -47,7 +45,7 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-limit{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-limit>div{flex:1 1 0} .f-limit input{width:100px} .f-limit i{width:20px;font-weight:700}
 .f-use{display:flex;align-items:center;gap:12px;margin-top:12px} .f-use .mk{flex:none;min-height:40px} .mk:disabled{border-color:var(--line);color:var(--grey);cursor:default}
 .f-key{display:flex;align-items:center;gap:14px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-key kbd{width:110px}
-@media (max-width:759px){.f-strip{padding:0 12px} .f-strip,.f-next,.f-chips{gap:0 16px} .f-main,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
+@media (max-width:759px){.f-main,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
 @media (max-width:899px){
   .f-one{display:contents} .f-main .ban{order:1} .f-keys{order:2;position:sticky;top:var(--head);z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}
 }
