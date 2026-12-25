@@ -53,9 +53,10 @@ class Code:
         commit = _git(root, "rev-parse", "HEAD").decode().strip()
         return cls(commit[:MARK], _git(root, "show", f"{commit}:uv.lock"), root)
 
-    def environment(self, site: Site) -> str:
-        """A name for the packages it needs there. Commits that need the same share them."""
-        return hashlib.sha256(self.lock + site.torch.encode()).hexdigest()[:MARK]
+    def environment(self, torch: str = "") -> str:
+        """A name for the packages it needs there. Commits that need the same share them. `torch`
+        is a site's own version of it."""
+        return hashlib.sha256(self.lock + torch.encode()).hexdigest()[:MARK]
 
     def unpack(self, folder: Path) -> None:
         packed = _git(self.root, "archive", "--format=tar", self.commit, "--", *CODE)
@@ -65,7 +66,7 @@ class Code:
     def installing(self, site: Site) -> str:
         """Lines of bash that install its packages in the cluster's folder, with a Python of their
         own. That needs no administrator, and it is done once for each list of packages."""
-        env = f"envs/{self.environment(site)}"
+        env = f"envs/{self.environment(site.torch)}"
         project = f"{VERSIONS}/{self.commit}"
         if own := site.own_torch:
             version, cuda = own
@@ -131,7 +132,7 @@ def plan(wanted: Sequence[Wanted], seen: Seen, commit: str, env: str) -> Plan:
 def send(far: Far, folder: str, name: str, wanted: Sequence[Wanted], code: Code) -> Plan:
     """Puts what is not through yet of these trainings in the queue. `name` is the batch's, and
     `folder` the site's in full."""
-    doing = plan(wanted, look(far), code.commit, code.environment(far.site))
+    doing = plan(wanted, look(far), code.commit, code.environment(far.site.torch))
     if not doing.start:
         return doing
     with tempfile.TemporaryDirectory(prefix="air65-") as made:
@@ -141,16 +142,20 @@ def send(far: Far, folder: str, name: str, wanted: Sequence[Wanted], code: Code)
     # Only now, so that nothing speaks of trainings that could not have started.
     sent = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
     with tempfile.TemporaryDirectory(prefix="air65-") as made:
-        _pack(
-            Path(made), sent, doing.start, wanted, script(far.site, folder, sent, len(doing.start))
-        )
+        pack(Path(made), doing.start, wanted)
+        place = Path(made) / SENT / sent
+        place.mkdir(parents=True)
+        lines = (f"{record.name} {record.code} {record.env}\n" for record in doing.start)
+        (place / LIST).write_text("".join(lines), encoding="utf-8")
+        job = script(far.site, folder, sent, len(doing.start))
+        (place / SCRIPT).write_text(job, encoding="utf-8")
         far.send(Path(made), folder)
     far.run(submit(sent))
     return doing
 
 
-def _pack(to: Path, sent: str, start: list[Record], wanted: Sequence[Wanted], job: str) -> None:
-    """All that goes to the cluster with some trainings but the code, laid out as it is there."""
+def pack(to: Path, start: list[Record], wanted: Sequence[Wanted]) -> None:
+    """The records of some trainings and the files they start from, laid out as they are there."""
     names = {record.name for record in start}
     for given in {given for each in wanted if each.name in names for given in each.given}:
         place = to / given.folder
@@ -159,8 +164,3 @@ def _pack(to: Path, sent: str, start: list[Record], wanted: Sequence[Wanted], jo
             shutil.copy2(file, place / file.name)
     for record in start:
         record.save(to / RUNS)
-    place = to / SENT / sent
-    place.mkdir(parents=True)
-    lines = (f"{record.name} {record.code} {record.env}\n" for record in start)
-    (place / LIST).write_text("".join(lines), encoding="utf-8")
-    (place / SCRIPT).write_text(job, encoding="utf-8")

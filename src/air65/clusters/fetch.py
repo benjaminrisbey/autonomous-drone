@@ -11,7 +11,6 @@ from typing import Any
 
 from .far import Far
 from .record import ENDING, GONE, OVER, RUNNING, RUNS, WAITING, Record, write_whole
-from .site import Site
 from .slurm import ID, LIST, QUEUE, SENT, Queued, place_of, queued
 
 MACHINES = Path(RUNS) / "machines"  # a folder here for each cluster
@@ -73,10 +72,10 @@ class Seen:
         said = f' Its job\'s last words: "{self.said[name]}".' if name in self.said else ""
         return GONE, f"{what}, and the cluster no longer knows it.{said} Send the batch again"
 
-    def told(self, site: Site, every_s: float | None) -> dict[str, Any]:
-        """What machine.json says."""
+    def told(self, name: str, every_s: float | None) -> dict[str, Any]:
+        """What machine.json says. `name` is the machine's, as the dashboard shows it."""
         return {
-            "name": site.name,
+            "name": name,
             "at": self.now,
             "every_s": every_s,
             "runs": {name: self._run(name) for name in sorted(self.records)},
@@ -173,5 +172,5 @@ def fetch(far: Far, folder: str, machines: Path = MACHINES, every_s: float | Non
     seen = look(far)
     far.bring(seen.wanted(here), f"{folder}/{RUNS}", here)
     # Last, so that whoever reads it finds the files that it speaks of.
-    write_whole(json.dumps(seen.told(far.site, every_s), indent=1) + "\n", here / STATE)
+    write_whole(json.dumps(seen.told(far.site.name, every_s), indent=1) + "\n", here / STATE)
     return seen

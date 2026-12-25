@@ -178,7 +178,7 @@ class Left:
             if (self.folder / f"{name}.pt").exists():
                 seen.files[f"{name}.pt"] = File(at - 1.0, 100)
         path = self.folder / STATE
-        path.write_text(json.dumps(seen.told(site, every_s)), encoding="utf-8")
+        path.write_text(json.dumps(seen.told(site.name, every_s)), encoding="utf-8")
         os.utime(path, (came, came))
         return came
 
