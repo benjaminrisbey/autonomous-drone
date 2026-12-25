@@ -1566,7 +1566,7 @@ class Telling:
             flown = int(pilot.sight.passed[0]) >= (pilot.laps or 0) * int(pilot.sight.lap_gates[0])
             if bool(lander.homing[0]) and flown:
                 return "flying back"
-            return "landing" if pilot.policy or self.state == FLYING_BACK else name
+            return "landing" if pilot.policy or self.state in (FLYING_BACK, LANDING) else name
         if bool(lander.down[0]):
             return "landing"
         if explorer and not bool(explorer.done[0]):

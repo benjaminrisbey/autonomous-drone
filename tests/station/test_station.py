@@ -277,6 +277,8 @@ def test_after_its_laps_it_flies_back_which_is_no_lap_and_can_be_cut_short(
         if told_to_land:
             station.order("land")
         over = wait_for(station, st.LANDED, and_also=lambda v: v.get("ended"))
+        said = [e["what"] for e in over["events"]]
+        assert "Slow lap" not in said[: said.index("Flying back")]  # the newest comes first
         assert over["passed"] == back["passed"] <= over["gates"] + 1  # though it flew through more
         assert len(over["laps"]) == (plan == RACE)
         [log] = tmp_path.glob("*.jsonl")
