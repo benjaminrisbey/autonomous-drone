@@ -82,11 +82,12 @@ KINDS = {
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".woff2": "font/woff2",
-    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".png": "image/png",
     ".txt": "text/plain; charset=utf-8",
 }
 JPEG = "image/jpeg"
-PACKED = KINDS[".woff2"], JPEG  # what is as small as it gets already
+PACKED = KINDS[".woff2"], KINDS[".ico"], KINDS[".png"], JPEG  # what is as small as it gets already
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
