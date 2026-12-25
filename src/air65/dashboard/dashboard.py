@@ -62,6 +62,7 @@ from air65.trials.playable import (
 from air65.trials.sheets import Sheets
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
+from .answers import Answers, hung_up
 from .door import COOKIE, STAYS_S, Door, RefusedError
 from .flights import Flights, pilot_of
 from .flying import (
@@ -126,6 +127,10 @@ def version(now: float) -> str | None:
     return hashlib.sha256(repr(marks).encode()).hexdigest()[:16]
 
 
+def as_json(told: Any) -> bytes:
+    return json.dumps(clean(told), separators=(",", ":"), allow_nan=False).encode()
+
+
 class Dashboard:
     """Everything the page can ask for."""
 
@@ -141,6 +146,7 @@ class Dashboard:
         self.station, self.drive = station, drive or Drive()
         self.book, self.machine, self.jobs = Runs(folders, copies), machine, jobs
         self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
+        self.answers = Answers()
         self._lock, self._listing = threading.Lock(), threading.Lock()
         self._runs: list[Run] = []
         self._at = 0.0
@@ -590,8 +596,7 @@ class Handler(BaseHTTPRequestHandler):
         if told is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
-        body = json.dumps(clean(told), separators=(",", ":"), allow_nan=False).encode()
-        self._send(body, "application/json")
+        self._send(as_json(told), "application/json")
 
     def _file(self, path: Path) -> None:
         # Only the files of the page itself, by their names: no path can lead out of its folder.
@@ -603,17 +608,25 @@ class Handler(BaseHTTPRequestHandler):
     def _flight(self, run: Playable | None) -> None:
         """All that is told of a flight, with its score. Only a page on this machine has the video
         of a logged one made ready, as with every other thing that takes work."""
-        board = self.serving.dashboard
+        if run is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        board, here = self.serving.dashboard, self._here()
+
+        def work_out() -> bytes:
+            told = board.made.told(run)
+            sheets = board.sheets.layout(run, len(told.get("pictures", [])), may_make=here)
+            return as_json(told | {"sheets": sheets, "verdict": verdict(run).told()})
+
         try:
-            told = board.made.told(run) if run else None
-            if run and told:
-                pictures = len(told.get("pictures", []))
-                sheets = board.sheets.layout(run, pictures, may_make=self._here())
-                self._json(told | {"sheets": sheets, "verdict": verdict(run).told()})
-                return
+            body = board.answers.one((run.key, here), work_out, lambda: hung_up(self.connection))
         except (OSError, ValueError):  # a file of the drone's can be damaged
-            pass
-        self.send_error(HTTPStatus.NOT_FOUND)
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        if body is None:
+            self.close_connection = True  # nobody is there to be answered
+        else:
+            self._send(body, "application/json")
 
     def _sheet(self, run: Playable | None, number: str) -> None:
         """Some of the pictures that the network got in a flight."""
