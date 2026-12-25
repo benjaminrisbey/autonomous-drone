@@ -12,7 +12,7 @@ svg text{font-family:Archivo}
 /* Track and pilot are in the menu, where it has room for them. The numbers change with the picture,
    so the cells are as wide as each other whatever is in them. */
 .readings{margin-block:10px} .readings :is(.meta,.chip){flex:1 1 0;min-height:40px;padding-block:2px} .meta.flown{display:none}
-@media (max-width:1249px){.meta.flown{display:flex}}
+@media (max-width:1099px){.meta.flown{display:flex}}
 .seg,.strip{display:flex}
 .k{font-size:13px;line-height:16px;color:var(--quiet)}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .n{background:var(--off);color:var(--ink)}
