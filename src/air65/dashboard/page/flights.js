@@ -4,7 +4,7 @@
 import {Above} from "./above.js";
 import {Flown, curves, motors} from "./blackbox.js";
 import {esc} from "./draw.js";
-import {FOUND, MISTAKEN, Run} from "./flight.js";
+import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ordered} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
@@ -17,7 +17,7 @@ const [SLOWEST, QUICKEST] = [.1, 4];  // times as fast as it was flown: the ends
 const [SLOW, FAST] = [3, 8.5];  // m/s, the two ends of the colours of the trail
 const TRAIL_S = 2.9, BEHIND_S = 1.6;  // of the way it came: from above, and in the large picture
 const PAINTS = [[.93, .35, .67], [.97, .75, 0]];  // of the drone's way, and of the simulated one's
-const HOLD_S = .35, EACH_S = .05;  // a step that is held goes on after so long, and then a frame every so often
+const HOLD_S = .35;  // a step that is held goes on after so long, and then ever quicker
 const REST_S = 1;  // how long a flight stands still at its end before it begins again
 const NARROW = matchMedia("(max-width: 999px)");  // the parts stand under each other then, as flights.html has it too
 const LOOKS = {"On board": "From the drone's camera, drawn sharp", Chase: "From behind the drone", Around: "From beside the drone", Above: "From above the track", Trackside: "From beside the track", Free: "From where you like"};
@@ -48,7 +48,12 @@ function tick(now) {
     if (time < run.seconds) { time = Math.min(run.seconds, time + passed * rate); rested = 0; stale = true; }
     else if ((rested += passed) > REST_S) { [time, rested, stale] = [0, 0, true]; point.jumps = true; }
   }
-  if (run && stepping && (stepping.waits -= passed) <= 0) { stepping.waits = EACH_S; go(run.step(time, stepping.way)); }
+  if (run && stepping && (stepping.held += passed) > HOLD_S) {
+    stepping.due += passed * quickly(stepping.held - HOLD_S, stepping.fine);
+    const steps = Math.floor(stepping.due);
+    stepping.due -= steps;
+    if (steps) go(run.step(time, stepping.way * steps, stepping.fine));
+  }
   if (run && stale) { stale = false; paint(passed); }
   requestAnimationFrame(tick);
 }
@@ -68,10 +73,10 @@ function go(to) {
 }
 function step(to) { play(false); go(to); address(); }
 
-// One frame: to the picture of the drone's camera that came next, or before. Held, it goes on.
-function hold(way) { step(run.step(time, way)); stepping = {way, waits: HOLD_S}; }
+// One frame: to the picture of the drone's camera that came next, or before. Or, if it is to be
+// `fine`, one millisecond. Held, it runs on, and ever quicker.
+function hold(way, fine) { step(run.step(time, way, fine)); stepping = {way, fine, held: 0, due: 0}; }
 function letGo() { if (stepping) { stepping = null; address(); } }
-const millisecond = way => step((Math.round(time * 1000) + way) / 1000);
 
 // A lap back goes to where this one began, or to the one before if that was only just now.
 function lap(way) {
@@ -160,8 +165,8 @@ const when = written => new Date(written * 1000).toLocaleString("en-GB", {day: "
 function score(verdict) {
   const {passed, reason, points, most, parts} = verdict, flag = passed === null ? "" : `<div class="flag ${passed ? "g" : "r"}">${passed ? "Passed" : "Failed"}</div>`;
   const known = parts.reduce((sum, part) => sum + (part.points === null ? 0 : part.most), 0);
-  say("s-of", most ? passed && known < 100 ? `of the ${known} that this flight can tell` : "of 100" : "");
-  $("parts").innerHTML = `<div class="total"><div class="big">${most ? points : "\u2013"}</div>${flag}</div>${reason ? `<div class="k">${esc(reason[0].toUpperCase() + reason.slice(1))}</div>` : ""}`
+  const of = !most ? "" : passed && known < 100 ? `of the ${known} that this flight can tell` : "of 100";
+  $("parts").innerHTML = `<div class="total"><div class="big">${most ? points : "\u2013"}</div><div class="of">${of}</div>${flag}</div>${reason ? `<div class="k">${esc(reason[0].toUpperCase() + reason.slice(1))}</div>` : ""}`
     + parts.map(part => `<div class="count${part.points === null ? " no" : ""}"><div class="l"><span>${esc(part.name)}</span><b>${part.points === null ? "not counted" : `${Math.round(part.points)} of ${part.most}`}</b></div><div class="bar"><i style="width:${part.points === null ? 0 : part.points / part.most * 100}%"></i></div><div class="k">${esc(part.measured)}</div></div>`).join("");
 }
 
@@ -500,9 +505,18 @@ function folders() {
   }).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
 }
 
+// The column at the left has two sides: how the flight went, and which flights there are.
+function show(tab) {
+  $("scr").classList.toggle("listing", tab === "list");
+  for (const button of document.querySelectorAll("[data-tab]")) {
+    button.classList.toggle("on", button.dataset.tab === tab);
+    button.setAttribute("aria-pressed", String(button.dataset.tab === tab));
+  }
+}
+
 function turnTo(name) {
   side = name;
-  for (const button of document.querySelectorAll("[data-side]")) button.classList.toggle("on", button.dataset.side === name);
+  document.querySelector("[data-side]").setAttribute("aria-pressed", String(name === "text"));
   $("side-flights").hidden = name !== "flights";
   $("side-text").hidden = name !== "text";
   $("side-drive").hidden = name !== "drive";
@@ -618,20 +632,21 @@ function fit() {
 
 // ---- What the page is asked.
 
-const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing), "ms-back": () => millisecond(-1), "ms-on": () => millisecond(1)};
+const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing)};
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
-  if (at("side")) return turnTo(at("side"));
+  if (at("tab")) return show(at("tab"));
+  if (at("side")) return turnTo(side === at("side") ? "flights" : at("side"));
   if (at("drive")) return bring(at("drive"), at("key"));
   if (at("run")) return open(at("run")).then(() => play(true)).catch(trouble);
   if (!run) return;
   if (at("view")) choose(at("view"));
   if (at("line")) step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
-  if (at("step") && !event.detail) step(run.step(time, Number(at("step"))));  // by a key, or by a program that reads the page out
+  if (at("step") && !event.detail) step(run.step(time, Number(at("step")), at("fine") !== undefined));  // by a key, or by a program that reads the page out
 });
 for (const button of document.querySelectorAll("[data-step]")) {
-  button.addEventListener("pointerdown", event => { if (run && !event.button) { button.setPointerCapture(event.pointerId); hold(Number(button.dataset.step)); } });
+  button.addEventListener("pointerdown", event => { if (run && !event.button) { button.setPointerCapture(event.pointerId); hold(Number(button.dataset.step), "fine" in button.dataset); } });
   for (const name of ["pointerup", "pointercancel"]) button.addEventListener(name, letGo);
   button.addEventListener("contextmenu", event => event.preventDefault());  // which a finger that holds would open
 }
@@ -682,7 +697,7 @@ $("sky").addEventListener("dblclick", () => { sky?.above.back(); stale = true; }
 document.addEventListener("keydown", event => {
   if (!run || event.ctrlKey || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
-  const one = way => event.altKey ? millisecond(way) : event.repeat ? null : event.shiftKey ? lap(way) : hold(way);
+  const one = way => event.repeat ? null : event.shiftKey ? lap(way) : hold(way, event.altKey);
   const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0), f: () => { choose("Free"); point.all(); views(); }};
   for (const [i, name] of VIEWS.entries()) does[i + 1] = () => choose(name);
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }

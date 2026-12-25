@@ -10,6 +10,13 @@ const CLOSE_M = .05;  // to a pipe: worth a word
 const HOMING = ["flying back", "landing", "motors off"];  // after the laps, as a log calls it
 const PAD_M = .12;  // round the spot where it stood and is to land
 
+// How many steps a second one that is held takes, so many seconds after it began to run: ever more.
+const PACES = {frames: [40, 400], fine: [100, 3000]}, FULL_S = 1;
+export function quickly(seconds, fine) {
+  const [slow, fast] = fine ? PACES.fine : PACES.frames;
+  return slow * (fast / slow) ** Math.min(1, seconds / FULL_S);
+}
+
 export class Run {
   constructor(told) {
     this.told = told;
@@ -114,10 +121,13 @@ export class Run {
     return this.judged.get(number);
   }
 
-  // When something was written down, or a picture came, next before or after time t.
-  step(t, way) {
-    const there = this.arrivals.length ? this.arrivals : [0];
-    return way > 0 ? there.find(x => x > t + 1e-6) ?? this.seconds : there.findLast(x => x < t - 1e-6) ?? 0;
+  // When something was written down, or a picture came, next before or after time t. With `ways` of
+  // more than one either way, so many further. `fine` steps are of a millisecond.
+  step(t, ways, fine = false) {
+    if (fine) return Math.max(0, Math.min(this.seconds, (Math.round(t * 1000) + ways) / 1000));
+    const there = this.arrivals.length ? this.arrivals : [0], n = Math.abs(ways) - 1;
+    if (ways > 0) { const from = there.findIndex(x => x > t + 1e-6); return from < 0 ? this.seconds : there[from + n] ?? this.seconds; }
+    return there[there.findLastIndex(x => x < t - 1e-6) - n] ?? 0;
   }
 
   // How long after the last row this moment is, in whole milliseconds: 0 on a row itself.
