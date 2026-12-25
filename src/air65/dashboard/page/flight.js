@@ -52,7 +52,7 @@ export class Run {
     const all = this.told.laps, lap = this.lap(t), done = all.slice(0, Math.max(0, lap - 1)), threes = done.slice(2).map((_, i) => done[i] + done[i + 1] + done[i + 2]);
     const least = times => times.length ? Math.min(...times) : null;
     // A flight that was logged may end within a lap, so its last crossing is no finish.
-    const over = !this.logged && lap > all.length, now = lap === 0 ? null : over ? done.at(-1) : t - this.crossings[lap - 1];
+    const over = !this.logged && lap > all.length, now = lap === 0 ? null : over ? done.at(-1) : Math.max(0, t - this.crossings[lap - 1]);
     return {lap, now, last: done.at(-1) ?? null, best: least(done), three: least(threes), over};
   }
 
