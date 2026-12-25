@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# On the server: makes the newest commit of main the live one, once GitHub's checks passed for it.
+# On the server: makes the newest commit of main that passed GitHub's checks the live one.
 # air65-site.timer runs it every ten minutes. If the new one doesn't come up, the one before does.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,16 +8,16 @@ compose() { docker compose --env-file /etc/air65-site.env -f hosting/compose.yam
 
 exec 9> .git/update.lock
 flock --nonblock 9 || exit 0
-git fetch --quiet --depth 1 origin main
-new=$(git rev-parse FETCH_HEAD)
+# Of all the commits of main the newest one that passed: a newer one may still be waiting for its checks.
+# Only those pushed here: a pull request from elsewhere can come from a branch named main too.
+new=$(curl -fsS "https://api.github.com/repos/$repository/actions/workflows/checks.yml/runs?branch=main&event=push&status=success&per_page=1" |
+  python3 -c 'import json, sys; runs = json.load(sys.stdin)["workflow_runs"]; print(runs[0]["head_sha"] if runs else "")')
+[ -n "$new" ] || { echo "no commit has passed its checks"; exit 0; }
 live=$(docker image inspect --format '{{index .Config.Labels "commit"}}' air65-site 2>/dev/null || true)
 [ "$new" != "$live" ] || exit 0
 [ "$new" != "$(cat .git/failed 2>/dev/null)" ] || exit 0
 
-passed=$(curl -fsS "https://api.github.com/repos/$repository/commits/$new/check-runs?check_name=checks" |
-  python3 -c 'import json, sys; runs = json.load(sys.stdin)["check_runs"]; print(bool(runs) and runs[0]["conclusion"] == "success")')
-[ "$passed" = True ] || { echo "$new has not passed its checks yet"; exit 0; }
-
+git fetch --quiet --depth 1 origin "$new"
 git checkout --quiet --force "$new"
 nice docker build --quiet -f hosting/Dockerfile --label "commit=$new" --label air65-site -t air65-site:new .
 docker image inspect air65-site >/dev/null 2>&1 && docker tag air65-site air65-site:before
