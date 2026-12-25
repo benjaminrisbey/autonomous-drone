@@ -78,9 +78,7 @@ def test_every_number_has_its_details():
         "Moved to the disk": "1.5 of at most 16.0 GB",
     }
     assert rows(told["Disk"]) == {"Free": "798 of 1,023 GB"}
-    assert all(
-        said["means"] and said["why"] == "" and said["hour"] is None for said in told.values()
-    )
+    assert all(said["why"] == "" and said["hour"] is None for said in told.values())
 
 
 def test_what_the_card_does_not_say_is_left_out():
@@ -88,13 +86,12 @@ def test_what_the_card_does_not_say_is_left_out():
     told = more(replace(SEEN, card=silent, swap_gb=(0.0, 0.0), own=None))
     assert rows(told["Card"]) == {"Graphics card": "GeForce GTX 1070", "Training on it": "nothing"}
     assert rows(told["Card heat"]) == {}
-    assert told["Card heat"]["means"].startswith("It is made to run warm")
     assert "Moved to the disk" not in rows(told["Memory"])
     assert "This page costs" not in rows(told["Processor"])
     # And a machine without a card says that, in the one box that there is of it.
     told = more(replace(SEEN, card=None))
     assert set(told) == {"Card", "Processor", "Memory", "Disk"}
-    assert (told["Card"]["rows"], told["Card"]["means"]) == ([], gauges.NO_CARD)
+    assert (told["Card"]["rows"], told["Card"]["why"]) == ([], gauges.NO_CARD)
 
 
 @pytest.mark.parametrize(

@@ -429,7 +429,7 @@ def test_another_device_is_shown_every_flight_and_offered_none(board, evening, d
     assert drawn["sure0 True"].count('data-make="replay"') == 2
     assert drawn["sure0 True"].count('data-make="places"') == 2
     assert drawn["sure0 False"].count("Not made yet") == 4
-    asked_there = "That is asked for on the computer the dashboard runs on."
+    asked_there = "Only on the dashboard's own computer."
     assert asked_there in drawn["sure0 False"] and asked_there not in drawn["sure0 True"]
     assert ">Try again</button>" in drawn["sure3 True"]
     assert "Try again" not in drawn["sure3 False"]
@@ -463,7 +463,7 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
     assert f"Training now<span>{tally}</span>" in screens["now wild"]
     assert "<span>Graphics card</span><b>In use</b>" in screens["now wild"]
     assert "Is it healthy?" in screens["now wild"]
-    assert "It has printed no numbers yet." in screens["now fresh"]
+    assert "No numbers yet." in screens["now fresh"]
     assert "The error it ended with" in screens["now broke"]
     assert "torch.OutOfMemoryError: CUDA out of memory." in screens["now broke"]
     finished = screens["now sure10"]
@@ -483,10 +483,10 @@ def test_the_runs_screen_offers_follows_and_shows_a_pilots_flights(screens):
     assert 'data-make="replay" data-circuit="track2">Try again</button>' in others
     assert "Being flown</div><span>25 % of its laps, for " in others
     assert "Waiting its turn" in others
-    assert "It is tested when its training is over." in screens["runs wild"]
+    assert "Tested once its training is over." in screens["runs wild"]
     assert "Its log has no tests." in screens["runs early"]
     assert "It saved no settings." in screens["runs old"]
-    assert "16 found, running first, then the newest" in screens["runs"]  # a log of tests is none
+    assert "16 found" in screens["runs"]  # a log of tests is none
 
 
 def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
@@ -524,9 +524,9 @@ def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
         assert f"<b>{check}</b>" in learning
 
     # The curves of its learning stand under its tests and where its drones crash.
-    assert over.index("Where they crash<span>") < over.index("How it learnt<span>from its journal")
+    assert over.index("Where they crash<span>") < over.index("How it learnt")
     assert "Judge's error</b>" in over
-    assert "Where it came from<span>from its journal</span>" in over
+    assert "Where it came from</div>" in over
     assert "<span>Its code</span><b>commit 0abc123</b>" in over
     assert "air65 train-circuit --out runs/p.pt --updates 3000</div>" in over
     assert "<span>Its journal of the learning</span><b>sure10.journal, " in over
@@ -591,7 +591,7 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     assert '<option value="wild" selected>wild · running</option>' in drawn["now"]
     assert '<button class="on" data-measure="crashes">' in drawn["now"]
     assert '<button class="on" data-measure="foreseen">' in drawn["inner"]
-    assert '<div class="h">Foreseen<span>higher is better</span></div>' in drawn["inner"]
+    assert '">Foreseen<span>higher is better</span></div>' in drawn["inner"]
     assert 'stroke="var(--ink)" stroke-width="3"' in drawn["inner"]  # its curve, in ink
     assert '<button class="on" data-track="track2">' in drawn["pilots"]
     assert '<button class="on" data-across="hours">' in drawn["compare"]
@@ -640,11 +640,11 @@ def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
     full = "A crash costs the full 5 points"
     tops = [line_of(says, drawn["scratch"]) for says in (grows, shrink, full)]
     assert tops == [16, 33, 16]
-    said = f"Marks: {grows[0].lower()}{grows[1:]}; {shrink[0].lower()}{shrink[1:]}; a crash costs"
-    assert f'<div class="k">{said} the full 5 points</div>' in drawn["scratch"]
+    for says in (grows, shrink, full):  # and the marks on its bar say it to a pointer
+        assert f'title="{says}"></s>' in drawn["scratch"]
     # One that goes on from a pilot has the one mark.
     assert line_of(shrink, drawn["on"]) == 16
-    assert '<div class="k">Marks: steps and trying out shrink from here</div>' in drawn["on"]
+    assert f'title="{shrink}"></s>' in drawn["on"]
 
 
 def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(board, evening, draw):
@@ -679,7 +679,7 @@ def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(bo
         ("", "finished", "Finished", "4"),
         ("", "cut", "Cut short", "3"),
     ]
-    assert "Runs<span>5 of 12, running first, then the newest</span>" in drawn["running"]
+    assert "Runs<span>5 of 12</span>" in drawn["running"]
     assert "Runs<span>4 of 12</span>" in drawn["finished, by name"]
     assert re.findall(r'on" data-sort="(\w+)"', drawn["finished, by name"]) == ["name"]
     assert re.findall(r'on" data-sort="(\w+)"', drawn["all"]) == []
@@ -689,8 +689,8 @@ def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(bo
 
 def test_the_screens_say_which_machine_a_training_is_on(screens):
     far, here = screens["now far0"], screens["now wild"]
-    panel = '<div class="p machine"><div class="h">{}<span>'
-    assert panel.format("Cluster") in far and panel.format("This machine") in here
+    panel = '<div class="p machine"><div class="h">{}'
+    assert panel.format("Cluster<span>") in far and panel.format("This machine</div>") in here
     assert "<span>Its card</span><b>A Card, 97 % busy, 61 °C</b>" in far
     assert "Its card" not in here
     for screen in (far, here):  # the others are counted under either
@@ -816,8 +816,8 @@ def test_among_many_curves_only_the_watched_one_has_its_name_at_its_end(board, l
     alone = board.run("p", now)
     sister = alone["beside"][0]
     beside = [sister | {"name": f"q{number}", "key": f"q{number}"} for number in range(9)]
-    few = model(board, now, "now", "p", run=alone | {"beside": beside[:4], "sisters": 4})
-    many = model(board, now, "now", "p", run=alone | {"beside": beside, "sisters": 40})
+    few = model(board, now, "now", "p", run=alone | {"beside": beside[:4]})
+    many = model(board, now, "now", "p", run=alone | {"beside": beside})
     drawn = draw({"few": few, "many": many})
     ends = {name: re.findall(r'<div class="lab e[^>]*>(\w+)</div>', drawn[name]) for name in drawn}
     assert sorted(ends["few"]) == ["p", "q0", "q1", "q2", "q3"]
@@ -826,8 +826,6 @@ def test_among_many_curves_only_the_watched_one_has_its_name_at_its_end(board, l
     dot = float(there(re.search(r' cy="([\d.]+)" r="6"', drawn["few"]))[1])
     stands = int(there(re.search(r'<div class="lab e s"[^>]*;top:(\d+)px', drawn["few"]))[1])
     assert stands == pytest.approx(dot - 8, abs=17)
-    behind = "Behind it are the 9 of its 40 sister runs that were told most like it."
-    assert [behind in drawn[name] for name in ("few", "many")] == [False, True]
 
 
 def test_every_list_that_scrolls_keeps_its_place_when_its_screen_is_drawn_again(screens):
@@ -856,8 +854,8 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     drawn = draw({tab: model(board, now, tab, **answers) for tab in TABS})
     assert {tab: faults(screen) for tab, screen in drawn.items() if faults(screen)} == {}
     assert "No trainings found" in drawn["now"]
-    assert f"Nothing has been written yet in {left.folder}." in drawn["now"]
-    assert "Runs<span>0 found, running first, then the newest</span>" in drawn["runs"]
+    assert f"Nothing in {left.folder} yet." in drawn["now"]
+    assert "Runs<span>0 found</span>" in drawn["runs"]
     assert "There are no runs yet." in drawn["runs"]
     assert "No pilot has been tested yet." in drawn["pilots"]
     assert "There are no runs to compare yet." in drawn["compare"]
@@ -872,9 +870,8 @@ def test_the_card_is_not_called_free_while_something_else_computes_on_it(board, 
     models["b"]["state"]["card_in_use"] = True
     drawn = draw(models)
     assert faults(drawn["b"]) == []
-    assert "so the graphics card is free" in drawn["a"]
-    assert "something else computes on the graphics card" in drawn["b"]
-    assert "is free" not in drawn["b"]
+    elsewhere = "Something else is using the graphics card."
+    assert elsewhere not in drawn["a"] and elsewhere in drawn["b"]
 
 
 def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, left, draw):
@@ -937,12 +934,12 @@ def test_a_drawing_and_a_table_are_made_to_the_room_they_have(board, evening, dr
     assert said.format(900, 400) in drawn["wide"]
     assert said.format(340, 260) in drawn["narrow"]
     assert said.format(786, 348) in drawn["none"]
-    # A narrow one keeps its room for the curves. What its marks say stands beside the bar, and
+    # A narrow one keeps its room for the curves. What its marks say is told on the bar, and
     # whose curve is whose under the chart, so that nothing is lost with the words on it.
     shrinks = "Steps and trying out shrink from here</div>"
     assert shrinks in drawn["wide"]
     assert shrinks not in drawn["narrow"]
-    assert "; steps and trying out shrink from here; " in drawn["narrow"]
+    assert 'title="Steps and trying out shrink from here"></s>' in drawn["narrow"]
     assert '<i class="own"></i><b>wild</b>' in drawn["narrow"]
     # The pilots are rows of a table, rows without what matters least, or a block for each.
     for room, stand in (("1240", "rows"), ("1000", "rows tight"), ("340", "blocks")):

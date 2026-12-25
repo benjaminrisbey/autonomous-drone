@@ -34,13 +34,12 @@ function table(told, sizes) {
   const titles = `<div class="tr hd"><div></div><div class="when"></div>${tracks.map(t => `<div class="title">${esc(t.title)}</div>`).join("")}<div></div></div>`;
   const columns = `<div></div><div>Flew clean</div><div>Best 3, s</div><div class="best">Fastest</div>`;
   const names = stands === "blocks" ? `<div class="flown hd"><div>Track</div>${columns}</div>`
-    : `${titles}<div class="tr hd"><div>Pilot</div><div class="when">Tested</div>${columns.repeat(tracks.length)}<div>Against it</div></div>`;
+    : `${titles}<div class="tr hd"><div>Pilot</div><div class="when">Tested</div>${columns.repeat(tracks.length)}<div title="${esc(told.rule)}">Against it</div></div>`;
   const groups = told.groups.map(g => `<div class="tr gr">${esc(g.how)}</div>${g.rows.map(r => line(r, tracks)).join("")}`).join("");
   const beat = tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)}</b>`).join(", ")).join(" &nbsp;·&nbsp; ");
-  return `<div class="p table"><div class="h">Pilots that were tested<span>each with 1,000 drones it never trained with, unless it says otherwise</span></div>
-<div class="k beat">Times to beat for three laps in a row, in seconds. ${beat} &nbsp;·&nbsp; Best 3: the middle drone's best three laps in a row; fastest: those of the fastest drone. &nbsp;·&nbsp; Green: faster than one of them. &nbsp;·&nbsp; A square with an arrow plays a replay.</div>
-<div class="scroll ${stands}" data-keep="pilots" data-fit="table" style="--tracks:${tracks.length}"><div class="heads">${names}</div>${groups}</div>
-<div class="note rule">Only pilots of one group compare: they were tested alike. ${esc(told.rule)}</div></div>`;
+  return `<div class="p table"><div class="h">Pilots that were tested<span>green: faster than a time to beat</span></div>
+<div class="k beat">Times to beat, s. ${beat}</div>
+<div class="scroll ${stands}" data-keep="pilots" data-fit="table" style="--tracks:${tracks.length}"><div class="heads">${names}</div>${groups}</div></div>`;
 }
 
 function fast(told, picks, sizes) {
@@ -63,7 +62,7 @@ function fast(told, picks, sizes) {
 
 function racing(told) {
   const r = told.race;
-  if (!r) return `<div class="p racing"><div class="h">The race window flies</div><div class="note">No pilot has been put in the race window yet.</div></div>`;
+  if (!r) return `<div class="p racing"><div class="h">The race window flies</div><div class="note">No pilot yet.</div></div>`;
   const rows = told.tracks.filter(t => r.tracks[t.circuit]).map(t => {
     const f = r.tracks[t.circuit];
     return {name: t.full, value: `${count(f.finished)} of ${count(f.drones)} clean, best three laps in ${fix(f.run_s, 2)} s`};
@@ -76,7 +75,7 @@ function racing(told) {
 function others(told) {
   const tracks = told.tracks.filter(t => told.others.some(o => o.tracks[t.circuit]));
   const rows = told.others.map(o => `<div class="tr"><div class="cut"><b>${esc(o.name)}</b> <span class="q">in ${esc(o.log)}.log</span></div>${tracks.map(t => { const f = o.tracks[t.circuit]; return `<div>${f ? `${count(f.finished)} of ${count(f.drones)}` : ""}</div>`; }).join("")}</div>`).join("");
-  return `<div class="p others"><div class="h">Other tests in the logs<span>${told.others.length} that did not end a training</span></div><div class="scroll" data-keep="others" style="--tracks:${tracks.length}"><div class="tr hd heads"><div>What its log calls it</div>${tracks.map(t => `<div>${esc(t.title)}</div>`).join("")}</div>${rows}</div></div>`;
+  return `<div class="p others"><div class="h">Other tests in the logs<span>${told.others.length}</span></div><div class="scroll" data-keep="others" style="--tracks:${tracks.length}"><div class="tr hd heads"><div>Name</div>${tracks.map(t => `<div>${esc(t.title)}</div>`).join("")}</div>${rows}</div></div>`;
 }
 
 export function pilots(model) {

@@ -80,7 +80,7 @@ function list(model, chosen) {
   const rows = runs.map(r => pick({...r, line: last(r)}, chosen && r.key === chosen.key, "run", r.key, ...score(r), cells(r))).join("");
   const none = `<div class="note">${all.length ? "No run is like that." : "There are no runs yet."}</div>`;
   const found = runs.length === all.length ? `${count(all.length)} found` : `${count(runs.length)} of ${count(all.length)}`;
-  const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}${column ? "" : ", running first, then the newest"}</span>`;
+  const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}</span>`;
   const flown = !chosen && model.state.flown ? clock(model.state.flown, model.flown) : "";
   return `<div class="p list"><div class="atop"><div><div class="h">Runs${beside}</div>
 <div class="sift${spots.length ? " both" : ""}">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div></div>${flown}</div>
@@ -104,14 +104,14 @@ function curves(run, measures) {
 
 // The numbers it prints.
 function through(run) {
-  return `<div class="h">Through the run<span>${run.marks.length ? "dashed lines: " + esc(run.marks.map(m => m.says.toLowerCase()).join("; ")) : "from its first update to its last"}</span></div>${curves(run, run.measures.filter(m => !m.inner))}`;
+  return `<div class="h">Through the run${run.marks.length ? `<span>dashed lines: ${esc(run.marks.map(m => m.says.toLowerCase()).join("; "))}</span>` : ""}</div>${curves(run, run.measures.filter(m => !m.inner))}`;
 }
 
 // Those of the learning itself, if it keeps a journal. They stand last: what its pilot came to
 // is looked for first.
 function learnt(run) {
   const inner = run.measures.filter(m => m.inner);
-  return inner.length ? `<div class="h">How it learnt<span>from its journal: its updates between two lines, on average</span></div>${curves(run, inner)}` : "";
+  return inner.length ? `<div class="h">How it learnt</div>${curves(run, inner)}` : "";
 }
 
 const in100 = (some, all) => Math.round(100 * some / all);
@@ -119,7 +119,7 @@ const in100 = (some, all) => Math.round(100 * some / all);
 // Its tests, a row for each track. Where a row has no room it is a block, in which each number
 // shows what it is. `here` is whether a flight can be asked for: on the dashboard's own computer.
 function tests(run, here) {
-  if (!run.result) return `<div class="h">Tested</div><div class="note">${run.alive ? "It is tested when its training is over." : "Its log has no tests."}</div>`;
+  if (!run.result) return `<div class="h">Tested</div><div class="note">${run.alive ? "Tested once its training is over." : "Its log has no tests."}</div>`;
   const flights = run.flights || {};
   const columns = ["Track", "Flew clean", "Best 3, middle", "Best 3, fastest", "Best lap", "Top speed", "Replay"];
   const rows = run.result.tracks.map(t => {
@@ -131,14 +131,14 @@ function tests(run, here) {
   const beaten = run.result.tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)} s${t.beats.includes(r.who) ? ", beaten" : ""}`).join("; ")).join(" &nbsp;·&nbsp; ");
   const tested = run.result.tracks.map(t => t.full), more = (run.replays || []).filter(r => !tested.includes(r.track));
   const others = more.length ? `<div class="more"><span class="k">Replays on other tracks</span>${more.map(r => play(r, r.track)).join("")}</div>` : "";
-  return `<div class="h">Tested<span>green: faster than a time to beat</span></div><div class="tests"><div class="tr hd">${columns.map(name => `<div>${name}</div>`).join("")}</div>${rows}${beaten ? `<div class="k">Times to beat for three laps in a row. ${beaten}</div>` : ""}${others}</div>`;
+  return `<div class="h">Tested<span>green: faster than a time to beat</span></div><div class="tests"><div class="tr hd">${columns.map(name => `<div>${name}</div>`).join("")}</div>${rows}${beaten ? `<div class="k">Times to beat: ${beaten}</div>` : ""}${others}</div>`;
 }
 
 // Where its drones crashed in its test, flown again: a bar for each gate they were on the way to.
 function crashes(run, here) {
   const flights = run.flights || {}, tracks = run.result ? run.result.tracks.filter(t => flights[t.circuit]) : [];
   if (!tracks.length) return "";
-  const how = here ? "Its test is flown again on the processor, for some minutes. The graphics card is not used." : "That is asked for on the computer the dashboard runs on.";
+  const how = here ? "Takes some minutes." : "Only on the dashboard's own computer.";
   const blocks = tracks.map(t => {
     const p = flights[t.circuit].places, name = `<b class="nm">${esc(t.title)}</b>`;
     if (p.state !== "made") return `<div>${name}${asking("places", t.circuit, p, "Find where they crash", here)}<div class="k">${p.state === "failed" ? "" : how}</div></div>`;
@@ -148,18 +148,18 @@ function crashes(run, here) {
     const check = `${count(p.finished)} flew clean, ${in100(p.finished, p.drones)} in 100. Its test: ${in100(t.finished, t.drones)} in 100.${p.gave_up ? ` ${p.gave_up} gave up.` : ""}`;
     return `<div><div>${name} &nbsp;${says}</div><div class="k">${check}</div>${strip(p.gates, 84)}</div>`;
   }).join("");
-  return `<div class="h">Where they crash<span>its test flown again on the processor; a bar for each gate they were on the way to</span></div><div class="crashes">${blocks}</div>`;
+  return `<div class="h">Where they crash<span>on the way to each gate</span></div><div class="crashes">${blocks}</div>`;
 }
 
 function told(run) {
   // What a training that keeps a journal says of itself: its code, its starts and its command.
   // One on another machine that has none, as while it waits there, was sent there with a command.
-  const from = run.origin ? `<div class="h">Where it came from<span>from its journal</span></div>${kv(run.origin.rows)}<div class="k">Started with</div><div class="code">${esc(run.origin.command)}</div>` : "";
+  const from = run.origin ? `<div class="h">Where it came from</div>${kv(run.origin.rows)}<div class="k">Started with</div><div class="code">${esc(run.origin.command)}</div>` : "";
   const sent = run.place && run.place.command && !from ? `<div class="k">Sent there with</div><div class="code">${esc(run.place.command)}</div>` : "";
   const there = run.place ? `<div class="h">Its machine<span>${esc(run.place.name)}, ${esc(run.place.heard)}</span></div>${kv(run.place.rows)}${sent}` : "";
   const files = run.files.map(f => ({name: f.what, value: `${f.name}, ${f.size}, ${f.written}`}));
   const error = run.error.length ? `<div class="h">The error it ended with</div><div class="code">${esc(run.error.join("\n"))}</div>` : "";
-  return `<div class="p told"><div class="h">What it was told<span>yellow: what its sister runs were told otherwise</span></div><div class="scroll" data-keep="told">${kv(run.settings) || `<div class="note">It saved no settings.</div>`}${there}${from}
+  return `<div class="p told"><div class="h">What it was told<span>yellow: different from its sister runs</span></div><div class="scroll" data-keep="told">${kv(run.settings) || `<div class="note">It saved no settings.</div>`}${there}${from}
 <div class="h">What it wrote</div>${kv(files)}${error}</div></div>`;
 }
 

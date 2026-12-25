@@ -21,20 +21,20 @@ const LOOKS = {
   "getting ready": "n", "not ready": "w", "ready": "g", "taking off": "y", "hovering": "y", "looking round": "b",
   "slow lap": "b", "racing": "y", "flying back": "b", "landing": "y", "landed": "g", "motors stopped": "r", "link lost": "r", "not started": "r"};
 const LIMITS = {
-  video_s: ["No picture", "The video has stopped arriving.", "s"],
-  unsure_s: ["Lost, while racing", "No picture agrees with where it believes it is.", "s"],
-  unsure_slowly_s: ["Lost, while flying slowly", "The same, when no racing pilot flies.", "s"],
-  stuck_s: ["Stuck", "It gets through no gate while racing.", "s"],
-  fit: ["What counts as agreeing", "The share of the corners it sees that are where its map says.", ""],
-  silent_s: ["Drone silent", "Nothing heard from the drone over the radio.", "s"],
-  slow_s: ["Computer too slow", "The sticks leave later than they should.", "s"],
-  outside_m: ["Outside the room", "It believes it is beyond the walls by this much.", "m"],
-  tilt_deg: ["Crashed, by its tilt", "What the drone says about its tilt differs from what the pilot believes.", "°"],
-  volts: ["Battery empty", "The battery's voltage with the motors running.", "V"],
-  volts_s: ["for this long", "A moment of full throttle pulls the voltage down without the battery being empty.", "s"],
-  flight_s: ["Out of time", "The longest a flight may last.", "s"]};
+  video_s: ["No picture", "", "s"],
+  unsure_s: ["Lost, while racing", "No picture fits where it believes it is.", "s"],
+  unsure_slowly_s: ["Lost, while flying slowly", "", "s"],
+  stuck_s: ["Stuck", "No gate reached while racing.", "s"],
+  fit: ["What counts as agreeing", "Share of the corners it sees that fit its map.", ""],
+  silent_s: ["Drone silent", "Nothing heard over the radio.", "s"],
+  slow_s: ["Computer too slow", "Sticks leave this late.", "s"],
+  outside_m: ["Outside the room", "Beyond the walls by this much.", "m"],
+  tilt_deg: ["Crashed, by its tilt", "Drone and pilot disagree by this much.", "°"],
+  volts: ["Battery empty", "With the motors running.", "V"],
+  volts_s: ["for this long", "", "s"],
+  flight_s: ["Out of time", "", "s"]};
 const PLANS = [["hover", "Hover"], ["slow", "Slow lap"], ["race", "Race"]];
-const KEYS = [["Esc", "Stop the motors, at any time and in every part of the page, while this window is in front"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"], ["1", "The camera's picture"], ["2", "The track from above"], ["?", "Every key, also those that only move about. They are off while the motors run"]];
+const KEYS = [["Esc", "Stop the motors, while this window is in front"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"], ["1", "The camera's picture"], ["2", "The track from above"], ["?", "Every key"]];
 const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar
 const ROOM = [-5, 5, -3.5, 3.5];  // drawn until a track is known
 
@@ -84,12 +84,12 @@ function banner(model) {
 }
 
 function controls(model) {
-  if (!commands(model)) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">The real drone can only be started, landed or stopped on the computer that flies it.</div></div>`;
+  if (!commands(model)) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">Only the computer that flies the real drone can control it.</div></div>`;
   const over = can(model, "clear"), start = can(model, "start");
   const near = (model.state.checks || []).some(row => row.name === "Room" && !row.ok) ? button("room", "w", "Nobody is near the track", `<kbd>R</kbd>`) : "";
   const go = over ? button("clear", "w", "Next flight", `<kbd>Enter</kbd>`) : button("start", start ? "g" : "n", "Start", `<i style="width:${start ? Math.round(100 * model.held) : 0}%"></i><kbd class="hold">Hold<span>&nbsp;Space</span></kbd>`);
   return `<div class="f-keys">${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}<div class="f-two">${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${go}</div>${near}`
-    + `<div class="note">Esc works in Training too, but only while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop by themselves, and the drone drops." : "If this page closes, or loses its connection for six seconds, the practice flight ends."}</div></div>`;
+    + `<div class="note">Esc only works while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop and the drone falls." : "The flight ends if this page closes or is offline for six seconds."}</div></div>`;
 }
 
 const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc(value)}</b></div>`;
@@ -97,9 +97,9 @@ const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc(value)
 function power(model) {
   const s = model.state, least = limits(model).volts || 3, at = v => 100 * Math.max(0, Math.min(1, (v - EMPTY_V) / (FULL_V - EMPTY_V)));
   const colour = real(s.volts) && s.volts < least + 0.15 ? RED_TEXT : INK;
-  return `<div class="p f-power"><div class="h">Battery and radio<span>from the drone</span></div><div class="much"><div class="big" style="color:${colour}">${fix(s.volts, 2)} <small>V</small></div><div class="mid">${real(s.charge) ? `${fix(100 * s.charge, 0)} % left` : ""}</div></div>`
+  return `<div class="p f-power"><div class="h">Battery and radio</div><div class="much"><div class="big" style="color:${colour}">${fix(s.volts, 2)} <small>V</small></div><div class="mid">${real(s.charge) ? `${fix(100 * s.charge, 0)} % left` : ""}</div></div>`
     + `<div class="bar"><i style="width:${real(s.volts) ? at(s.volts) : 0}%;background:${colour}"></i><s style="left:${at(least)}%;background:${RED_TEXT}"></s></div><div class="k">Red mark: motors stop at ${fix(least, 2)} V</div>`
-    + kv("Used, by the pilot's reckoning", real(s.used_mah) ? `${s.used_mah} mAh` : "–") + kv("Link quality", real(s.link) ? `${fix(s.link, 0)} %` : "–") + kv("Tilt, as the drone says it", real(s.said_tilt) ? `${fix(s.said_tilt, 0)}°` : "–") + `</div>`;
+    + kv("Used, estimated", real(s.used_mah) ? `${s.used_mah} mAh` : "–") + kv("Link quality", real(s.link) ? `${fix(s.link, 0)} %` : "–") + kv("Tilt, by the drone", real(s.said_tilt) ? `${fix(s.said_tilt, 0)}°` : "–") + `</div>`;
 }
 
 function horizon(roll, pitch) {
@@ -124,7 +124,7 @@ function video(model) {
   const {state: s, scene} = model, seen = s.video || {}, health = s.health || {}, found = seen.things || [], blind = !s.picture;
   const [w, h] = scene.camera || [320, 240], standIn = scene.real === false, row = (s.checks || []).find(check => check.name === "Video");
   const marks = found.map(([x, y]) => `<rect x="${(x - 3.5).toFixed(1)}" y="${(y - 3.5).toFixed(1)}" width="7" height="7" fill="none" stroke="${blind ? YEL : "#fff"}" stroke-width="1"/>`).join("");
-  const why = standIn ? `A stand-in only says what it found. The squares are the ${things(model)}.` : row?.fix || "The camera's pictures appear here as soon as the setup file is read and the receiver gives some.";
+  const why = standIn ? `The squares are the ${things(model)} it found.` : row?.fix || "Waiting for the video receiver.";
   const late = [];
   if (real(health.worst_ms)) late.push(`Sticks ${fix(health.loop_ms, 0)} ms late, ${fix(health.worst_ms, 0)} at worst`);
   if (real(health.dropped)) late.push(`${health.dropped} pictures dropped`);
@@ -149,10 +149,10 @@ function checks(model) {
 function delay(told, here) {
   if (!told) return "";
   const loop = fix(1000 * told.loop_s, 0), unsure = fix(told.unsure_ms, 0);
-  if (told.state === "working") return find(SPIN, "Working out from this hover how late the drone obeys. That takes a few minutes.");
+  if (told.state === "working") return find(SPIN, "Working out how late the drone obeys. That takes a few minutes.");
   if (told.state === "failed") return find(BAD, `How late it obeys couldn't be worked out: ${esc(told.why)}`);
   if (told.state === "vague") return find(BAD, `This hover says too little about how late the drone obeys: ${loop} ms, but only to about ${unsure} ms. Nothing is changed. Fly another hover.`);
-  if (told.state === "saved") return find(PLAIN, `loop_s = ${esc(told.loop_s)} is in the setup file now. The file as it was is kept beside it, ending in .before.`);
+  if (told.state === "saved") return find(PLAIN, `loop_s = ${esc(told.loop_s)} is in the setup file now. The old file ends in .before.`);
   const was = real(told.was_s) ? `. The setup file says ${fix(1000 * told.was_s, 0)} ms` : "";
   return find(PLAIN, `It obeys <b>${loop} ms</b> after the sticks are sent, to about ${unsure} ms${was}. ${here ? `<button class="mk" data-order="save-delay">Write it to the setup file</button>` : ""}`);
 }
@@ -178,9 +178,10 @@ function laps(model) {
   const own = s.own_map, says = own && !own.whole ? `Finding gates: ${own.gates.length} found, ${own.sure.filter(Boolean).length} of them sure` : `${want} to fly`;
   const records = Object.entries(scene.records || {}).map(([who, t]) => `${esc(who)} <b>${(+t).toFixed(2)}</b>`).join(" &nbsp; ");
   // The careful pilot comes down on its start spot before it is back at gate 1.
-  const untimed = scene.choice?.plan === "slow" ? " A lap is timed from gate 1 to gate 1. The last slow lap ends with the landing instead, so it gets no time." : "";
+  const untimed = scene.choice?.plan === "slow" ? "The last slow lap ends with the landing and gets no time." : "";
+  const notes = [records && `Three-lap times to beat: ${records}`, untimed].filter(Boolean);
   return `<div class="h">Laps<span>${says}</span></div><div class="cells">${cell(flying ? `This lap, lap ${rows.length + 1}` : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", fix(rows.at(-1), 2))}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(s.best_three, 2), real(s.best_three) ? "b" : "n")}</div>`
-    + `<div class="f-bars">${bars}</div><div class="note">${records ? `Three-lap times to beat: ${records}` : "No times to beat are known for this track."}${untimed}</div>`;
+    + `<div class="f-bars">${bars}</div>${notes.map(says => `<div class="note">${says}</div>`).join("")}`;
 }
 
 const under = model => `<div class="p f-under">${model.state.ended ? ended(model) : model.state.checks && !model.state.motors ? checks(model) : laps(model)}</div>`;
@@ -288,15 +289,13 @@ const log = model => `<div class="p f-log"><div class="h">What happened${command
 // Before the station's program runs: how to start it, or where.
 function start({here, station}) {
   const trouble = station.trouble ? `<div class="f-trouble"><b>It didn't stay on.</b><div class="code">${esc(station.trouble)}</div></div>` : "";
-  if (station.starting || station.up) return `<div class="f-start"><div class="p"><div class="h">Starting</div><div class="find">${SPIN}<div>The program that flies the drone is starting. That takes some seconds.</div></div></div></div>`;
-  const about = `<div class="f-about"><b>This is where you fly the drone.</b><div>Start a flight here, watch it, and land or stop it. Nothing is flying now.</div></div>`;
-  const steps = ["Press the button below.", "At the top, choose a hover, a slow lap or a race.", "Press Nobody is near the track. With the real drone, look first.", "Hold Start for one second."];
-  const practise = `<div class="p"><div class="h">Practise with a simulated drone</div><div class="note">It works as the real drone does, but nothing real moves and there is no video.</div><ol>${steps.map(step => `<li>${step}</li>`).join("")}</ol><button class="f-do ${here ? "w" : "g"}" data-start="stand-in"><span>Practise</span></button></div>`;
+  if (station.starting || station.up) return `<div class="f-start"><div class="p"><div class="h">Starting</div><div class="find">${SPIN}<div>This takes some seconds.</div></div></div></div>`;
+  const practise = `<div class="p"><div class="h">Practise with a simulated drone</div><div class="note">Nothing real moves, and there is no video.</div><button class="f-do ${here ? "w" : "g"}" data-start="stand-in"><span>Practise</span></button></div>`;
   const note = says => `<div class="note">${says}</div>`;
   const drone = `<div class="p"><div class="h">Fly the real drone</div>${here
-    ? note("This has to be the computer that the radio module and the video receiver are plugged into, with the drone's setup file, my-drone.toml, in the folder that this site was started from.") + note("Connecting switches no motors on. It lists what is still missing, and cables can be plugged in later.") + `<button class="f-do g" data-start="drone"><span>Connect the drone</span></button>`
-    : note("For safety, that is only possible on the computer that the radio module is plugged into. Open this site there. Here you can watch its flights.")}</div>`;
-  return `<div class="f-start">${trouble}${about}${here ? drone + practise : practise + drone}</div>`;
+    ? note("Needs the radio module, the video receiver and my-drone.toml, in the folder this site was started from. Connecting starts no motors.") + `<button class="f-do g" data-start="drone"><span>Connect the drone</span></button>`
+    : note("Only on the computer with the radio module. Here you can watch.")}</div>`;
+  return `<div class="f-start">${trouble}${here ? drone + practise : practise + drone}</div>`;
 }
 
 // The flights that are over, from the station's folder of logs.
@@ -317,14 +316,14 @@ function flown(model, flight) {
   const most = (values, digits) => fix(Math.max(...values.filter(real)), digits), volts = flight.volts.filter(real);
   const rows = flight.rows.map((row, i) => `<div class="tr"><span>${i + 1}</span><b class="${row.s === best ? "good" : ""}">${row.s.toFixed(2)} s</b><span>${row.speed.toFixed(1)} m/s</span><span>${row.doubt_cm} cm</span></div>`).join("");
   return `<div class="col f-flown"><div class="p"><div class="h">${when(flight)}<span>${esc(flight.name)}</span></div><div class="cells">${cell("How it ended", esc(ending(flight)), "lead")}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(flight.best_three, 2))}${cell("In the air", `${fix(flight.seconds)} <small>s</small>`)}</div></div>`
-    + `<div class="f-both"><div class="p f-whole"><div class="h">The whole flight<span>lines are the starts of laps</span></div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
-    + `<div class="p f-where"><div class="h">Where it flew<span>by its own reckoning</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
+    + `<div class="f-both"><div class="p f-whole"><div class="h">The whole flight</div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
+    + `<div class="p f-where"><div class="h">Where it flew<span>its own estimate</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
 }
 
 function past(model) {
   const {list, open} = model.past;
   const row = f => `<button class="pick${f.name === open?.name ? " on" : ""}" data-flight="${esc(f.name)}"><div class="dot" style="background:${f.good ? GRN : f.ended === "stopped by hand" ? YEL : RED}"></div><div class="who"><b>${when(f)}, ${f.source === "real" ? "real drone" : "stand-in"}${f.plan ? `, ${esc(f.plan)}` : ""}</b><div>${esc(ending(f))}</div></div><div class="mid">${f.laps.length ? Math.min(...f.laps).toFixed(2) : "–"}</div></button>`;
-  return `<div class="f-past"><div class="p list"><div class="h">Past flights<span>${list.length} in the log folder</span></div><div class="scroll" data-keep="flights">${list.map(row).join("") || `<div class="note">No flights yet. Every flight is written here.</div>`}</div></div>${flown(model, open)}</div>`;
+  return `<div class="f-past"><div class="p list"><div class="h">Past flights<span>${list.length}</span></div><div class="scroll" data-keep="flights">${list.map(row).join("") || `<div class="note">No flights yet.</div>`}</div></div>${flown(model, open)}</div>`;
 }
 
 // The whole of Fly.
@@ -350,7 +349,7 @@ export function settings(model) {
   const limit = ([key, [name, says, unit]]) => `<label class="f-limit"><div><b>${name}</b><div class="k">${says}${choice.limits[key] === scene.limits?.[key] ? "" : ` Tested with ${esc(scene.limits?.[key])}.`}</div></div><input data-limit="${key}" type="number" step="any" min="0" value="${choice.limits[key]}"><i>${unit}</i></label>`;
   const facts = [
     ["Setup file", about.file], ["Video from", about.video], ["Radio on", about.port && `${about.port} at ${about.baud} baud`],
-    ["Video is late by", real(about.late_ms) ? `${about.late_ms} ms, as the setup file says` : null],
+    ["Video is late by", real(about.late_ms) ? `${about.late_ms} ms` : null],
     ["It obeys after", about.file ? (real(about.loop_ms) ? `${about.loop_ms} ms, measured` : "not measured yet: fly a hover") : null],
     ["Camera looks up by", real(about.camera_deg) ? `${about.camera_deg}°` : null],
     ["It starts at", about.place ? `${about.place[0]} m north, ${about.place[1]} m east, facing ${about.place[2]}°` : about.file ? "the track's own start place" : null],
@@ -359,11 +358,11 @@ export function settings(model) {
   const rest = `<div class="h">This drone</div>${facts.map(([name, value]) => kv(name, value)).join("") || `<div class="k">${scene.real === false ? "A stand-in, with no setup file." : "No setup file is read yet."}</div>`}`
     + (wrong.length ? `<div class="h">What doesn't fit in the drone's settings</div>${wrong.map(says => find(BAD, esc(says))).join("")}` : "")
     + `<div class="h">Keys</div>${KEYS.map(([key, says]) => `<div class="f-key"><kbd>${key}</kbd><div>${says}</div></div>`).join("")}`
-    + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button><div class="k">To change between the drone and the simulated one, or when you have finished. Not during a flight.</div></div>`;
-  if (!choice) return `<div class="h">The next flight</div><div class="k">Its settings appear here once the track is loaded.</div>${rest}`;
-  return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`, "Hovers and slow laps are flown by the careful pilot, which has no file.")}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
-    + (scene.real === false ? field("Which practice track and stand-in", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`, "Each number is another track and a slightly different drone.") : "")
+    + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button></div>`;
+  if (!choice) return `<div class="h">The next flight</div><div class="k">The track is still loading.</div>${rest}`;
+  return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`, "Not for hovers and slow laps.")}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
+    + (scene.real === false ? field("Practice track and drone, number", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`) : "")
     + `<label class="f-check${gates ? "" : " q"}"><input type="checkbox" id="find-gates"${choice.find_gates ? " checked" : ""}${gates ? "" : " disabled"}><b>Before a race, find the gates on a slow lap</b></label>`
-    + `<div class="h">When the motors are stopped</div><div class="k">Every limit switches the motors off: a 25 g drone that falls does less harm than one that is lost.</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
-    + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "The pilot is loaded again with the new choice." : "Not during a flight."}</div></div>` + rest;
+    + `<div class="h">When the motors are stopped</div><div class="k">Each limit stops the motors in the air.</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
+    + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "" : "Not during a flight."}</div></div>` + rest;
 }

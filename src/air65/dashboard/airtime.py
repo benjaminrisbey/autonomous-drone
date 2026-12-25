@@ -13,7 +13,7 @@ from air65.physics.sim import STICK_HZ
 from air65.training.ppo import FRAMES
 
 from .runs import LEARNING, Run
-from .words import lasting, month_ago
+from .words import lasting
 
 
 @dataclass(frozen=True)
@@ -41,9 +41,8 @@ def flown(run: Run, now: float) -> Airtime | None:
 
 
 def together(runs: Sequence[Run], now: float) -> dict[str, Any] | None:
-    """That of all runs, with what the Runs screen says beside it: how many drones are flying, how
-    long the runs trained for it, and when one drone alone would have had to take off. None as
-    long as nothing has flown."""
+    """That of all runs, with what the Runs screen says beside it: how many drones are flying, and
+    how long the runs trained for it. None as long as nothing has flown."""
     each = [(run, told) for run in runs if (told := flown(run, now))]
     seconds, a_second = sum(told.s for _, told in each), sum(told.a_second for _, told in each)
     if not seconds:
@@ -54,5 +53,4 @@ def together(runs: Sequence[Run], now: float) -> dict[str, Any] | None:
         "adds": lasting(a_second) if a_second else None,
         "drones": sum(run.settings["drones"] for run, told in each if told.a_second),
         "trained": lasting(sum(run.last.elapsed_s for run in runs if run.progress and run.last)),
-        "since": month_ago(seconds, now),
     }
