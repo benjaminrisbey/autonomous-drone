@@ -14,7 +14,7 @@ from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import SeeingPilot
-from air65.navigation.standing import find_place
+from air65.navigation.standing import find_place, put_together
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65
@@ -22,7 +22,8 @@ from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy, to_action
 from air65.pilots.real import REAL
-from air65.tracks.circuit import load, names, nearest_on
+from air65.tracks.circuit import Circuits, load, names, nearest_on
+from air65.tracks.circuit_race import apart
 from air65.tracks.course import Room, placed
 from air65.tracks.ground import stand
 from air65.vision.camera import Lens
@@ -99,7 +100,7 @@ def test_what_is_on_its_way_is_foreseen():
 
 
 def test_it_finds_out_where_it_was_put_down():
-    course, lens = load(["track1"]), Lens()
+    course, lens = load(["track3"]), Lens()
     sim = Sim(AIR65, 1)
     stand(course, sim)
     told, facing = sim.position, sim.attitude
@@ -108,11 +109,67 @@ def test_it_finds_out_where_it_was_put_down():
     marks = course.joints
     body = quat.rotate_inverse(turned[:, None].expand(-1, marks.shape[1], -1), marks - truly)
     spot, inside = lens.pixels(body)
+    inside = inside & (marks[..., 2] < -0.1)  # it sees none that lie on the floor
     found = Found(spot, spot, inside.float())
     assert inside.sum() >= 4
-    place, attitude = find_place(found, marks, lens, told, facing)
+    place, attitude, clear = find_place(found, marks, lens, told, facing)
+    assert clear.all()
     assert (place - truly).norm() < 0.02
     assert quat.degrees_between(attitude, turned).item() < 1.5
+
+
+def test_it_finds_its_place_anywhere_on_the_floor_or_knows_that_it_cannot():
+    """Joints alone say where it stands, if it sees enough of them. Two could be many others."""
+    course, lens = load(["track3"]), Lens(tilt_deg=35.0)
+    facing = quat.from_heading(course.facing)
+    truly = course.start + torch.tensor([[0.6, 0.5, 0.0]])
+    turned = quat.multiply(quat.from_heading(torch.tensor([math.radians(40)])), facing)
+    marks = course.joints
+    body = quat.rotate_inverse(turned[:, None].expand(-1, marks.shape[1], -1), marks - truly)
+    spot, inside = lens.pixels(body)
+    shown = inside & (marks[..., 2] < -0.1)
+    assert shown.sum() >= 6
+    place, attitude, clear = find_place(
+        Found(spot, spot, shown.float()), marks, lens, course.start, facing
+    )
+    assert clear.all()
+    assert (place - truly).norm() < 0.03
+    assert quat.degrees_between(attitude, turned).item() < 2
+    two = shown & (shown.cumsum(1) <= 2)
+    found = Found(spot, spot, two.float())
+    place, _, clear = find_place(found, marks, lens, course.start, facing)
+    assert not clear.any()
+    assert torch.equal(place, course.start)
+
+
+def test_what_only_one_picture_shows_is_left_out():
+    spots = torch.full((1, 12, 32, 2), 50.0)
+    sure = torch.zeros(1, 12, 32)
+    sure[0, :, 0] = 0.9
+    spots[0, :, 0] = torch.tensor([100.0, 60.0]) + 0.5 * torch.randn(12, 2)
+    sure[0, 3, 1], spots[0, 3, 1] = 0.9, torch.tensor([30.0, 30.0])
+    both = put_together(spots, sure)
+    assert (both.sure > 0.5).sum() == 1
+    assert (both.spot[0, 0] - torch.tensor([100.0, 60.0])).norm() < 1.0
+
+
+@pytest.mark.parametrize("off", [0.1, 0.5])
+def test_it_lands_where_it_stood_unless_that_was_meant_to_be_the_mark(off):
+    course = leaving("track3", 1.8, 4.8)
+    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    new = torch.ones(1, dtype=torch.bool)
+    stood = course.start + torch.tensor([[0.0, off, 0.0]])
+    f.reset(new, stood, torch.zeros(1, 3), quat.from_heading(course.facing), torch.ones(1))
+    pilot = Careful(1, stood)
+    pilot.stands(new, f, course)
+    begun = course.on_guide(course.slow_from[:, None])[:, 0]
+    f.reset(new, begun, torch.zeros(1, 3), quat.from_heading(course.facing), torch.ones(1))
+    pilot.begin(new, f, course, course.slow_from)
+    home = pilot.line.home
+    assert home
+    wanted = stood if off > 0.15 else course.start
+    assert (home.spot - wanted)[:, :2].norm() < 1e-4
+    assert (pilot.line.at(home.along) - wanted)[:, :2].norm() < 0.03
 
 
 def test_gates_that_someone_has_put_up():
@@ -216,7 +273,7 @@ def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
         assert ((lander.line.at(lander.along) - race.sim.position)[new].norm(dim=-1) < 0.6).all()
     else:
         assert (off[new].norm(dim=-1) < 0.8).all()
-        assert (left > 4.0).all()
+        assert (left > 3.0).all()  # the straight way back
 
 
 def test_asked_to_land_at_once_it_does_not_fly_back():
@@ -232,3 +289,85 @@ def test_asked_to_land_at_once_it_does_not_fly_back():
     left = [(pilot.goal - pilot.along).item() for pilot in (now, home)]
     assert left[0] < 2.0
     assert left[1] == pytest.approx(home.line.length.item() / 2, abs=0.6)
+
+
+def leaving(name: str, slow_from: float, leave_at: float) -> Circuits:
+    """A circuit whose drones fly straight back after their last lap."""
+    course = load([name])
+    return replace(
+        course,
+        slow_from=torch.full_like(course.slow_from, slow_from),
+        leave_at=torch.full_like(course.leave_at, leave_at),
+    )
+
+
+@pytest.mark.parametrize("name", ["track1", "track2", "track3", "track4", "track5"])
+def test_the_straight_way_back_keeps_clear_of_pipes_and_ends_over_the_spot(name):
+    course = leaving(name, 0.3, 4.0)
+    round_it = Line.through(course, Lens())
+    back = round_it.straight_back(course, Lens())
+    assert back.home and round_it.home
+    over = back.at(back.home.along)
+    assert (over - course.start)[:, :2].norm() < 0.03
+    assert back.length < round_it.length
+    share = torch.linspace(0, 1, 200)
+    way = torch.stack([back.at(back.home.along * x) for x in share], 1)
+    pipes = course.pipes[:, None]
+    gap = apart(way[:, :, None], way[:, :, None], pipes[..., 0, :], pipes[..., 1, :]).amin()
+    assert gap > 0.15
+
+
+@pytest.mark.parametrize("name", ["track2", "track3", "track4", "track5"])
+def test_it_lands_only_where_it_sees_joints_on_its_way_down(name):
+    """On Track 4 there is a place with free air from which it saw one or two, and got lost."""
+    lens = Lens(tilt_deg=35.0)
+    course = load([name])
+    round_it = Line.through(course, lens)
+    marks = course.joints[0][course.joints[0][:, 2] < -0.1]
+    for line in (round_it, round_it.straight_back(course, lens)):
+        assert line.free.any()
+        for i in line.free[0].nonzero()[::20, 0].tolist():
+            way = line.look[0, i * line.look.shape[1] // line.free.shape[1]]
+            body = quat.rotate_inverse(
+                quat.from_heading(way[None])[:, None].expand(-1, len(marks), -1),
+                (marks - line.points[0, i])[None],
+            )
+            assert lens.pixels(body)[1].sum() >= 2  # three, at the stop it was counted for
+
+
+def test_some_drones_fly_straight_back_and_others_round():
+    """Side by side, on circuits of which only one says where to leave the guide."""
+    course = load(["track1", "track1"])
+    slow_from, leave_at = torch.tensor([0.3, 0.3]), torch.tensor([3.3, math.inf])
+    course = replace(course, slow_from=slow_from, leave_at=leave_at)
+    begun = course.on_guide(course.slow_from[:, None])[:, 0]
+    f = Filter(2, begun.device, None, Lens(), READOUT_S)
+    both = torch.ones(2, dtype=torch.bool)
+    f.reset(both, begun, torch.zeros(2, 3), quat.from_heading(torch.zeros(2)), torch.ones(2))
+    pilot = Careful(2, begun)
+    pilot.begin(both, f, course, course.slow_from)
+    assert pilot.straight.tolist() == [True, False]
+    straight, round_it = (pilot.goal - pilot.along).tolist()
+    assert straight < round_it
+
+
+@pytest.mark.parametrize("share", [0.0, 0.3, 0.6, 0.9])
+def test_asked_to_land_on_the_straight_way_back_it_lands_near_there(share):
+    course = leaving("track1", 0.3, 4.0)
+    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    everyone = torch.ones(1, dtype=torch.bool)
+    pilot = Careful(1, torch.zeros(1, 3))
+    begun = course.on_guide(course.slow_from[:, None])[:, 0]
+    level = quat.from_heading(torch.zeros(1))
+    f.reset(everyone, begun, torch.zeros(1, 3), level, torch.ones(1))
+    pilot.begin(everyone, f, course, course.slow_from)
+    line, end = pilot.line, pilot.goal.clone()
+    assert pilot.straight.all() and line.home
+    assert end == pytest.approx(line.home.along)
+    there = line.at(pilot.along + share * (end - pilot.along))
+    f.reset(everyone, there, torch.zeros(1, 3), level, torch.ones(1))
+    pilot.begin(everyone, f, course)
+    assert pilot.straight.all() and not pilot.homing.any()
+    assert (line.at(pilot.along) - there).norm() < 0.1
+    assert pilot.goal <= end + 1e-4
+    assert line.free[0, int(pilot.goal / line.length * line.free.shape[1])]
