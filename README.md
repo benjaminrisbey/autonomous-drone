@@ -865,8 +865,10 @@ beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight'
 tell is not counted. A crash, also one while landing, is a failed flight.
 
 **A flight repeats** until it is paused. The slider sets the speed, from a tenth to four times. The
-buttons step to the next picture that arrived or by a single millisecond. Things were written down
-only every 10 ms, so the page says whether the moment shown was recorded or filled in between.
+left and right arrow keys, and the two buttons "Frame", go exactly one picture of the drone's camera
+back or on, and keep going while they are held. With Shift they go a whole lap, and with Alt a single
+millisecond. Things were written down only every 10 ms, so the page says whether the moment shown was
+recorded or filled in between.
 "As text" shows what the log says, in step. Four views look from on board, from behind, from beside
 the drone, or from anywhere: drag to turn, turn the wheel to go nearer.
 

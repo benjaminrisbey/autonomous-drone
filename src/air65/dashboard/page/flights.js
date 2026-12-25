@@ -16,6 +16,8 @@ const [SLOWEST, QUICKEST] = [.1, 4];  // times as fast as it was flown: the ends
 const [SLOW, FAST] = [3, 8.5];  // m/s, the two ends of the colours of the trail
 const TRAIL_S = 2.9, BEHIND_S = 1.6;  // of the way it came: from above, and in the large picture
 const PAINTS = [[.93, .35, .67], [.97, .75, 0]];  // of the drone's way, and of the simulated one's
+const HOLD_S = .35, EACH_S = .05;  // a step that is held goes on after so long, and then a frame every so often
+const REST_S = 1;  // how long a flight stands still at its end before it begins again
 const NARROW = matchMedia("(max-width: 999px)");  // the parts stand under each other then, as flights.html has it too
 const LOOKS = {"On board": "From the drone's camera, drawn sharp", Chase: "From behind the drone", Around: "From beside the drone", Free: "From where you like"};
 const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
@@ -29,7 +31,7 @@ const kv = (name, value) => `<div class="kv"><span>${esc(name)}</span><b>${esc(v
 const meta = (name, value) => `<div class="meta"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
 const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`;
 
-let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, last = 0, stale = true;
+let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
 let scene = null, room = {name: null}, sky = null, look = null, side = "flights", held = "";
 const point = new Viewpoint(), keys = new Set();
 
@@ -41,10 +43,10 @@ function tick(now) {
   const down = (more, less) => keys.has(more) - keys.has(less);
   if (run && point.walk([down("KeyW", "KeyS"), down("KeyD", "KeyA"), down("KeyE", "KeyQ")], passed, keys.has("ShiftLeft"))) { views(); stale = true; }
   if (run && playing && held !== "line") {
-    time += passed * rate;
-    if (time >= run.seconds) { time = 0; point.jumps = true; }
-    stale = true;
+    if (time < run.seconds) { time = Math.min(run.seconds, time + passed * rate); rested = 0; stale = true; }
+    else if ((rested += passed) > REST_S) { [time, rested, stale] = [0, 0, true]; point.jumps = true; }
   }
+  if (run && stepping && (stepping.waits -= passed) <= 0) { stepping.waits = EACH_S; go(run.step(time, stepping.way)); }
   if (run && stale) { stale = false; paint(passed); }
   requestAnimationFrame(tick);
 }
@@ -63,6 +65,10 @@ function go(to) {
   [time, stale] = [to, true];
 }
 function step(to) { play(false); go(to); address(); }
+
+// One frame: to the picture of the drone's camera that came next, or before. Held, it goes on.
+function hold(way) { step(run.step(time, way)); stepping = {way, waits: HOLD_S}; }
+function letGo() { if (stepping) { stepping = null; address(); } }
 const millisecond = way => step((Math.round(time * 1000) + way) / 1000);
 
 // A lap back goes to where this one began, or to the one before if that was only just now.
@@ -274,7 +280,8 @@ function timeline({lap: now}) {
   say("now", time.toFixed(3));
   // Only every so often something was written down. Between that the drone is on a straight line.
   const every = Math.round(run.told.dt * 1000);
-  say("kept", playing ? `recorded every ${every} ms` : filled ? `filled in, ${filled} ms after a record` : "as recorded");
+  const number = run.rows.picture?.[run.frame(time)] ?? -1, frame = number < 0 ? "" : `frame ${number + 1} of ${run.told.pictures.length}, `;
+  say("kept", playing ? `recorded every ${every} ms` : filled ? `filled in, ${filled} ms after a record` : `${frame}as recorded`);
 }
 
 // ---- The track from above.
@@ -441,7 +448,7 @@ function folders() {
   $("f-turn").textContent = TURNS[SHOWN.by][+SHOWN.turned];
   const entry = r => {
     const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], what = r.kind === "blackbox" ? `${r.file}, flight ${r.number}` : r.best_s ? `Three laps in ${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
-    return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><span class="pts ${look}">${points}</span><span class="what"><b>${esc(what)}</b><span>${esc([r.written, r.pilot].filter(Boolean).join(", "))}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span></button>`;
+    return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><span class="pts ${look}">${points}</span><span class="what"><b>${esc(what)}</b><span>${esc([r.written, r.pilot, r.kind === "run" && "laps only, no take-off"].filter(Boolean).join(", "))}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span></button>`;
   };
   const folder = (name, look, some) => some.length ? `<div class="folder ${look}">${name}, ${some.length}</div>${some.map(entry).join("")}` : "";
   $("folders").innerHTML = tracks.map(track => {
@@ -528,7 +535,7 @@ function alone() {
 
 // ---- What the page is asked.
 
-const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing), "picture-back": () => step(run.step(time, -1)), "picture-on": () => step(run.step(time, 1)), "ms-back": () => millisecond(-1), "ms-on": () => millisecond(1)};
+const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing), "ms-back": () => millisecond(-1), "ms-on": () => millisecond(1)};
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("side")) return turnTo(at("side"));
@@ -537,7 +544,13 @@ document.addEventListener("click", event => {
   if (at("view")) { point.go(at("view")); views(); stale = true; }
   if (at("line")) step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
+  if (at("step") && !event.detail) step(run.step(time, Number(at("step"))));  // by a key, or by a program that reads the page out
 });
+for (const button of document.querySelectorAll("[data-step]")) {
+  button.addEventListener("pointerdown", event => { if (run && !event.button) { button.setPointerCapture(event.pointerId); hold(Number(button.dataset.step)); } });
+  for (const name of ["pointerup", "pointercancel"]) button.addEventListener(name, letGo);
+  button.addEventListener("contextmenu", event => event.preventDefault());  // which a finger that holds would open
+}
 $("open").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("large").addEventListener("click", alone);
@@ -585,14 +598,14 @@ $("sky").addEventListener("dblclick", () => { sky?.above.back(); stale = true; }
 document.addEventListener("keydown", event => {
   if (!run || event.ctrlKey || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
-  const one = way => event.shiftKey ? lap(way) : event.altKey ? millisecond(way) : go(time + .5 * way);
-  const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), ",": DOES["picture-back"], ".": DOES["picture-on"], Home: () => go(0), h: alone, f: () => { point.all([...run.rows.position.filter((_, i) => i % 5 === 0), ...run.told.track.joints]); views(); stale = true; }};
+  const one = way => event.altKey ? millisecond(way) : event.repeat ? null : event.shiftKey ? lap(way) : hold(way);
+  const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0), h: alone, f: () => { point.all([...run.rows.position.filter((_, i) => i % 5 === 0), ...run.told.track.joints]); views(); stale = true; }};
   for (const [i, name] of VIEWS.entries()) does[i + 1] = () => { point.go(name); views(); stale = true; };
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
-document.addEventListener("keyup", event => keys.delete(event.code));
-addEventListener("blur", () => keys.clear());
+document.addEventListener("keyup", event => { keys.delete(event.code); if (event.key.startsWith("Arrow")) letGo(); });
+addEventListener("blur", () => { keys.clear(); letGo(); });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
 addEventListener("resize", fit);
 addEventListener("pagehide", address);

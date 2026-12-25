@@ -61,8 +61,9 @@
     <section class="eye2 curves of-box"><svg id="curves" role="img" aria-label="How fast the drone and the simulator turn"></svg><div class="legend"><b class="real">Drone</b><b class="sim">Simulator, same sticks</b><b class="asked">Asked for</b><span>degrees a second</span></div></section>
     <section class="p play" id="play">
       <div class="seg"><button data-do="lap-back" aria-label="One lap back" title="One lap back: Shift and left"><svg width="16" height="16"><path d="M2 2v12M14 2L6 8l8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button><button class="on" id="go" data-do="go" title="Play or pause: space"></button><button data-do="lap-on" aria-label="One lap on" title="One lap on: Shift and right"><svg width="16" height="16"><path d="M14 2v12M2 2l8 6-8 6z" fill="currentColor" stroke="currentColor" stroke-width="2"/></svg></button></div>
-      <div class="seg steps"><button data-do="picture-back" title="To the picture before: , ">&#8722;1 pic<i>ture</i></button><button data-do="ms-back" title="A millisecond back: Alt and left">&#8722;1 ms</button><button data-do="ms-on" title="A millisecond on: Alt and right">+1 ms</button><button data-do="picture-on" title="To the next picture: .">+1 pic<i>ture</i></button></div>
-      <label class="pace"><input type="range" id="pace" min="0" max="1" step="0.001" aria-label="Speed"><button id="usual" title="As fast as it was flown"></button></label>
+      <div class="seg steps"><button data-step="-1" title="One frame back, and on while it is held: left arrow">&#9664; Frame</button><button data-step="1" title="One frame on, and on while it is held: right arrow">Frame &#9654;</button></div>
+      <div class="seg fine"><button data-do="ms-back" title="A millisecond back: Alt and left">&#8722;1 ms</button><button data-do="ms-on" title="A millisecond on: Alt and right">+1 ms</button></div>
+      <label class="pace"><span>Speed</span><input type="range" id="pace" min="0" max="1" step="0.001" aria-label="Speed"><button id="usual" title="Back to as fast as it was flown"></button></label>
       <svg class="line" id="line" role="slider" tabindex="0" aria-label="Where in the flight" aria-valuemin="0"></svg>
       <div class="time"><div><b id="now"></b><span id="total"></span></div><div class="k" id="kept"></div></div></section>
   </main>
