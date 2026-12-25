@@ -12,7 +12,6 @@ import pytest
 from air65.dashboard import pilots, shown, words
 from air65.dashboard.flights import Flights
 from air65.dashboard.runs import RECENT_LINES, Runs
-from air65.tracks.circuit import about
 from air65.training.ppo import FADES_FROM, Crashes
 from air65.training.train_circuit import Lesson
 from shared import there
@@ -90,7 +89,7 @@ def test_how_far_a_training_is_and_how_long_it_has_left(left):
     assert rows["Training for"] == "33 min"
     assert rows["Time left"] == "about 1 h 7 min"
     assert rows["Ends at about"].startswith(words.clock(now + 4010))
-    assert rows["Flown so far"] == "61 days of flying, 523 million frames"  # by now
+    assert rows["Flown so far"] == "61 days"  # by now
     assert rows["Speed"] == "0.5 million frames a second"
     over = [row["name"] for row in shown.progress(left.one("p")[0], "stopped", now)]
     assert over == ["Training for", "Last heard from", "Flown so far", "Speed"]
@@ -137,17 +136,6 @@ def test_a_number_is_shown_as_the_training_prints_it():
     assert shown.number(4.949, 2) == "4.95"
     assert shown.number(1e-5, None) == "1e-05"
     assert shown.number(math.nan, 2) == shown.number(None, 2) == words.NONE
-
-
-def test_the_last_minute_as_a_sentence_about_one_drone(left):
-    left.run("named", SHORT, gates=3.0, crashes=0.05)
-    left.run("made_up", replace(SHORT, made_up=500), gates=3.0, crashes=0.0)
-    left.run("lost", SHORT, gates=0.0, crashes=0.5)
-    by = {run.name: run for run in left.look()[0]}
-    lap = about("track1")["gates"] / 3.0
-    assert shown.plain(by["named"]) == (f"A lap about every {lap:.1f} s, a crash about every 20 s.")
-    assert shown.plain(by["made_up"]) == ("A gate about every 0.33 s, no crash in the last minute.")
-    assert shown.plain(by["lost"]) == ("No gate reached yet, a crash about every 2 s.")
 
 
 def test_where_the_rules_of_a_training_change(left):

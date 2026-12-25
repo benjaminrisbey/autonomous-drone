@@ -90,7 +90,7 @@ function list(model, chosen) {
 function head(run) {
   const stat = (k, v) => `<div class="cell"><div class="k">${k}</div><div class="big">${v}</div></div>`;
   const row = name => (run.progress.find(r => r.name === name) || {}).value;
-  const flown = (row("Flown so far") || "").split(" of flying")[0];
+  const flown = row("Flown so far");
   return `<div class="p head"><div class="h">${esc(run.name)}<span>${esc(apart(run))}</span></div><div class="cells">
 <div class="cell lead ${run.look}"><div class="k">${esc(run.tag)}</div><div class="big">${esc(run.banner)}</div></div>
 ${stat(run.of ? "Updates, of " + count(run.of) : "Updates", count(run.update))}${stat("Trained for", esc(row("Training for") || "–"))}${stat("Flown, all drones together", esc(flown || "–"))}</div></div>`;
@@ -104,7 +104,7 @@ function curves(run, measures) {
 
 // The numbers it prints.
 function through(run) {
-  return `<div class="h">Through the run${run.marks.length ? `<span>dashed lines: ${esc(run.marks.map(m => m.says.toLowerCase()).join("; "))}</span>` : ""}</div>${curves(run, run.measures.filter(m => !m.inner))}`;
+  return `<div class="h">Through the run</div>${curves(run, run.measures.filter(m => !m.inner))}`;
 }
 
 // Those of the learning itself, if it keeps a journal. They stand last: what its pilot came to
@@ -138,7 +138,7 @@ function tests(run, here) {
 function crashes(run, here) {
   const flights = run.flights || {}, tracks = run.result ? run.result.tracks.filter(t => flights[t.circuit]) : [];
   if (!tracks.length) return "";
-  const how = here ? "Takes some minutes." : "Only on the dashboard's own computer.";
+  const how = here ? "" : "Only on the dashboard's own computer.";
   const blocks = tracks.map(t => {
     const p = flights[t.circuit].places, name = `<b class="nm">${esc(t.title)}</b>`;
     if (p.state !== "made") return `<div>${name}${asking("places", t.circuit, p, "Find where they crash", here)}<div class="k">${p.state === "failed" ? "" : how}</div></div>`;
