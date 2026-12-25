@@ -1,24 +1,35 @@
-// The keys that move about the site as in Vim: down and up a list, from part to part, a search, a
-// label on all that can be pressed, and a list of every key. The mouse does all it did before.
+// The keys that move about the site as in Vim: down and up a list, with a number before the key for
+// how often, from part to part, a search, a label on all that can be pressed, a pointer (pointer.js),
+// commands (commands.js), and a list of every key. The mouse does all it did before.
 //
 // None of them ever flies the drone. While motors run they are all off, here as in Training, so
-// that L is only ever "land" and Esc only ever "stop". On the ground, a label is never put on
-// what starts, lands or stops a drone, and no label has a letter that means something on Fly.
-// Esc is always passed on.
+// that L is only ever "land" and Esc only ever "stop", and what is open shuts when motors start.
+// On the ground, neither a label nor the pointer presses what starts, lands or stops a drone, and
+// no label has a letter that means something on Fly. Fly has no pointer and no numbers: there L,
+// Space, 1 and 2 have a meaning of their own. Esc is always passed on.
 
+import {commands} from "./commands.js";
 import {heading} from "./heading.js";
 import {PARTS} from "./parts.js";
+import {pointer, WAYS} from "./pointer.js";
 
 const LETTERS = "asdfgjkeiowcmnvu";  // of the labels: without H, L and R, which Fly or a list may take
 const PRESSED = "a[href],button,select,input,summary,[role=link],[role=slider]";
 const FLIES = "[data-order],[data-start],[data-end]";  // no label is put on these
 const TYPED = "input:not([type=range]):not([type=checkbox]),select,textarea";
 const TO = {t: "training", f: "flights", y: "fly"};  // after a G
-const G_MS = 1500;  // for so long a G waits for what comes after it
+const G_MS = 1500;  // for so long a G, or a number, waits for what comes after it
+const OWN_MS = 400;  // and a digit that does something by itself, before it does that
+const LONGEST = 4;  // digits of a number
+const GUARD_MS = 100;  // how often what is open is looked at, whether it may stay so
+const COUNTED = ["j", "k", "n", "N", "G", "g"];  // that take a number before them. So do some of a page's own
 
 const MOVES = [["j  k", "Down and up a list, or the page"], ["g g  G", "To the first, and to the last"], ["Ctrl d  Ctrl u", "Half a page down and up"]];
-const PARTED = [["g t", "To Training"], ["g f", "To Flights"], ["g y", "To Fly"]];
-const LAST = [["f", "A label on everything that can be pressed: type it"], ["?", "This list"], ["Esc", "Shuts what is open"]];
+const TIMES = [["5 j  5 G", "Five down, and to the fifth"]];
+const PARTED = [["g t  g f  g y", "To Training, Flights, Fly"]];
+const LABEL = [["f", "A label on all that can be pressed"]];
+const POINT = [["m", "A pointer: h j k l, Enter presses, v drags"]];
+const LAST = [[":", "A command, such as :fly. Tab fills it in"], ["?", "This list"], ["Esc", "Shuts what is open"]];
 
 // A label for each of `n` things, all as long as each other, so that none is the start of another.
 export function labels(n) {
@@ -28,7 +39,7 @@ export function labels(n) {
 }
 
 // Where one gets to in a list of `n`, from place `at`, or -1 for none yet: it ends at its ends.
-export const along = (at, by, n) => at < 0 ? by > 0 ? 0 : n - 1 : Math.max(0, Math.min(n - 1, at + by));
+export const along = (at, by, n) => Math.max(0, Math.min(n - 1, at < 0 ? by > 0 ? by - 1 : n + by : at + by));
 
 const inSight = node => {
   const r = node.getBoundingClientRect(), x = Math.min(r.left + 12, (r.left + r.right) / 2), y = (r.top + r.bottom) / 2;
@@ -52,19 +63,35 @@ function scroller() {
 //   rows()   what J and K go along, or nothing where they scroll
 //   find()   brings the field to search in into sight, and gives it, or null where it takes a moment
 //   opened() is called after a row was opened with a key
-//   more()   the keys that only this page has: [[keys as they are shown, what they do, {key: does}]]
-export function moving({off = () => false, on, rows = () => [], find = () => null, opened = () => {}, more = () => []}) {
-  const marks = document.createElement("div"), help = document.createElement("div");
+//   more()   the keys that only this page has: [[keys as they are shown, what they do, {key: does}, whether
+//            they take a number]]. What a key does is given the event and that number
+//   named()  the commands that only this page has: {name: does}
+export function moving({off = () => false, on, rows = () => [], find = () => null, opened = () => {}, more = () => [], named: own = () => ({})}) {
+  const marks = document.createElement("div"), help = document.createElement("div"), number = document.createElement("div");
   marks.className = "marks";
   help.className = "all-keys";
   help.setAttribute("role", "dialog");
   help.setAttribute("aria-label", "Keys");
-  marks.hidden = help.hidden = true;
-  document.body.append(marks, help);
+  number.className = "number";
+  marks.hidden = help.hidden = number.hidden = true;
+  document.body.append(marks, help, number);
   let named = null, typed = "", after = -Infinity, last = null;  // `last` is the row that was gone to, by its mark
+  let count = "", waits = 0;  // the number typed so far, and what ends the wait for its key
 
   const mark = row => row.dataset.run || row.dataset.drive;
-  const shut = () => { named = null; typed = ""; marks.hidden = help.hidden = true; marks.replaceChildren(); };
+  const parts = Object.fromEntries(PARTS.map(([id]) => [id, () => heading.querySelector(`[data-part="${id}"]`)?.click()]));
+  const line = commands({named: () => ({...parts, ...own(), help: list}), row: n => to(n)});
+  const arrow = pointer({never: FLIES, past: down => scroller().scrollBy({top: down})});
+  const shut = () => { named = null; typed = ""; marks.hidden = help.hidden = true; marks.replaceChildren(); line.shut(); };
+  const forget = () => { clearTimeout(waits); count = ""; number.hidden = true; };
+  const leave = () => { shut(); forget(); arrow.shut(); after = -Infinity; };
+  // Whether a key may do anything now. What may not be open any more shuts, without waiting for a key.
+  function may() {
+    if (off()) { leave(); return false; }
+    if (on() === "fly") { forget(); arrow.shut(); }
+    return true;
+  }
+  setInterval(may, GUARD_MS);
 
   function label() {
     const seen = [...document.querySelectorAll(PRESSED)].filter(node => !node.disabled && !node.closest(FLIES)).map(node => [node, inSight(node)]).filter(([, r]) => r);
@@ -99,11 +126,18 @@ export function moving({off = () => false, on, rows = () => [], find = () => nul
   }
 
   function list() {
-    const line = ([keys, says]) => `<div><kbd>${keys}</kbd><span>${says}</span></div>`;
-    const some = (name, lines) => lines.length ? `<section><h2>${name}</h2>${lines.map(line).join("")}</section>` : "";
-    const searches = on() === "fly" ? [] : [["/", "Search a list"], ["n  N", "To the next one found, and the one before"], ["Enter", "Open the one that is marked"]];
-    help.innerHTML = some("Moving about", [...MOVES, ...searches, ...PARTED, ...LAST]) + some(`On ${PARTS.find(([id]) => id === on())[1]}`, more());
+    const one = ([keys, says]) => `<div><kbd>${keys}</kbd><span>${says}</span></div>`;
+    const some = (name, lines) => lines.length ? `<section><h2>${name}</h2>${lines.map(one).join("")}</section>` : "";
+    const searches = [["/", "Search a list"], ["n  N", "The next one found, the one before"], ["Enter", "Open the one that is marked"]];
+    const all = on() === "fly" ? [MOVES, PARTED, LABEL, LAST] : [MOVES, TIMES, searches, PARTED, LABEL, POINT, LAST];
+    help.innerHTML = some("Moving about", all.flat()) + some(`On ${PARTS.find(([id]) => id === on())[1]}`, more());
     help.hidden = false;
+  }
+
+  function reach(row) {
+    last = mark(row);
+    row.focus({preventScroll: true});
+    row.scrollIntoView({block: "nearest"});
   }
 
   function go(by, whole) {
@@ -114,10 +148,13 @@ export function moving({off = () => false, on, rows = () => [], find = () => nul
       return;
     }
     const now = all.indexOf(document.activeElement), kept = all.findIndex(row => last && mark(row) === last), at = now >= 0 ? now : kept >= 0 ? kept : all.findIndex(row => row.matches(".on"));
-    const row = all[whole ? by < 0 ? 0 : all.length - 1 : along(at, by, all.length)];
-    last = mark(row);
-    row.focus({preventScroll: true});
-    row.scrollIntoView({block: "nearest"});
+    reach(all[whole ? by < 0 ? 0 : all.length - 1 : along(at, by, all.length)]);
+  }
+
+  // To the row of that number, counted from 1.
+  function to(n) {
+    const all = rows();
+    if (all.length) reach(all[along(-1, Math.max(1, n), all.length)]);
   }
 
   function enter() {
@@ -130,22 +167,59 @@ export function moving({off = () => false, on, rows = () => [], find = () => nul
   }
 
   const seek = () => { const field = find(); field?.focus(); field?.select(); };
-  // What each key does. false where there is nothing to do, and the key is the browser's or the page's.
+  // What each key does, with a number before it or 0 for none. false where there is nothing to do,
+  // and the key is the browser's or the page's.
+  let first = 0;  // the number before a G, for the one that comes after it
+  const down = way => (_, n) => go(way * (n || 1));
   const does = {
-    j: () => go(1), k: () => go(-1), G: () => go(1, true), n: () => go(1), N: () => go(-1),
-    Enter: enter, f: label, "?": list, "/": seek,
-    g: () => { after = performance.now(); },
+    j: down(1), k: down(-1), n: down(1), N: down(-1), G: (_, n) => n ? to(n) : go(1, true),
+    Enter: enter, f: label, "?": list, "/": seek, ":": line.open, m: arrow.show,
+    g: (_, n) => { after = performance.now(); first = n; },
   };
+  // And while the pointer is there.
+  const points = {
+    ...Object.fromEntries(Object.keys(WAYS).map(key => [key, (event, n) => arrow.go(key, n || 1, event.repeat)])),
+    Enter: event => { const field = event.repeat ? null : arrow.press()?.closest(TYPED); if (field) pressed(field); },
+    v: event => { if (!event.repeat) arrow.hold(); },
+    m: arrow.shut,
+  };
+  // What `key` does now, and whether it takes a number. The page's own keys come before those that
+  // are alike everywhere.
+  function meaning(key) {
+    if (arrow.open && Object.hasOwn(points, key)) return [points[key], key in WAYS];
+    const its = more().find(([, , keys]) => keys && Object.hasOwn(keys, key));
+    if (its) return [its[2][key], !!its[3]];
+    if (!Object.hasOwn(does, key) || on() === "fly" && ["Enter", "n", "N", "/", "m"].includes(key)) return [];
+    return [does[key], COUNTED.includes(key)];
+  }
+
+  // A digit is part of a number, if a key that takes one follows. If none does, it is what it is by itself.
+  function digit(event) {
+    clearTimeout(waits);
+    count = (count + event.key).slice(0, LONGEST);
+    number.textContent = count;
+    number.hidden = false;
+    waits = setTimeout(alone, count.length === 1 && meaning(count)[0] ? OWN_MS : G_MS);
+  }
+  function alone() {
+    const [act] = count.length === 1 && may() ? meaning(count) : [];
+    forget();
+    act?.();
+  }
 
   addEventListener("keydown", event => {
     if (event.key === "Escape") {
-      shut();
+      leave();
       if (event.target.matches?.(TYPED)) event.target.blur();
       return;
     }
     if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
-    if (off()) { shut(); after = -Infinity; return; }
+    if (!may()) return;
     const taken = () => { event.preventDefault(); event.stopPropagation(); };
+    if (line.has(event.target)) {
+      if (!event.isComposing && line.press(event.key, event.shiftKey)) taken();
+      return;
+    }
     if (event.target.matches?.(TYPED)) {
       if (event.key === "Enter" && event.target.type === "search") { taken(); event.target.blur(); last = null; go(-1, true); }
       return;
@@ -169,13 +243,24 @@ export function moving({off = () => false, on, rows = () => [], find = () => nul
     const chord = performance.now() - after < G_MS;
     after = -Infinity;
     if (chord) {
-      if (event.key === "g") { taken(); go(-1, true); return; }
-      if (TO[event.key]) { taken(); heading.querySelector(`[data-part="${TO[event.key]}"]`)?.click(); return; }
+      if (event.key === "g") { taken(); if (first) to(first); else go(-1, true); return; }
+      if (TO[event.key]) { taken(); parts[TO[event.key]](); return; }
     }
-    // The page's own keys come before those that are alike everywhere.
-    const own = more().find(([, , keys]) => keys?.[event.key])?.[2], act = own || does;
-    if (!Object.hasOwn(act, event.key) || on() === "fly" && ["Enter", "n", "N", "/"].includes(event.key)) return;
-    if (act[event.key](event) !== false) taken();
+    if (/^[0-9]$/.test(event.key) && (count || event.key !== "0") && on() !== "fly") {
+      taken();
+      if (!event.repeat) digit(event);
+      return;
+    }
+    const [, counts] = meaning(event.key), n = counts ? +count : 0;
+    if (counts) forget(); else if (count) alone();
+    const [act] = meaning(event.key);
+    if (act && act(event, n) !== false) taken();
   }, true);
-  for (const name of ["pointerdown", "wheel", "resize"]) addEventListener(name, event => { if (event.target === window || !help.contains(event.target)) shut(); }, {capture: true, passive: true});
+  for (const name of ["pointerdown", "wheel", "resize"]) {
+    addEventListener(name, event => {
+      if (!event.isTrusted || event.target !== window && (help.contains(event.target) || line.has(event.target))) return;
+      shut();
+      arrow.shut();
+    }, {capture: true, passive: true});
+  }
 }

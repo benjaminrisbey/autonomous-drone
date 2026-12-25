@@ -792,16 +792,21 @@ The site can be used without the mouse, with keys as in Vim. `?` lists those of 
 | --- | --- |
 | `j` `k`, `gg` `G` | Down and up, first and last: in the runs, the pilots and the flights, and elsewhere the page scrolls |
 | `Ctrl-d` `Ctrl-u` | Half a page down and up |
+| `5j`, `5G` | A number first: five down, and to the fifth. On Flights `5l` is five frames and `2L` two laps |
 | `/`, then `n` `N` | Search the runs or the flights, then along what was found |
 | `Enter` | Open the one that is marked. In Training `l` does too, and `h` goes back to all runs |
 | `1` to `6` | The screens of Training, the views of Flights, the two tabs of Fly |
 | `gt` `gf` `gy` | To Training, Flights and Fly |
 | `f` | A label on everything that can be pressed. Typing the label presses it |
+| `m` | A pointer, moved with `h` `j` `k` `l`, and quicker the longer they are held. `Enter` presses, `v` takes hold and lets go, as to turn a view, and `m` or `Esc` ends it |
+| `:` | A command: the name of a part, of a screen or of a view, such as `:fly`, `:runs` or `:chase`, the number of a line, or `:help`. `Tab` fills it in |
 | On Flights | `h` `l` a frame back and on, `H` `L` a lap, `0` `$` start and end, `,` `.` slower and faster, `o` the whole track |
 
 **None of them flies the drone.** While the motors run they are all off, in Training too, but for `1` and
 `2` on Fly: `L` lands and `Esc` stops, whatever is open. No label is put on what starts, lands or stops a
-drone, and none has a letter that Fly uses. A browser extension that takes keys itself, such as Vimium,
+drone, and none has a letter that Fly uses. The pointer and the numbers are not on Fly, because `L` and
+`Space` fly the drone there, and no command does. A digit alone opens a screen after 0.4 seconds, in
+which a `j` may follow. A browser extension that takes keys itself, such as Vimium,
 has to be switched off for the site, or `L` and `R` may never reach it.
 
 There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
