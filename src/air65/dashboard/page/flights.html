@@ -29,9 +29,10 @@
         <section class="p list" id="list">
           <div class="heads"><button class="flat" data-side="text" title="What the log of this flight says" aria-pressed="false">As text</button><button class="flat" id="open" title="From Google Drive, or a file of this device" aria-pressed="false">Open a log</button><input type="file" id="file" accept=".bbl,.bfl,.txt,.jsonl" hidden></div>
           <div class="side" id="side-flights">
-            <div class="asks"><input type="search" id="f-find" placeholder="Find a flight" aria-label="Find a flight" autocomplete="off" spellcheck="false"><select id="f-track" aria-label="Track"></select><select id="f-passed" aria-label="Result"><option value="">Passed and failed</option><option value="yes">Passed</option><option value="no">Failed</option></select><select id="f-pilot" aria-label="Pilot"></select>
-              <div class="by"><select id="f-by" aria-label="Order"><option value="score">By score</option><option value="time">By time</option><option value="date">By date</option></select><button class="flat" id="f-turn" aria-pressed="false"></button></div></div>
-            <div class="scroll" id="folders"></div>
+            <svg class="drawings" id="drawings" aria-hidden="true"></svg>
+            <div class="tracks" id="f-tracks" role="group" aria-label="Tracks"></div>
+            <div class="asks"><select id="f-passed" aria-label="Result"><option value="">Passed and failed</option><option value="yes">Passed</option><option value="no">Failed</option></select><select id="f-by" aria-label="Order"><option value="score">Best first</option><option value="score turned">Worst first</option><option value="time">Quickest first</option><option value="time turned">Slowest first</option><option value="date">Newest first</option><option value="date turned">Oldest first</option></select><select id="f-pilot" aria-label="Pilot"></select><input type="search" id="f-find" placeholder="Find a flight" aria-label="Find a flight" autocomplete="off" spellcheck="false"></div>
+            <div class="scroll" id="flights"></div>
           </div>
           <div class="side" id="side-drive" hidden><div class="asks"><button class="flat" id="from-file" title="A blackbox file of Betaflight, or a flight log of ours">A file of this device</button></div><h2>From Google Drive</h2><div class="scroll" id="drive"></div></div>
           <div class="side" id="side-text" hidden><div class="now" id="t-now"></div><div class="scroll" id="t-lines"></div></div>

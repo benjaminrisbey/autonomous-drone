@@ -49,6 +49,7 @@ import torch
 from air65.paths import SMALL_MODEL
 from air65.records.drive import Drive, DriveError, SignedOutError
 from air65.records.store import trainings
+from air65.tracks import circuit
 from air65.trials.backdrop import backdrop
 from air65.trials.noted import keep_in
 from air65.trials.playable import (
@@ -406,6 +407,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(PAGE / "flights.html")
             case "/flights/list":
                 self._json(board.listed())
+            case "/flights/tracks":
+                self._json(circuit.drawn())
             case "/flights/drive":
                 self._json(board.in_drive())
             case "/flights/run":

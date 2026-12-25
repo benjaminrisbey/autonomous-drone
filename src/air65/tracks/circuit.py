@@ -203,6 +203,15 @@ def about(name: str) -> dict[str, Any]:
     }
 
 
+def drawn() -> dict[str, Layout]:
+    """What a drawing of each circuit needs, by its title: the pipes and the guide, as the layout
+    has them, in pipe lengths with z up."""
+    return {
+        layout["title"]: {"pipes": layout["pipes"], "guide": layout["guide"]}
+        for layout in _layouts().values()
+    }
+
+
 def load(chosen: list[str]) -> Circuits:
     """The circuits with these names, as float32 on the CPU."""
     return together(built(chosen))
