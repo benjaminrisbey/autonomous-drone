@@ -4,6 +4,7 @@
 import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
+import {resizable} from "./boxes.js";
 import {TABS, tabs} from "./top.js";
 import {heading, tell} from "./heading.js";
 import {remember} from "./parts.js";
@@ -292,5 +293,6 @@ setInterval(goOn, TICK_MS);
 history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
+resizable();
 enlarge();
 refresh();

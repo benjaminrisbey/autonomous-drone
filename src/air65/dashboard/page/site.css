@@ -65,5 +65,11 @@
   .keys{grid-column:1/-1;grid-row:auto;order:2;display:grid;grid-template-columns:1fr 2fr} .held:not(:has(>.inside)) .keys{grid-row:auto} .keys .f-do{width:100%;min-height:54px}
   .readings{margin-top:8px} .meta,.chip{padding:4px 9px}
 }
+/* What is dragged to make a box larger: boxes.js lays it over the gap or the corner that the pointer is on. */
+.grip{position:fixed;z-index:11;touch-action:none} .grip[hidden],.put-back[hidden]{display:none} .grip.wide{cursor:col-resize} .grip.high{cursor:row-resize} .grip.both{cursor:nwse-resize} .grip.both:is(.low.left,.top.right){cursor:nesw-resize}
+.grip::after{content:"";position:absolute;background:var(--blue-text)} .grip:not(.corner).wide::after{top:0;bottom:0;left:calc(50% - 2px);width:4px} .grip:not(.corner).high::after{left:0;right:0;top:calc(50% - 2px);height:4px} .grip:not(.corner).dragged::after{background:var(--ink)}
+.grip.corner::after{width:50%;height:50%;background:none;border:0 solid var(--blue-text)} .grip.corner.dragged::after{border-color:var(--ink)}
+.grip.top::after{top:50%;border-top-width:4px} .grip.low::after{bottom:50%;border-bottom-width:4px} .grip.left::after{left:50%;border-left-width:4px} .grip.right::after{right:50%;border-right-width:4px}
+.put-back{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);font-weight:600;white-space:nowrap} .put-back button{min-height:36px;padding:0 12px;background:var(--ink);color:var(--panel);font-weight:800}
 /* And on a phone they reach nearer to the edges, as the panels do. */
 @media (max-width:759px){.parts{padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))} .readings{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))}}
