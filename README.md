@@ -1614,6 +1614,9 @@ uv run air65 station --simulate                      # a stand-in, with no hardw
 uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
 ```
 
+Round pipes, a race is flown by the newest pilot in `runs/latest/`, on the tracks it has practised, and
+otherwise by `policies/pipes.pt`. The flight settings can choose another.
+
 Training can be looked at during a flight. The block of Fly in the menu then says how the
 flight goes and has the buttons to land and to stop it, and `L` and `Esc` work too. Flights is another page, which would leave the drone alone,
 so the menu doesn't open it while the motors run. Another device that may look at the dashboard, such

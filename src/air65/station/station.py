@@ -81,6 +81,7 @@ from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import FAR_BELOW_M, Tracks
 from air65.tracks.race import Race
+from air65.trials.pipe_pilots import NEWEST, PipePilot
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Found, corners_in
 
@@ -89,6 +90,7 @@ from .aside import aside
 SETUP = Path("my-drone.toml")  # the setup file it looks for when none is named
 JOURNAL = "station.log"  # in the log folder: everything the station noticed, flights or not
 PRACTICE, GATES = "practice", "gates"  # a random track for the stand-in; the setup file's gates
+NEWEST_PILOT = SAVED.parent / NEWEST  # wherever the station is started from
 HOVER, SLOW, RACE = "hover", "slow", "race"  # what a flight is to do
 GROUND_S = 0.1  # between two looks at a drone that stands on the floor
 RETRY_S = 3.0  # between two tries to open the video or the radio
@@ -266,7 +268,7 @@ class Choice:
     track: str = ""  # a circuit of pipes, GATES or PRACTICE; "" for the first there is
     plan: str = HOVER
     laps: int = 1  # of a slow flight or a race
-    policy: str = ""  # the file that races; "" for the usual one for the track
+    policy: str = ""  # the name of the one that races; "" for the usual one for the track
     find_gates: bool = False  # map the gates on a slow lap before a race; only for gates
     number: int = 1  # which practice track, and which simulated drone
     start_volts: float = 4.0  # at rest, the least to start with
@@ -308,11 +310,19 @@ class Choice:
         return f"It takes off, races {laps} and lands."
 
 
-def policies(pipes: bool) -> list[Path]:
-    """The pilots that can race this kind of track: the saved ones, then a training's newest."""
-    saved = ["pipes.pt", "any-pipes.pt"] if pipes else ["seeing.pt"]
-    newest = sorted((SAVED.parent / "runs" / "latest").glob("*.pt")) if pipes else []
-    return [path for path in [*(SAVED / name for name in saved), *newest] if path.exists()]
+def policies(track: str = "") -> dict[str, Path]:
+    """The pilots that can race round these pipes, or through gates if it is no circuit, by the
+    names they are chosen by. The first is the usual one: a training's newest, if it practised
+    here."""
+    saved = ["pipes.pt", "any-pipes.pt"] if track else ["seeing.pt"]
+    known = {name: SAVED / name for name in saved if (SAVED / name).exists()}
+    if not track:
+        return known
+    try:
+        name = PipePilot.newest([track], NEWEST_PILOT).name
+    except (OSError, ValueError):  # there is none, or not one for here
+        return known
+    return {name: NEWEST_PILOT / "pipes.pt"} | known
 
 
 class LapClock:
@@ -653,6 +663,7 @@ class Bench:
     plan: Plan
     stand_in: SimulatedAir65 | None
     joint_off_m: float | None = None  # how exactly it is known where the pipes stand
+    flown_by: str = ""  # the name of the policy that races, if one does
 
 
 def _named_changed(setup: Setup | None) -> float:
@@ -1000,16 +1011,13 @@ class Station:
         gates = [GATES] if setup and setup.gates else []
         return [*gates, *circuit.names(), *([PRACTICE] if self.simulate else [])]
 
-    def _policy(self, pipes: bool) -> Path:
-        known = policies(pipes)
-        if self.choice.policy:
-            chosen = [path for path in known if path.name == self.choice.policy]
-            if not chosen:
-                raise ValueError(f"{self.choice.policy} can't race this kind of track")
-            return chosen[0]
+    def _policy(self, known: dict[str, Path]) -> str:
+        """The name of the pilot that races, one of those known for the track."""
+        if self.choice.policy and self.choice.policy not in known:
+            raise ValueError(f"{self.choice.policy} can't race this kind of track")
         if not known:
             raise ValueError("there is no saved pilot for this kind of track")
-        return known[0]
+        return self.choice.policy or next(iter(known))
 
     def _stand(self) -> None:
         """Has the bench fit the setup file and the choice, which takes some seconds if not."""
@@ -1028,8 +1036,11 @@ class Station:
             off_m = None
             if setup and isinstance(course, Circuits):
                 course, off_m = setup.pipes(self.choice.track or self._tracks(setup)[0])
-            policy = self._policy(pipes) if choice.plan == RACE else None
-            plan = Plan(policy, choice.flown_laps, HOVER_S if choice.plan == HOVER else 0.0)
+            known = policies((choice.track or self._tracks(setup)[0]) if pipes else "")
+            flown_by = self._policy(known) if choice.plan == RACE else ""
+            plan = Plan(
+                known.get(flown_by), choice.flown_laps, HOVER_S if choice.plan == HOVER else 0.0
+            )
             drone, lens = self.usual_stand_in[0], Lens(tilt_deg=self.usual_stand_in[1])
             if setup:
                 drone, lens = setup.drone, setup.lens
@@ -1060,17 +1071,17 @@ class Station:
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             self.bench_trouble = (key, str(error))
             return
-        self.bench = Bench(key, course, race, pilot, plan, stand_in, off_m)
+        self.bench = Bench(key, course, race, pilot, plan, stand_in, off_m, flown_by)
         self.arrived.clear()
         self.lately.clear()
         with self.lock:
             self.scene = scene(race.mine, title, records) | {
-                "pilot": policy.stem if policy else "careful",
+                "pilot": flown_by.removesuffix(".pt") or "careful",
                 "real": not self.simulate,
                 "choice": asdict(choice) | {"track": choice.track or self._tracks(setup)[0]},
                 "says": choice.says(),
                 "tracks": self._tracks(setup),
-                "policies": [path.name for path in policies(pipes)],
+                "policies": list(known),
                 "limits": {f.name: f.default for f in fields(Limits)},
                 "camera": [WIDTH, HEIGHT],
                 "hidden": choice.find_gates,  # the gates are for it to find
@@ -1399,7 +1410,7 @@ class Station:
         flown.send(CENTRED)
         track = self.scene.get("choice", {}).get("track", "")
         about = {
-            "policy": bench.plan.policy.name if bench.plan.policy else "none",
+            "policy": bench.flown_by or "none",
             "track": track,
             "circuit": track if isinstance(bench.course, Circuits) else None,
             "plan": choice.plan,
