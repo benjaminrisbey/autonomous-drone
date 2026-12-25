@@ -774,6 +774,15 @@ The page fills the window it is open in. In a large window a whole screen is in 
 that is longer than its panel scrolls inside it. In a smaller one the panels stand in two columns or
 in one, and on a phone the names of the screens are a row under the menu.
 
+**The boxes of all three parts can be made larger or smaller.** At a corner of a box the pointer turns
+into the arrow for that: drag it, and the box gets wider or narrower and higher or lower at once. The
+gap between two boxes can be dragged as well. The neighbours make room, and what a box has no room for
+scrolls in it. A double click on the corner puts it back, and so does the button that shows after a
+drag, for the whole screen. Each browser keeps its own sizes, for each width of window that has a
+layout of its own. On Fly the buttons that stop and land the drone stay where they are, whatever is
+dragged. In a window under 900 pixels across, or 1,000 on Flights, as on a phone, the boxes stand
+under each other and can't be dragged.
+
 There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
 first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
 are in the table on Runs. A press on the name of a column puts the runs in the order of that column, and

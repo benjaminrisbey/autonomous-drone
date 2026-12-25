@@ -23,7 +23,7 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-stop{min-height:84px;font-size:28px;line-height:32px;font-weight:900;text-transform:uppercase} .f-stop kbd{text-transform:none}
 .f-power .bar{margin:10px 0 6px} .f-power .kv:nth-of-type(5){margin-top:8px}
 .f-dials{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px} .f-stick{text-align:center} .f-stick svg{display:block;margin:0 auto 4px} .f-three{display:flex;justify-content:space-between;margin-top:12px}
-.f-video{position:relative;aspect-ratio:4/3;background:#000;overflow:hidden} .f-video :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%} .f-video canvas{image-rendering:pixelated}
+.f-video{position:relative;aspect-ratio:4/3;background:#000;overflow:hidden} .f-video :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%} .f-video canvas{image-rendering:pixelated;object-fit:contain}
 .f-tag{position:absolute;padding:5px 10px;background:var(--black);color:var(--white);font-weight:700;font-size:14px} .f-tag.tl{left:0;top:0} .f-tag.bl{left:0;bottom:0} .f-tag.br{right:0;bottom:0}
 .f-blind{position:absolute;left:12%;right:12%;top:44px;text-align:center;color:var(--white);font-weight:600} .f-blind b{display:block;font-weight:900;font-size:26px;line-height:32px}
 .f-under .chk{min-height:32px;padding:4px 0;grid-template-columns:22px 130px minmax(0,1fr)} .f-under .say{margin-bottom:4px}
