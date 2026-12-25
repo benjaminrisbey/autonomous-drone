@@ -6,6 +6,7 @@ import math
 import pytest
 import torch
 
+from air65.navigation.careful import FREE_M
 from air65.physics import quat
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
@@ -18,10 +19,12 @@ from air65.tracks.circuit import (
     PIPE_RADIUS_M,
     Circuits,
     about,
+    build,
     load,
     names,
     nearest_on,
     races,
+    together,
 )
 from air65.tracks.circuit_race import CircuitRace, Starts, apart
 from air65.tracks.ground import stand
@@ -172,6 +175,47 @@ def test_the_clover_goes_through_the_box_from_every_side():
     ways = course.front[0, ::2, :2]
     torch.testing.assert_close(course.front[0, 1::2, :2], ways)  # out the way it came in
     assert {tuple(way) for way in ways.round().int().tolist()} == {(1, 0), (0, 1), (-1, 0), (0, -1)}
+
+
+@pytest.mark.parametrize("name", names())
+def test_there_is_free_air_above_the_spot_to_start_from(name):
+    course = load([name])
+    start, end = course.pipes[0].unbind(1)
+    up = torch.linspace(0.0, 1.0, 50)[:, None, None] * course.guide[0, 0, 2]
+    column = course.start[0] + up * torch.tensor([0.0, 0.0, 1.0])
+    near, _ = nearest_on(column, start[None], end[None])
+    assert (near - column).norm(dim=-1).min() > FREE_M
+
+
+def test_without_a_start_a_flight_begins_below_the_guide():
+    layout = json.loads(LAYOUTS.read_text(encoding="utf-8"))["orbit"]
+    del layout["start"]
+    course = together([build("orbit", layout)])
+    way = course.guide[0, 1] - course.guide[0, 0]
+    assert torch.equal(course.start[0, :2], course.guide[0, 0, :2])
+    assert course.start[0, 2] == 0
+    assert course.facing.item() == pytest.approx(math.atan2(way[1], way[0]), abs=1e-5)
+
+
+def test_a_place_of_ones_own_is_where_the_circuit_starts():
+    race = stand(load(["box"]), Sim(AIR65, 2), (-1.5, 0.2, 90.0))
+    assert race.mine.start[1].tolist() == pytest.approx([-1.5, 0.2, 0.0])
+    assert race.mine.facing.tolist() == pytest.approx([math.pi / 2] * 2)
+    torch.testing.assert_close(race.sim.position, race.mine.start)
+
+
+def test_a_drone_is_past_a_place_only_once_it_has_passed_the_gates_before_it():
+    course = load(["track1"])
+    along = (course.gate_at[:, 2] + course.gate_at[:, 3]) / 2
+    before, after = (course.on_guide((along + d)[:, None])[:, 0] for d in (-0.1, 0.1))
+    assert not course.past(along, torch.tensor([3]), before)
+    assert course.past(along, torch.tensor([3]), after)
+    assert not course.past(along, torch.tensor([2]), after)  # it is there, but on another leg
+    assert course.past(along, torch.tensor([4]), before)
+    last = course.gate_at[:, -1] + 0.5  # the next gate is the first one of the next lap
+    before, after = (course.on_guide((last + d)[:, None])[:, 0] for d in (-0.1, 0.1))
+    assert not course.past(last, course.gates, before)
+    assert course.past(last, course.gates, after)
 
 
 def test_the_orbit_goes_round_the_box_and_never_into_it():

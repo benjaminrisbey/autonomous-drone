@@ -1542,7 +1542,7 @@ class Telling:
             flying = lander.phase == careful.FLYING
             if flying.any():
                 sight = pilot.sight
-                lander.begin(flying, sight.filter, sight.map(), sight.next_gate)
+                lander.begin(flying, sight.filter, sight.map())
             # One that still rises or hovers comes straight down again.
             lander.hover_s = torch.zeros_like(lander.hover_s)
             lander.on_line = lander.on_line & flying
