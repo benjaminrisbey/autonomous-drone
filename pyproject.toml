@@ -11,6 +11,7 @@ air65 = "air65.cli:main"
 
 [dependency-groups]
 dev = [
+    { include-group = "modal" },
     { include-group = "real" },
     "import-linter>=2.18",
     "pytest>=9",
@@ -20,6 +21,9 @@ dev = [
 ]
 live = [
     "raylib>=6.2.0.0",
+]
+modal = [
+    "modal>=1.7",
 ]
 real = [
     "pyserial>=3.5",

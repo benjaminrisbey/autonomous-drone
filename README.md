@@ -90,7 +90,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `trials/` | Trying trained pilots out: on unseen tracks, by camera, against the clock, and on a page |
 | `training/` | Teaching policies and detectors, and marking real video for a detector to learn from |
 | `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
-| `clusters/` | Sending trainings to a cluster of other machines, and bringing back what they write |
+| `clusters/` | Sending trainings to a cluster of other machines or to Modal, and bringing back what they write |
 | `dashboard/` | The page in the browser that shows every training: what runs, its pilots, and how it learns |
 | `windows/` | The Raylib windows: many drones learning and racing, a few by camera, and logged flights |
 
@@ -203,6 +203,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `send.py`, `fetch.py`, `far.py` | Code, packages and jobs to there, results to here, and the ssh and rsync that carry them |
 | `slurm.py` | All that is particular to Slurm: the job, the queue and its answers |
 | `cluster_job.py`, `record.py` | What a job there does with its training, and what it writes down about it |
+| `modal.py`, `modal_site.py`, `modal_far.py` | The same on Modal: the program, its settings and prices, and all that is asked of Modal |
 
 | In `dashboard/` | What |
 | --- | --- |
@@ -239,6 +240,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and as the windows draw it |
 | `model/` | The Blender script that makes those two models |
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
+| `modal.example.toml`, `modal-trial.toml` | What Modal's settings file says, and one short training to compare its cards with |
 | `policies/detector.pt` | The trained detector |
 | `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for Tracks 1 and 2, and one for made-up ones |
 | `policies/joints-made-up.pt` | The joint detector before it saw real rooms |
@@ -957,6 +959,44 @@ error is not tried again by itself.
 `machine.json` with what the cluster says of each. Logs come every time, and pilots at the start and
 once they stop changing, because they are large. Nothing is ever deleted, neither there nor here.
 
+## On Modal
+
+[Modal](https://modal.com) rents out graphics cards by the second, without a queue. `air65 modal` sends it
+the same batches as `air65 cluster` sends a cluster. It has been tested with a stand-in for Modal, and has
+not run a training there yet.
+
+```bash
+uv run modal setup                                                    # once: logs in, in the browser
+cp modal.example.toml my-modal.toml                                   # which card, and how much money
+uv run air65 modal send my-modal.toml first-batch.toml --show         # what it would start and cost
+uv run air65 modal send my-modal.toml first-batch.toml
+uv run air65 modal fetch my-modal.toml --every 60                     # until all are through
+uv run air65 modal stop my-modal.toml first-batch-calm-s0
+```
+
+`modal setup` keeps the login in `~/.modal.toml`, outside the repository. Nothing of it belongs in here.
+
+**What it costs** is the card's time, and a little for processor and memory. The prices of 25 December
+2026 are in `modal_site.py`. With the example's one core and 8 GiB, an hour is $1.10 on an A10, $2.10 on an
+L40S and $2.30 on an A100 with 40 GB. The dearest is not always the quickest for its money, so try some:
+
+```bash
+uv run air65 modal compare my-modal.toml modal-trial.toml --cards A10 L40S A100-40GB --hours 0.3
+uv run air65 modal fetch my-modal.toml --every 60
+```
+
+`fetch` says how long an update takes on each and what each training has cost, by the time it trained.
+The bill is on Modal's own page, and is a little higher: a machine also costs while it starts.
+
+**What keeps it from costing more:** a training is ended after `most_hours`, in all of its starts
+together, and keeps what it has learned. Nothing is sent that could cost more than `most_dollars` if every
+training took all of its hours. No card waits for work. An error is not tried again. These limits are
+per batch, so also set a budget for the month on Modal's page Usage & Billing.
+
+Modal may take a machine away at any time. It then starts the training anew on another, which goes on from
+what was saved. What was ended goes on when its batch is sent again, with the code it began with and
+`most_hours` more. What comes back is in `runs/machines/modal`, and on the dashboard.
+
 ## Flight logs
 
 ```bash
@@ -1392,6 +1432,8 @@ What it adds is the time on the ground. It can be started before anything is plu
   seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
   map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
   `air65 fit --delay` does, and can write that into the setup file (the file as it was is kept).
+  That takes some minutes. It and the rehearsals run in processes of their own, so the next flight
+  needn't wait for them and isn't held up by them.
 - While it flies, the video says how late the sticks left at worst and how many pictures were dropped
   or came too late to use.
 - **Copy report** puts all of that into the clipboard as text, with the list before take-off and

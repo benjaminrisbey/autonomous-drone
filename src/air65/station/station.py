@@ -81,6 +81,8 @@ from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Found, corners_in
 
+from .aside import aside
+
 PAGE = Path(__file__).with_name("page.html")
 PORT = 8770
 SETUP = Path("my-drone.toml")  # the setup file it looks for when none is named
@@ -1094,7 +1096,7 @@ class Station:
                 bench.joint_off_m,
             )
             how = preflight.REHEARSALS, conditions, setup.place
-            flown = rehearse(bench.plan, bench.course, setup.drone, *how)
+            flown = aside(rehearse, bench.plan, bench.course, setup.drone, *how)
             found = (flown.landed >= preflight.ENOUGH * flown.drones, str(flown))
         except Exception as error:
             # The row says so, or it would wait for ever, and Python prints why in the terminal.
@@ -1441,7 +1443,7 @@ class Station:
         with self.lock:
             self.delay = {"state": "working", "from": log.name}
         try:
-            answer = fit.delay(setup, [read(log)], say=lambda _: None)
+            answer = aside(delay_in, log, setup)
             loop_s = float(answer.guess.loop_s)
             unsure_ms = 1000 * fit.NUMBERS[-1].off * float(answer.unsure[-1])
             found = {
@@ -1477,6 +1479,11 @@ class Station:
         self.note(f"loop_s = {delay['loop_s']} written to {path.name}", "good")
         with self.lock:
             self.delay = delay | {"state": "saved"}
+
+
+def delay_in(log: Path, setup: Setup) -> fit.Answer:
+    """How late the drone obeyed in this flight."""
+    return fit.delay(setup, [read(log)], say=lambda _: None)
 
 
 class Telling:

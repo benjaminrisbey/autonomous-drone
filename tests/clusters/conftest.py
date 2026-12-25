@@ -80,7 +80,7 @@ def code(tmp_path, monkeypatch) -> Code:
         subprocess.run(["git", "-C", root, *asked], check=True)
 
     def installing(self: Code, site: Site) -> str:
-        env = f"envs/{self.environment(site)}"
+        env = f"envs/{self.environment(site.torch)}"
         return f"""mkdir -p {env}/bin
 printf '#!/bin/bash\\nexec "{sys.executable}" "$@"\\n' > {env}/bin/python
 chmod +x {env}/bin/python"""

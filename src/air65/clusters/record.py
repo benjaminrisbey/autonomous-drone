@@ -33,6 +33,8 @@ class Record:
     job: str | None = None  # the scheduler's name for it
     node: str | None = None
     began: float | None = None  # when it last started
+    trained_s: float = 0.0  # in all of its starts since it was sent
+    card: str = ""  # the kind it was sent to, where there is a choice
 
     @classmethod
     def read(cls, line: str) -> "Record":

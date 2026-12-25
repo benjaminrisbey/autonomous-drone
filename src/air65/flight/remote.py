@@ -66,6 +66,9 @@ DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
+# A station warms up one pilot after the other, and drones with other settings need versions of
+# their own of what is compiled. After eight, torch would leave the rest ten times slower.
+VERSIONS = 100
 ENOUGH_HZ = 20  # pictures a second, at the least
 LANDED = "landed"  # why a flight is over that went as it should
 JOINTS = ".joints.toml"  # what the file is called that says where they stand
@@ -354,6 +357,7 @@ class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
     def warm_up(self) -> None:
         """Flies a moment in its imagination, on black pictures, so that everything is compiled."""
         sight = self.sight
+        torch.compiler.config.recompile_limit = VERSIONS
         if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
             sight.ahead.compile()
         super().warm_up()
@@ -567,7 +571,9 @@ def fly(
                 heard = aircraft.heard()
                 pictures = aircraft.pictures()
                 pilot.tell(due, pictures, heard.volts)
-                sticks = tuple(pilot.sticks()[0].tolist())
+                # What the warm-up hasn't compiled runs as it is: compiling takes seconds.
+                with torch.compiler.set_stance("eager_on_recompile"):
+                    sticks = tuple(pilot.sticks()[0].tolist())
                 aircraft.send(sticks)
                 if recorder:
                     recorder.frame()
