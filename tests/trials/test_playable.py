@@ -42,6 +42,7 @@ def log(runs):
                     position=[i / 100, 0.0, -1.0],
                     velocity=[1.0, 0.0, 0.0],
                     attitude=[1.0, 0.0, 0.0, 0.0],
+                    rate=[0.0, 0.0, 1.0],
                     sticks=[0.0, 0.0, 0.0, i / 100],
                     charge=0.9,
                     volts=4.0,

@@ -1,6 +1,5 @@
 /* The page that plays flights. It looks as the ground station does, and has its colours and measures. */
 /* The colours and the menu are in site.css. */
-:root{--ramp0:110,86,12;--ramp1:190,146,0;--ramp2:255,214,64}
 *{box-sizing:border-box;margin:0;padding:0}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;background:var(--page)}
@@ -21,8 +20,8 @@ svg text{font-family:Archivo}
 .replay{flex:1;min-height:0;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
 .upper,.lower{display:flex;gap:12px;min-height:0} .upper{flex:1 1 0} .lower{flex:0 0 300px}
 .lefts,.rights{display:flex;flex-direction:column;gap:12px;min-width:0} .lefts{flex:0 0 368px} .rights{flex:0 0 344px}
-.tabs{flex:0 0 36px} .ban{flex:0 0 84px} .play{flex:0 0 76px} .tilt{flex:0 0 282px} .laps{flex:0 0 330px} .above{flex:0 0 740px} .motorbox{flex:0 0 1082px} .list,.score,.eye,.power,.gets,.eye2{flex:1 1 0} .eye2{min-width:0}
-.above,.motorbox{order:-1}
+.tabs{flex:0 0 36px} .ban{flex:0 0 84px} .play{flex:0 0 76px} .tilt{flex:0 0 282px} .laps{flex:0 0 330px} .motion{flex:0 0 740px} .motorbox{flex:0 0 1082px} .list,.score,.eye,.power,.gets,.eye2{flex:1 1 0} .eye2{min-width:0}
+.motion,.motorbox{order:-1}
 /* The column at the left shows how the flight went, or in its place which flights there are. */
 .tabs button{flex:1;justify-content:center} .scr:not(.listing,.empty) .list,.listing :is(.ban,.score),.empty :is(.ban,.score){display:none}
 .box :is(.of-track,[data-view="On board"]),.scr:not(.box) .of-box{display:none}
@@ -60,7 +59,6 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .none{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding:28px;text-align:center;color:#fff;font-weight:700;font-size:18px;line-height:26px;pointer-events:none} .none.small{align-items:center;font-size:14px;line-height:20px;background:var(--ground);color:var(--quiet)}
 .dials{display:flex;justify-content:space-between;margin-top:12px} .dials svg{display:block;width:84px} .dials>svg{width:104px} .dials .k{text-align:center;margin-top:3px}
 .two{display:flex;justify-content:space-between;margin-top:auto} .power>.k:first-of-type{margin-top:10px}
-.sky{position:relative;flex:1;min-height:0;margin:4px 0 8px} .sky canvas{position:absolute;left:0;top:0;width:100%;height:100%;touch-action:none;cursor:grab} .ramp{position:absolute;right:0;bottom:0;width:130px;pointer-events:none} .ramp i{display:block;height:8px;background:linear-gradient(90deg,rgb(var(--ramp0)),rgb(var(--ramp1)),rgb(var(--ramp2)))} .ramp .k{display:flex;justify-content:space-between;margin-top:3px}
 .strip{gap:3px}
 .gate{flex:1 1 0;height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0} .gate b{font-weight:900;font-size:16px;line-height:18px} .gate span{font-size:12px;line-height:14px;font-weight:600;font-variant-numeric:tabular-nums}
 .trio{display:flex;gap:18px;margin-top:8px} .seen{flex:0 1 332px;min-width:200px;align-self:flex-start;aspect-ratio:4/3} .thinks{flex:none} .thinks svg{width:150px;display:block;margin:4px 0 6px} .told{flex:1;min-width:0} .key{margin-top:6px} .told i{display:inline-block;width:10px;height:10px;margin-right:7px}
@@ -70,7 +68,8 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .steps,.fine{user-select:none;-webkit-user-select:none;touch-action:manipulation} .play .steps button{height:44px;padding:0 16px;font-size:16px;font-weight:800} .play .fine button{font-size:13px;padding:0 9px;color:var(--quiet)}
 .line{flex:1;min-width:0;height:56px;background:var(--ground);cursor:pointer;touch-action:none}
 
-.curves{border:1px solid var(--line);position:relative;overflow:hidden} .curves svg{display:block;width:100%;height:100%} .legend{position:absolute;left:14px;top:9px;display:flex;gap:20px;font-size:14px} .legend b::before{content:"";display:inline-block;width:22px;margin-right:7px;vertical-align:middle;border-top:3px solid var(--ink)} .legend .sim::before{border-top:5px solid var(--yellow)} .legend .asked::before{border-top:2px dashed var(--grey)} .legend span{color:var(--quiet)}
+.curves{border:1px solid var(--line);background:var(--panel);position:relative;overflow:hidden} .curves svg{display:block;width:100%;height:100%} .legend{position:absolute;left:14px;top:9px;display:flex;gap:20px;font-size:14px} .legend b::before{content:"";display:inline-block;width:22px;margin-right:7px;vertical-align:middle;border-top:3px solid var(--ink)} .legend .sim::before{border-top:5px solid var(--yellow)} .legend .asked::before{border-top:2px dashed var(--grey)} .legend span{color:var(--quiet)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none} .motion .legend{position:static;white-space:nowrap} .motion .motors{flex:1;align-content:space-evenly;margin:0} .motion .mhead b{font-size:18px;font-variant-numeric:tabular-nums} #turning{flex:1;min-height:0;width:100%;margin:8px 0 4px} .turns :is(.motors,.by-sticks),.motion:not(.turns) :is(#turning,.legend){display:none}
 .motors{display:grid;grid-template-columns:1fr 1fr;gap:18px 36px;margin-top:16px} .mhead{display:flex;justify-content:space-between;margin-bottom:8px} .mhead b{font-weight:800} .mhead span{color:var(--quiet);font-size:14px;font-variant-numeric:tabular-nums} .mline{display:flex;align-items:center;gap:10px;height:30px} .mline span{width:74px;color:var(--quiet);font-size:14px} .mline b{width:52px;text-align:right;font-variant-numeric:tabular-nums} .mbar{flex:1;height:16px;background:var(--off)} .mbar i{display:block;height:16px}
 .says{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:30;max-width:min(720px,92vw);padding:14px 20px;background:var(--ink);color:var(--panel);font-weight:700;font-size:17px;line-height:24px} .drop main{outline:6px solid var(--yellow);outline-offset:-6px}
 
@@ -82,10 +81,10 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .narrow{height:auto;overflow:auto} .narrow body{height:auto;overflow:visible}
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:150px}
 .narrow .readings{margin-bottom:8px} .narrow .readings :is(.meta,.chip){flex:1 1 30%} .narrow .readings .flown{flex-basis:40%} .narrow .says{position:fixed}
-.narrow .replay{padding:10px} .narrow :is(.upper,.lower,.lefts,.rights){display:contents} .narrow :is(.above,.motorbox){order:0} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .tabs{order:-2;flex:none} .narrow .tabs button{height:44px} .narrow :is(.list,.score){order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
+.narrow .replay{padding:10px} .narrow :is(.upper,.lower,.lefts,.rights){display:contents} .narrow :is(.motion,.motorbox){order:0} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .tabs{order:-2;flex:none} .narrow .tabs button{height:44px} .narrow :is(.list,.score){order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
 .narrow .views{left:0;right:0;bottom:0} .narrow .views button{padding:0 2px;height:38px;font-size:12px;flex:1 1 auto;justify-content:center} .narrow .views i{display:none} .narrow #from-file{display:none}
-.narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%} .narrow .sky{height:230px;flex:none}
+.narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .motion .gate{flex:1 0 15%} .narrow #turning{height:200px;flex:none}
 .narrow .scroll{max-height:420px} .narrow .run{padding:9px 16px} .narrow .asks :is(select,input),.narrow .flat{height:40px}
 .narrow .trio{flex-wrap:wrap} .narrow .seen{flex:none;width:100%;height:auto;aspect-ratio:4/3} .narrow .told{flex:1 0 170px}
 .narrow .play{position:fixed;left:0;right:0;bottom:0;z-index:10;flex-wrap:wrap;gap:8px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-width:2px 0 0;border-color:var(--ink)} .narrow .line{flex:1 0 100%;order:-1;height:44px} .narrow .play .seg button{height:42px;padding:0 7px;font-size:12px} .narrow .play .steps{flex:1} .narrow .play .steps button{flex:1;justify-content:center;font-size:14px} .narrow .time{display:none} .narrow .pace{flex:1} .narrow .pace input{flex:1;width:60px;height:36px}
-.narrow .curves{height:260px;flex:none} .narrow .legend{gap:10px;font-size:12px;top:4px} .narrow .legend span{display:none} .narrow .motors{grid-template-columns:1fr}
+.narrow .curves{height:260px;flex:none} .narrow .legend{gap:10px;font-size:12px;top:4px} .narrow .legend span{display:none} .narrow .motorbox .motors{grid-template-columns:1fr} .narrow .motion .motors{gap:18px;margin:12px 0 4px} .narrow .motion .legend b::before{width:14px;margin-right:4px}

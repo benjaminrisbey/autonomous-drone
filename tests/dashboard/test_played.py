@@ -57,7 +57,6 @@ console.log(JSON.stringify({
   paces: [false, true].map(fine => [0, .5, 1.5, 9].map(held => quickly(held, fine))),
   text: run.text,
   homing: times.map(t => run.homing(t)),
-  pad: run.pad(),
   listed: (asked ?? []).map(how => ordered(list, how).map(r => r.key)),
 }));
 """
@@ -109,6 +108,9 @@ def a_run(best_s: float | None = 8.1, **changed) -> dict[str, Any]:
             "position": [[i / 100, 0, -1] for i in range(k)],
             "attitude": [[1, 0, 0, 0] if i % 2 else [-1, 0, 0, 0] for i in range(k)],
             "velocity": [[1, 0, 0]] * k,
+            "rate": [[0, 0, 1]] * k,
+            "sticks": [[0, 0, 0, 0.5]] * k,
+            "volts": [4.0] * k,
             "air": [0.2] * k,
             "gate": gate,
             "picture": [-1 if i < 5 else 0 for i in range(k)],
@@ -181,7 +183,11 @@ def test_the_page_is_told_of_the_runs_and_not_where_they_are(ask, keep, left):
     (run,) = json.loads(body)
     assert (run["pilot"], run["best_s"], run["laps"]) == ("swift", 8.1, 2)
     told = json.loads(ask(f"/flights/run?run={run['key']}")[2])
-    assert {name: told[name] for name in a_run()} == a_run()
+    kept = a_run()["rows"]
+    assert {name: told["rows"][name] for name in kept} == kept
+    assert {name: told[name] for name in a_run() if name != "rows"} == {
+        name: value for name, value in a_run().items() if name != "rows"
+    }
     verdict = told["verdict"]
     assert (run["points"], run["passed"]) == (verdict["points"], verdict["passed"])
     assert sum(part["points"] or 0 for part in verdict["parts"]) == pytest.approx(
@@ -329,16 +335,10 @@ def test_after_its_laps_a_logged_flight_flies_back_to_where_it_stood(work_out):
     assert answer["homing"] == [False, False, True, True]
     assert [laps["over"] for laps in answer["laps"]] == [False, True, True, True]
     assert answer["laps"][3]["now"] == 0.5  # The last lap's time stands still.
-    # An X of two strokes on the floor, both through that spot, and a quarter turn apart.
-    one, other = np.array(answer["pad"])
-    assert one.mean(axis=0) == pytest.approx([2, 1, 0])
-    assert other.mean(axis=0) == pytest.approx([2, 1, 0])
-    assert (one[1] - one[2]) @ (other[1] - other[2]) == pytest.approx(0)
-    assert np.linalg.norm(one[1] - one[2]) == pytest.approx(0.4)
     # Fewer laps than planned are no finish, and an older log doesn't say where it stood.
     told |= {"planned": 3, "home": None}
     answer = work_out(told=told, times=[2.2], points=[], pose=LOOKING)
-    assert not answer["laps"][0]["over"] and answer["homing"] == [False] and not answer["pad"]
+    assert not answer["laps"][0]["over"] and answer["homing"] == [False]
 
 
 @needs_node
@@ -478,7 +478,7 @@ def test_the_pages_style_has_rules_only_for_what_it_has():
     sheet = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
     heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
     classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
-    files = ("flights.html", "flights.js", "blackbox.js", "parts.js", "heading.js")
+    files = ("flights.html", "flights.js", "motion.js", "parts.js", "heading.js")
     used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
     assert classes - used == set()
 
@@ -504,6 +504,7 @@ def log(left):
                     position=[i / 100, 0.0, -1.0],
                     velocity=[1.0, 0.0, 0.0],
                     attitude=[1.0, 0.0, 0.0, 0.0],
+                    rate=[0.0, 0.0, 1.0],
                     sticks=[0.0, 0.0, 0.0, i / 100],
                     charge=0.9,
                     volts=4.0,
@@ -525,6 +526,8 @@ def test_a_logged_flight_is_played_from_where_it_believed_it_was(ask, log):
     # What it believed in a frame was so 40 ms before, and its sticks are those of that moment.
     assert rows["position"][20][0] == pytest.approx(0.24)
     assert rows["sticks"][20][3] == pytest.approx(0.2)
+    assert len(rows["motors"]) == len(rows["asked"]) == len(rows["position"])
+    assert rows["turned"][20] == pytest.approx([0, 0, 57.3])
     assert told["crossings"] == [pytest.approx(0.46)]
     assert rows["gate"][45:47] == [0, 1]
     assert "was" not in rows  # nobody knows where a real drone was
