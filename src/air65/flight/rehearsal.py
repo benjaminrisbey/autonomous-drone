@@ -56,13 +56,13 @@ class Rehearsal:
     drones: int
     flown: int  # so many went through every gate of their laps
     landed: int  # and so many of those then landed gently
-    off_m: float  # how far from where they started these are, typically
-    turned_deg: float  # and how far they are turned from how they stood
+    off_m: float = math.nan  # how far from where they started these are, typically
+    turned_deg: float = math.nan  # and how far they are turned from how they stood
 
     @override
     def __str__(self) -> str:
         landed = f"{self.landed} of {self.drones} simulated drones {self.plan} and landed"
-        if self.landed:
+        if self.landed and not math.isnan(self.off_m):
             landed += (
                 f", typically {100 * self.off_m:.0f} cm and {self.turned_deg:.0f}° off the start"
             )

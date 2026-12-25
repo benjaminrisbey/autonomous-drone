@@ -466,7 +466,8 @@ def lander_for(race: Race | CircuitRace, policy: Policy | None) -> Lander | Care
 
 class SeeingPilot[S: AnySight]:
     """Flies a race by camera, on a sight that was made for its policy: see wanted_by(). With
-    `laps`, it lands after that many.
+    `laps`, it lands after that many, and round pipes flies back to where it started for that. Set
+    to 0 during a flight, that makes it land at once.
 
     Without a policy it takes off, hovers for `hover_s`, flies the laps slowly and lands."""
 
@@ -569,9 +570,11 @@ class SeeingPilot[S: AnySight]:
             new = (more > 0) & ~lander.down
             if new.any():
                 if isinstance(lander, Careful) and isinstance(course, Circuits):
-                    # The policy flies on to a place where slowing down goes well.
-                    new = new & course.past(course.slow_from, more, sight.filter.position)
-                    lander.begin(new, sight.filter, course, course.slow_from)
+                    # The policy flies on to a place where slowing down goes well, if there is time.
+                    near = course.slow_from if self.laps else None
+                    if near is not None:
+                        new = new & course.past(near, more, sight.filter.position)
+                    lander.begin(new, sight.filter, course, near)
                 elif isinstance(lander, Lander):
                     last = (sight.next_gate - 1) % count
                     lander.begin(new, sight.filter, self._gates(), last)

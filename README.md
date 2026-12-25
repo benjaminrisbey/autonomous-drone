@@ -1198,8 +1198,27 @@ Without a policy, `careful.py` flies. It knows the course and nothing was learne
 can surprise it. It stands and looks first, to find out to a centimetre or two where it was put down
 (`standing.py`). Then it rises to the line's height, hovers, and flies its laps at up to 1.3 m/s, on the
 racing line moved to at least 0.3 m from every pipe, facing wherever it sees most joints rather than
-where it goes. It lands where nothing is under it. After a race among pipes it takes over from the policy
-and lands in the same way.
+where it goes.
+
+**A flight round pipes ends where it began.** After the last lap the drone flies on to the spot where it
+stood, turns the way it faced there, and sinks. So one flight can be compared with the next, and a
+simulated one with a real one. The spot is `[start]` in the setup file, or `start` in `circuits.json`
+without one. After a race `careful.py` takes over from the policy for that, and flies the rest of the lap
+slowly. Where it does so matters: right after the first gate of Track 3, only about half of
+the drones got out of the next bend without hitting a pipe. So the policy flies on to `slow_from_m`, a place found for each
+track with 2,000 flights that slowed down all over the lap. Of 1,000 simulated drones with a policy trained
+on all five tracks, joints 1 cm off, weak motors and a video that freezes now and then, so many flew three
+laps and landed:
+
+| | `track1` | `track2` | `track3` | `track4` | `track5` |
+|---|---|---|---|---|---|
+| Wherever there was free air, slowing down after the first gate | 988 | 984 | 523 | 853 | 983 |
+| Where they started, slowing down at the place for the track | 981 | 982 | 969 | 975 | 976 |
+
+They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm and 1°. Only that comes from
+the landing: nearly all the others hit a pipe while still racing. A real drone, with a worse camera, will be
+further off. Asked to land at once, as with `L` at the ground station, it doesn't fly back, but lands where
+nothing is under it.
 
 It steers by where the drone will be once the sticks already on their way have taken effect
 (`foresee.py`). Without that, a video 60 ms late made it swing into the pipes.
@@ -1209,8 +1228,8 @@ all differ a little. With an Air65 II Racing's settings:
 
 | 80 drones, one slow lap and land | Joints 1 cm off the plan | Late video and sticks too | Joints 3 cm off |
 |---|---|---|---|
-| `box` | 79 | 77 | 79 |
-| `orbit` | 80 | 80 | 79 |
+| `box` | 79 | 79 | 78 |
+| `orbit` | 80 | 80 | 78 |
 | `clover` | 80 | 80 | 77 |
 | `track1` | 80 | 80 | 75 |
 | `track2` | 80 | 80 | 78 |
@@ -1236,13 +1255,20 @@ uv run air65 remote --setup my-drone.toml --log logs --circuit clover --laps 1
 ```
 
 The setup file's `[start]` says where the drone stands, and each track needs its own. Leave `[start]` out and it
-is taken to stand on the spot where the track begins, which `circuits.json` has as `start`. Seen from the middle of the box, with the room's length as north:
+is taken to stand on the spot where the track begins, which `circuits.json` has as `start`. Put it down there
+each time, as it also lands there. For these two, seen from the middle of the box, with the room's length
+as north, and for the others from the middle of their plan:
 
 | | North | East | Heading |
 |---|---|---|---|
-| `orbit` | -1.06 m | 0.61 m | -31°, towards the box |
+| `orbit` | -1.06 m | 0.61 m | -30°, towards the box |
 | `box` | -0.98 m | 0.00 m | 0°, towards the box |
 | `clover` | -0.98 m | -0.24 m | 20°, towards the box |
+| `track1` | 0.30 m | 0.91 m | -48° |
+| `track2` | 0.30 m | 0.30 m | -125° |
+| `track3` | 0.30 m | 1.37 m | -105° |
+| `track4` | -0.30 m | 1.52 m | -43° |
+| `track5` | 0.91 m | 0.15 m | -68° |
 
 `train-circuit` only practises on them if it is told to.
 

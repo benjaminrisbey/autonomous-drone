@@ -12,11 +12,15 @@ from air65.navigation.careful import PASS_M, Careful, Line
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
+from air65.navigation.joint_sight import JointSight
+from air65.navigation.sight import SeeingPilot
 from air65.navigation.standing import find_place
+from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
-from air65.pilots.policy import to_action
+from air65.pilots.circuit_link import CIRCUIT_LOOK
+from air65.pilots.policy import Policy, to_action
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load, names, nearest_on
 from air65.tracks.course import Room, placed
@@ -163,7 +167,68 @@ def test_it_flies_a_slow_lap_with_late_video():
 
 
 @pytest.mark.parametrize("name", ["box", "orbit", "clover"])
-def test_it_flies_the_tracks_to_start_with(name):
+def test_it_flies_the_tracks_to_start_with_and_lands_where_it_stood(name):
     flown = rehearse(Plan(None, 1, 0.5), load([name]), AIR65, 16, LATE)
     assert flown.flown >= 15
     assert flown.landed >= flown.flown - 1
+    assert flown.off_m < 0.06
+    assert flown.turned_deg < 5
+
+
+def test_it_lands_where_it_was_put_down_if_that_is_somewhere_else():
+    place = (-1.35, 0.25, 20.0)  # 45 cm from the spot of the track, and turned
+    flown = rehearse(Plan(None, 1, 0.5), load(["box"]), AIR65, 16, LATE, place)
+    assert flown.landed >= 14
+    assert flown.off_m < 0.06
+    assert flown.turned_deg < 5
+
+
+def test_after_a_race_it_flies_back_to_where_it_started():
+    plan = Plan(SAVED / "pipes.pt", 1)
+    flown = rehearse(plan, load(["track1"]), AIR65, 32, seed=3)
+    assert flown.flown >= 20
+    assert flown.landed >= 0.85 * flown.flown
+    assert flown.off_m < 0.06
+    assert flown.turned_deg < 5
+
+
+@pytest.mark.parametrize("at_once", [True, False])
+def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
+    """It slows down where it is then, not at the place for that, and doesn't fly back."""
+    n = 8
+    race = stand(load(["track1"]), Sim(AIR65, n))
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    pilot = SeeingPilot(JointSight(race, policy.wants, REAL, 3), policy, 1)
+    lander = pilot.careful
+    for _ in range(800):
+        if at_once and (race.gates_passed >= 4).any():
+            pilot.laps = 0
+        race.step(pilot.sticks())
+        if lander.down.any():
+            break
+    new = lander.down
+    assert new.any()
+    off = race.mine.on_guide(race.mine.slow_from[:, None])[:, 0] - race.sim.position
+    left = (lander.goal - lander.along)[new]
+    if at_once:
+        assert (race.gates_passed[new] <= 5).all()
+        assert (left < 4.0).all()
+        assert ((lander.line.at(lander.along) - race.sim.position)[new].norm(dim=-1) < 0.6).all()
+    else:
+        assert (off[new].norm(dim=-1) < 0.8).all()
+        assert (left > 4.0).all()
+
+
+def test_asked_to_land_at_once_it_does_not_fly_back():
+    course = load(["box"])
+    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    far = course.on_guide(course.lap_m[:, None] / 2)[:, 0]
+    level = quat.from_heading(torch.zeros(1))
+    everyone = torch.ones(1, dtype=torch.bool)
+    f.reset(everyone, far, torch.zeros(1, 3), level, torch.ones(1))
+    now, home = Careful(1, far), Careful(1, far)
+    now.begin(everyone, f, course)
+    home.begin(everyone, f, course, course.lap_m / 2)
+    left = [(pilot.goal - pilot.along).item() for pilot in (now, home)]
+    assert left[0] < 2.0
+    assert left[1] == pytest.approx(home.line.length.item() / 2, abs=0.6)
