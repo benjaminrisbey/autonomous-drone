@@ -9,6 +9,8 @@
 //   wish      what was just chosen for the next flight, until the station has it
 //   past      null, or the flights that are over: {list, open}
 //   set       whether the settings are open
+//   view      what the large picture shows: "camera", or "track" from above
+//   deaf      true while the keyboard is another window's, so that Esc doesn't reach this page
 //   says      a word to whoever pressed something that can't be done now
 // Nothing here needs a browser, so a test can draw every state.
 
@@ -32,7 +34,7 @@ const LIMITS = {
   volts_s: ["for this long", "A moment of full throttle pulls the voltage down without the battery being empty.", "s"],
   flight_s: ["Out of time", "The longest a flight may last.", "s"]};
 const PLANS = [["hover", "Hover"], ["slow", "Slow lap"], ["race", "Race"]];
-const KEYS = [["Esc", "Stop the motors, at any time and in every part of the page"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"]];
+const KEYS = [["Esc", "Stop the motors, at any time and in every part of the page, while this window is in front"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"], ["1", "The camera's picture"], ["2", "The track from above"], ["?", "Every key, also those that only move about. They are off while the motors run"]];
 const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar
 const ROOM = [-5, 5, -3.5, 3.5];  // drawn until a track is known
 
@@ -85,7 +87,7 @@ function controls(model) {
   if (!commands(model)) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">The real drone can only be started, landed or stopped on the computer that flies it.</div></div>`;
   const over = can(model, "clear"), start = can(model, "start");
   const near = (model.state.checks || []).some(row => row.name === "Room" && !row.ok) ? button("room", "w", "Nobody is near the track", `<kbd>R</kbd>`) : "";
-  const go = over ? button("clear", "w", "Next flight", `<kbd>Enter</kbd>`) : button("start", start ? "g" : "n", "Start", `<i style="width:${start ? Math.round(100 * model.held) : 0}%"></i><kbd class="hold">Hold<span> Space</span></kbd>`);
+  const go = over ? button("clear", "w", "Next flight", `<kbd>Enter</kbd>`) : button("start", start ? "g" : "n", "Start", `<i style="width:${start ? Math.round(100 * model.held) : 0}%"></i><kbd class="hold">Hold<span>&nbsp;Space</span></kbd>`);
   return `<div class="f-keys">${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}<div class="f-two">${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${go}</div>${near}`
     + `<div class="note">Esc works in Training too, but only while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop by themselves, and the drone drops." : "If this page closes, or loses its connection for six seconds, the practice flight ends."}</div></div>`;
 }
@@ -117,7 +119,7 @@ function attitude(model) {
     + `<div class="f-three">${one("Speed", `${fix(s.speed)} m/s`)}${one("Height", `${fix(s.height, 2)} m`)}${one("Position error", real(s.doubt_cm) ? `${fix(s.doubt_cm, 0)} cm` : "–")}</div></div>`;
 }
 
-// The middle: the video, and under it what there is to do, how the laps go, or why it ended.
+// The middle: what the drone sees, or where it is, as large as there is room.
 function video(model) {
   const {state: s, scene} = model, seen = s.video || {}, health = s.health || {}, found = seen.things || [], blind = !s.picture;
   const [w, h] = scene.camera || [320, 240], standIn = scene.real === false, row = (s.checks || []).find(check => check.name === "Video");
@@ -127,7 +129,7 @@ function video(model) {
   if (real(health.worst_ms)) late.push(`Sticks ${fix(health.loop_ms, 0)} ms late, ${fix(health.worst_ms, 0)} at worst`);
   if (real(health.dropped)) late.push(`${health.dropped} pictures dropped`);
   if (health.too_late) late.push(`${health.too_late} came too late to use`);
-  return `<div class="f-video"><canvas id="picture" width="${w}" height="${h}"></canvas><svg viewBox="0 0 ${w} ${h}">${marks}</svg>`
+  return `<div class="f-view f-video"><canvas id="picture" width="${w}" height="${h}"></canvas><svg viewBox="0 0 ${w} ${h}">${marks}</svg>`
     + (blind ? `<div class="f-blind"><b>${standIn ? "No pictures from a stand-in" : "No video yet"}</b>${esc(why)}</div>` : "")
     + `<div class="f-tag tl">${standIn ? "From the stand-in" : "Live from the drone"}${real(seen.late_ms) ? `, ${seen.late_ms} ms old when they arrive` : ""}</div>${late.length ? `<div class="f-tag bl">${late.join(". ")}</div>` : ""}<div class="f-tag br">${found.length} ${things(model, found.length)} found${s.motors ? `, ${seen.used || 0} match the map` : ""}</div></div>`;
 }
@@ -183,7 +185,7 @@ function laps(model) {
 
 const under = model => `<div class="p f-under">${model.state.ended ? ended(model) : model.state.checks && !model.state.motors ? checks(model) : laps(model)}</div>`;
 
-// The right column: the track from above and from the side. A room that is longer to the north
+// The track from above and from the side. A room that is longer to the north
 // than to the east is drawn lying down.
 function projection(scene, w, h, pad = 14) {
   const [n0, n1, e0, e1] = scene.view || ROOM, turned = n1 - n0 > e1 - e0;
@@ -265,8 +267,20 @@ function map(model) {
   const {state: s, scene} = model, own = s.own_map, gates = own ? own.gates : scene.gates || [];
   const drone = s.place ? [s.place[0], s.place[1], s.heading || 0, s.height || 0] : null;
   const says = own ? (own.whole ? "its own map, finished" : "its own map, so far") : `${gates.length} gates, map given`;
-  return `<div class="p f-map"><div class="h">Track from above<span>${says}</span></div>${fromAbove(model, 640, 400, drone, gates, own?.sure)}<div class="k">From the side</div>${fromSide(model, 640, 112, 400, drone, gates)}${gateStrip(model)}</div>`;
+  return `<div class="f-view f-map">${fromAbove(model, 640, 400, drone, gates, own?.sure)}${fromSide(model, 640, 90, 400, drone, gates)}<div class="f-tag tl">Where it believes it is</div><div class="f-tag right">${says}</div></div>`;
 }
+
+// What the large picture can show, each on the key of its place.
+export const VIEWS = [["camera", "Camera", video], ["track", "Track from above", map]];
+function stage(model) {
+  const [on, , shows] = VIEWS.find(([id]) => id === model.view) || VIEWS[0];
+  const tabs = VIEWS.map(([id, name], i) => `<button class="${id === on ? "on" : ""}" data-view="${id}" aria-pressed="${id === on}"><i>${i + 1}</i>${name}</button>`).join("");
+  return `<div class="f-stage"><div class="seg f-views" role="group" aria-label="What the large picture shows">${tabs}</div>${shows(model)}${gateStrip(model)}</div>`;
+}
+
+// Said over the page while a drone is in the air and its keys go to another window.
+export const DEAF = "Esc and L don't reach this page now: another window is in front. Click anywhere here.";
+export const deaf = model => !!model.deaf && commands(model) && !!model.state?.motors;
 
 const EVENTS = {good: GRN, bad: RED, live: YEL, plain: GREY};
 const log = model => `<div class="p f-log"><div class="h">What happened${commands(model) ? `<button class="mk" data-copy="report">${model.copied ? "Copied" : "Copy report"}</button>` : ""}</div><div class="scroll" data-keep="happened">${(model.state.events || []).map(e => `<div class="ev"><div class="t">${esc(e.at)}</div><div class="dot" style="background:${EVENTS[e.kind] || GREY}"></div><div>${esc(e.what)}</div></div>`).join("")}</div></div>`;
@@ -317,7 +331,7 @@ function past(model) {
 export function fly(model) {
   if (!model.state) return start(model);
   if (model.past) return strip(model) + past(model);
-  return `${strip(model)}<div class="f-main"><div class="f-one">${banner(model)}${controls(model)}${power(model)}${attitude(model)}</div><div class="f-mid">${video(model)}${under(model)}</div><div class="f-right">${map(model)}${log(model)}</div></div>`;
+  return `${strip(model)}<div class="f-deck"><div class="f-one">${banner(model)}${controls(model)}${power(model)}${attitude(model)}</div><div class="f-mid">${stage(model)}</div><div class="f-right">${under(model)}${log(model)}</div></div>`;
 }
 
 // What the block of Fly in the site's menu holds: while Fly is open its own screens, and in every

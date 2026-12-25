@@ -2,7 +2,7 @@
    site.css and style.css, and stands beside them in a part of the page of its own. The computer
    that flies is often a laptop, so in every window the banner and the stop stay in sight:
      wide     from 1600 across: three columns, as high as the window
-     laptop   from 1200: three columns, and what is under the video and the track scrolls
+     laptop   from 1200: three columns, the large picture as high as the window, the rest scrolls
      middle   the banner and the stop stand still at the left, and the rest scrolls beside them
      narrow   under 900: one column, with the stop under the menu */
 .on-fly #app{display:none}
@@ -12,10 +12,10 @@
 kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-flex;align-items:center;justify-content:center;min-height:28px;padding:0 9px;border:2px solid currentColor;white-space:nowrap}
 .f-next :is(select,input):disabled{opacity:1;color:var(--ink);cursor:default}
 .f-next input{width:44px;font:inherit;font-weight:800;padding:0;color:inherit;background:none;border:0}
-.f-main{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)}
+.f-deck{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)}
 .f-one,.f-mid,.f-right{display:flex;flex-direction:column;gap:12px;min-width:0}
-.f-main .ban{min-height:176px;gap:12px} .f-main .st:not(.m){font-size:min(60px,16cqi)} .f-main .st.m{font-size:min(41px,10.2cqi)}
-.f-keys{display:flex;flex-direction:column;gap:8px} .f-two{display:grid;grid-template-columns:1fr 1fr;gap:8px} .f-keys .note{font-size:13px;line-height:17px}
+.f-deck .ban{min-height:176px;gap:12px} .f-deck .st:not(.m){font-size:min(60px,16cqi)} .f-deck .st.m{font-size:min(41px,10.2cqi)}
+.f-keys{display:flex;flex-direction:column;gap:8px} .f-two{display:grid;grid-template-columns:2fr 3fr;gap:8px} .f-keys .f-two .f-do{padding:0 9px;gap:6px;font-size:16px} .f-keys .note{font-size:13px;line-height:17px}
 .f-do{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:56px;padding:0 14px;font-weight:800;font-size:18px;line-height:22px;white-space:nowrap} .f-do.n{color:var(--quiet);cursor:default} .f-do.w{border:2px solid var(--ink)}
 .f-do i{position:absolute;left:0;top:0;bottom:0;background:var(--black);opacity:.3} .f-do :is(span,kbd){position:relative} .f-do kbd{order:1}
 [data-order="start"]{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
@@ -23,10 +23,13 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-stop{min-height:84px;font-size:28px;line-height:32px;font-weight:900;text-transform:uppercase} .f-stop kbd{text-transform:none}
 .f-power .bar{margin:10px 0 6px} .f-power .kv:nth-of-type(5){margin-top:8px}
 .f-dials{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px} .f-stick{text-align:center} .f-stick svg{display:block;margin:0 auto 4px} .f-three{display:flex;justify-content:space-between;margin-top:12px}
-.f-video{position:relative;aspect-ratio:4/3;background:#000;overflow:hidden} .f-video :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%} .f-video canvas{image-rendering:pixelated;object-fit:contain}
-.f-tag{position:absolute;padding:5px 10px;background:var(--black);color:var(--white);font-weight:700;font-size:14px} .f-tag.tl{left:0;top:0} .f-tag.bl{left:0;bottom:0} .f-tag.br{right:0;bottom:0}
+/* The large picture: the tabs over it, and the gates under it whatever it shows. */
+.f-stage{display:flex;flex-direction:column;gap:8px;min-width:0} .f-stage>*{flex:none} .f-stage .f-gates{margin:0} .f-views button{height:34px;padding:0 16px} .f-views i{font-style:normal;opacity:.6;margin-right:8px}
+.f-view{position:relative;aspect-ratio:4/3;overflow:hidden} .f-map{display:flex;flex-direction:column;padding:32px 12px 10px;background:var(--panel)} .f-map svg{display:block;width:100%;min-height:0;flex:1 1 0} .f-map svg+svg{flex:0 1 20%}
+.f-video{background:#000} .f-video :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%} .f-video canvas{image-rendering:pixelated;object-fit:contain}
+.f-tag{position:absolute;padding:5px 10px;background:var(--black);color:var(--white);font-weight:700;font-size:14px} .f-tag.tl{left:0;top:0} .f-tag.right{right:0;top:0} .f-tag.bl{left:0;bottom:0} .f-tag.br{right:0;bottom:0}
 .f-blind{position:absolute;left:12%;right:12%;top:44px;text-align:center;color:var(--white);font-weight:600} .f-blind b{display:block;font-weight:900;font-size:26px;line-height:32px}
-.f-under .chk{min-height:32px;padding:4px 0;grid-template-columns:22px 130px minmax(0,1fr)} .f-under .say{margin-bottom:4px} .f-under>*{flex:none}
+.f-under .chk{min-height:32px;padding:4px 0;grid-template-columns:22px minmax(0,1fr)} .f-under .chk div:last-child{grid-column:2} .f-under .cells{grid-template-columns:1fr 1fr} .f-under .say{margin-bottom:4px} .f-under>*{flex:none}
 .find{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line-faint)} .find>b{flex:none;width:10px} .find .next{color:var(--blue-text)} .find .mk{margin-left:8px}
 .spin{flex:none;width:22px;height:22px;border:3px solid var(--off);border-top-color:var(--ink);border-radius:50%;animation:turn 1s linear infinite} @keyframes turn{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
@@ -45,21 +48,23 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-limit{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-limit>div{flex:1 1 0} .f-limit input{width:100px} .f-limit i{width:20px;font-weight:700}
 .f-use{display:flex;align-items:center;gap:12px;margin-top:12px} .f-use .mk{flex:none;min-height:40px} .mk:disabled{border-color:var(--line);color:var(--grey);cursor:default}
 .f-key{display:flex;align-items:center;gap:14px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-key kbd{width:110px}
-@media (max-width:759px){.f-main,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
+@media (max-width:759px){.f-deck,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
 @media (max-width:899px){
-  .f-one{display:contents} .f-main .ban{order:1} .f-keys{order:2;position:sticky;top:var(--head);z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}
+  .f-one{display:contents} .f-deck .ban{order:1} .f-keys{order:2;position:sticky;top:var(--head);z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}
 }
 @media (min-width:900px){
   /* As high whatever it says and however wide its column is dragged, so that the stop under it never moves. */
-  .f-main .ban{height:200px;min-height:0} .f-main .ban>*{flex:none} .f-main .ban>.d{flex:0 1 auto;display:block;overflow:hidden auto}
-  .f-main{grid-template-columns:minmax(300px,380px) minmax(0,1fr)} .f-right{grid-column:2} .f-one{grid-row:1/3;align-self:start;position:sticky;top:calc(var(--head) + 12px)}
+  .f-deck .ban{height:200px;min-height:0} .f-deck .ban>*{flex:none} .f-deck .ban>.d{flex:0 1 auto;display:block;overflow:hidden auto}
+  .f-deck{grid-template-columns:minmax(300px,340px) minmax(0,1fr)} .f-right{grid-column:2} .f-one{grid-row:1/3;align-self:start;position:sticky;top:calc(var(--head) + 12px)}
   .f-past{grid-template-columns:320px minmax(0,1fr);align-items:start} .f-past .list{position:sticky;top:calc(var(--head) + 12px);max-height:calc(var(--high) - 28px)} .f-past .list>.scroll{flex:1 1 auto;overflow:hidden auto}
 }
 @media (min-width:1200px){
-  .f-main{grid-template-columns:360px minmax(0,1fr) minmax(0,1fr)} .f-one,.f-right{grid-row:1} .f-right{grid-column:3}
+  .f-deck{grid-template-columns:300px minmax(0,1fr) 280px} .f-one,.f-right{grid-row:1} .f-right{grid-column:3}
 }
-@media (min-width:1200px) and (max-width:1599px){.f-two .f-do{padding:0 10px;font-size:16px} .f-two kbd{font-size:13px;padding:0 7px}}
+@media (min-width:900px){.f-view{max-height:max(300px,calc(var(--high) - 196px))} .f-mid{align-self:start} .f-two kbd{font-size:13px;padding:0 6px}}
 @media (min-width:1600px){
-  .f-main{flex:1 1 auto;grid-template-columns:420px minmax(0,1fr) minmax(0,.86fr);grid-template-rows:minmax(0,1fr)}
+  .f-deck{flex:1 1 auto;grid-template-columns:340px minmax(0,1fr) 340px;grid-template-rows:minmax(0,1fr)}
+  /* The left column may be higher than the window, and the page then scrolls: the other two are in sight whole. */
+  .f-mid,.f-right{align-self:start;height:max(560px,calc(var(--high) - 86px))} .f-stage{flex:1 1 0;min-height:0} .f-view{flex:1 1 0;aspect-ratio:auto;max-height:none}
   .f-under,.f-log{flex:1 1 0px;min-height:180px} .f-under{overflow:hidden auto} .f-log>.scroll{flex:1 1 0px;overflow:hidden auto} .f-both{grid-template-columns:repeat(2,minmax(0,1fr))}
 }

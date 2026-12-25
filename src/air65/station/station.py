@@ -1469,7 +1469,7 @@ class Station:
         """What to do after a flight that ended like this."""
         plan = self.choice.plan
         if state != LANDED:
-            return "Look at why it ended, below, before the next flight."
+            return "Look at why it ended before the next flight."
         if plan == HOVER and setup and setup.loop_s is None:
             return (
                 "The hover is being used to measure how late the drone obeys. Save that to the "
