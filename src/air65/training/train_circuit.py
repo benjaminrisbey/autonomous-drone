@@ -40,7 +40,7 @@ from air65.tracks.circuit_race import CircuitRace, Starts
 from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
-from air65.trials.racers import Given, test
+from air65.trials.racers import Given, test, test_all
 from air65.vision.real_rooms import RealRooms
 
 from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
@@ -355,8 +355,11 @@ def main() -> None:
         if args.rooms:
             rooms = RealRooms.load(args.rooms, given.device)
             given = replace(given, link=partial(in_real_rooms, rooms=rooms))
-    for circuit in lesson.circuits:
-        print(test(path, circuit, n, given=given), flush=True)
+    # Drawn pictures take too much of a GPU's memory to have them all at once.
+    alone = [[name] for name in lesson.circuits] if args.draw else [lesson.circuits]
+    for circuits in alone:
+        for raced in test_all(path, circuits, n, given=given):
+            print(raced, flush=True)
     if lesson.made_up:
         unseen = random_circuits(200, UNSEEN, lesson.kind)
         print(test(path, "unseen", n, given=given, circuits=unseen))
