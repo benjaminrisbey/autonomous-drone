@@ -58,9 +58,9 @@ KINDS = {
     ".js": "text/javascript; charset=utf-8",
     ".woff2": "font/woff2",
     ".txt": "text/plain; charset=utf-8",
-    ".jpg": "image/jpeg",
 }
-PACKED = KINDS[".woff2"], KINDS[".jpg"]  # what is as small as it gets already
+JPEG = "image/jpeg"
+PACKED = KINDS[".woff2"], JPEG  # what is as small as it gets already
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
@@ -150,7 +150,6 @@ class Dashboard:
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
             "flown": airtime.together(runs, now),
-            "best": True,
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -289,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
             case "/flights/room.bin":
                 self._send(backdrop(board.book.folders).numbers, NUMBERS)
             case "/flights/room.jpg":
-                self._send(backdrop(board.book.folders).picture, KINDS[".jpg"])
+                self._send(backdrop(board.book.folders).picture, JPEG)
             case "/flights/drone":
                 self._send(np.load(SMALL_MODEL).astype("<f4").tobytes(), NUMBERS)
             case path if path.startswith("/page/"):
@@ -388,7 +387,7 @@ class Handler(BaseHTTPRequestHandler):
             if run:
                 picture = self.serving.dashboard.sheets.one(run, int(number))
                 # The page asks for it with when the flight was written, so it stays as it is.
-                self._send(picture, KINDS[".jpg"], keep=True)
+                self._send(picture, JPEG, keep=True)
                 return
         except (OSError, ValueError):
             pass

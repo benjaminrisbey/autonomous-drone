@@ -45,9 +45,7 @@ def _from_video(path: Path) -> Iterator[np.ndarray]:
     taken = np.array([film["taken"] for film in flight.films])
     wanted = [picture.get("taken", picture["t"]) for picture in flight.pictures]
     numbers = np.searchsorted(taken, np.array(wanted) + 1e-4, side="right") - 1
-    command = ffmpeg_with(
-        "-i", str(_video(path)), *RAW, "-fps_mode", "passthrough", "pipe:1"
-    )
+    command = ffmpeg_with("-i", str(_video(path)), *RAW, "-fps_mode", "passthrough", "pipe:1")
     picture, so_far = np.zeros((HEIGHT, WIDTH, 3), np.uint8), -1
     with subprocess.Popen(command, stdout=subprocess.PIPE) as decoder:
         frames = piped(decoder.stdout)
@@ -55,7 +53,7 @@ def _from_video(path: Path) -> Iterator[np.ndarray]:
             while so_far < number and (raw := exactly(frames, picture.size)):
                 picture, so_far = np.frombuffer(raw, np.uint8).reshape(picture.shape), so_far + 1
             yield picture
-        frames.close()  # which ends the decoder too
+        decoder.kill()  # what comes after the last picture that was wanted is not needed
 
 
 class Sheets:

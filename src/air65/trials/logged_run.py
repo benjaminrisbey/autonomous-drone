@@ -96,7 +96,9 @@ def _ended(side: Side) -> dict[str, Any]:
 
 def _events(side: Side) -> list[tuple[float, str]]:
     """What was written down besides the flying itself, in words."""
-    return [(round(t, 3), describe(e)) for t, e in side.events if e["what"] not in ("phase", "gate")]
+    return [
+        (round(t, 3), describe(e)) for t, e in side.events if e["what"] not in ("phase", "gate")
+    ]
 
 
 def _hall(start: dict[str, Any]) -> str | None:

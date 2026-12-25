@@ -111,7 +111,7 @@ def test_the_flights_of_a_blackbox_file_are_played_beside_the_simulator(runs, tm
     (logs / "LOG00001.BFL").write_bytes(a_box(1000) + a_box(1000))
     first, second = boxes([runs])
     assert (first.kind, first.listed["number"], second.listed["number"]) == ("blackbox", 1, 2)
-    told = json.loads(Made(tmp_path / "kept").told(second))
+    told = Made(tmp_path / "kept").told(second)
     assert (told["number"], told["damaged"], told["seconds"]) == (2, 0, 2.0)
     rows = told["rows"]
     assert len(rows["sim_rate"]) == len(rows["rate"]) == len(rows["position"])
