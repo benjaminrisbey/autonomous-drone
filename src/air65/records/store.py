@@ -31,6 +31,11 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # on Windows
+    fcntl = None
+
 from .drive import HOME, LOGS, Drive, DriveError, Kept, md5_of, secrets
 
 MARK = "files"  # tells these files in Drive from the flight logs
@@ -202,7 +207,18 @@ class Store:
         return ""
 
     def send(self, say: Callable[[str], None] = lambda _: None) -> Done:
-        """Copies to Drive what is new here. DriveError if it can't be reached at all."""
+        """Copies to Drive what is new here, unless another program is at it: two would each make
+        a file of the same name there. DriveError if it can't be reached at all."""
+        self.notes.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.notes.path.with_suffix(".lock").open("w") as mine:
+            try:
+                if fcntl:
+                    fcntl.flock(mine, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return Done()
+            return self._send_new(say)
+
+    def _send_new(self, say: Callable[[str], None]) -> Done:
         self.places = places(self.root, self._told)
         new, done, lock = self.new(), Done(), threading.Lock()
         if not new:

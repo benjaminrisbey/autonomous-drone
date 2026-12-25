@@ -1,5 +1,6 @@
 """The project's files in Google Drive and back, with a stand-in for Google."""
 
+import fcntl
 import os
 import subprocess
 import time
@@ -169,3 +170,13 @@ def test_flight_logs_and_files_share_a_folder_and_are_told_apart(computer, googl
     logs.put(leave(tmp_path / "two.jsonl", b"flown"), ("Track 1",))
     assert [one.folders for one in logs.files()] == [("Track 1",)] * 2
     assert sum(one["name"] == LOGS[-1] for one in google.files.values()) == 1
+
+
+def test_two_programs_do_not_send_the_same_file_twice(computer):
+    store = computer("first")
+    leave(store.root / "runs/a.pt", b"pilot")
+    store.notes.path.parent.mkdir()
+    with store.notes.path.with_suffix(".lock").open("w") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        assert store.send().files == 0
+    assert store.send().files == 1
