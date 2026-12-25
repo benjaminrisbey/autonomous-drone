@@ -22,6 +22,7 @@ _TESTED = re.compile(
     rf"(?P<best_run_s>{_NUMBER}) s at best\. "
     rf"Best lap (?P<best_lap_s>{_NUMBER}) s, top speed (?P<fastest_mps>{_NUMBER}) m/s\."
 )
+GAVE_UP = "gave up after"  # what rival.py ends a training with starts with this
 _ERROR_STARTS = "Traceback (most recent call last)"
 SAID_KEPT = 30  # of the lines that are neither of those
 ERROR_KEPT = 60
@@ -89,6 +90,7 @@ class Log:
     started: int = 0  # how many trainings began in this log, each from its first update
     said: list[str] = field(default_factory=list)  # its last other lines, without warnings
     error: list[str] = field(default_factory=list)  # the error it ended with, if it did
+    gave_up: str = ""  # why it ended early, if it did because it fell far behind another
 
     def take(self, line: str) -> None:
         """Adds the next line."""
@@ -108,6 +110,8 @@ class Log:
             self.error = [*self.error, line][-ERROR_KEPT:]
         elif "Warning" not in line and not line.lstrip().startswith("warn_once("):
             self.said = [*self.said, line][-SAID_KEPT:]
+            if line.startswith(GAVE_UP):
+                self.gave_up = line
 
     def _step(self, now: Step) -> None:
         if not self.steps or now.update <= self.steps[-1].update:
@@ -115,7 +119,7 @@ class Log:
             self.steps, self.tests, self.resumed = [], [], []
             self.started += 1
         self.steps.append(now)
-        self.error = []
+        self.error, self.gave_up = [], ""
 
     @property
     def broke(self) -> str | None:

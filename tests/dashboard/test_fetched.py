@@ -17,6 +17,7 @@ from air65.clusters.slurm import Queued
 from air65.dashboard import shown
 from air65.dashboard.fetched import CLOCKS_S, MISSED, SLOW_S, fetched
 from air65.dashboard.runs import QUIET_S, QUIET_STARTING_S, Run, Runs, parent
+from air65.training.logs import GAVE_UP
 from air65.training.train_circuit import Lesson
 from shared import there
 
@@ -95,7 +96,10 @@ def test_a_training_there_is_in_the_state_that_its_files_and_the_queue_say(left,
     cluster.run("killed", LESSON, upto=60)
     cluster.run("later", LESSON, upto=60)  # its time was up, and it is in the queue again
     left.run("here", LESSON, upto=60)
+    # Its program ended as it should, but not because it was through.
+    cluster.run("fell_behind", LESSON, upto=60, then=[f"{GAVE_UP} 50 % of its updates"])
     trainings = {"learns": RUNNING, "tests": RUNNING, "through": FINISHED, "cut": STOPPED}
+    trainings |= {"fell_behind": FINISHED}
     trainings |= {"forgotten": GONE, "killed": FAILED, "later": WAITING, "new": WAITING}
     now = cluster.fetched(trainings)
     assert states(left, now) == {
@@ -103,6 +107,7 @@ def test_a_training_there_is_in_the_state_that_its_files_and_the_queue_say(left,
         "tests": "testing",
         "through": "finished",
         "cut": "stopped",
+        "fell_behind": "stopped",
         "forgotten": "stopped",
         "killed": "failed",
         "later": "waiting",

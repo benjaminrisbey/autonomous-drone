@@ -13,13 +13,13 @@ from air65.clusters.record import WAITING
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
 from air65.training import journal as journals
+from air65.training.logs import Step
 from air65.training.ppo import CLIP, FADES_FROM, FRAMES, KL_TARGET, Crashes
 
 from . import lessons, pilots
 from .airtime import flown
 from .fetched import Fetched
 from .flights import Flights
-from .logs import Step
 from .runs import (
     LEARNING,
     QUIET_S,
@@ -651,6 +651,8 @@ def _doing(run: Run, state: str, now: float) -> str:
             return f"It waits for its turn on {run.far.name}{why}.{on}"
         case "out of touch" if run.far:
             return _there(run, run.far, now)
+        case "stopped" if run.log.gave_up:
+            return f"It {run.log.gave_up}."
         case "stopped" if there:
             again = "" if "batch again" in there else " Its batch, sent again, goes on with it."
             return f"It ended before it was through: {there}.{again}"

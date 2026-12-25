@@ -185,7 +185,9 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
 | `measuring.py` | Measures from a video where a track's joints really stand |
 | `history.py` | Copies of a policy as it learns, and how well each flies |
+| `rival.py` | Gives a training up that falls far behind an earlier one |
 | `journal.py` | What a training notes beside its pilot: where it came from, and how its learning went |
+| `logs.py` | Reads what a training printed |
 | `saving.py` | Saves a whole file or none of it |
 
 | In `flight/` | What |
@@ -207,7 +209,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | In `dashboard/` | What |
 | --- | --- |
 | `dashboard.py`, `page/` | The program that answers the page, and the page itself |
-| `runs.py`, `logs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
+| `runs.py`, `saved.py` | Every training in the folders of runs, from the log it prints and the files it saves |
 | `fetched.py` | The trainings of other machines, as `air65 cluster fetch` brings them here |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
 | `airtime.py` | How long the simulated drones have flown in training |
@@ -692,6 +694,12 @@ new name after `--out`, and some of these:
 | `--pace 4` | Flying faster than 4 m/s costs points. It does not make a policy steadier by itself: kept slow, it cuts corners |
 | `--weak-motor 0.15 --freezes 0.2` | A rougher simulator: one motor up to 15 % weaker, and video that stands still for a moment every five seconds |
 | `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |
+
+Not every such attempt turns out well. With `--rival runs/told.log`, the log of an earlier training of the
+same tracks in the same conditions, one that goes badly ends early. From half of its updates on (seven
+tenths, if it starts from scratch) it is compared with where that one was at the same point, and given up
+if it loses more than twice as many flights at each gate. Its pilot isn't tested then, but nothing is lost:
+the last line says how to go on with it.
 
 Ten laps from a standstill, by 2,000 different drones on each track, in the simulator.
 The quickest policy practised with `--know-itself`, the steadiest without:

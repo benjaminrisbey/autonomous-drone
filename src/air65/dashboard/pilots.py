@@ -15,10 +15,10 @@ from pathlib import Path
 from typing import Any
 
 from air65.tracks.circuit import about, names
+from air65.training.logs import Tested, tested
 
 from . import lessons
 from .flights import Flights
-from .logs import Tested, tested
 from .runs import Run, parent, tried
 from .saved import fingerprint
 from .words import percent, when

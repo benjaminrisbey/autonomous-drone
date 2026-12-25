@@ -22,6 +22,8 @@ from air65.tracks.race import Outcome, Race
 
 from .history import KEEP_AFTER, History
 from .journal import NUMBERS, Journal, where_from
+from .logs import Log
+from .rival import Rival
 from .saving import write_whole
 
 FRAMES = 32  # flown between updates
@@ -117,6 +119,10 @@ class Crashes:
         share = min(max((spent - start) / (end - start), 0.0), 1.0)
         return self.first + (self.last - self.first) * share
 
+    def settled(self, spent: float) -> bool:
+        """Whether a crash costs as much by then as it will at the end."""
+        return self.first == self.last or spent >= self.grows[1]
+
 
 @dataclass
 class Progress:
@@ -192,9 +198,11 @@ class Learner:
         entropy: float = ENTROPY,
         discount: float = DISCOUNT,
         last_spread: float = LAST_SPREAD,
+        rival: Rival | None = None,
     ) -> None:
         self.env, self.policy, self.out, self.settings = env, policy, out, settings
         self.entropy, self.discount, self.last_spread = entropy, discount, last_spread
+        self.rival, self.log = rival, Log()
         self.updates, self.rate, self.resumed = 0, FIRST_STEP, saved is not None
         self.adam = torch.optim.Adam(policy.parameters(), lr=self.rate, fused=True)
         elapsed = 0.0
@@ -229,7 +237,7 @@ class Learner:
         watch: Callable[[], None] | None = None,
     ) -> None:
         """Trains until the budget is used up, saving every ten seconds. `watch` is called before
-        each update."""
+        each update. Raises FellBehind if it is given up before that, with everything saved."""
         self.journal.begin(self.updates, **where_from(), torch=torch.__version__)
         shown, since = time.perf_counter(), 0
         while (spent := budget.spent(self.elapsed_s, self.updates)) < 1.0:
@@ -244,6 +252,9 @@ class Learner:
                 self.show(since, time.perf_counter() - shown)
                 self.note(since)
                 self.save()
+                # While a crash still gets dearer, how many there are says little of the end.
+                if self.rival and crashes.settled(spent):
+                    self.rival.check(self.log.steps, budget.updates)
                 shown, since = time.perf_counter(), 0
         self.save()
 
@@ -277,6 +288,7 @@ class Learner:
             self.elapsed_s, self.updates, frames / seconds, each_second, spread, self.rate
         )
         print(said, flush=True)
+        self.log.take(said)
         self.tally.zero_()
 
     def note(self, updates: int) -> None:

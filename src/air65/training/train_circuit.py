@@ -44,6 +44,7 @@ from air65.trials.racers import Given, test, test_all
 from air65.vision.real_rooms import RealRooms
 
 from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
+from .rival import FellBehind, Rival
 from .saving import new_name
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
@@ -187,11 +188,16 @@ class Lesson:
 
 
 def train(
-    lesson: Lesson, out: Path, resume: bool = False, keep_history: Path | None = None
+    lesson: Lesson,
+    out: Path,
+    resume: bool = False,
+    keep_history: Path | None = None,
+    rival: Rival | None = None,
 ) -> Policy:
     """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
     is one, and without it there may be none of that name. `keep_history` is a file for copies of
-    the policy along the way, for live.py to show."""
+    the policy along the way, for live.py to show. Raises FellBehind if it falls far behind
+    `rival`."""
     if not resume:
         new_name(out)
     settings = repr(lesson)
@@ -209,7 +215,7 @@ def train(
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
     env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace, lesson.close)
     how = lesson.entropy, lesson.discount, lesson.last_spread
-    learner = Learner(env, policy, out, settings, saved, *how)
+    learner = Learner(env, policy, out, settings, saved, *how, rival)
     budget = Budget(updates=lesson.updates)
     if keep_history:
         learner.learn_and_keep(budget, crashes, keep_history)
@@ -297,6 +303,13 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
     parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
+    parser.add_argument(
+        "--rival",
+        type=Path,
+        metavar="LOG",
+        help="end early, from half of the updates on, if it loses over twice as many flights at "
+        "each gate as this earlier training of the same tracks did at the same point",
+    )
     parser.add_argument("--out", type=Path, default=Path("runs/circuit.pt"))
     parser.add_argument("--test", type=Path, help="only test this saved policy")
     parser.add_argument("--draw", action="store_true", help="test by drawing, with 64 drones")
@@ -341,12 +354,19 @@ def main() -> None:
         parser.error("--know-itself needs --by-camera: only then is there a filter")
     if args.rooms and not args.draw:
         parser.error("--rooms needs --draw: only drawn pictures show a room")
+    try:
+        rival = Rival(args.rival) if args.rival else None
+    except (OSError, ValueError) as error:
+        parser.error(f"--rival: {error}")
     lesson = _lesson(args)
     if not args.test:
         try:
-            train(lesson, args.out, args.resume, args.keep_history)
+            train(lesson, args.out, args.resume, args.keep_history, rival)
         except FileExistsError as error:
             sys.exit(str(error))
+        except FellBehind as why:
+            print(why)
+            return
     path, n = args.test or args.out, 64 if args.draw else 1000
     given = Given(lesson.conditions, drone=tuned(lesson.tune))
     if args.by_camera or args.draw:
