@@ -78,6 +78,9 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
             real = copy.deepcopy(seen)
             real["scene"]["real"] = True
             models[f"{name} from afar"] = real
+    # The station answers a moment before it has loaded the track and the pilot.
+    early = flying["state"] | {"state": st.GETTING_READY}
+    models["nothing loaded yet"] = model(early, {"version": 0})
     models["gone"] = flying | {"gone": True}
     models["starting"] = model(None, {})
     none = PROGRAM | {"up": False}

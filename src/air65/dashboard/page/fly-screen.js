@@ -329,7 +329,9 @@ export const keys = model => !model.state || !commands(model) ? "" : `${button("
 // What is rarely changed. It is drawn only when it is opened and when the station has another
 // choice, so that what is being typed in it stays.
 export function settings(model) {
-  const {state, scene} = model, choice = scene.choice || {limits: {}}, about = scene.setup || {}, free = can(model, "choose"), gates = choice.track === "gates" || choice.track === "practice";
+  const {state, scene} = model, choice = scene.choice;
+  if (!choice) return `<div class="k">The ground station is still getting ready.</div>`;
+  const about = scene.setup || {}, free = can(model, "choose"), gates = choice.track === "gates" || choice.track === "practice";
   const field = (name, body, hint = "") => `<label class="f-field"><b>${name}</b>${body}${hint && `<div class="k">${hint}</div>`}</label>`;
   const pilots = [`<option value="">The usual one for this track</option>`, ...(scene.policies || []).map(name => `<option${name === choice.policy ? " selected" : ""}>${esc(name)}</option>`)].join("");
   const limit = ([key, [name, says, unit]]) => `<label class="f-limit"><div><b>${name}</b><div class="k">${says}${choice.limits[key] === scene.limits?.[key] ? "" : ` Tested with ${esc(scene.limits?.[key])}.`}</div></div><input data-limit="${key}" type="number" step="any" min="0" value="${choice.limits[key]}"><i>${unit}</i></label>`;
