@@ -55,14 +55,16 @@ uv run --group live air65 live                  # on RaceGOW Track 1, built from
 uv run --group live air65 live --track gates    # learning, from the first try on
 ```
 
-The keys 1 to 4 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks and gates, and 3 or
-4 again gives another one. The made-up ones are flown by `policies/any-pipes.pt`, which practised on
+The keys 1 to 7 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks, gates, and the three
+[tracks to start with](#the-first-flights), orbit, box and clover. 3 or 4 again gives another one. The made-up ones are flown by `policies/any-pipes.pt`, which practised on
 1,000 other made-up tracks. More about the window [below](#the-window).
 
 Tracks 1 and 2 are flown by the newest pilot, if a training has left one in `runs/latest/`: `pipes.pt`,
 and `pipes.json` with the drone and the delays it learned with, which the window then uses as well.
 Otherwise, or if the window can't give it all that, `policies/pipes.pt` flies them. The window says
-which pilot it is.
+which pilot it is. The tracks to start with have theirs in `runs/latest-starter/`, in two files with the same
+names, or else `any-pipes.pt` flies them. That pilot races: a real drone's first laps are flown slowly, without
+it.
 
 Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
 
@@ -420,7 +422,7 @@ pixels it opens bigger, with everything in it.
 | L | Back to live |
 | X | Replay the last crash, at the chosen gate if there is one. Again: the one before |
 | F | Replay the fastest three laps of the last half minute |
-| 1 to 4, T | The track |
+| 1 to 7, T | The track |
 | C | The view: from around, from behind a drone, through its eyes, or from above |
 | I | Show or hide why they crash and how much they have to spare |
 | V | Show or hide the picture of the followed drone's camera |

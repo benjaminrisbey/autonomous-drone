@@ -2,8 +2,9 @@
 
     uv run --group live air65 live
 
-The keys 1 to 4 choose the track: two real race tracks built from pipes, made-up ones, or gates. The
-real tracks are flown by the newest pilot that was trained, if runs/latest/ has one. On the gates it
+The keys 1 to 7 choose the track: two real race tracks built from pipes, made-up ones, gates, or the
+three to start with. The real tracks are flown by the newest pilot that was trained, if runs/latest/
+has one, and those to start with by the one in runs/latest-starter/. On the gates it
 flies copies of one policy that were kept while it was learning, from the first try to the finished
 one.
 
@@ -28,7 +29,7 @@ import pyray as rl
 from air65.paths import SAVED
 from air65.tracks.circuit_race import LAPS_TIMED
 from air65.training.history import Copy, History
-from air65.trials.pipe_pilots import NEWEST
+from air65.trials.pipe_pilots import NEWEST, NEWEST_STARTER
 from air65.vision.camera import HEIGHT, WIDTH
 
 from . import facts, insight
@@ -45,7 +46,7 @@ from .grounds import (
     MADE_UP,
     ON_GATES,
     ON_PIPES,
-    REAL_TRACKS,
+    STARTERS,
     Grounds,
     Place,
 )
@@ -755,8 +756,10 @@ class Show(Scene):
         else:
             title = self.place.title
             below = f"{crowd}, flown by {self.place.pilot}"
-            if self.place.choice not in REAL_TRACKS:
+            if not self.place.practised:
                 below += ", which never practised on this track"
+            if self.place.choice in STARTERS:
+                below += ". It races: a real drone's first laps are flown slowly, without it"
         ui.words(title, MARGIN - 2, 132, 48, INK)
         ui.words(below, MARGIN, 160, 19, FAINT)
 
@@ -771,7 +774,7 @@ class Show(Scene):
                 ui.fill(start, y + 8, x - start, 1.5, GOOD)
             if ui.clicked(start - 8, y - 24, x - start + 16, 36):
                 self.wanted.append(partial(self.pick_track, choice))
-            x += 30
+            x += 18
 
     def _notice(self, dt: float) -> None:
         """At the top right: what is going on, or else the keys."""
@@ -975,12 +978,19 @@ def main() -> None:
         metavar="FOLDER",
         help="where the pilot for tracks 1 and 2 is, if not the one in policies/",
     )
+    parser.add_argument(
+        "--starter",
+        type=Path,
+        default=NEWEST_STARTER,
+        metavar="FOLDER",
+        help="and where the one for the tracks to start with is",
+    )
     parser.add_argument("--seed", type=int, default=0, help="which tracks and drones")
     args = parser.parse_args()
     history = History.load(args.history)
     open_window("Drones racing")
     last = len(history.copies) - 1
-    airfield = Airfield(partial(Grounds, args.drones, args.seed, args.newest))
+    airfield = Airfield(partial(Grounds, args.drones, args.seed, args.newest, args.starter))
     stage = last if args.trained else 0
     Show(airfield, args.track, history, stage, plays=not args.trained).run()
     rl.close_window()

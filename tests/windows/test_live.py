@@ -229,6 +229,22 @@ def test_the_drones_fly_in_a_program_of_their_own():
     field.close()
 
 
+def test_the_tracks_to_start_with_have_a_pilot_of_their_own(monkeypatch, tmp_path, left_behind):
+    grounds = pytest.importorskip(
+        "air65.windows.grounds", reason="needs the live group", exc_type=ImportError
+    )
+    flown = []
+    monkeypatch.setattr(grounds, "PipeCrowd", lambda *asked: flown.append(len(asked[1])))
+    folder, _ = left_behind(name="starter1", circuits=["box", "orbit", "clover"])
+    there = grounds.Grounds(4, 0, tmp_path / "none", folder)
+    starter, real = there.fliers(grounds.STARTERS), there.fliers(grounds.REAL_TRACKS)
+    assert (starter.pilot, starter.practised) == ("starter1 of 2 January, by camera", True)
+    assert (real.pilot, real.practised) == ("pipes.pt", True)
+    without = grounds.Grounds(4, 0, folder, tmp_path / "none").fliers(grounds.STARTERS)
+    assert (without.pilot, without.practised) == ("any-pipes.pt", False)
+    assert flown == [3, 2, 3]
+
+
 def test_drones_are_drawn_between_two_moments():
     assert moment(1.0, 7.1).towards(moment(2.0, 7.4), 0.25)[0, 0, 0] == pytest.approx(1.25)
 
