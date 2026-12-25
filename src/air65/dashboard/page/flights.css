@@ -19,7 +19,7 @@ svg text{font-family:Archivo}
 
 .replay{flex:1;min-height:0;padding:0 16px 16px;display:grid;gap:12px;grid-template:100px 170px minmax(0,1fr) 300px 76px / 300px 340px 412px minmax(0,1fr) 344px;grid-template-areas:"list ban eye eye tilt" "list score eye eye tilt" "list score eye eye power" "list laps above gets gets" "play play play play play"}
 .ban{grid-area:ban} .list{grid-area:list} .score{grid-area:score} .laps{grid-area:laps} .eye{grid-area:eye} .tilt{grid-area:tilt} .power{grid-area:power} .above,.motorbox{grid-area:above} .gets,.eye2{grid-area:gets} .play{grid-area:play}
-.box :is(.of-track,.within,[data-view="On board"]),.scr:not(.box) .of-box{display:none} .box .motorbox{grid-column:2/4}
+.box :is(.of-track,[data-view="On board"]),.scr:not(.box) .of-box{display:none} .box .motorbox{grid-column:2/4}
 .p{background:var(--panel);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:space-between;gap:12px;white-space:nowrap;flex:none} h2 span{font-weight:500;font-size:14px;color:var(--quiet);font-variant-numeric:tabular-nums}
 .ban{padding:12px 16px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;position:relative;overflow:hidden} .ban .st{font-weight:900;font-size:46px;line-height:46px;letter-spacing:-1px;white-space:nowrap;text-transform:uppercase} .ban .st.m{font-size:38px} .ban .d{font-size:16px;line-height:20px;font-weight:600;margin-top:auto} .ban .tag{position:absolute;right:14px;bottom:12px}
@@ -49,9 +49,7 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .bars{width:100%;margin-top:10px;flex:none}
 .vid{position:relative;background:#000;overflow:hidden} .vid>:is(svg,canvas){position:absolute;left:0;top:0;width:100%;height:100%} #ahead,#marks{pointer-events:none} #view{touch-action:none;cursor:grab} #view:active{cursor:grabbing}
 .vt{position:absolute;height:30px;padding:0 10px;display:flex;align-items:center;background:#15181C;color:#fff;font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none} .tl{left:0;top:0} .tr{right:0;top:0} .br{right:0;bottom:0}
-.within{position:absolute;left:12px;bottom:62px;width:248px;height:186px;border:2px solid var(--ink);background:#000} .within>button{position:absolute} #swap{inset:0;overflow:hidden} .within :is(canvas,svg){position:absolute;left:0;top:0;width:100%;height:100%} #n-small{position:absolute;left:0;bottom:0;padding:2px 8px;background:#15181C;color:#fff;font-weight:700;font-size:13px} #swap:hover #n-small{background:var(--ink);color:var(--panel)} #shut{right:0;top:0;min-width:30px;height:30px;padding:0 8px;background:#15181C;color:#fff;font-weight:800;font-size:14px;white-space:nowrap}
-.within.shut{width:auto;height:36px} .within.shut #swap{display:none} .within.shut #shut{position:static;height:32px}
-.views{position:absolute;right:12px;bottom:12px} .views button{height:40px} .views i{font-style:normal;font-weight:800;margin-right:7px;opacity:.6} .large{position:absolute;left:12px;bottom:12px;height:36px;background:var(--panel);border-color:var(--ink)}
+.views{position:absolute;right:12px;bottom:12px} .views button{height:40px} .views i{font-style:normal;font-weight:800;margin-right:7px;opacity:.6}
 .gatename{position:absolute;left:0;top:0;height:28px;padding:0 10px;display:flex;align-items:center;font-weight:800;font-size:15px;white-space:nowrap;pointer-events:none}
 .none{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding:28px;text-align:center;color:#fff;font-weight:700;font-size:18px;line-height:26px;pointer-events:none} .none.small{align-items:center;font-size:14px;line-height:20px;background:var(--ground);color:var(--quiet)}
 .dials{display:flex;justify-content:space-between;margin-top:12px} .dials svg{display:block;width:84px} .dials>svg{width:104px} .dials .k{text-align:center;margin-top:3px}
@@ -71,7 +69,6 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .says{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:30;max-width:min(720px,92vw);padding:14px 20px;background:var(--ink);color:var(--panel);font-weight:700;font-size:17px;line-height:24px} .drop main{outline:6px solid var(--yellow);outline-offset:-6px}
 
 /* Only the picture, and what plays it. */
-.alone .replay{grid-template:minmax(0,1fr) 76px / minmax(0,1fr);grid-template-areas:"eye" "play"} .alone .replay>:not(.eye,.play){display:none}
 /* With no flight there is only the list, and the sentence that says so. */
 .flat-only .eye>:not(.none){display:none} .flat-only .eye .none{align-items:center;padding:28px 15%}
 .empty .replay>:not(.eye,.list),.empty .eye>:not(.none){visibility:hidden}
@@ -81,7 +78,7 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:150px}
 .narrow .readings{margin-bottom:8px} .narrow .readings :is(.meta,.chip){flex:1 1 30%} .narrow .readings .flown{flex-basis:40%} .narrow .says{position:fixed}
 .narrow .replay{display:flex;flex-direction:column;padding:10px} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .list{order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
-.narrow .views{left:0;right:0;bottom:0} .narrow .views button{padding:0 2px;height:38px;font-size:12px;flex:1 1 auto;justify-content:center} .narrow .views i{display:none} .narrow .within{left:0;top:0;bottom:auto;width:36%;height:auto;aspect-ratio:4/3} .narrow .within.shut{width:auto;aspect-ratio:auto;height:36px} .narrow #n-small{display:none} .narrow .large,.narrow #from-file{display:none}
+.narrow .views{left:0;right:0;bottom:0} .narrow .views button{padding:0 2px;height:38px;font-size:12px;flex:1 1 auto;justify-content:center} .narrow .views i{display:none} .narrow #from-file{display:none}
 .narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%} .narrow .sky{height:230px;flex:none}
 .narrow .scroll{max-height:300px} .narrow .run{padding:9px 16px} .narrow .asks{grid-template-columns:1fr 1fr} .narrow .asks select,.narrow .flat{height:40px}
 .narrow .trio{flex-wrap:wrap} .narrow .seen{width:100%;height:auto;aspect-ratio:4/3} .narrow .told{flex:1 0 170px}
