@@ -341,11 +341,10 @@ export class Scene {
   }
 
   // `drones` are {position, attitude, trail, paint, ghost}, drawn `size` times as large as they are.
-  // It fills the canvas, or only as many of its pixels as `part` says, wide and high, at the top left.
-  draw(look, {drones, size, empty, part}) {
+  draw(look, {drones, size, empty}) {
     const gl = this.gl, {canvas} = this, bends = look.lens[0] > 0, room = empty ? null : this.room;
-    const [wide, high] = part || [canvas.width, canvas.height];
-    gl.viewport(0, canvas.height - high, wide, high);
+    const {width: wide, height: high} = canvas;
+    gl.viewport(0, 0, wide, high);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!room) {
