@@ -12,9 +12,12 @@ preview's own line goes through.
 
 It also has three of our own to start with, which nobody races and which have no records: a box of
 12 pipes to fly through, an orbit round that box, whose gates are only air, and a clover, which goes
-through the box from each of its four sides. Each has a start, the
-spot on the floor below the beginning of its guide, and which way a drone that is put down there
-faces.
+through the box from each of its four sides.
+
+A flight starts and ends on one spot on the floor. A layout can say where: "start" has the spot
+"at", and the way the nose is "facing" there. Without it, that is under the first point of the
+guide, facing along it. "slow_from_m" says how far along the guide a race best ends after its last
+lap, to fly slowly back to the start from there; without it, that is at gate 0.
 """
 
 import json
@@ -41,7 +44,6 @@ AT_JOINT_M = 0.05  # what is this near a joint is held by it
 MARGIN_M = 1.5  # free air round the pipes, up to the walls
 CEILING_M = 2.6
 GUIDE_POINTS = 512  # in a lap
-START_M = 0.05  # a drone that is put down faces the guide this far on
 LEG_POINTS = 48  # on the stretch of guide up to each gate
 
 # Which way a gate's width, height and front point, by the axis it faces along.
@@ -86,11 +88,13 @@ class Circuits:
     holds: Tensor  # (c, p, 2), which joint each end of a pipe moves with
     around: Tensor  # (c, g, j), the share that each joint has in where the middle of a gate is
     guide: Tensor  # (c, GUIDE_POINTS, 3), evenly spaced round a lap, starting before gate 0
-    aside: Tensor  # (c,), how far to the right of the guide a drone looks that is put down, rad
     lap_m: Tensor  # (c,), the length of the guide
     gate_at: Tensor  # (c, g), how far along the guide each gate is, m
     legs: Tensor  # (c, g, LEG_POINTS, 3), the guide from the gate before up to each gate
     leg_m: Tensor  # (c, g), the length of that
+    start: Tensor  # (c, 3), the spot on the floor where a flight starts and ends
+    facing: Tensor  # (c,), the heading there, rad
+    slow_from: Tensor  # (c,), how far along the guide a race may best end, m
     low: Tensor  # (c, 3), one corner of the room
     high: Tensor  # (c, 3), the opposite one
 
@@ -135,6 +139,15 @@ class Circuits:
         )
 
     # For these, circuit i is the one that drone i flies.
+
+    def past(self, along: Tensor, passed: Tensor, position: Tensor) -> Tensor:
+        """Whether a drone that has passed this many gates of a lap is `along` metres into it."""
+        slot = torch.arange(self.gate_at.shape[1], device=along.device)
+        before = ((self.gate_at <= along[:, None]) & (slot < self.gates[:, None])).sum(-1)
+        gate = before % self.gates
+        there = at_gate(self.gate_at, gate) + self.lap_m * (before == self.gates)
+        near = self.left(position, gate) <= there - along
+        return (passed > before) | ((passed == before) & near)
 
     def left(self, position: Tensor, gate: Tensor) -> Tensor:
         """Metres to go along the guide to this gate, from the nearest place on its last leg."""
@@ -260,6 +273,16 @@ def _around(middle: Tensor, axes: Tensor, joints: Tensor) -> Tensor:
     return around / around.sum(-1, keepdim=True)
 
 
+def _start(layout: Layout, guide: Tensor) -> tuple[Tensor, Tensor]:
+    """The spot on the floor and the heading that a flight starts and ends with. Whoever flies past
+    the pipes, not through them, would see none of them if it faced along the guide."""
+    if told := layout.get("start"):
+        at, way = world([*told["at"], 0.0]), world([*told["facing"], 0.0])
+    else:
+        at, way = guide[0] * guide.new_tensor([1.0, 1.0, 0.0]), guide[1] - guide[0]
+    return at, torch.atan2(way[1], way[0])
+
+
 def build(name: str, layout: Layout) -> dict[str, Tensor]:
     pipes, joints = world(layout["pipes"]), world(layout["joints"])
     middle = world([gate["middle"] for gate in layout["gates"]])
@@ -294,17 +317,11 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
         leg, length = resample(on_leg, LEG_POINTS)
         legs.append(leg)
         leg_m.append(length)
-    guide = resample(line, GUIDE_POINTS + 1)[0][:-1]
-    # Whoever flies past the pipes, not through them, would see none of them if it faced ahead.
-    aside = torch.tensor(0.0, dtype=torch.float64)
-    if "start" in layout:
-        north, east, _ = world([*layout["start"]["facing"], 0])
-        begin, _ = resample(line[: int((along < START_M).sum()) + 1], 2)
-        ahead = begin[1] - begin[0]
-        aside = torch.atan2(east, north) - torch.atan2(ahead[1], ahead[0])
     room = torch.cat((pipes.flatten(0, 1), lap))
     low, high = room.amin(0) - MARGIN_M, room.amax(0) + MARGIN_M
     low[2], high[2] = -CEILING_M, 0.0
+    guide = resample(line, GUIDE_POINTS + 1)[0][:-1]
+    start, facing = _start(layout, guide)
     return {
         "gates": torch.tensor(len(middle)),
         "middle": middle,
@@ -316,11 +333,13 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
         "holds": _held(pipes, joints),
         "around": _around(middle, axes, joints),
         "guide": guide,
-        "aside": aside,
         "lap_m": along[-1],
         "gate_at": at,
         "legs": torch.stack(legs),
         "leg_m": torch.stack(leg_m),
+        "start": start,
+        "facing": facing,
+        "slow_from": torch.tensor(layout.get("slow_from_m", float(at[0]))),
         "low": low,
         "high": high,
     }
@@ -335,6 +354,8 @@ def together(built: list[dict[str, Tensor]]) -> Circuits:
         parts = [one[name] for one in built]
         if name == "gates":
             return torch.stack(parts)
+        if name in ("start", "facing", "slow_from"):
+            return torch.stack(parts).float()
         if name == "around":
             parts = [functional.pad(part, (0, most_joints - part.shape[1])) for part in parts]
         if parts[0].dim() and name not in ("guide", "low", "high"):
