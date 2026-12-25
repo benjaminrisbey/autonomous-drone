@@ -37,7 +37,7 @@ from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, FRAMES, READY, recording
+from shared import EXAMPLE_SETUP, FRAMES, READY, recording, there
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -175,6 +175,19 @@ def test_the_pilot_and_its_log_know_how_exactly_the_pipes_were_built(tmp_path):
         fly(aircraft, pilot, folder, asked_to_stop=lambda now=aircraft.now: now() > 1.2)
         (log,) = folder.glob("*.jsonl")
         assert read(log).start["filter"]["map_m"] == off
+
+
+def test_a_stand_in_waits_with_a_full_battery_and_empties_it_only_once_started():
+    battery = there(AIR65.battery)
+    small = replace(AIR65, battery=replace(battery, capacity_mah=0.2))  # it lasts two seconds
+    aircraft = SimulatedAir65(put_down(load(["track1"]), "cpu"), drone=small)
+    aircraft.wait_until(1.0)
+    full = aircraft.heard().volts
+    aircraft.wait_until(5.0)
+    assert aircraft.heard().volts == full > 4.2
+    aircraft.start()
+    aircraft.wait_until(8.0)
+    assert aircraft.heard().volts < 4.0
 
 
 def snow(picture: Picture | Sighting) -> Sighting:
