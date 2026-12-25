@@ -1,11 +1,12 @@
 """A stand-in for Google: its sign-in with a code, and a Drive that is kept in memory."""
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from air65.records.drive import CODE, FILES, TOKEN, UPLOAD, DriveError, Reply
+from air65.records.drive import CODE, FILES, FOLDER, MORE, TOKEN, UPLOAD, DriveError, Reply
 
 CLIENT = {"client_id": "one", "client_secret": "two"}
 PLACE = "https://www.googleapis.com/upload/here"
@@ -19,7 +20,8 @@ class Google:
         self.held: dict[str, bytes] = {}
         self.page, self.up, self.takes = page, True, True
         self.answers = ["authorization_pending", "slow_down"]  # before somebody types the code
-        self._coming: dict[str, Any] = {}
+        self.busy = 0  # how many requests for files it turns down first
+        self._coming: list[tuple[str | None, dict[str, Any], bytes]] = []
 
     def signed_in(self, folder: Path) -> Path:
         path = folder / "drive.json"
@@ -34,22 +36,49 @@ class Google:
                 address, {k: v[0] for k, v in parse_qs((body or b"").decode()).items()}
             )
         assert headers["Authorization"] == "Bearer pass"
-        if address == UPLOAD:
-            self._coming = json.loads(body or b"")
-            return Reply(200, {"location": PLACE}, b"")
-        if address == PLACE:
-            return self._add(self._coming | {"mimeType": "text/plain"}, body or b"")
+        if self.busy:
+            self.busy -= 1
+            return Reply(503, {}, b"")
         url = urlsplit(address)
+        if address.startswith(UPLOAD):
+            id_ = unquote(url.path.removeprefix(urlsplit(UPLOAD).path)).strip("/") or None
+            assert (method == "PATCH") == (id_ is not None)
+            self._coming.append((id_, json.loads(body or b""), b""))
+            return Reply(200, {"location": f"{PLACE}{len(self._coming) - 1}"}, b"")
+        if address.startswith(PLACE):
+            return self._take(int(address.removeprefix(PLACE)), headers, body or b"")
         if method == "POST":
-            return self._add(json.loads(body or b""), b"")
+            return self._add(None, json.loads(body or b""), b"")
         if address.startswith(FILES + "/"):
-            return Reply(200, {}, self.held[unquote(url.path.rsplit("/", 1)[1])])
-        begin = int(parse_qs(url.query).get("pageToken", ["0"])[0])
+            held = self.held[unquote(url.path.rsplit("/", 1)[1])]
+            if span := headers.get("Range"):
+                first, last = span.removeprefix("bytes=").split("-")
+                return Reply(206, {}, held[int(first) : int(last) + 1])
+            return Reply(200, {}, held)
+        asked = {name: said[0] for name, said in parse_qs(url.query).items()}
+        marked = "not appProperties" not in asked["q"]
+        there = [
+            one
+            for one in self.files.values()
+            if one["mimeType"] == FOLDER or marked == ("appProperties" in one)
+        ]
+        begin = int(asked.get("pageToken", "0"))
         end = begin + self.page
-        told: dict[str, Any] = {"files": list(self.files.values())[begin:end]}
-        if end < len(self.files):
+        told: dict[str, Any] = {"files": there[begin:end]}
+        if end < len(there):
             told["nextPageToken"] = str(end)
         return Reply(200, {}, json.dumps(told).encode())
+
+    def _take(self, number: int, headers: dict[str, str], part: bytes) -> Reply:
+        """A part of a file that is being sent."""
+        id_, told, held = self._coming[number]
+        held += part
+        self._coming[number] = id_, told, held
+        if span := headers.get("Content-Range"):
+            assert span.startswith(f"bytes {len(held) - len(part)}-{len(held) - 1}/")
+            if len(held) < int(span.rsplit("/", 1)[1]):
+                return Reply(MORE, {"range": f"bytes=0-{len(held) - 1}"}, b"")
+        return self._add(id_, {"mimeType": "text/plain"} | told, held)
 
     def _token(self, address: str, asked: dict[str, str]) -> Reply:
         if address == CODE:
@@ -63,8 +92,12 @@ class Google:
             return Reply(400, {}, b'{"error": "invalid_grant"}')
         return Reply(200, {}, b'{"access_token": "pass", "expires_in": 3600}')
 
-    def _add(self, told: dict[str, Any], held: bytes) -> Reply:
-        id_ = f"id{len(self.files)}"
-        self.files[id_] = told | {"id": id_, "size": str(len(held))}
+    def _add(self, id_: str | None, told: dict[str, Any], held: bytes) -> Reply:
+        """A new file or folder, or what is new of the one with that id."""
+        id_ = id_ or f"id{len(self.files)}"
+        md5 = hashlib.md5(held, usedforsecurity=False).hexdigest()
+        self.files[id_] = self.files.get(id_, {}) | told | {"id": id_, "size": str(len(held))}
+        if told["mimeType"] != FOLDER:
+            self.files[id_]["md5Checksum"] = md5
         self.held[id_] = held
-        return Reply(200, {}, json.dumps({"id": id_}).encode())
+        return Reply(200, {}, json.dumps({"id": id_, "md5Checksum": md5}).encode())

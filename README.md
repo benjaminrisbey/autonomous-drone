@@ -1091,7 +1091,7 @@ all but the last moments. `flightlog.py` lists what is in it. The pictures thems
 uv run air65 logbook        # leave it running beside the dashboard
 ```
 
-It looks every minute and does three things:
+It looks every minute and does four things:
 
 - When a training of a pilot that flies by camera is finished, the pilot flies each track it was tested
   on once more, from the floor to the landing. That takes about half a minute for each, on the
@@ -1099,8 +1099,10 @@ It looks every minute and does three things:
 - A log whose flight is over is moved into a folder, such as `logs/Box/Passed/`, with its video and
   what else belongs to it. The page of flights, the ground station and `flown` find it there.
   `air65 logbook --put-back` undoes that. `air65 fit` and other programs that are given files need the longer way: `logs/*/*/*_real_*.jsonl`.
-- Each log is copied to the same folders in Google Drive, under "Air65 flight logs". A log is about
-  2 MB. Videos are not copied: they take twenty times as much, and a real one shows the room.
+- Each log is copied to the same folders in Google Drive, under "Air65" and "Flight logs", with its
+  video if it has one. A log is about 2 MB and a video 50 MB. The video of a real flight shows the room.
+- What is new of the other files that git doesn't have is copied to Drive too: see "On another
+  computer" below.
 
 "Open a log" on the page of flights lists what is in Google Drive. A flight that is on this computer too
 is played from here, and any other is brought here first. Without a network the copies wait, and all
@@ -1124,7 +1126,30 @@ again.
 What Google hands out is kept in `~/.config/air65/drive.json`, which only you can read.
 
 **Privacy**: the program can see and change only the files that it put in your Drive itself. It sends
-your flight logs to your own Drive and to nobody else, shares none of them, and collects nothing.
+your flight logs and the files of your trainings to your own Drive and to nobody else, shares none of
+them, and collects nothing.
+
+### On another computer
+
+The code is on GitHub, and what it made is in the folder "Air65" in Google Drive: the trainings with their
+pilots, logs and saved states, the rooms, and the flight logs. So no computer is needed for good:
+
+```bash
+git clone https://github.com/benjaminrisbey/autonomous-drone && cd autonomous-drone && uv sync
+uv run air65 logbook --sign-in THAT_FILE     # the file of the client, as above
+uv run air65 store --fetch                   # everything but files over 50 MB
+uv run air65 store --fetch 'runs/rooms/*'    # and those that are needed, by their names
+uv run air65 dashboard                       # shows the trainings, and Drive's flights in "Open a log"
+```
+
+Programs work with the files on their own computer, since Drive is far too slow for a training.
+`air65 store` alone says how much is here and in Drive, and `--send` copies what is new to Drive, which
+the logbook does by itself while it runs. A training is sent once it is over. If a file differs, the newer
+one wins, and nothing is deleted. Drive keeps the older one for 30 days.
+
+Left out are files that git has too and those that programs make again. Folders outside the repository
+are kept as well if `~/.config/air65/places.toml` names them, such as `"real rooms" = "~/real-places"`. A
+computer whose file doesn't name them gets them in `~/air65-files`.
 
 ### What a debrief tells
 

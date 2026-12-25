@@ -42,6 +42,7 @@ import numpy as np
 
 from air65.paths import SMALL_MODEL
 from air65.records.drive import Drive, DriveError, SignedOutError
+from air65.records.store import trainings
 from air65.trials.backdrop import backdrop
 from air65.trials.playable import (
     PLAYED,
@@ -592,7 +593,7 @@ def _asked_to_go(_signal: int, _frame: object) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--runs", type=Path, nargs="+", default=[Path("runs")], metavar="FOLDER")
+    parser.add_argument("--runs", type=Path, nargs="+", metavar="FOLDER")
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument(
         "--kept", type=Path, default=kept(), help="where to keep the flights it makes"
@@ -615,7 +616,7 @@ def main() -> None:
     # could not have it either.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
     try:
-        server = serve(args.runs, args.port, args.kept, args.also_as, station)
+        server = serve(args.runs or trainings(), args.port, args.kept, args.also_as, station)
     except OSError as error:
         parser.error(
             f"port {args.port} cannot be had: {error.strerror or error}. If a dashboard is "

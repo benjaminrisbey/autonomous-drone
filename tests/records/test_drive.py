@@ -46,7 +46,7 @@ def test_files_go_into_folders_that_are_made_once_and_come_back_as_they_were(tmp
         drive.files()
         drive.put(log, ("Track 1", name), "swift")
     folders = [one["name"] for one in google.files.values() if one["mimeType"] == FOLDER]
-    assert folders == ["Air65 flight logs", "Track 1", "Passed", "Failed"]
+    assert folders == ["Air65", "Flight logs", "Track 1", "Passed", "Failed"]
     first, *_ = kept = drive.files()
     assert [one.folders[1] for one in kept] == ["Passed", "Failed", "Passed"]
     assert (first.name, first.size, first.about) == ("one.jsonl", 5, "swift")
