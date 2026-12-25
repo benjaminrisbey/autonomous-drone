@@ -74,7 +74,7 @@ from air65.paths import SAVED
 from air65.physics.params import Drone
 from air65.pilots.options import tuned
 from air65.records import fit
-from air65.records.flightlog import Flight, read
+from air65.records.flightlog import Flight, logs_in, read
 from air65.records.recorder import CAREFUL, PHASES
 from air65.tracks import circuit
 from air65.tracks.circuit import Circuits
@@ -769,8 +769,11 @@ class Station:
     def flights(self) -> list[dict[str, Any]]:
         """Every log in the folder, the newest first."""
         found = []
-        for path in sorted(self.logs.glob("*.jsonl"), reverse=True):
-            key = (path.name, path.stat().st_mtime)
+        for path in reversed(logs_in(self.logs)):
+            try:
+                key = (path.name, path.stat().st_mtime)
+            except FileNotFoundError:  # it is just being filed
+                continue
             if key not in self._summaries:
                 try:
                     self._summaries[key] = summary(read(path))
@@ -780,7 +783,8 @@ class Station:
         return found
 
     def flight(self, name: str) -> dict[str, Any]:
-        return detail(read(self.logs / Path(name).name))
+        there = {path.name: path for path in logs_in(self.logs)}
+        return detail(read(there.get(name, self.logs / Path(name).name)))
 
     def report(self) -> str:
         """Everything worth telling someone who wasn't there, as text."""
@@ -1312,7 +1316,7 @@ class Station:
                     "late_ms": round(1000 * late),
                 },
                 health=self.health(None),
-                flight=len(list(self.logs.glob("*.jsonl"))) + 1,
+                flight=len(logs_in(self.logs)) + 1,
             )
             if self.stop_now.is_set():
                 self._stopped_on_the_ground()
@@ -1401,7 +1405,7 @@ class Station:
             "plan": choice.plan,
             "setup": self._about_setup(),
         }
-        before = {path.name for path in self.logs.glob("*.jsonl")}
+        before = {path.name for path in logs_in(self.logs)}
         try:
             why = fly(
                 aircraft,
@@ -1425,7 +1429,7 @@ class Station:
         state, happened, look_at = ending(why)
         if why == "stopped by hand":
             happened = telling.stopped_by or happened
-        new = sorted(p for p in self.logs.glob("*.jsonl") if p.name not in before)
+        new = [path for path in logs_in(self.logs) if path.name not in before]
         last = None
         if new:
             with contextlib.suppress(OSError, ValueError, KeyError):
@@ -1523,7 +1527,7 @@ class Telling:
         self.things: list[list[float]] = []
         self.stopped_by = ""
         self.landing_asked = False
-        self.number = len(list(station.logs.glob("*.jsonl"))) + 1
+        self.number = len(logs_in(station.logs)) + 1
         battery = bench.race.sim.battery
         self.capacity_mah = float(battery.capacity_mah) if battery else math.nan
 

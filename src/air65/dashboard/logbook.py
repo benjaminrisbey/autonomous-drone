@@ -1,0 +1,235 @@
+"""Keeps the flight logs: makes some of each new pilot, files them, copies them to Drive.
+
+    air65 logbook                               goes on until Ctrl-C
+    air65 logbook --sign-in client_secret.json  connects Google Drive, once
+
+It looks every minute. When a training that flies by camera is finished, its pilot flies each track
+it was tested on once more, from the floor to the landing, on the processor and at low priority. The
+logs of all flights that are over go into folders by track, passed and failed, and a copy of each
+goes to the same folders in Google Drive, once somebody has signed in there. Videos stay here: one
+is twenty times as large as its log, and that of a real flight shows the room.
+
+Nothing is ever deleted, here or in Drive. What was copied once isn't copied again, also if somebody
+deleted it there. Without a network the copies wait.
+"""
+
+import argparse
+import contextlib
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+
+from air65.records import blackbox
+from air65.records.drive import Drive, DriveError, client_of, sign_in
+from air65.records.flightlog import logs_in
+from air65.tracks.circuit import names
+from air65.trials.filing import file_away, put_back, settled
+from air65.trials.playable import OURS, log_of, verdict
+
+from .dashboard import kept
+from .flights import pilot_of
+from .runs import Run, Runs
+from .saved import fingerprint
+
+COPIED = (OURS, ".toml", *blackbox.ENDINGS)  # of what is in the folder of logs
+OTHERS = "Other flights"  # the folder in Drive for what isn't filed by track here
+REMOTE = (sys.executable, "-m", "air65", "remote")  # the program that flies one
+NICE = 15  # of 19: it gives way to everything else on the machine
+LONGEST_S = 900.0  # a flight takes under a minute
+
+
+class Noted:
+    """What was done already, a line for each, in a file."""
+
+    def __init__(self, path: Path) -> None:
+        self.path, self.new = path, not path.exists()
+        self._lines = set() if self.new else set(path.read_text(encoding="utf-8").splitlines())
+
+    def __contains__(self, line: str) -> bool:
+        return line in self._lines
+
+    def add(self, *lines: str) -> None:
+        self._lines.update(lines)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.open("a", encoding="utf-8") as to:
+            to.writelines(f"{line}\n" for line in lines)
+
+
+def _say(words: str) -> None:
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')}  {words}", flush=True)
+
+
+def _mark(run: Run, circuit: str) -> str:
+    return f"{fingerprint(pilot_of(run))} {circuit}"
+
+
+class Flying:
+    """Flies the pilots of finished trainings. The first time, only the newest of them."""
+
+    def __init__(self, logs: Path, kept: Path, program: Sequence[str] = REMOTE) -> None:
+        self.logs, self.program = logs, tuple(program)
+        self.flown, self.apart = Noted(kept / "flown.txt"), kept / "in-the-air"
+
+    def due(self, runs: Iterable[Run], now: float) -> list[tuple[Run, str]]:
+        """The flights that are still to be made, those of the newest pilot first."""
+        there = [
+            run
+            for run in sorted(runs, key=lambda run: -run.written)
+            if run.state(now) == "finished"
+            and run.settings.get("by_camera")
+            and pilot_of(run).is_file()
+        ]
+        tested = {run.key: {test.circuit: 0 for test in run.tests()}.keys() for run in there}
+        flights = [(run, name) for run in there for name in tested[run.key] if name in names()]
+        if self.flown.new and flights:
+            newest = flights[0][0]
+            self.flown.add(*(_mark(run, name) for run, name in flights if run is not newest))
+            self.flown.new = False
+        return [(run, name) for run, name in flights if _mark(run, name) not in self.flown]
+
+    def fly(self, run: Run, circuit: str) -> None:
+        """One flight. Its log is written elsewhere until it is whole."""
+        settings, pilot = run.settings, pilot_of(run)
+        asked = [*self.program, str(pilot), "--simulate", "--circuit", circuit, "--device", "cpu"]
+        asked += ["--log", str(self.apart), "--tune", str(settings.get("tune", "simulator"))]
+        if (tilt := settings.get("conditions.camera_deg")) is not None:
+            asked += ["--camera-deg", str(tilt)]
+        self.apart.mkdir(parents=True, exist_ok=True)
+        for old in self.apart.iterdir():  # of a flight that was cut short
+            old.unlink()
+        hidden = os.environ | {"CUDA_VISIBLE_DEVICES": ""}  # it cannot see the graphics card
+        try:
+            done = subprocess.run(
+                asked, env=hidden, capture_output=True, text=True, timeout=LONGEST_S, check=False
+            )
+            said, code = (done.stdout + done.stderr).strip().splitlines(), done.returncode
+        except subprocess.TimeoutExpired:
+            said, code = ["it took too long"], 1
+        self.flown.add(_mark(run, circuit))
+        if code:
+            _say(f"{run.name} could not fly {circuit}: {said[-1] if said else code}")
+            return
+        self.logs.mkdir(parents=True, exist_ok=True)
+        for one in sorted(self.apart.iterdir()):
+            os.utime(one)  # it is new there
+            (self.logs / one.name).write_bytes(one.read_bytes())
+        _say(f"{run.name} flew {circuit}")
+
+
+def about(path: Path) -> str:
+    """What stands beside a log in Drive."""
+    run = log_of(path) if path.suffix == OURS else None
+    if not run:
+        return ""
+    found, listed = verdict(run), run.listed
+    points = f"{found.points} of {found.most} points" if found.most else ""
+    best = f"three laps in {listed['best_s']:.2f} s" if listed["best_s"] else ""
+    said = (points, listed["pilot"], best, listed["ended"], listed["source"].lower())
+    return ", ".join(part for part in said if part)
+
+
+class Copying:
+    """Copies the logs in a folder to Drive."""
+
+    def __init__(self, logs: Path, kept: Path, drive: Drive) -> None:
+        self.logs, self.drive = logs, drive
+        self.copied = Noted(kept / "in-drive.txt")
+
+    def copy(self) -> int:
+        """Copies what is new, and says how many that were. Raises DriveError if it can't."""
+        new = [
+            (path, f"{path.stat().st_size} {path.name}")
+            for path in logs_in(self.logs, *COPIED)
+            if settled(path)
+        ]
+        new = [(path, mark) for path, mark in new if mark not in self.copied]
+        if not new or not self.drive.signed_in:
+            return 0
+        there, count = {f"{one.size} {one.name}" for one in self.drive.files()}, 0
+        for path, mark in new:
+            if mark not in there:
+                try:
+                    words = about(path)
+                except (ValueError, KeyError, TypeError, IndexError):  # a log that can't be judged
+                    words = ""
+                self.drive.put(path, path.parent.relative_to(self.logs).parts or (OTHERS,), words)
+                count += 1
+            self.copied.add(mark)
+        return count
+
+
+def keep_on(runs: Runs, logs: Path, flying: Flying | None, copying: Copying, every: float) -> None:
+    """Looks after the logs until the program is ended."""
+    trouble = ""
+    while True:
+        for path in file_away(logs):
+            _say(f"filed {path.relative_to(logs)}")
+        try:
+            if count := copying.copy():
+                _say(f"copied {count} to Google Drive")
+            now = ""
+        except (DriveError, OSError) as error:
+            now = str(error)
+        if now != trouble:
+            _say(now or "Google Drive works again")
+            trouble = now
+        due = flying.due(runs.look(time.time()), time.time()) if flying else []
+        if flying and due:
+            flying.fly(*due[0])
+        else:
+            time.sleep(every)
+
+
+def _connect(path: Path) -> None:
+    def show(address: str, code: str) -> None:
+        print(f"Open {address} on any device, and type this code:\n\n    {code}\n", flush=True)
+
+    try:
+        sign_in(client_of(path), show)
+    except (OSError, ValueError, DriveError) as error:
+        sys.exit(f"Google Drive isn't connected: {error}")
+    print("Google Drive is connected.")
+
+
+def _asked_to_go(_signal: int, _frame: object) -> None:
+    raise KeyboardInterrupt
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--runs", type=Path, nargs="+", default=[Path("runs")], metavar="FOLDER")
+    parser.add_argument("--logs", type=Path, default=Path("logs"), help="where flight logs are")
+    parser.add_argument("--every", type=float, default=60.0, metavar="SECONDS")
+    parser.add_argument("--kept", type=Path, default=kept(), help="where it notes what was done")
+    parser.add_argument("--no-flights", action="store_true", help="only file and copy")
+    parser.add_argument(
+        "--sign-in", type=Path, metavar="FILE", help="the client's file from Google Cloud Console"
+    )
+    parser.add_argument(
+        "--put-back", action="store_true", help="only move all filed logs back out of the folders"
+    )
+    args = parser.parse_args()
+    if args.put_back:
+        print(f"{put_back(args.logs)} files are back in {args.logs}")
+        return
+    if args.sign_in:
+        _connect(args.sign_in)
+        return
+    os.environ["CUDA_VISIBLE_DEVICES"] = ""  # the card belongs to the trainings
+    with contextlib.suppress(AttributeError):  # Windows has no nice()
+        os.nice(NICE)
+    signal.signal(signal.SIGTERM, _asked_to_go)  # so that kill ends it as Ctrl-C does
+    logs = args.logs.resolve()
+    flying = None if args.no_flights else Flying(logs, args.kept)
+    copying = Copying(logs, args.kept, Drive())
+    _say(f"looking after {logs}")
+    with contextlib.suppress(KeyboardInterrupt):
+        keep_on(Runs(args.runs), logs, flying, copying, args.every)
+
+
+if __name__ == "__main__":
+    main()
