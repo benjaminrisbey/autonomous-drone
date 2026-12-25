@@ -10,8 +10,9 @@ rough line to fly, the guide, which says which way round everything goes. Where 
 people choose between two gates, over a post or beside it, the layout has the one that the
 preview's own line goes through.
 
-It also has two of our own to start with, which nobody races and which have no records: a box of 12
-pipes to fly through, and an orbit round that box, whose gates are only air. Each has a start, the
+It also has three of our own to start with, which nobody races and which have no records: a box of
+12 pipes to fly through, an orbit round that box, whose gates are only air, and a clover, which goes
+through the box from each of its four sides. Each has a start, the
 spot on the floor below the beginning of its guide, and which way a drone that is put down there
 faces.
 """

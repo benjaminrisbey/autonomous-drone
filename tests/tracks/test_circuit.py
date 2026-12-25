@@ -154,7 +154,7 @@ def test_a_drone_that_is_put_down_sees_the_pipes():
         assert inside.sum() >= 4, name
 
 
-@pytest.mark.parametrize(("name", "heading"), [("box", 0.0), ("orbit", -30.0)])
+@pytest.mark.parametrize(("name", "heading"), [("box", 0.0), ("orbit", -30.0), ("clover", 20.0)])
 def test_the_spot_to_start_from_is_marked(name, heading):
     sim = Sim(AIR65, 1)
     race = stand(load([name]), sim)
@@ -164,6 +164,14 @@ def test_the_spot_to_start_from_is_marked(name, heading):
     facing = quat.from_heading(torch.tensor([math.radians(heading)]))
     assert quat.degrees_between(sim.attitude, facing).item() < 0.5
     torch.testing.assert_close(race.mine.guide[0, 0, :2], spot[0, :2], atol=1e-3, rtol=0)
+
+
+def test_the_clover_goes_through_the_box_from_every_side():
+    course = load(["clover"])
+    assert torch.equal(course.pipes, load(["box"]).pipes)
+    ways = course.front[0, ::2, :2]
+    torch.testing.assert_close(course.front[0, 1::2, :2], ways)  # out the way it came in
+    assert {tuple(way) for way in ways.round().int().tolist()} == {(1, 0), (0, 1), (-1, 0), (0, -1)}
 
 
 def test_the_orbit_goes_round_the_box_and_never_into_it():
