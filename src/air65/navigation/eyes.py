@@ -181,7 +181,7 @@ class Eyes[R: (Race, CircuitRace)](ABC):
         spot, middle = (torch.zeros(n, most, 2, device=device) for _ in range(2))
         sure = torch.zeros(n, most, device=device)
         exposure = torch.full((n,), 0.004, device=device)
-        # Of many, those on the floor need none. One alone may be the stand-in, which still films there.
+        # Of many, those on the floor need none. One alone may be the stand-in, which films on.
         down = self.race.sim.crashed & (n > 1)
         wanted = (mask & ~down).nonzero()[:, 0]
         if not len(wanted):
