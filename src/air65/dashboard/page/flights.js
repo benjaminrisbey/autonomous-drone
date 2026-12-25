@@ -699,7 +699,6 @@ document.addEventListener("keydown", event => {
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
   const one = way => event.repeat ? null : event.shiftKey ? lap(way) : hold(way, event.altKey);
   const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0)};
-  for (const [i, name] of VIEWS.entries()) does[i + 1] = () => choose(name);
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
@@ -713,21 +712,30 @@ function listed() {
   return [...document.querySelectorAll("#folders .run,#drive .run")].filter(row => row.offsetParent);
 }
 const flying = does => () => { if (!run) return false; does(); };
-const held_on = way => event => { if (!run) return false; if (!event.repeat) hold(way, false); };
+const held_on = way => (event, n) => {
+  if (!run) return false;
+  if (event.repeat) return;
+  if (!n) { hold(way, false); return; }
+  let to = time;
+  for (let i = 0; i < n; i++) to = run.step(to, way, false);
+  step(to);
+};
+const laps = way => (_, n) => { if (!run) return false; for (let i = Math.min(n || 1, run.told.laps.length + 1); i > 0; i--) lap(way); };
 const QUICKER = 1.25;
 const paced = times => flying(() => pace(Math.max(SLOWEST, Math.min(QUICKEST, rate * times))));
 const OWN = [
   ["Space", "Play and pause"],
-  ["h  l", "A frame back and on. Held, it runs on", {h: held_on(-1), l: held_on(1)}],
-  ["H  L", "A lap back and on", {H: flying(() => lap(-1)), L: flying(() => lap(1))}],
+  ["h  l", "A frame back and on. Held, it runs on", {h: held_on(-1), l: held_on(1)}, true],
+  ["H  L", "A lap back and on", {H: laps(-1), L: laps(1)}, true],
   ["0  $", "The start and the end of the flight", {0: flying(() => step(0)), $: flying(() => step(run.seconds))}],
   [",  .", "Slower and faster", {",": paced(1 / QUICKER), ".": paced(QUICKER)}],
-  ["1 to 6", "From where to look"],
+  ["1 to 6", "From where to look", Object.fromEntries(VIEWS.map((name, i) => [i + 1, flying(() => choose(name))]))],
   ["o", "The whole track in view", {o: flying(() => { choose("Free"); point.all(); views(); })}],
   ["W A S D Q E", "Fly the free camera"],
 ];
 moving({
   on: () => "flights", rows: listed, more: () => OWN,
+  named: () => run ? Object.fromEntries(VIEWS.map(name => [name.toLowerCase(), () => choose(name)])) : {},
   find: () => { turnTo("flights"); show("list"); return $("f-find"); },
 });
 addEventListener("blur", () => { keys.clear(); letGo(); });

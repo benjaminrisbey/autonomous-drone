@@ -200,9 +200,10 @@ function seek() {
   return null;
 }
 
+const tab = id => () => heading.querySelector(`[data-tab="${id}"]`)?.click();
 // What the keys of keys.js do in Training: a number opens the screen in that place of the menu.
 function own() {
-  const screens = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
+  const screens = Object.fromEntries(TABS.map(([id], i) => [i + 1, tab(id)]));
   const back = () => { if (!picks.run || picks.tab !== "runs") return false; Object.assign(picks, {run: ""}); changed(true); };
   const enter = () => { const row = document.activeElement; if (!app.contains(row) || !row.matches(ROWS)) return false; row.click(); row.blur(); };
   return [[`1 to ${TABS.length}`, TABS.map(([, name]) => name).join(", "), screens], ["l", "Open the run that is marked", {l: enter}], ["h", "Back to all runs", {h: back}]];
@@ -316,6 +317,6 @@ history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
 resizable();
-moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => [...app.querySelectorAll(ROWS)].filter(row => row.offsetParent), find: seek, more: () => model.tab === "fly" ? FLY : own()});
+moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => [...app.querySelectorAll(ROWS)].filter(row => row.offsetParent), find: seek, more: () => model.tab === "fly" ? FLY : own(), named: () => model.tab === "fly" ? {} : Object.fromEntries(TABS.map(([id]) => [id, tab(id)]))});
 enlarge();
 refresh();
