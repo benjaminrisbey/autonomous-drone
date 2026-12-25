@@ -68,15 +68,20 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
     models = flown(tmp_path / "logs", Choice(track=track, plan=SLOW))
     assert {st.READY, st.SLOW_LAP, "over", "past"} <= set(models)
     flying = models[st.SLOW_LAP]
-    # The flights that are over can only be opened on the computer that flies.
-    models |= {
-        f"{name} from afar": model | {"here": False}
-        for name, model in models.items()
-        if name != "past"
+    afar: dict[str, dict[str, Any]] = {
+        name: model | {"here": False} for name, model in models.items()
     }
+    models |= {f"{name} practised afar": model for name, model in afar.items()}
+    for name, seen in afar.items():
+        if name != "past":  # that a page can't open there
+            real = copy.deepcopy(seen)
+            real["scene"]["real"] = True
+            models[f"{name} from afar"] = real
     models["gone"] = flying | {"gone": True}
-    models["off"] = model(None, {})
-    models["off from afar"] = model(None, {}, here=False)
+    models["starting"] = model(None, {})
+    none = PROGRAM | {"up": False}
+    models["off"] = model(None, {}, station=none)
+    models["off from afar"] = model(None, {}, here=False, station=none)
     models["ended"] = model(None, {}, station=PROGRAM | {"up": False, "trouble": "<no> drone"})
     given = tmp_path / "models.json"
     given.write_text(json.dumps(clean(models)), encoding="utf-8")
@@ -87,17 +92,22 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
         name: set(re.findall(r'<button class="[^"]*" data-order="([\w-]+)">', "".join(parts)))
         for name, parts in drawn.items()
     }
-    # In the air it can be landed and stopped, from Fly as from the bar in Training. From another
-    # device nothing can be done, whatever the state.
+    # In the air it can be landed and stopped, from Fly as from the bar in Training.
     assert orders[st.SLOW_LAP] == {"stop", "land"}
     assert 'data-order="stop"' in drawn[st.SLOW_LAP][1]
+    assert orders[st.NOT_READY] >= {"stop", "room"}
     assert orders[st.READY] == {"stop", "start"}
     assert orders["over"] == orders["past"] | {"clear"}
     assert orders["gone"] == {"stop"}
+    # From another device all of that can be done to a stand-in, and nothing to the real drone.
     for name in models:
-        if name.endswith("afar"):
+        if name.endswith("practised afar"):
+            assert orders[name] == orders[name.removesuffix(" practised afar")], name
+        elif name.endswith("afar") and name != "off from afar":
             fly, dock, _ = drawn[name]
             assert "<button" not in fly + dock, name
             assert "<select" not in fly, name
     assert "&lt;no&gt; drone" in drawn["ended"][0]
-    assert drawn["ended"][0].count("data-start=") == 2
+    starts = {name: re.findall(r'data-start="([\w-]+)"', drawn[name][0]) for name in drawn}
+    assert starts["ended"] == starts["off"] == ["drone", "stand-in"]
+    assert starts["off from afar"] == ["stand-in"]

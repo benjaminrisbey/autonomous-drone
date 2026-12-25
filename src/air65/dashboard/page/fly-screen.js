@@ -1,6 +1,6 @@
 // Fly, as text: the drone that is flown, or that is made ready for it, from what the ground
 // station answered. `model` holds:
-//   here      whether the page is open on the computer that flies, where alone anything can be done
+//   here      whether the page is open on the computer that flies, where alone a real drone obeys
 //   station   what the dashboard knows of the station's program: up, starting, trouble
 //   state     the station's answer to /state, or null
 //   scene     its answer to /scene: the track, the choices, the drone
@@ -36,7 +36,9 @@ const KEYS = [["Esc", "Stop the motors, at any time and in every part of the pag
 const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar
 const ROOM = [-5, 5, -3.5, 3.5];  // drawn until a track is known
 
-export const can = (model, what) => model.here && !model.gone && (model.state?.can || []).includes(what);
+// Whether this page may do anything: on the computer that flies always, elsewhere to practise.
+export const commands = model => model.here || model.scene.real === false;
+export const can = (model, what) => commands(model) && !model.gone && (model.state?.can || []).includes(what);
 const limits = model => model.scene.choice?.limits || {};
 const things = (model, n = 2) => (model.scene.pipes ? "joint" : "corner") + (n === 1 ? "" : "s");
 const sum = values => values.reduce((a, b) => a + b, 0);
@@ -44,7 +46,7 @@ const button = (what, look, says, more = "") => `<button class="f-do ${look}" da
 
 // The row under the site's menu: what flies next, and how the drone and its links are.
 function strip(model) {
-  const {state: s, scene, here} = model, choice = {...scene.choice, ...model.wish}, free = can(model, "choose");
+  const {state: s, scene} = model, here = commands(model), choice = {...scene.choice, ...model.wish}, free = can(model, "choose");
   const title = name => name === "practice" ? `Practice gates ${choice.number}` : name === "gates" ? "Gates in the setup file" : name === scene.choice?.track && scene.title ? scene.title : `Pipes: ${name}`;
   const options = (rows, on) => rows.map(([id, name]) => `<option value="${esc(id)}"${id === on ? " selected" : ""}>${esc(name)}</option>`).join("");
   const pick = (id, name, rows, on) => here
@@ -81,11 +83,12 @@ function banner(model) {
 }
 
 function controls(model) {
-  if (!model.here) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">Only the computer that flies the drone can start, land or stop it.</div></div>`;
+  if (!commands(model)) return `<div class="p f-keys"><div class="h">You are watching</div><div class="note">The real drone can only be started, landed or stopped on the computer that flies it.</div></div>`;
   const over = can(model, "clear"), start = can(model, "start");
-  const go = over ? button("clear", "w", "Next flight", `<kbd>Enter</kbd>`) : button("start", start ? "g" : "n", "Start", `<i style="width:${start ? Math.round(100 * model.held) : 0}%"></i><kbd>Hold Space</kbd>`);
-  return `<div class="f-keys">${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}<div class="f-two">${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${go}</div>`
-    + `<div class="note">Esc works in Training too, but only while this window is in front. If the page closes or the radio link drops, the motors stop by themselves, and the drone drops.</div></div>`;
+  const near = (model.state.checks || []).some(row => row.name === "Room" && !row.ok) ? button("room", "w", "Nobody is near the track", `<kbd>R</kbd>`) : "";
+  const go = over ? button("clear", "w", "Next flight", `<kbd>Enter</kbd>`) : button("start", start ? "g" : "n", "Start", `<i style="width:${start ? Math.round(100 * model.held) : 0}%"></i><kbd class="hold">Hold<span> Space</span></kbd>`);
+  return `<div class="f-keys">${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}<div class="f-two">${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${go}</div>${near}`
+    + `<div class="note">Esc works in Training too, but only while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop by themselves, and the drone drops." : "If this page closes, or loses its connection for six seconds, the practice flight ends."}</div></div>`;
 }
 
 const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc(value)}</b></div>`;
@@ -265,15 +268,20 @@ function map(model) {
 }
 
 const EVENTS = {good: GRN, bad: RED, live: YEL, plain: GREY};
-const log = model => `<div class="p f-log"><div class="h">What happened${model.here ? `<button class="mk" data-copy="report">${model.copied ? "Copied" : "Copy report"}</button>` : ""}</div><div class="scroll" data-keep="happened">${(model.state.events || []).map(e => `<div class="ev"><div class="t">${esc(e.at)}</div><div class="dot" style="background:${EVENTS[e.kind] || GREY}"></div><div>${esc(e.what)}</div></div>`).join("")}</div></div>`;
+const log = model => `<div class="p f-log"><div class="h">What happened${commands(model) ? `<button class="mk" data-copy="report">${model.copied ? "Copied" : "Copy report"}</button>` : ""}</div><div class="scroll" data-keep="happened">${(model.state.events || []).map(e => `<div class="ev"><div class="t">${esc(e.at)}</div><div class="dot" style="background:${EVENTS[e.kind] || GREY}"></div><div>${esc(e.what)}</div></div>`).join("")}</div></div>`;
 
 // Before the station's program runs: how to start it, or where.
 function start({here, station}) {
   const trouble = station.trouble ? `<div class="f-trouble"><b>It didn't stay on.</b><div class="code">${esc(station.trouble)}</div></div>` : "";
-  if (!here) return `<div class="f-start"><div class="p"><div class="h">Nothing is being flown</div><div class="note">Once the ground station runs on that computer, its flights can be watched here. It is started there.</div></div></div>`;
   if (station.starting || station.up) return `<div class="f-start"><div class="p"><div class="h">Starting</div><div class="find">${SPIN}<div>The program that flies the drone is starting. That takes some seconds.</div></div></div></div>`;
-  const one = (kind, look, title, says) => `<div class="p"><div class="h">${title}</div><div class="note">${says}</div><button class="f-do ${look}" data-start="${kind}"><span>${title}</span></button></div>`;
-  return `<div class="f-start">${trouble}${one("drone", "g", "Connect the drone", "On the computer that the radio module and the video receiver are plugged into, with the drone's setup file, my-drone.toml, in the folder that this site was started from. Starting it switches no motors on. It lists what is still missing, and cables can be plugged in later.")}${one("stand-in", "w", "Practise with a simulated drone", "On any computer, with no hardware. Everything works as with the real drone, but there is no video.")}</div>`;
+  const about = `<div class="f-about"><b>This is where you fly the drone.</b><div>Start a flight here, watch it, and land or stop it. Nothing is flying now.</div></div>`;
+  const steps = ["Press the button below.", "At the top, choose a hover, a slow lap or a race.", "Press Nobody is near the track. With the real drone, look first.", "Hold Start for one second."];
+  const practise = `<div class="p"><div class="h">Practise with a simulated drone</div><div class="note">It works as the real drone does, but nothing real moves and there is no video.</div><ol>${steps.map(step => `<li>${step}</li>`).join("")}</ol><button class="f-do ${here ? "w" : "g"}" data-start="stand-in"><span>Practise</span></button></div>`;
+  const note = says => `<div class="note">${says}</div>`;
+  const drone = `<div class="p"><div class="h">Fly the real drone</div>${here
+    ? note("This has to be the computer that the radio module and the video receiver are plugged into, with the drone's setup file, my-drone.toml, in the folder that this site was started from.") + note("Connecting switches no motors on. It lists what is still missing, and cables can be plugged in later.") + `<button class="f-do g" data-start="drone"><span>Connect the drone</span></button>`
+    : note("For safety, that is only possible on the computer that the radio module is plugged into. Open this site there. Here you can watch its flights.")}</div>`;
+  return `<div class="f-start">${trouble}${about}${here ? drone + practise : practise + drone}</div>`;
 }
 
 // The flights that are over, from the station's folder of logs.
@@ -318,7 +326,7 @@ export function dock(model) {
   if (!s) return "";
   const what = model.gone ? "The ground station doesn't answer" : `The drone is flying: ${s.state}`;
   const says = model.says || (model.gone ? "Its flight ends by itself." : s.why);
-  const keys = model.here ? `${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}` : "";
+  const keys = commands(model) ? `${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}` : "";
   return `<div class="f-dock"><div class="who"><b>${esc(what)}</b><div>${esc(says)}</div></div>${real(s.volts) ? `<div class="mid">${fix(s.volts, 2)} V</div>` : ""}<a class="mk" href="/#tab=fly">Back to Fly</a>${keys}</div>`;
 }
 

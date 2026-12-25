@@ -821,7 +821,7 @@ page can be opened and closed while trainings run. It never uses the graphics ca
 for its counters through `nvidia-smi` every five seconds, and nothing is computed on it.
 
 **It listens on this machine only.** No other device can connect to it, and a page of another site,
-open in the same browser, is told nothing. A phone can still look at it where a program on the machine
+open in the same browser, is told nothing. A phone can still use it where a program on the machine
 hands the page on to one's own devices, as Tailscale Serve does, and the dashboard is told the names
 they will use:
 
@@ -830,9 +830,9 @@ tailscale serve --bg --http=80 8780           # once: http://my-pc is then port 
 uv run air65 dashboard --also-as my-pc my-pc.example.ts.net
 ```
 
-Under such a name it shows everything and starts nothing: a flight is asked for only on the machine
-itself. That also holds for a request that says it was handed on (`X-Forwarded-For`), whatever name it
-came under.
+Under such a name it shows everything, and starts nothing but practice in Fly: a replay is asked for
+only on the machine itself. That also holds for a request that says it was handed on
+(`X-Forwarded-For`), whatever name it came under.
 
 **It flies a pilot again when asked.** A training's test says how many drones got round, not where the
 others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400
@@ -1539,13 +1539,19 @@ uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that ver
 Training can be looked at during a flight. A bar along the bottom of the window then says how the
 flight goes and keeps `L` and `Esc` at hand. Flights is another page, which would leave the drone alone,
 so the menu doesn't open it while the motors run. Another device that may look at the dashboard, such
-as a phone, can watch a flight, and has no buttons for it.
+as a phone, can watch every flight.
+
+It can also practise. On the simulated drone it has every button that the computer itself has, and a
+flight there bears six seconds without a connection. A simulated drone that nobody has looked at for a
+quarter of an hour is closed. **The real drone takes no order from another device**, not even to stop:
+all that is passed on is marked as coming from one, and the station itself refuses it.
 
 Three things to know before trusting it with a real drone:
 
 - A browser only hears keys while its window is in front. Keep it in front during a flight.
-- If the page that started the flight is closed, left for another page or stops asking for 1.5 s, the flight ends as if `Esc` had been pressed. If the
-  program itself dies, the radio process stops the motors, as above.
+- If the page that started the flight is closed, left for another page or stops asking for 1.5 s,
+  the flight ends as if `Esc` had been pressed. If the program itself dies, the radio process stops the
+  motors, as above.
 - Only this site's own page can start a flight, and only when the computer is asked as
   `localhost`. Any other web page that tries is refused; it could stop the motors and nothing more.
 

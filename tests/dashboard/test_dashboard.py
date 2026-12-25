@@ -674,7 +674,7 @@ def test_the_command_shows_the_runs_until_it_is_asked_to_go(running, left, to_go
 def test_the_command_says_under_which_names_other_devices_may_look(left, tmp_path):
     names = ("--also-as", "My-PC.Example.ts.net", "my-pc")
     with started(left, tmp_path / "kept", *names) as (program, port):
-        said = "Other devices may look at it under these names, and can start nothing: "
+        said = "Other devices may look at it, and practise in Fly, under these names: "
         assert printed(program) == said + "my-pc, my-pc.example.ts.net\n"
         assert asked(port, "/state", Host="my-pc.example.ts.net").json()["here"] is False
         assert asked(port, "/state", Host="your-pc").status == 403
