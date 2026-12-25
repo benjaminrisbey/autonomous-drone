@@ -699,8 +699,8 @@ new name after `--out`, and some of these:
 Not every such attempt turns out well. With `--rival runs/told.log`, the log of an earlier training of the
 same tracks in the same conditions, one that goes badly ends early. From half of its updates on (seven
 tenths, if it starts from scratch) it is compared with where that one was at the same point, and given up
-if it loses more than twice as many flights at each gate. Its pilot isn't tested then, but nothing is lost:
-the last line says how to go on with it.
+if it loses more than 2.5 times as many flights at each gate. Its pilot isn't tested then, but nothing is
+lost: the last line says how to go on with it.
 
 Ten laps from a standstill, by 2,000 different drones on each track, in the simulator.
 The quickest policy practised with `--know-itself`, the steadiest without:

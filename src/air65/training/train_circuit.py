@@ -307,7 +307,7 @@ def _parser() -> argparse.ArgumentParser:
         "--rival",
         type=Path,
         metavar="LOG",
-        help="end early, from half of the updates on, if it loses over twice as many flights at "
+        help="end early, from half of the updates on, if it loses 2.5 times as many flights at "
         "each gate as this earlier training of the same tracks did at the same point",
     )
     parser.add_argument("--out", type=Path, default=Path("runs/circuit.pt"))

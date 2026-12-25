@@ -8,7 +8,10 @@ from .logs import GAVE_UP, Log, Step
 
 SOONEST = 0.5  # share of a training that it is given in any case
 OVER = 0.05  # share of a training that is looked at, up to now: one line of progress says little
-TIMES = 2.0  # it is far behind if it loses this many times as many flights at each gate
+# It is far behind if it loses this many times as many flights at each gate. Tried on 104 pairs of
+# trainings that were over: at 2.5 times, all 5 it would have ended had turned out worse than their
+# rival. At 2 times, 3 of 12 had turned out as good.
+TIMES = 2.5
 
 
 class FellBehind(Exception):  # noqa: N818 - nothing went wrong

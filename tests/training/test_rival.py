@@ -50,9 +50,9 @@ def test_flights_lost_at_a_gate_are_those_of_the_last_few_lines():
     ("update", "crashes", "behind"),
     [
         (240, 0.9, False),  # not half of it is over
-        (260, 0.2, False),  # the earlier one lost 0.11 a second when 52 % of it was over
-        (260, 0.25, True),
-        (490, 0.06, True),  # and 0.03 near its end
+        (260, 0.25, False),  # the earlier one lost 0.11 a second when 52 % of it was over
+        (260, 0.3, True),
+        (490, 0.08, True),  # and 0.03 near its end
     ],
 )
 def test_it_is_compared_with_the_same_point_of_the_earlier_one(earlier, update, crashes, behind):
