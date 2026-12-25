@@ -322,7 +322,7 @@ function bars({lap}) {
 // The gates of this lap: when each was passed, and which is next.
 function strip(laps, next) {
   fill("strip", run.passed(time).map((at, gate) => {
-    const [look, word] = !laps.over && gate === next ? ["y", "next"] : gate === 0 && laps.lap ? ["g", laps.over ? "finish" : "start"] : at !== null ? ["g", at.toFixed(2)] : ["n", "\u2013"];
+    const [look, word] = !laps.over && gate === next ? ["y", "next"] : gate === 0 && laps.lap ? ["g", laps.over ? "end" : "start"] : at !== null ? ["g", at.toFixed(2)] : ["n", "\u2013"];
     return `<div class="gate ${look}"><b>${gate + 1}</b><span>${word}</span></div>`;
   }).join(""));
 }
