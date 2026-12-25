@@ -746,7 +746,8 @@ were measured before the filter told joints apart as it does now.
 
 ## The training dashboard
 
-One site in the browser, with three parts that a menu at the top left of every page goes between:
+One site in the browser, with three parts. A menu along the top of every page has a block for each, which says
+what goes on there now and leads to it:
 
 - **Training** shows every training: what is running and how far it is, what each run was told, how its
   pilot did, and how the learning works. That is what this section is about.
@@ -762,7 +763,7 @@ uv run air65 dashboard --runs runs ../other/runs --port 8781
 
 The page fills the window it is open in. In a large window a whole screen is in sight, and a list
 that is longer than its panel scrolls inside it. In a smaller one the panels stand in two columns or
-in one, and on a phone the names of the screens are a bar along the bottom.
+in one, and on a phone the names of the screens are a row under the menu.
 
 There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
 first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
@@ -861,7 +862,7 @@ uv run air65 best-run --pilot runs/swift1 --name swift1 --rooms runs/rooms/teste
 uv run air65 best-run --draw runs/best/swift1 --wide 1920 --hz 120    # draws a kept run again
 ```
 
-The dashboard has "Flights" in its top bar. The page plays it at a quarter of
+The dashboard has "Flights" in its menu. The page plays it at a quarter of
 its speed up to twice it. A click in the bar at the bottom jumps there. The space bar plays and
 pauses, the arrows go a second back or on, a lap with Shift, and a comma and a full stop go one step
 of the simulation's back and on.
@@ -1536,8 +1537,8 @@ uv run air65 station --simulate                      # a stand-in, with no hardw
 uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that very drone and room
 ```
 
-Training can be looked at during a flight. A bar along the bottom of the window then says how the
-flight goes and keeps `L` and `Esc` at hand. Flights is another page, which would leave the drone alone,
+Training can be looked at during a flight. The block of Fly in the menu then says how the
+flight goes and has the buttons to land and to stop it, and `L` and `Esc` work too. Flights is another page, which would leave the drone alone,
 so the menu doesn't open it while the motors run. Another device that may look at the dashboard, such
 as a phone, can watch every flight.
 

@@ -1,6 +1,6 @@
 // A whole screen as text, from what the dashboard's program answered. `model` holds:
-//   tab      which screen: now, runs, pilots, compare or guide, or fly, of which only the top bar is
-//            drawn here, and the rest by fly.js
+//   tab      which screen: now, runs, pilots, compare or guide, or fly, of which nothing is drawn
+//            here, but by fly.js
 //   state    the answer to /state
 //   watch    the key of the run that is watched
 //   run      the answer to /run for that run (Now)

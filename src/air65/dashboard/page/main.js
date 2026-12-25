@@ -4,7 +4,8 @@
 import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
-import {TABS} from "./top.js";
+import {TABS, tabs} from "./top.js";
+import {heading, tell} from "./heading.js";
 import {remember} from "./parts.js";
 import {airborne, attend} from "./fly.js";
 
@@ -18,7 +19,7 @@ const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, gui
 // What the address keeps, each with what it is where the address does not say.
 const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
 const picks = {...SAID, compare: []};
-// `menu` is what is open under the top bar: one of the machine's numbers by its name, or "" for
+// `menu` is what is open under the row of readings: one of the machine's numbers by its name, or "" for
 // nothing. `sizes` is the room that each drawing has.
 // `flown` is what the clock on Runs shows, in seconds.
 const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", sizes: {}};
@@ -166,6 +167,8 @@ function goOn() {
 }
 
 function draw() {
+  const fly = model.tab === "fly";
+  tell(fly ? {on: "fly", state: model.state} : {on: "training", state: model.state, inside: tabs(model.tab)});
   if (!model.state) {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>. This page asks again by itself.</div></div></div>`);
     return;
@@ -204,7 +207,7 @@ function enlarge() {
   document.documentElement.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1920, innerHeight * set / 1080)).toFixed(3));
 }
 
-// Opens what has that name under the top bar, or with "" shuts what is open.
+// Opens what has that name under the readings, or with "" shuts what is open.
 function menu(name) {
   model.menu = name;
   draw();
@@ -230,7 +233,7 @@ document.addEventListener("click", event => {
   } else menu(model.menu === sets.dataset.menu ? "" : sets.dataset.menu);
 });
 
-app.addEventListener("click", event => {
+function press(event) {
   if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
   if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
@@ -250,7 +253,8 @@ app.addEventListener("click", event => {
   else if (d.track) picks.track = d.track;
   else if (d.across) picks.across = d.across;
   changed(d.tab != null || d.run != null);
-});
+}
+for (const part of [app, heading]) part.addEventListener("click", press);
 
 app.addEventListener("input", event => {
   if (event.target.id === "find") sift({find: event.target.value.trim()});
@@ -272,7 +276,7 @@ app.addEventListener("change", event => {
 app.addEventListener("keydown", event => {
   if (event.key === "Enter" && event.target.matches("[role=link]")) event.target.click();
 });
-// Esc shuts what is open under the top bar, and the keyboard is back on what opened it.
+// Esc shuts what is open under the readings, and the keyboard is back on what opened it.
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape" || !model.menu) return;
   const opened = `[data-menu="${model.menu}"]`;

@@ -7,18 +7,17 @@ body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:
 button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 svg text{font-family:Archivo}
 :focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
-.scr{width:1920px;height:1080px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:0;transform-origin:0 0}
-.top{height:64px;flex:none;background:var(--panel);border-bottom:2px solid var(--ink);display:flex;align-items:stretch;position:relative}
-.menu{display:flex;flex:none}
+.scr{width:1920px;height:984px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:var(--head);transform-origin:0 0}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:26px;padding:0 20px;font-size:14px;white-space:nowrap}
 .tabs,.metas,.chips,.seg,.strip,.row{display:flex}
-.tab{width:96px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;color:var(--quiet);text-decoration:none} .tab.on{background:var(--ink);color:var(--panel)} .tab:not(.on):hover{color:var(--ink)}
-.metas{flex:1 1 0;min-width:0} .meta{padding:0 14px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid var(--line);white-space:nowrap} .meta:last-child{border-right:1px solid var(--line)}
-.meta span,.k{font-size:13px;line-height:16px;color:var(--quiet)} .meta b{font-size:16px;line-height:20px;font-weight:700}
-.chips{gap:4px;align-items:center;padding-right:10px} .chip{width:102px;height:44px;padding:4px 10px;white-space:nowrap;overflow:hidden} .chip span{display:block;font-size:13px;line-height:16px;font-weight:500} .chip b{display:block;font-size:15px;line-height:18px;font-weight:800;font-variant-numeric:tabular-nums}
-.made{width:112px;background:var(--off);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:14px;flex:none}
+.tabs{gap:4px;margin-left:-10px} .top .tab{color:var(--quiet)} .top .tab.on{color:var(--ink);background:var(--off)}
+.metas,.chips{gap:26px} .metas{margin-right:auto} .meta,.chip{display:flex;gap:7px;white-space:nowrap;font-variant-numeric:tabular-nums} .meta span,.chip span{color:var(--quiet)}
+.k{font-size:13px;line-height:16px;color:var(--quiet)}
+.chip:is(.g,.y,.r,.n){background:none;color:var(--ink)} .chip.y b{color:var(--yellow)} .chip.r b{color:var(--red-text)}
+.made{font-weight:700}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .n{background:var(--off);color:var(--ink)}
 .replay{flex:1;padding:12px 16px 16px;display:grid;gap:12px;grid-template:166px 1fr 1fr 312px 76px / 368px 412px 1fr 344px;grid-template-areas:"ban eye eye tilt" "laps eye eye tilt" "laps eye eye power" "above above gets gets" "play play play play";min-height:0}
-.replay{grid-template-rows:166px 128px 258px 312px 76px}
+.replay{grid-template-rows:154px 100px 224px 312px 76px}
 .ban{grid-area:ban} .laps{grid-area:laps} .eye{grid-area:eye} .tilt{grid-area:tilt} .power{grid-area:power} .above{grid-area:above} .gets{grid-area:gets} .play{grid-area:play}
 .p{background:var(--panel);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:space-between;white-space:nowrap;flex:none} h2 span{font-weight:500;font-size:14px;color:var(--quiet);font-variant-numeric:tabular-nums}
@@ -58,8 +57,8 @@ h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:
 /* A phone, or a narrow window: one part under the other, and what plays the run stays in reach. */
 .narrow{height:auto;overflow:auto} .narrow body{height:auto;overflow:visible}
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:124px}
-.narrow .top{height:auto;flex-wrap:wrap;padding-bottom:8px} .narrow .menu{height:48px} .narrow .tabs{height:48px;margin-left:auto} .narrow .tab{width:auto;padding:0 11px;font-size:15px}
-.narrow .metas{flex:1 0 100%;flex-wrap:wrap;gap:6px 0} .narrow .chips{flex:1 0 100%;padding:8px 12px 0} .narrow .chip{flex:1;width:auto;padding:4px 7px} .narrow :is(.made,.open){display:none} .narrow .says{position:fixed}
+.narrow .top{height:auto;flex-wrap:wrap;gap:4px 16px;padding:4px 12px}
+.narrow :is(.metas,.chips){flex-wrap:wrap;gap:2px 16px} .narrow :is(.made,.open){display:none} .narrow .says{position:fixed}
 .narrow .replay{display:flex;flex-direction:column;padding:10px} .narrow .ban{order:-1} .narrow .ban .st{font-size:48px} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:2;order:-2;margin:0 -10px;flex:none} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
 .narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .above .strip{margin-top:12px} .narrow .above .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%}
 .narrow .parts{flex-wrap:wrap} .narrow .seen{width:100%;height:auto;aspect-ratio:4/3} .narrow .told{flex:1 0 180px}

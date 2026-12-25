@@ -3,7 +3,7 @@
      wide     from 1600 across: a screen fills the window, and its lists scroll in their panels
      middle   two columns of panels, and the page scrolls
      narrow   under 900: one column
-     phone    under 760: one column, with the screens' names in a bar along the bottom
+     phone    under 760: one column, with less room round everything
    How a panel lays out what it holds goes by its own width, not by the window's: those are the
    rules under @container. In a window larger than the 1920 by 1080 that the screens were drawn
    for, main.js has everything drawn larger, by --larger. */
@@ -16,29 +16,22 @@ a{color:inherit;text-decoration:none}
 b{font-weight:700}
 i{font-style:normal}
 :is(button,select,a,[role=link]):focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
-.scr{--high:calc(100vh/var(--larger,1));--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);display:flex;flex-direction:column;min-height:var(--high);zoom:var(--larger,1)}
-@supports (height:100dvh){.scr{--high:calc(100dvh/var(--larger,1))}}
+.scr{--high:calc(100vh/var(--larger,1) - var(--head));--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);display:flex;flex-direction:column;min-height:var(--high);zoom:var(--larger,1)}
+@supports (height:100dvh){.scr{--high:calc(100dvh/var(--larger,1) - var(--head))}}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .b{background:var(--blue);color:var(--white)} .n{background:var(--off);color:var(--ink)} .w{background:var(--panel);color:var(--ink)}
 
-/* The bar along the top: its first part stays in sight while the page scrolls under it. */
-.top{display:contents}
-.t1{position:sticky;top:0;z-index:10;flex:none;display:flex;height:56px;padding:0 var(--right) 0 var(--left);background:var(--panel);border-bottom:2px solid var(--ink)}
-.t2{position:relative;z-index:9;flex:none;display:flex;gap:4px;padding:8px calc(16px + var(--right)) 8px calc(16px + var(--left));background:var(--panel);border-bottom:1px solid var(--line)}
-.tabs{flex:none;display:flex}
-.tab{padding:0 20px;font-weight:700;font-size:16px;color:var(--quiet)}
-.tab.on{background:var(--ink);color:var(--panel)}
-.meta{display:flex;flex-direction:column;justify-content:center;padding:0 16px;border-left:1px solid var(--line);white-space:nowrap}
-.meta span,.k{font-size:13px;line-height:16px;color:var(--quiet)} .meta b,.meta select{font-size:16px;line-height:20px;font-weight:700}
-.meta select{margin-left:-4px;min-width:0;max-width:210px;text-overflow:ellipsis} .watch{min-width:0}  /* a long name gives way */
-.time.lost b{color:var(--red-text)}
-.chips{position:relative;flex:1 1 auto;display:flex;gap:4px;min-width:0}
-.gauge{flex:1 1 0;min-width:0}
-.chip{width:100%;height:44px;padding:4px 10px;display:flex;flex-direction:column;justify-content:center;text-align:left;white-space:nowrap}
-.chip span{font-size:13px;line-height:16px} .chip b{font-size:15px;line-height:18px;font-weight:800}
+/* The readings under the menu. What is as it should be is plain, and only the rest has a colour. */
+.top{position:relative;z-index:9;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:0 24px;min-height:42px;padding:4px calc(20px + var(--right)) 0 calc(20px + var(--left));font-size:14px}
+.meta,.chip{display:flex;align-items:baseline;gap:7px;white-space:nowrap;line-height:34px} .meta span,.chip span{color:var(--quiet)} .meta b,.meta select,.chip b{font-weight:700}
+.meta select{min-width:0;max-width:210px;text-overflow:ellipsis} .meta option{background:var(--panel);color:var(--ink)} .watch{min-width:0}  /* a long name gives way */
+.k{font-size:13px;line-height:16px;color:var(--quiet)}
+.time{margin-left:auto} .time.lost :is(span,b){color:var(--red-text)}
+.chips{position:relative;display:flex;flex-wrap:wrap;gap:0 24px;min-width:0}
+.chip.y b{color:var(--yellow)} .chip.r b{color:var(--red-text)} .chip:is(.g,.y,.r,.n){background:none;color:var(--ink)}
 /* All there is to say of a number is in a panel under its box, while the mouse is on either or once
    the box was pressed. The gap between the two counts as the panel, so that the mouse can cross it.
    The panel waits a moment, so that a mouse on its way elsewhere opens none. */
-.gauge.on .chip{outline:3px solid var(--ink);outline-offset:-3px}
+.gauge.on .chip{box-shadow:inset 0 -3px var(--ink)}
 .tip{--gap:8px;position:absolute;top:calc(100% + var(--gap));left:0;right:0;z-index:20;padding:12px 14px 14px;background:var(--panel);border:2px solid var(--ink);visibility:hidden;transition:visibility 0s .12s}
 .tip::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:calc(var(--gap) + 2px)}
 .gauge.on .tip{visibility:visible;transition:none}
@@ -46,10 +39,6 @@ i{font-style:normal}
 .reason{display:flex;gap:8px;margin-bottom:10px;font-weight:600} .reason .dot{margin-top:5px}
 .went{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;margin-bottom:8px;font-size:13px;line-height:16px;color:var(--quiet)} .scale,.ends{display:flex;justify-content:space-between} .scale{flex-direction:column}
 .tip .note{margin-top:8px}
-.card{flex:none;display:flex;align-items:center;justify-content:center;width:112px;font-size:13px;line-height:16px;white-space:nowrap}
-.card b{padding:3px 8px;font-weight:800}
-.hazard{background:repeating-linear-gradient(135deg,var(--black) 0 10px,var(--yellow) 10px 20px)} .hazard b{background:var(--black);color:var(--white)}
-
 /* A screen is columns of panels. */
 .main{flex:1 0 auto;display:flex;flex-direction:column;gap:12px;padding:12px calc(16px + var(--right)) 16px calc(16px + var(--left))}
 .col{display:flex;flex-direction:column;gap:12px;min-width:0}
@@ -92,7 +81,7 @@ i{font-style:normal}
 .pick.on{background:var(--ink);color:var(--panel)} .pick .k{color:inherit} .who{flex:1 1 0;min-width:0} .comes{flex:none;text-align:right}
 .list,.training{padding:14px 0 0} .list .h,.training>.h{margin-bottom:12px} .list .h,.list .note,.training>:is(.h,.note){padding:0 16px} .list .note,.training>.note{padding-bottom:14px}
 .pick .c,.pick.heads{display:none}
-@media (hover:hover){.tab:not(.on):hover{color:var(--ink)} .pick:not(.on):hover,.tr[role=link]:hover,.seg button:not(.on):hover,.mk:hover{background:var(--page)}}
+@media (hover:hover){.pick:not(.on):hover,.tr[role=link]:hover,.seg button:not(.on):hover,.mk:hover{background:var(--page)}}
 
 /* Drawings. A box marked data-fit has the room that its panel leaves it. main.js measures it, and
    its drawing is made to that size and laid over it, so that it never decides the box's size. */
@@ -162,7 +151,7 @@ i{font-style:normal}
 .tight .tr:not(.gr){grid-template-columns:minmax(180px,1fr) repeat(var(--tracks),24px 104px 58px) 104px} .tight :is(.when,.best){display:none} .tight .title{grid-column:span 3} .tight .not{grid-column:span 2}
 .blocks .row{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 0} .blocks .versus{grid-row:1;grid-column:2} .blocks :is(.when,.flown){grid-column:1/-1}
 .blocks .flown{display:grid;grid-template-columns:minmax(0,1fr) 24px 104px 58px 50px;gap:0 6px;align-items:center;min-height:28px} .blocks .never{display:none} .blocks .hd{min-height:32px;color:var(--quiet);font-size:13px;line-height:16px}
-.heads{position:sticky;top:56px;z-index:1;background:var(--panel)}
+.heads{position:sticky;top:var(--head);z-index:1;background:var(--panel)}
 .clean{display:flex;align-items:center;gap:8px;white-space:nowrap} .clean s{flex:none;position:relative;width:44px;height:8px;background:var(--off)} .clean u{position:absolute;left:0;top:0;height:100%;background:var(--ink)}
 .others .tr{grid-template-columns:minmax(0,1fr) repeat(var(--tracks),92px);min-height:30px}
 .flies{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin-bottom:4px} .racing .k{margin-bottom:8px} .racing .more{padding:6px 0 0;gap:8px 18px;border-top:1px solid var(--line-faint)} .racing .more .k{margin:0}
@@ -218,11 +207,8 @@ i{font-style:normal}
   .ev{flex-wrap:wrap;gap:0 10px} .ev .dot{order:-1} .ev .t{width:auto} .ev .cut{flex:1 1 100%;padding-left:20px;white-space:normal}
 }
 
-@media (min-width:760px){.gauge{position:relative} .tip{right:auto;width:360px} .gauge:nth-child(n+4) .tip{left:auto;right:0}}
+@media (min-width:760px){.gauge{position:relative} .tip{--gap:4px;right:auto;width:360px} .gauge:nth-child(n+4) .tip{left:auto;right:0}}
 @media (min-width:1600px){
-  .top{position:sticky;top:0;z-index:10;flex:none;display:flex;height:64px;background:var(--panel);border-bottom:2px solid var(--ink)}
-  .t1{position:static;flex:1 1 auto;min-width:0;height:auto;border:0;background:none} .t2{padding:0;border:0;background:none}
-  .chips{flex:none;align-items:center;padding-right:12px} .gauge{flex:none;min-width:98px} .tip{--gap:18px}
   .main{flex-direction:row}
   /* A list, or a drawing, that takes what room its panel has over, and at least so much. */
   :is(.what,.happened,.others,.earns,.otherwise,.network,.words,.table,.list,.through,.told)>.scroll{flex:1 1 0px;min-height:88px;overflow:hidden auto}
@@ -237,12 +223,10 @@ i{font-style:normal}
   .network{flex:572 1 0} .guide>.col{flex:455 1 0} .words{flex:370 1 0}
   .heads{top:0}
 }
-/* At these widths the top bar has no room to say which pilot is in the race window. The mark of that pilot in a table stays. */
-@media (min-width:1600px) and (max-width:1799px){.meta.race{display:none}}
 @media (min-width:900px) and (max-width:1599px){
   .now{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr)} .now .three{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .now :is(.what,.curve){flex:1 1 auto} .curve>.fit{flex:1 1 0px;height:auto;min-height:300px}
-  .runs{flex-direction:row;align-items:flex-start} .runs .list{flex:1 1 0} .runs.open .list{position:sticky;top:68px;flex:0 0 clamp(280px,30vw,400px);height:calc(100dvh - 84px)} .open>.list>.scroll{flex:1 1 0px;overflow:hidden auto} .runs .rest{flex:1 1 0}
+  .runs{flex-direction:row;align-items:flex-start} .runs .list{flex:1 1 0} .runs.open .list{position:sticky;top:calc(var(--head) + 12px);flex:0 0 clamp(280px,30vw,400px);height:calc(var(--high) - 28px)} .open>.list>.scroll{flex:1 1 0px;overflow:hidden auto} .runs .rest{flex:1 1 0}
   .many>.scroll{flex:1 1 0px;min-height:228px;overflow:hidden auto}
   .curves>.fit{height:380px} .fast>.fit{height:350px}
   .pilots>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr} .fast{grid-row:span 2} .others>.scroll{flex:1 1 0px;min-height:210px;overflow:hidden auto} .others .heads{top:0}
@@ -250,7 +234,6 @@ i{font-style:normal}
   .guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 }
 @media (min-width:900px) and (max-width:1199px){.meta.race{display:none}}
-@media (min-width:760px) and (max-width:899px){.tab{padding:0 12px} .meta{padding:0 12px} .chip{padding:4px 8px} .chip b{font-size:14px}}
 @media (max-width:899px){
   .meta.race{display:none}
   .now .col{display:contents} .ban{order:1;min-height:0} .far{order:2} .training{order:3} .tested{order:4} .healthy{order:5} .curve,.nums{order:6} .what{order:7} .happened{order:8} .machine{order:9}
@@ -258,18 +241,14 @@ i{font-style:normal}
   .back{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);font-weight:800} .back::before{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(45deg)}
 }
 @media (max-width:759px){
-  .t1{height:52px}
-  .watch{position:relative;flex:1 1 0;min-width:0} .watch span{position:absolute;left:14px;top:8px;pointer-events:none} .watch select{position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;margin:0;padding:20px 10px 0} .watch>b{padding-top:16px} .meta{padding:0 14px} .time.lost{max-width:150px;white-space:normal} .time.lost b{font-size:13px;line-height:15px}
-  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:12;height:calc(54px + env(safe-area-inset-bottom));padding:0 var(--right) env(safe-area-inset-bottom) var(--left);background:var(--panel);border-top:2px solid var(--ink)} .tab{flex:1 1 0;padding:0;font-size:15px}
-  .t2{flex-direction:column;padding:8px calc(8px + var(--right)) 8px calc(8px + var(--left))} .chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} .chip{height:48px;padding:4px 8px} .tip{--gap:4px} .card{width:auto;height:26px}
-  .main{gap:8px;padding:8px calc(8px + var(--right)) calc(70px + env(safe-area-inset-bottom)) calc(8px + var(--left))} .col{gap:8px}
+  .top{gap:0 16px;padding:0 calc(12px + var(--right)) 0 calc(12px + var(--left))} .chips{gap:0 16px} .meta,.chip{line-height:30px} .time{margin-left:0} .tip{--gap:0px}
+  .main{gap:8px;padding:8px calc(8px + var(--right)) calc(16px + env(safe-area-inset-bottom)) calc(8px + var(--left))} .col{gap:8px}
   .st{font-size:min(46px,17cqi)} .p{padding:12px} .list,.training{padding:12px 0 0}
   .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px} .seg::-webkit-scrollbar{display:none}
-  .heads{top:52px}
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:759px),(pointer:coarse){
-  .seg button,.mk,.slot select,#find{height:40px} .meta select{min-height:32px} .pl{min-height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
+  .seg button,.mk,.slot select,#find{height:40px} .meta select{min-height:34px} .pl{min-height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
   .play{width:40px;height:40px} .flown .play{height:38px} .blocks .flown{grid-template-columns:minmax(0,1fr) 40px 92px 58px 42px}
   .rows .tr:not(.gr){grid-template-columns:minmax(164px,1fr) 112px repeat(var(--tracks),40px 104px 58px 50px) 104px} .rows.tight .tr:not(.gr){grid-template-columns:minmax(140px,1fr) repeat(var(--tracks),40px 104px 58px) 104px} .title{padding-left:46px}
 }

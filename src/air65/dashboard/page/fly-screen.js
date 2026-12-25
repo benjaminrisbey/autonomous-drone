@@ -57,8 +57,7 @@ function strip(model) {
     ? `<label class="meta"><span>Laps</span><input id="laps" data-pick="laps" type="number" min="1" max="50" value="${choice.laps}"${free ? "" : " disabled"}></label>`
     : `<div class="meta"><span>Laps</span><b>${choice.laps}</b></div>`;
   const pilot = !scene.pilot ? "–" : (scene.pilot === "careful" ? "Careful, no racing" : scene.pilot) + (scene.real ? "" : ", stand-in");
-  const settings = here ? `<button class="f-set${model.set ? " on" : ""}" data-open="settings" aria-expanded="${!!model.set}">Flight settings</button><button class="f-set${model.past ? " on" : ""}" data-open="past" aria-expanded="${!!model.past}">Past flights</button>` : "";
-  return `<div class="f-strip">${settings}<div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
+  return `<div class="f-strip"><div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
 }
 
 function chips(model) {
@@ -71,8 +70,8 @@ function chips(model) {
     ["Position", ...(real(s.doubt_cm) ? [`± ${fix(s.doubt_cm, 0)} cm`, by(-s.doubt_cm, -15, -30)] : none)],
     ["Battery", ...(real(s.volts) ? [`${fix(s.volts, 2)} V`, by(s.volts, least + 0.4, least + 0.15)] : none)],
     ["Flight log", s.motors ? "Recording" : s.state === "ready" ? "Ready" : "–", s.motors ? "g" : "n"]];
-  const motors = model.gone ? `<div class="card r"><b>Motors unknown</b></div>` : s.motors ? `<div class="card hazard"><b>Motors on</b></div>` : `<div class="card n"><b>Motors off</b></div>`;
-  return rows.map(([name, value, look]) => `<div class="chip ${look}"><span>${name}</span><b>${esc(value)}</b></div>`).join("") + motors;
+  rows.push(["Motors", ...(model.gone ? ["Unknown", "r"] : s.motors ? ["On", "y"] : ["Off", "n"])]);
+  return rows.map(([name, value, look]) => `<div class="chip ${look}"><span>${name}</span><b>${esc(value)}</b></div>`).join("");
 }
 
 // The left column.
@@ -319,16 +318,11 @@ export function fly(model) {
   return `${strip(model)}<div class="f-main"><div class="f-one">${banner(model)}${controls(model)}${power(model)}${attitude(model)}</div><div class="f-mid">${video(model)}${under(model)}</div><div class="f-right">${map(model)}${log(model)}</div></div>`;
 }
 
-// What stays in sight in every other part of the page while the motors run, and for a moment
-// after something was pressed that has to wait for the flight's end.
-export function dock(model) {
-  const s = model.state;
-  if (!s) return "";
-  const what = model.gone ? "The ground station doesn't answer" : `The drone is flying: ${s.state}`;
-  const says = model.says || (model.gone ? "Its flight ends by itself." : s.why);
-  const keys = commands(model) ? `${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}` : "";
-  return `<div class="f-dock"><div class="who"><b>${esc(what)}</b><div>${esc(says)}</div></div>${real(s.volts) ? `<div class="mid">${fix(s.volts, 2)} V</div>` : ""}<a class="mk" href="/#tab=fly">Back to Fly</a>${keys}</div>`;
-}
+// What the block of Fly in the site's menu holds: while Fly is open its own screens, and in every
+// other part of the page Land and Stop, for as long as the motors run.
+export const screens = model => !model.state || !commands(model) ? "" : [["settings", "Flight settings", model.set], ["past", "Past flights", model.past]]
+  .map(([id, name, on]) => `<button class="tab${on ? " on" : ""}" data-open="${id}" aria-expanded="${!!on}">${name}</button>`).join("");
+export const keys = model => !model.state || !commands(model) ? "" : `${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}`;
 
 // What is rarely changed. It is drawn only when it is opened and when the station has another
 // choice, so that what is being typed in it stays.

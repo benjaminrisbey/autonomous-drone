@@ -40,7 +40,7 @@ from urllib.parse import parse_qs, urlsplit
 from air65.trials import logged_run
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
-from .best_runs import RUN, Made, Playable, best_runs, boxes, flights
+from .best_runs import RUN, Made, Playable, best_runs, boxes, flights, newest
 from .flights import Flights, pilot_of
 from .flying import (
     AFAR_ASKS,
@@ -173,6 +173,7 @@ class Dashboard:
             "runs": [shown.summary(run, now) for run in runs],
             "flown": airtime.together(runs, now),
             "best": True,
+            "latest": self.latest(),
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -208,6 +209,13 @@ class Dashboard:
         folders = self.book.folders
         logs = [*folders, self.made.opened]
         return best_runs(folders) + flights(logs) + boxes(logs)
+
+    def latest(self) -> dict[str, Any] | None:
+        """What the menu says of the flight that was written last on this machine, if any was."""
+        last = newest(self.book.folders)
+        if last is None:
+            return None
+        return {name: last.listed.get(name) for name in ("pilot", "track", "best_s")}
 
     def to_play(self, key: str) -> Playable | None:
         return next((run for run in self.playable() if run.key == key), None)

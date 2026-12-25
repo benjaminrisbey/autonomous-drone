@@ -4,10 +4,12 @@ works out from a run."""
 import http.client
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
 import threading
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -116,6 +118,16 @@ def test_the_quickest_run_comes_first_and_half_a_run_not_at_all(left, keep):
     (keep("being-written", a_run()) / "run.json").write_text('{"pilot": "sw', encoding="utf-8")
     keep("of-another-kind", {"pilot": "swift"})
     assert [run.path.name for run in best_runs([left.folder])] == ["quick", "slow"]
+
+
+def test_the_menu_is_told_of_the_run_that_was_written_last(ask, keep):
+    assert json.loads(ask("/state")[2])["latest"] is None
+    for age_s, name, told in ((300, "new", a_run(9.0)), (900, "old", a_run(8.0)), (0, "half", {})):
+        written = time.time() - age_s
+        os.utime(keep(name, told) / "run.json", (written, written))
+    latest = json.loads(ask("/state")[2])["latest"]
+    assert (latest["pilot"], latest["best_s"]) == ("swift", 9.0)
+    assert set(latest) == {"pilot", "track", "best_s"}
 
 
 def test_the_page_is_told_of_the_runs_and_not_where_they_are(ask, keep, left):

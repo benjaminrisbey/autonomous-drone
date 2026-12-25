@@ -3,7 +3,8 @@
 
 import {FOUND, MISSED, Run, length, path, rotate} from "./best-run.js";
 import {Flown, curves, follow, motors} from "./blackbox.js";
-import {parts, remember} from "./parts.js";
+import {attendTo, heading} from "./heading.js";
+import {remember} from "./parts.js";
 import {esc} from "./draw.js";
 
 const $ = id => document.getElementById(id);
@@ -487,13 +488,13 @@ addEventListener("dragover", event => { event.preventDefault(); $("scr").classLi
 addEventListener("dragleave", event => { if (!event.relatedTarget) $("scr").classList.remove("drop"); });
 addEventListener("drop", event => { event.preventDefault(); $("scr").classList.remove("drop"); take(event.dataTransfer.files[0]); });
 
-// A wide window shows the whole page at once, made as large as it fits. A narrow one has a layout
-// of its own.
+// A wide window shows the whole page at once, made as large as it fits under the menu. A narrow one
+// has a layout of its own.
 function fit() {
   const narrow = NARROW.matches, page = $("scr"), root = document.documentElement;
   root.classList.toggle("narrow", narrow);
-  const [wide, high] = [root.clientWidth, root.clientHeight], scale = Math.min(wide / 1920, high / 1080);
-  page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,${((high - 1080 * scale) / 2).toFixed(1)}px) scale(${scale})`;
+  const [wide, high] = [root.clientWidth, root.clientHeight - heading.offsetHeight], scale = Math.min(wide / 1920, high / 984);
+  page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,0) scale(${scale})`;
   if (run) line();
   sized();
   paint();
@@ -501,7 +502,7 @@ function fit() {
 
 // ---- What the page is asked.
 
-$("menu").innerHTML = parts("flights");
+attendTo("flights");
 remember();
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
