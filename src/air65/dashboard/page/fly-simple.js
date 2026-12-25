@@ -91,14 +91,15 @@ function fromAbove(model) {
     const [x, y] = pr.at(gate[0], gate[1]), says = `Gate ${s.next_gate + 1}`, wide = 11 * says.length + 16;
     o += `<rect x="${x - wide / 2}" y="${y - 50}" width="${wide}" height="30" fill="${YEL}"/><text x="${x}" y="${y - 28}" text-anchor="middle" class="said dark">${says}</text>`;
   }
+  if (scene.start) {
+    const [x, y] = pr.at(scene.start[0], scene.start[1]), ahead = pr.at(scene.start[0] + Math.cos(scene.start[2] * Math.PI / 180), scene.start[1] + Math.sin(scene.start[2] * Math.PI / 180));
+    // As it is painted on the floor of Flights: a yellow X, turned as the drone stands on it.
+    o += `<path transform="translate(${x} ${y}) rotate(${Math.atan2(ahead[0] - x, y - ahead[1]) * 180 / Math.PI})" d="M-20 -20L20 20M20 -20L-20 20" stroke="${YEL}" stroke-width="10" stroke-opacity="${s.motors ? .6 : 1}"/>${s.motors || s.ended ? "" : named(x + 40, y + 7, "Start spot")}`;
+  }
   if (s.ended && s.place) {
     const [x, y] = pr.at(s.place[0], s.place[1]), good = landed(model);
-    o += `<circle cx="${x}" cy="${y}" r="13" fill="${good ? GRN : RED}" stroke="${INK}" stroke-width="4"/>${named(x + 24, y + 7, good ? "It landed here" : "It stopped here")}`;
+    o += `<circle cx="${x}" cy="${y}" r="13" fill="${good ? GRN : RED}" stroke="${INK}" stroke-width="4"/>${named(x + 40, y + 7, good ? "It landed here" : "It stopped here")}`;
   } else if (s.motors && s.place) o += arrow(pr, [s.place[0], s.place[1], s.heading || 0], INK, 1.5);
-  else if (scene.start) {
-    const [x, y] = pr.at(scene.start[0], scene.start[1]);
-    o += `<circle cx="${x}" cy="${y}" r="34" fill="${YEL}" fill-opacity=".18" stroke="${YEL}" stroke-width="4"/>${arrow(pr, scene.start, YEL, 1)}${named(x + 48, y + 7, "Start spot")}`;
-  }
   return `<div class="f-view overhead">${o}</svg></div>`;
 }
 
