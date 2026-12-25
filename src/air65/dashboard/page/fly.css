@@ -26,7 +26,7 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-video{position:relative;aspect-ratio:4/3;background:#000;overflow:hidden} .f-video :is(canvas,svg){position:absolute;inset:0;width:100%;height:100%} .f-video canvas{image-rendering:pixelated;object-fit:contain}
 .f-tag{position:absolute;padding:5px 10px;background:var(--black);color:var(--white);font-weight:700;font-size:14px} .f-tag.tl{left:0;top:0} .f-tag.bl{left:0;bottom:0} .f-tag.br{right:0;bottom:0}
 .f-blind{position:absolute;left:12%;right:12%;top:44px;text-align:center;color:var(--white);font-weight:600} .f-blind b{display:block;font-weight:900;font-size:26px;line-height:32px}
-.f-under .chk{min-height:32px;padding:4px 0;grid-template-columns:22px 130px minmax(0,1fr)} .f-under .say{margin-bottom:4px}
+.f-under .chk{min-height:32px;padding:4px 0;grid-template-columns:22px 130px minmax(0,1fr)} .f-under .say{margin-bottom:4px} .f-under>*{flex:none}
 .find{display:flex;gap:10px;padding:6px 0;border-top:1px solid var(--line-faint)} .find>b{flex:none;width:10px} .find .next{color:var(--blue-text)} .find .mk{margin-left:8px}
 .spin{flex:none;width:22px;height:22px;border:3px solid var(--off);border-top-color:var(--ink);border-radius:50%;animation:turn 1s linear infinite} @keyframes turn{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
