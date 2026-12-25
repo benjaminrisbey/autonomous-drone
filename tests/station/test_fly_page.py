@@ -20,11 +20,12 @@ import {readFileSync} from "node:fs";
 import {pathToFileURL} from "node:url";
 
 const [page, given] = process.argv.slice(2);
-const {fly, dock, settings} = await import(pathToFileURL(`${page}/fly-screen.js`).href);
+const {fly, keys, screens, settings} = await import(pathToFileURL(`${page}/fly-screen.js`).href);
 const models = Object.entries(JSON.parse(readFileSync(given, "utf8")));
 // The settings can't be opened before the station has answered.
 const set = model => model.state ? settings(model) : "";
-const drawn = models.map(([name, model]) => [name, [fly(model), dock(model), set(model)]]);
+const menu = model => screens(model) + keys(model);
+const drawn = models.map(([name, model]) => [name, [fly(model), menu(model), set(model)]]);
 console.log(JSON.stringify(Object.fromEntries(drawn)));
 """
 PROGRAM = {"up": True, "port": 8770, "starting": False, "trouble": ""}
@@ -104,8 +105,8 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
         if name.endswith("practised afar"):
             assert orders[name] == orders[name.removesuffix(" practised afar")], name
         elif name.endswith("afar") and name != "off from afar":
-            fly, dock, _ = drawn[name]
-            assert "<button" not in fly + dock, name
+            fly, menu, _ = drawn[name]
+            assert "<button" not in fly + menu, name
             assert "<select" not in fly, name
     assert "&lt;no&gt; drone" in drawn["ended"][0]
     starts = {name: re.findall(r'data-start="([\w-]+)"', drawn[name][0]) for name in drawn}

@@ -1,0 +1,644 @@
+"""The page of flights: which it is offered, what it is sent of them, and what its code works out
+from one."""
+
+import http.client
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import threading
+import time
+from typing import Any
+from urllib.parse import quote
+
+import numpy as np
+import pytest
+import torch
+
+from air65.dashboard.dashboard import PAGE, Server
+from air65.physics import quat
+from air65.records.flightlog import FlightLog
+from air65.tracks.circuit import load
+from air65.trials.best_run import track_of
+from air65.trials.playable import best_runs
+from air65.trials.sheets import EACH
+from air65.vision.camera import HEIGHT, WIDTH, Lens
+from betaflight_writer import FIELDS, NAMES, OVER, headers, packed
+
+NODE = shutil.which("node")
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+needs_node = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
+# Asks the page's own code what it makes of a run at some moments.
+WORKS_OUT = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const [{Run}, {aboard, see}] = [await from("flight"), await from("look")];
+const {ordered} = await from("order");
+const {told, times, points, pose, list, asked} = JSON.parse(readFileSync(given, "utf8"));
+const run = new Run(told);
+console.log(JSON.stringify({
+  laps: times.map(t => run.laps(t)),
+  passed: times.map(t => run.passed(t)),
+  pictures: times.map(t => run.picture(t)),
+  states: times.map(t => run.state(t)),
+  seen: see(aboard(pose, told.lens, 2, 180), points),
+  steps: times.map(t => [run.step(t, -1), run.step(t, 1), run.filled(t)]),
+  text: run.text,
+  homing: times.map(t => run.homing(t)),
+  pad: run.pad(),
+  listed: (asked ?? []).map(how => ordered(list, how).map(r => r.key)),
+}));
+"""
+
+
+# Asks for the views that stay in one place: how near to the picture's edge the track comes there.
+STAYS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const [{Run}, {Viewpoint, see}, {within}] = [
+  await from("flight"), await from("look"), await from("scene"),
+];
+const {told, room} = JSON.parse(readFileSync(given, "utf8"));
+const run = new Run(told), places = told.track.joints;
+const near = new Uint16Array(room.pieces[0] * room.pieces[1] + room.pieces[1]).fill(65535);
+const edge = looked => Math.max(...see(looked, places).map(p =>
+  p.ahead > 0 ? Math.max(Math.abs(p.x - .5), Math.abs(p.y - .5)) * 2 : 9));
+const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
+  const point = new Viewpoint(name);
+  point.watch(places);
+  point.inside = within(room, near);
+  const [first, later] = [0, 1].map(t =>
+    point.from(run.state(t), told.lens, run.back(t), shape, .1));
+  point.hidden = .3;
+  const beside = see(point.from(run.state(0), told.lens, run.back(0), shape, .1), places);
+  return {eye: first.eye, stays: String(first.eye) === String(later.eye), edge: edge(first),
+    left: Math.min(...beside.map(p => p.x)), right: Math.max(...beside.map(p => p.x))};
+}));
+console.log(JSON.stringify({views, known: told.pictures.map((_, i) => run.known(i))}));
+"""
+
+
+def a_run(best_s: float | None = 8.1, **changed) -> dict[str, Any]:
+    """Two laps of two gates, a second each, along a line."""
+    k = 260
+    gate = [0 if i < 10 or 60 <= i < 110 or i >= 160 else 1 for i in range(k)]
+    return {
+        "pilot": "swift",
+        "track": track_of(load(["track1"]), "track1") | {"gates": 2},
+        "best_s": best_s,
+        "laps": [1.0, 0.5],
+        "drones": 1000,
+        "finished": 900,
+        "written": 1_800_000_000.0,
+        "crossings": [0.1, 1.1, 1.6],
+        "dt": 0.01,
+        "lens": vars(Lens()),
+        "rows": {
+            "position": [[i / 100, 0, -1] for i in range(k)],
+            "attitude": [[1, 0, 0, 0] if i % 2 else [-1, 0, 0, 0] for i in range(k)],
+            "velocity": [[1, 0, 0]] * k,
+            "air": [0.2] * k,
+            "gate": gate,
+            "picture": [-1 if i < 5 else 0 for i in range(k)],
+        },
+        "pictures": [{"at": 1, "came": 5, "marks": [[1, 2, 0], [3, 4, 1], [5, 6, 2]]}],
+    } | changed
+
+
+@pytest.fixture
+def keep(left):
+    """Keeps a run as `air65 best-run` does."""
+
+    def kept(name: str, told: dict[str, Any], seen: np.ndarray | None = None):
+        folder = left.folder / "best" / name
+        folder.mkdir(parents=True)
+        (folder / "run.json").write_text(json.dumps(told), encoding="utf-8")
+        if seen is not None:
+            np.save(folder / "seen.npy", seen)
+        return folder
+
+    return kept
+
+
+@pytest.fixture
+def ask(board):
+    """Asks a dashboard that is served on a port that was free."""
+    server = Server(0, board)
+    answering = threading.Thread(target=server.serve_forever, daemon=True)
+    answering.start()
+
+    def asked(address: str, **headers: str):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=20)
+        try:
+            connection.request("GET", address, headers=headers)
+            reply = connection.getresponse()
+            return reply.status, reply.headers, reply.read()
+        finally:
+            connection.close()
+
+    yield asked
+    server.shutdown()
+    server.server_close()
+    answering.join()
+
+
+def test_the_quickest_run_comes_first_and_half_a_run_not_at_all(left, keep):
+    keep("slow", a_run(9.0))
+    keep("quick", a_run(8.0))
+    (keep("being-written", a_run()) / "run.json").write_text('{"pilot": "sw', encoding="utf-8")
+    keep("of-another-kind", {"pilot": "swift"})
+    assert [run.path.name for run in best_runs([left.folder])] == ["quick", "slow"]
+
+
+def test_the_menu_is_told_of_the_run_that_was_written_last(ask, keep):
+    assert json.loads(ask("/state")[2])["latest"] is None
+    for age_s, name, told in ((300, "new", a_run(9.0)), (900, "old", a_run(8.0)), (0, "half", {})):
+        written = time.time() - age_s
+        os.utime(keep(name, told) / "run.json", (written, written))
+    latest = json.loads(ask("/state")[2])["latest"]
+    assert (latest["pilot"], latest["best_s"]) == ("swift", 9.0)
+    assert set(latest) == {"pilot", "track", "best_s"}
+
+
+def test_the_page_is_told_of_the_runs_and_not_where_they_are(ask, keep, left):
+    assert json.loads(ask("/flights/list")[2]) == []
+    keep("one", a_run())
+    status, _, body = ask("/flights/list")
+    assert status == 200
+    assert str(left.folder) not in body.decode()
+    (run,) = json.loads(body)
+    assert (run["pilot"], run["best_s"], run["laps"]) == ("swift", 8.1, 2)
+    told = json.loads(ask(f"/flights/run?run={run['key']}")[2])
+    assert {name: told[name] for name in a_run()} == a_run()
+    verdict = told["verdict"]
+    assert (run["points"], run["passed"]) == (verdict["points"], verdict["passed"])
+    assert sum(part["points"] or 0 for part in verdict["parts"]) == pytest.approx(
+        verdict["points"], abs=1
+    )
+    assert ask("/flights")[2] == (PAGE / "flights.html").read_bytes()
+
+
+def test_kept_runs_are_no_trainings(ask, keep):
+    keep("one", a_run())
+    assert json.loads(ask("/state")[2])["runs"] == []
+
+
+def shades(count: int) -> np.ndarray:
+    """So many pictures, each of one grey that is lighter than that of the one before."""
+    greys = np.arange(count, dtype=np.uint8) * 4 + 20
+    return np.broadcast_to(greys[:, None, None, None], (count, HEIGHT, WIDTH, 3)).copy()
+
+
+def greys(sheet: bytes) -> list[int]:
+    """The grey in the middle of each picture of a sheet."""
+    raw = ("-f", "rawvideo", "-pix_fmt", "gray", "-")
+    done = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", "-", *raw],
+        input=sheet,
+        check=True,
+        capture_output=True,
+    )
+    whole = np.frombuffer(done.stdout, np.uint8).reshape(6 * HEIGHT, 6 * WIDTH)
+    return whole[HEIGHT // 2 :: HEIGHT, WIDTH // 2 :: WIDTH].flatten().tolist()
+
+
+@needs_ffmpeg
+def test_the_pictures_of_a_run_come_on_sheets(ask, keep):
+    keep("one", a_run(pictures=a_run()["pictures"] * 40), seen=shades(40))
+    (run,) = json.loads(ask("/flights/list")[2])
+    told = json.loads(ask(f"/flights/run?run={run['key']}")[2])
+    assert told["sheets"] == {"count": 40, "across": 6, "down": 6}
+    first, second = (ask(f"/flights/sheet?run={run['key']}&n={n}") for n in (0, 1))
+    assert first[1]["Content-Type"] == "image/jpeg"
+    assert greys(first[2]) == pytest.approx([20 + 4 * i for i in range(EACH)], abs=3)
+    assert greys(second[2])[:5] == pytest.approx([164, 168, 172, 176, 0], abs=3)
+    for number in ("2", "-1", "x", ""):
+        assert ask(f"/flights/sheet?run={run['key']}&n={number}")[0] == 404
+
+
+def test_a_run_without_pictures_can_be_played_and_an_unknown_one_not(ask, keep):
+    keep("one", a_run())
+    (run,) = json.loads(ask("/flights/list")[2])
+    assert json.loads(ask(f"/flights/run?run={run['key']}")[2])["sheets"] is None
+    assert ask(f"/flights/sheet?run={run['key']}&n=0")[0] == 404
+    for address in ("/flights/run?run=0", "/flights/sheet?run=0&n=0", "/flights/run"):
+        assert ask(address)[0] == 404
+
+
+def test_the_room_and_the_drone_are_there_without_any_file(ask):
+    room = json.loads(ask("/flights/room")[2])
+    assert room["name"] is None
+    status, _, numbers = ask("/flights/room.bin")
+    assert (status, len(numbers) > 0) == (200, True)
+    drone = np.frombuffer(ask("/flights/drone")[2], "<f4").reshape(-1, 9)
+    assert len(drone) % 3 == 0
+    assert np.linalg.norm(drone[:, 3:6], axis=1) == pytest.approx(1, abs=0.01)
+
+
+@pytest.fixture
+def work_out(tmp_path):
+    """What the page's code makes of a run."""
+    script, given = tmp_path / "works-out.mjs", tmp_path / "given.json"
+    script.write_text(WORKS_OUT, encoding="utf-8")
+
+    def worked_out(**asked):
+        given.write_text(json.dumps(asked), encoding="utf-8")
+        done = subprocess.run(
+            [NODE or "node", script, PAGE, given], check=True, capture_output=True, timeout=60
+        )
+        return json.loads(done.stdout)
+
+    return worked_out
+
+
+LOOKING = {"position": [0.0, 0.0, -1.0], "attitude": [1.0, 0.0, 0.0, 0.0]}
+
+
+@needs_node
+def test_the_page_knows_how_the_laps_stand(work_out):
+    told = work_out(told=a_run(), times=[0, 0.7, 1.3, 2.0], points=[], pose=LOOKING)
+    laps = told["laps"]
+    assert [(lap["lap"], lap["over"]) for lap in laps] == [
+        (0, False),
+        (1, False),
+        (2, False),
+        (3, True),
+    ]
+    assert laps[1]["now"] == pytest.approx(0.6)
+    assert (laps[2]["last"], laps[3]["last"], laps[3]["best"]) == (1.0, 0.5, 0.5)
+    assert laps[3]["three"] is None  # there are only two
+    # Gate 2 is passed 0.5 s into the first lap, and gate 1 begins it.
+    assert told["passed"][1] == [None, pytest.approx(0.5)]
+    assert told["passed"][2] == [None, None]
+    before, seen, *_ = told["pictures"]
+    assert before is None
+    assert (seen["found"], seen["missed"], seen["mistaken"]) == (1, 1, 1)
+    assert (seen["age"], seen["late"]) == (pytest.approx(0.69), pytest.approx(0.04))
+
+
+@needs_node
+def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path):
+    script, given = tmp_path / "stays.mjs", tmp_path / "given.json"
+    script.write_text(STAYS, encoding="utf-8")
+    # A room whose walls are all 3 m from its middle, 1 m above the floor.
+    room = {"pieces": [18, 36], "spot": [0, 0, -1], "turn": 0.4, "size": 1.5, "most": 0.5}
+    lens, joints = Lens(), np.array(a_run()["track"]["joints"])
+    looking = {"position": [-1.5, 0.0, -0.5], "attitude": [1.0, 0.0, 0.0, 0.0]}
+    told = a_run(kind="log")
+    told["rows"].update({name: [at] * 260 for name, at in looking.items()})
+    # It found the joint in the middle of what its camera sees, and something that is none.
+    spots, inside = lens.pixels(
+        torch.tensor(joints - looking["position"], dtype=torch.float32)[None]
+    )
+    middle = torch.tensor([WIDTH / 2, HEIGHT / 2])
+    first = int((spots[0] - middle).norm(dim=1).where(inside[0], torch.inf).argmin())
+    x, y = spots[0, first].tolist()
+    told["pictures"] = [{"at": 0, "came": 4, "marks": [[x + 2, y], [x + 40, y + 60]]}]
+    given.write_text(json.dumps({"told": told, "room": room}), encoding="utf-8")
+    done = subprocess.run(
+        [NODE or "node", script, PAGE, given], check=True, capture_output=True, timeout=60
+    )
+    answer = json.loads(done.stdout)
+    for view in answer["views"]:
+        assert view["stays"]
+        assert 0.4 < view["edge"] < 1
+        assert 0.28 < view["left"] < view["right"] < 1  # free of what lies over the picture
+        assert math.dist(view["eye"], (0, 1, 0)) < 3
+    ((*found,),) = answer["known"]
+    assert joints[first].tolist() in found and len(found) < inside.sum()
+
+
+@needs_node
+def test_after_its_laps_a_logged_flight_flies_back_to_where_it_stood(work_out):
+    phase = ["race"] * 200 + ["flying back"] * 30 + ["landing"] * 30
+    told = a_run(kind="log", planned=2, ending={"what": "landed"}, ended="landed", events=[])
+    told["rows"] |= {"phase": phase, "doubt": [0.01] * 260, "believed": told["rows"]["position"]}
+    told["home"] = {"at": [2.0, 1.0], "facing": [0.0, 1.0]}
+    answer = work_out(told=told, times=[1.3, 1.8, 2.2, 2.5], points=[], pose=LOOKING)
+    assert answer["homing"] == [False, False, True, True]
+    assert [laps["over"] for laps in answer["laps"]] == [False, True, True, True]
+    assert answer["laps"][3]["now"] == 0.5  # The last lap's time stands still.
+    middle, nose, *_ = answer["pad"]
+    assert middle == [2.0, 1.0, 0]
+    assert nose[0] == pytest.approx(2.0) and nose[1] > 1.1  # east of it, where it faced
+    # Fewer laps than planned are no finish, and an older log doesn't say where it stood.
+    told |= {"planned": 3, "home": None}
+    answer = work_out(told=told, times=[2.2], points=[], pose=LOOKING)
+    assert not answer["laps"][0]["over"] and answer["homing"] == [False] and not answer["pad"]
+
+
+@needs_node
+def test_a_turn_that_is_written_in_two_ways_is_no_turn(work_out):
+    told = work_out(told=a_run(), times=[0.105], points=[], pose=LOOKING)
+    (state,) = told["states"]
+    assert [abs(x) for x in state["attitude"]] == [1, 0, 0, 0]
+    assert state["position"] == pytest.approx([0.105, 0, -1])
+
+
+@needs_node
+def test_the_page_sees_a_point_where_the_camera_does(work_out):
+    torch.manual_seed(0)
+    lens = Lens(158.0, 0.05, WIDTH / 2 + 3, HEIGHT / 2 - 2, 25.0)
+    turned = torch.nn.functional.normalize(torch.tensor([0.9, 0.1, -0.2, 0.3]), dim=0)
+    place, points = torch.tensor([0.3, -0.2, -1.1]), torch.randn(60, 3) * 2
+    body = quat.rotate_inverse(turned.expand(60, 4), points - place)
+    spot, inside = lens.pixels(body[None])
+    run = a_run(lens=vars(lens))
+    pose = {"position": place.tolist(), "attitude": turned.tolist()}
+    told = work_out(told=run, times=[], points=points.tolist(), pose=pose)
+    compared = 0
+    for (x, y), seen, ok in zip(spot[0].tolist(), told["seen"], inside[0].tolist(), strict=True):
+        if ok:
+            compared += 1
+            # It looks at 180 of the camera's lines, and twice as many columns.
+            assert seen["x"] * 360 + (WIDTH - 360) / 2 == pytest.approx(x, abs=0.1)
+            assert seen["y"] * 180 + (HEIGHT - 180) / 2 == pytest.approx(y, abs=0.1)
+            assert seen["ahead"] > 0
+    assert compared > 5
+    assert math.isfinite(sum(seen["x"] + seen["y"] for seen in told["seen"]))
+
+
+@needs_node
+def test_steps_go_to_what_was_recorded_and_tell_what_was_not(work_out):
+    run = a_run()
+    run["rows"]["picture"] = [-1] * 5 + [0] * 5 + [1] * 250
+    run["pictures"] *= 2
+    told = work_out(told=run, times=[0.07, 0.103], points=[], pose=LOOKING)
+    assert told["steps"] == [
+        [pytest.approx(0.05), pytest.approx(0.1), 0],
+        [pytest.approx(0.1), pytest.approx(2.59, abs=0.02), 3],
+    ]
+
+
+@needs_node
+def test_the_text_tells_what_happened_in_order(work_out):
+    run = a_run(ended="landed", events=[[0.3, "video lost"]])
+    run["rows"]["air"][80:90] = [0.04] * 4 + [0.012] + [0.04] * 5
+    text = work_out(told=run, times=[], points=[], pose=LOOKING)["text"]
+    assert [line["at"] for line in text] == sorted(line["at"] for line in text)
+    says = [line["says"] for line in text]
+    assert {"Lap 1 begins", "Video lost", "1.2 cm from a pipe", "Through gate 2"} <= set(says)
+    assert says[-1] == "End: landed"
+
+
+@needs_node
+def test_a_logs_joints_are_held_against_those_that_should_be_there(work_out):
+    run = a_run(kind="log")
+    # From three metres in front of the track, where the camera has it in the picture.
+    run["rows"]["position"] = [[-3, 0, -0.5]] * len(run["rows"]["position"])
+    pose = {"position": run["rows"]["position"][1], "attitude": [1.0, 0.0, 0.0, 0.0]}
+    joints = run["track"]["joints"]
+    seen = work_out(told=run, times=[], points=joints, pose=pose)["seen"]
+    # The page's camera of `seen` looks at 180 lines and twice as many columns.
+    there = [
+        (s["x"] * 360 + (WIDTH - 360) / 2, s["y"] * 180 + (HEIGHT - 180) / 2)
+        for s in seen
+        if s["ahead"] > 0
+    ]
+    there = [(x, y) for x, y in there if 5 < x < WIDTH - 5 and 5 < y < HEIGHT - 5]
+    assert len(there) > 1
+    (x, y), *_ = there
+    far = next(
+        [a, b]
+        for a in range(10, WIDTH, 20)
+        for b in range(10, HEIGHT, 20)
+        if all(math.hypot(a - x, b - y) > 20 for x, y in there)
+    )
+    run["pictures"] = [{"at": 1, "came": 5, "marks": [[x + 2, y - 2, 0], [*far, 0]]}]
+    (picture,) = work_out(told=run, times=[0.5], points=[], pose=LOOKING)["pictures"]
+    near = sum(math.hypot(a - x, b - y) < 12 for a, b in there)
+    assert (picture["found"], picture["mistaken"]) == (1, 1)
+    assert picture["missed"] >= len(there) - near
+
+
+@needs_node
+def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
+    def flight(key, points, best_s, at, passed=True, track="one"):
+        told = {"key": key, "points": points, "most": 100 if points else 0, "best_s": best_s}
+        return told | {"at": at, "passed": passed, "track": track, "pilot": "swift"}
+
+    flights = [
+        flight("a", 70, 9.0, 1),
+        flight("b", 80, 8.5, 2, track="two"),
+        flight("c", 20, 8.0, 3, passed=False),
+        flight("d", None, None, 4, passed=None),
+    ]
+    all_of_them = {"track": "", "passed": "", "pilot": "", "by": "score", "turned": False}
+    asked = [
+        all_of_them,
+        all_of_them | {"turned": True},
+        all_of_them | {"by": "time"},
+        all_of_them | {"by": "date"},
+        all_of_them | {"passed": "no"},
+        all_of_them | {"track": "two"},
+    ]
+    told = work_out(told=a_run(), times=[], points=[], pose=LOOKING, list=flights, asked=asked)
+    # What has no score or time comes last, however the list is turned.
+    listed = ["".join(keys) for keys in told["listed"]]
+    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b"]
+
+
+def test_the_page_has_every_part_that_its_code_asks_for():
+    page = (PAGE / "flights.html").read_text(encoding="utf-8")
+    code = (PAGE / "flights.js").read_text(encoding="utf-8")
+    ids = set(re.findall(r'id="([\w-]+)"', page + code))
+    asked = set(re.findall(r'(?:\$|say|fill|stick)\("([\w-]+)"', code))
+    assert len(asked) > 30
+    assert asked <= ids
+    assert '<meta name="darkreader-lock">' in page
+    assert asked >= {"found", "really", "shown-in"}  # what a flight can't be debugged without
+
+
+def test_the_pages_style_has_rules_only_for_what_it_has():
+    style = (PAGE / "flights.css").read_text(encoding="utf-8")
+    sheet = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+    heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
+    classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
+    files = ("flights.html", "flights.js", "blackbox.js", "parts.js", "heading.js")
+    used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
+    assert classes - used == set()
+
+
+@pytest.fixture
+def log(left):
+    """A log beside the runs of a drone that flies from gate 1 on, and what else is changed."""
+
+    def written(name: str = "one", **changed: Any):
+        about = {"source": "real", "circuit": "track1", "policy": "swift", "stick_dt": 0.01}
+        told = {"wait": 4, "expected": 5.5}
+        with FlightLog(
+            left.folder.parent / "logs" / f"{name}.jsonl", filter=told, **about | changed
+        ) as log:
+            for i in range(100):
+                if i % 2:
+                    seen = [[100.0, 90.0, 0, 0, 0.9], [1.0, 2.0, 0, 0, 0.2]]
+                    log.picture(i / 100, seen, 1, taken=i / 100 - 0.04)
+                log.frame(
+                    i / 100,
+                    "race",
+                    int(i >= 50),
+                    position=[i / 100, 0.0, -1.0],
+                    velocity=[1.0, 0.0, 0.0],
+                    attitude=[1.0, 0.0, 0.0, 0.0],
+                    sticks=[0.0, 0.0, 0.0, i / 100],
+                    charge=0.9,
+                    volts=4.0,
+                    doubt=0.02,
+                    next_gate=int(i >= 50),
+                )
+            log.event(1.0, "landed")
+        return log.path
+
+    return written
+
+
+def test_a_logged_flight_is_played_from_where_it_believed_it_was(ask, log):
+    log()
+    (listed,) = json.loads(ask("/flights/list")[2])
+    assert (listed["kind"], listed["source"], listed["ended"]) == ("log", "Real", "landed")
+    told = json.loads(ask(f"/flights/run?run={listed['key']}")[2])
+    rows = told["rows"]
+    # What it believed in a frame was so 40 ms before, and its sticks are those of that moment.
+    assert rows["position"][20][0] == pytest.approx(0.24)
+    assert rows["sticks"][20][3] == pytest.approx(0.2)
+    assert told["crossings"] == [pytest.approx(0.46)]
+    assert rows["gate"][45:47] == [0, 1]
+    assert "was" not in rows  # nobody knows where a real drone was
+    picture = told["pictures"][rows["picture"][20]]
+    assert (picture["at"], picture["came"], picture["fitted"]) == (15, 19, 1)
+    assert picture["marks"] == [[100.0, 90.0, 0]]
+    assert told["sheets"] is None
+    assert told["hall"] is None  # and nobody wrote down where it was
+    assert told["events"] == [[1.0, "landed"]]
+
+
+def test_logs_that_the_page_cannot_play_are_left_out(ask, log, left):
+    log("gates", circuit=None)
+    (left.folder.parent / "logs" / "half.jsonl").write_text('{"kind": "sta', encoding="utf-8")
+    assert json.loads(ask("/flights/list")[2]) == []
+
+
+@needs_ffmpeg
+def test_the_video_of_a_flight_is_made_ready_only_for_this_machine_and_in_step(ask, log):
+    path = log()
+    raw = ("-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", "50")
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", *raw, "-i", "-", str(path.with_suffix(".mkv"))],
+        input=shades(50).tobytes(),
+        check=True,
+    )
+    with path.open("a", encoding="utf-8") as more:
+        for i in range(50):
+            more.write(json.dumps({"kind": "film", "number": i, "taken": i / 50}) + "\n")
+    (listed,) = json.loads(ask("/flights/list")[2])
+    run, sheet = f"/flights/run?run={listed['key']}", f"/flights/sheet?run={listed['key']}&n=0"
+    away = {"X-Forwarded-For": "somewhere"}
+    assert json.loads(ask(run, **away)[2])["sheets"] is None
+    assert ask(sheet, **away)[0] == 404
+    told = json.loads(ask(run)[2])
+    assert told["sheets"]["count"] == 50
+    status, _, body = ask(sheet)
+    assert status == 200
+    # Each picture that the network got is the one of the video that was taken last by then.
+    # Before the video's first picture there is none.
+    taken = [i / 100 - 0.04 for i in range(1, 100, 2)][:EACH]
+    then = [20 + 4 * int(t * 50 + 1e-3) if t >= 0 else 0 for t in taken]
+    assert greys(body) == pytest.approx(then, abs=4)
+    assert ask(sheet, **away)[2] == body  # once it is there, everybody may look
+    assert sorted(file.suffix for file in path.parent.iterdir()) == [".jsonl", ".mkv"]
+
+
+@needs_node
+def test_a_logged_flight_that_ends_within_a_lap_has_not_finished(work_out):
+    run = a_run(kind="log", crossings=[0.1, 1.1], laps=[1.0], best_laps=None, best_s=None)
+    told = work_out(told=run, times=[2.0], points=[], pose=LOOKING)
+    (laps,) = told["laps"]
+    assert (laps["lap"], laps["over"], laps["last"]) == (2, False, 1.0)
+    assert laps["now"] == pytest.approx(0.9)
+
+
+def test_the_flights_of_a_blackbox_file_are_played_beside_the_simulator(ask, left):
+    logs = left.folder.parent / "logs"
+    logs.mkdir()
+    count = 1000
+    rows = np.zeros((count, len(FIELDS)), dtype=int)
+    rows[:, NAMES.index("time")] = np.arange(count) * 2000
+    rows[:, NAMES.index("setpoint[3]")] = 400
+    rows[:, NAMES.index("vbatLatest")] = 400
+    for i in range(4):
+        rows[:, NAMES.index(f"motor[{i}]")] = 900
+    flight = headers() + b"".join(packed(rows)) + OVER
+    (logs / "LOG00001.BFL").write_bytes(flight + flight)
+    first, second = json.loads(ask("/flights/list")[2])
+    assert (first["kind"], first["number"], second["number"]) == ("blackbox", 1, 2)
+    told = json.loads(ask(f"/flights/run?run={second['key']}")[2])
+    assert (told["number"], told["damaged"], told["seconds"]) == (2, 0, 2.0)
+    assert (
+        len(told["rows"]["sim_rate"]) == len(told["rows"]["rate"]) == len(told["rows"]["position"])
+    )
+    assert [file.name for file in logs.iterdir()] == ["LOG00001.BFL"]
+
+
+def test_a_blackbox_file_with_nothing_in_it_can_be_listed_but_not_played(ask, left):
+    logs = left.folder.parent / "logs"
+    logs.mkdir()
+    (logs / "LOG00002.BBL").write_bytes(headers())
+    (listed,) = json.loads(ask("/flights/list")[2])
+    assert ask(f"/flights/run?run={listed['key']}")[0] == 404
+
+
+@pytest.fixture
+def send(board):
+    """Sends a log to a dashboard as its page does."""
+    server = Server(0, board)
+    answering = threading.Thread(target=server.serve_forever, daemon=True)
+    answering.start()
+
+    def sent(name: str, data: bytes, **headers: str):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=60)
+        try:
+            connection.request("POST", f"/flights/open?name={quote(name)}", data, headers)
+            reply = connection.getresponse()
+            return reply.status, reply.read()
+        finally:
+            connection.close()
+
+    yield sent
+    server.shutdown()
+    server.server_close()
+    answering.join()
+
+
+def test_a_log_opened_on_the_page_plays_and_is_kept_apart_from_the_runs(send, ask, log, left):
+    ours = log().read_bytes()
+    before = sorted(left.folder.parent.rglob("*"))
+    rows = np.zeros((600, len(FIELDS)), dtype=int)
+    rows[:, NAMES.index("time")] = np.arange(600) * 2000
+    short, long = (headers() + b"".join(packed(rows[:n])) + OVER for n in (90, 600))
+    status, body = send("../../my flight.TXT", short + long)
+    assert status == 200
+    box = json.loads(ask(f"/flights/run?run={json.loads(body)['key']}")[2])
+    assert (box["kind"], box["number"], box["file"]) == ("blackbox", 2, "my flight.bbl")
+    again = json.loads(send("again.jsonl", ours)[1])["key"]
+    assert json.loads(ask(f"/flights/run?run={again}")[2])["kind"] == "log"
+    assert sorted(left.folder.parent.rglob("*")) == before
+
+
+def test_what_is_no_log_is_told_and_not_kept(send, ask):
+    assert "neither" in json.loads(send("photo.jpg", b"\xff\xd8 nothing of ours")[1])["why"]
+    assert "no flight" in json.loads(send("LOG1.BBL", headers())[1])["why"]
+    assert "MB" in json.loads(send("empty.bbl", b"")[1])["why"]
+    assert json.loads(ask("/flights/list")[2]) == []
+
+
+def test_only_a_page_on_this_machine_opens_logs(send):
+    assert send("one.bbl", headers(), **{"X-Forwarded-For": "somewhere"})[0] == 403
+    assert send("one.bbl", headers(), Origin="http://elsewhere.example")[0] == 403

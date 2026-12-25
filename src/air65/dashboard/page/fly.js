@@ -7,10 +7,11 @@
 // real one: the station itself refuses it more.
 //
 // The station ends a flight when the page that started it stops asking. Going to Training keeps
-// this page, and so the flight, and the bar at the bottom of the window keeps the stop in sight.
+// this page, and so the flight, and the block of Fly in the menu keeps the stop in sight.
 // Going to another page would lose both, so no link does while the motors run.
 
-import {can, commands, dock, fly, settings} from "./fly-screen.js";
+import {can, commands, fly, keys, screens, settings} from "./fly-screen.js";
+import {heading, tell} from "./heading.js";
 import {patch} from "./patch.js";
 
 const ASK_MS = 100, LOOK_MS = 500;  // between two questions, here and on another device
@@ -23,7 +24,7 @@ const WISH_MS = 8000;  // a choice is shown before the station has it for so lon
 const SAYS_MS = 5000;
 const LOCAL = ["localhost", "127.0.0.1"];
 
-const root = document.getElementById("fly"), screen = document.getElementById("fly-screen"), set = document.getElementById("fly-settings"), low = document.getElementById("fly-dock");
+const root = document.getElementById("fly"), screen = document.getElementById("fly-screen"), set = document.getElementById("fly-settings");
 const nothing = {up: false, starting: false, trouble: ""};
 const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, past: null, set: false, says: "", copied: false, sent: false};
 let shown = false, answered = 0, asking = false, asked = 0, holdFrom = null, wished = 0, said = 0, pictured = -1, picturing = false;
@@ -122,10 +123,9 @@ function show(where, html) {
 
 function draw() {
   if (shown) show(screen, fly(model));
-  // Past flights hide the stop that Fly has, so the bar is there then too.
-  const needed = airborne() && (!shown || !!model.past) || !!model.says;
-  low.hidden = !needed;
-  if (needed) show(low, dock(model));
+  // Past flights hide the stop that Fly has, so the menu has it then too.
+  const up = airborne(), needs = up && (!shown || !!model.past);
+  tell({station: model.state, gone: model.gone, note: model.says, shut: up && commands(model), keys: needs ? keys(model) : "", ...(shown && {inside: screens(model)})});
 }
 
 function options() {
@@ -213,7 +213,7 @@ function press(event) {
   else if (at("use")) use();
 }
 
-for (const part of [root, low]) part.addEventListener("click", press);
+for (const part of [root, heading]) part.addEventListener("click", press);
 root.addEventListener("change", event => {
   const what = event.target.dataset.pick;
   if (!what) return;

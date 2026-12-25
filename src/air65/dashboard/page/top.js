@@ -1,11 +1,7 @@
-// The bar along the top of every screen: the menu of the site, the screens of this part of it,
-// which run is watched, the machine's numbers, and whether the graphics card is in use. It is two
-// parts, and style.css lays them out by the room there is: side by side in a wide window, one
-// under the other in a narrower one, and on a phone the screens' names go to a bar along the
-// bottom.
+// What stands under the menu in Training: which run is watched, the machine's numbers, and whether
+// the graphics card is in use. The names of its screens are in the menu, in the block of Training.
 
 import {dot, esc, kv, past} from "./draw.js";
-import {parts} from "./parts.js";
 
 export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"], ["guide", "Guide"]];
 
@@ -18,8 +14,8 @@ function watching(model) {
   return `<select id="watch" aria-label="The run that is watched">${runs.map(option).join("")}</select>`;
 }
 
-// Whether the graphics card is in use: a band of warning stripes while it is.
-const card = state => state.card_in_use ? `<div class="card hazard"><b>Card in use</b></div>` : `<div class="card n"><b>Card free</b></div>`;
+// The names of the screens, for the menu.
+export const tabs = tab => TABS.map(([id, name]) => `<button class="tab${tab === id ? " on" : ""}" data-tab="${id}"${tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
 
 // All there is to say of one of the machine's numbers: why its box is yellow or red, how it went
 // through the last hour, its details, and what it means.
@@ -41,13 +37,11 @@ function gauge(chip, model) {
 }
 
 export function top(model) {
-  if (model.tab === "fly") return `<header class="top"><div class="t1">${parts("fly")}</div></header>`;  // whose own row is under it
+  if (model.tab === "fly") return "";  // it has a row of its own
   const state = model.state, race = state.race;
-  const tabs = TABS.map(([id, name]) => `<button class="tab${model.tab === id ? " on" : ""}" data-tab="${id}"${model.tab === id ? ` aria-current="page"` : ""}>${name}</button>`).join("");
   const chips = state.chips.map(chip => gauge(chip, model)).join("");
   // Its time is that of the last answer. When no answer comes any more, it says so.
-  const time = `<div class="meta time${state.lost ? " lost" : ""}"><span>Time</span><b>${state.lost ? "No answer since " : ""}${esc(state.time)}</b></div>`;
-  return `<header class="top"><div class="t1">${parts("training")}<nav class="tabs">${tabs}</nav><label class="meta watch"><span>Watching</span>${watching(model)}</label>`
-    + `<div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>${time}</div>`
-    + `<div class="t2"><div class="chips">${chips}</div>${card(state)}</div></header>`;
+  const time = `<div class="meta time${state.lost ? " lost" : ""}"><span>${state.lost ? "No answer since" : "Time"}</span><b>${esc(state.time)}</b></div>`;
+  return `<header class="top"><label class="meta watch"><span>Watching</span>${watching(model)}</label><div class="chips">${chips}</div>`
+    + `<div class="meta card"><b>${state.card_in_use ? "Card in use" : "Card free"}</b></div><div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>${time}</header>`;
 }
