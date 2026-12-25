@@ -5,7 +5,7 @@ import {Above} from "./above.js";
 import {Flown, curves, motors} from "./blackbox.js";
 import {esc} from "./draw.js";
 import {FOUND, MISTAKEN, Run} from "./flight.js";
-import {VIEWS, Viewpoint, path, see} from "./look.js";
+import {PIXELS, VIEWS, Viewpoint, aboard, path, see} from "./look.js";
 import {ordered} from "./order.js";
 import {parts, remember} from "./parts.js";
 import {Scene} from "./scene.js";
@@ -19,7 +19,7 @@ const PAINTS = [[.93, .35, .67], [.97, .75, 0]];  // of the drone's way, and of 
 const HOLD_S = .35, EACH_S = .05;  // a step that is held goes on after so long, and then a frame every so often
 const REST_S = 1;  // how long a flight stands still at its end before it begins again
 const NARROW = matchMedia("(max-width: 999px)");  // the parts stand under each other then, as flights.html has it too
-const LOOKS = {"On board": "From the drone's camera, drawn sharp", Chase: "From behind the drone", Around: "From beside the drone", Free: "From where you like"};
+const LOOKS = {"On board": "From the drone's camera, drawn sharp", Chase: "From behind the drone", Around: "From beside the drone", Above: "From above the track", Trackside: "From beside the track", Free: "From where you like"};
 const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
 const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const signed = x => `${x < -.5 ? "\u2212" : ""}${Math.abs(x).toFixed(0)}`;
@@ -33,7 +33,9 @@ const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</sp
 
 let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
 let scene = null, room = {name: null}, sky = null, look = null, side = "flights", held = "";
-const point = new Viewpoint(), keys = new Set();
+let point = new Viewpoint(), beside = new Viewpoint("Chase");  // of the large picture, and of the small one in it: one of them is on board
+let small = true;  // whether there is a small one
+const keys = new Set();
 
 // ---- The clock. A flight begins again when it is over.
 
@@ -41,7 +43,7 @@ function tick(now) {
   const passed = Math.min(.1, (now - last) / 1000);
   last = now;
   const down = (more, less) => keys.has(more) - keys.has(less);
-  if (run && point.walk([down("KeyW", "KeyS"), down("KeyD", "KeyA"), down("KeyE", "KeyQ")], passed, keys.has("ShiftLeft"))) { views(); stale = true; }
+  if (run && walks(down("KeyW", "KeyS"), down("KeyD", "KeyA"), down("KeyE", "KeyQ"), passed)) stale = true;
   if (run && playing && held !== "line") {
     if (time < run.seconds) { time = Math.min(run.seconds, time + passed * rate); rested = 0; stale = true; }
     else if ((rested += passed) > REST_S) { [time, rested, stale] = [0, 0, true]; point.jumps = true; }
@@ -83,6 +85,38 @@ function pace(to) {
   rate = Math.abs(Math.log(to)) < .12 ? 1 : to;
   $("pace").value = Math.log(rate / SLOWEST) / Math.log(QUICKEST / SLOWEST);
   say("usual", `${rate < 1 ? rate.toFixed(2) : rate.toFixed(1)}\u00d7`);
+}
+
+// ---- From where it is looked at. What was chosen last holds for the next flight too, and is kept
+// for the next visit where the browser keeps anything.
+
+function swap() { if (!run.box) { [point, beside] = [beside, point]; chosen(); } }  // a blackbox file has no camera
+function choose(name) {
+  if (run.box && name === "On board") return;
+  if ((name === "On board") !== (point.view === "On board")) [point, beside] = [beside, point];
+  if (name !== point.view) point.go(name);
+  chosen();
+}
+function chosen() {
+  point.jumps = beside.jumps = true;
+  try { localStorage.setItem("flights view", JSON.stringify([point.view, beside.view, small])); } catch { /* it is asked for again then */ }
+  views();
+  stale = true;
+}
+function kept() {
+  try {
+    const [large, other, on] = JSON.parse(localStorage.getItem("flights view"));
+    if (![large, other].every(name => VIEWS.includes(name)) || (large === "On board") === (other === "On board")) return;
+    [point, beside, small] = [new Viewpoint(large), new Viewpoint(other), on !== false];
+  } catch { /* nothing was kept */ }
+}
+function walks(ahead, right, over, passed) {
+  if (!ahead && !right && !over) return false;
+  if (point.view === "On board") choose("Free");
+  const was = point.view;
+  point.walk([ahead, right, over], passed, keys.has("ShiftLeft"));
+  if (was !== point.view) chosen();
+  return true;
 }
 
 // The flight and the moment stand in the address, so that one comes back to them.
@@ -158,12 +192,14 @@ function line() {
 
 function paint(passed = 0) {
   const {rows} = run, i = run.frame(time), state = run.state(time), laps = run.laps(time), next = rows.gate[i];
-  view(state, laps, next, passed);
+  const picture = run.box ? null : run.picture(time), off = run.knows ? length(run.error(i)) * 100 : null, unsure = rows.doubt ? rows.doubt[i] * 100 : null;
+  if (!run.box) gets(picture, i, off, unsure);
+  view(state, laps, next, passed, picture);
   dials(i, state);
   timeline(laps);
   if (side === "text") text(i, state);
   if (run.box) return paintBox(i);
-  const picture = run.picture(time), air = Math.max(0, rows.air[i]) * 100, off = run.knows ? length(run.error(i)) * 100 : null, unsure = rows.doubt ? rows.doubt[i] * 100 : null;
+  const air = Math.max(0, rows.air[i]) * 100;
   banner(laps, i, next);
   const cell = (name, value, look = "") => `<div class="lapc ${look}"><div class="k">${name}</div><div class="big">${seconds(value)}</div></div>`;
   fill("four", cell(laps.over ? "Last lap flown" : laps.lap ? `This lap, lap ${laps.lap}` : "This lap", laps.now, "y") + cell("Last lap", laps.last) + cell("Best lap", laps.best) + cell("Best three in a row", laps.three, "n"));
@@ -179,29 +215,48 @@ function paint(passed = 0) {
   say("throttle", `${(rows.sticks[i][3] * 100).toFixed(0)} %`);
   strip(laps, next);
   above(i, state, next);
-  gets(picture, i, off, unsure);
 }
 
 // The large picture, with the next gate and the one after it over it.
-function view(state, laps, next, passed) {
+function view(state, laps, next, passed, picture) {
   const canvas = $("view"), wide = canvas.clientWidth, high = canvas.clientHeight;
   if (!wide || !scene) return;
   const sharp = Math.min(NARROW.matches ? 1.5 : 2, devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide), size = [wide, high].map(x => Math.round(x * sharp));
   if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
+  point.hidden = small && !run.box && !NARROW.matches ? 260 / wide : 0;
+  beside.hidden = 0;
   look = point.from(state, run.told.lens, run.back(time), wide / high, passed);
   const drones = [{...state, paint: PAINTS[0], trail: run.trail(time, BEHIND_S)}];
   if (run.box) drones.push({...run.state(time, "sim_position"), paint: PAINTS[1], ghost: true, trail: run.trail(time, BEHIND_S, "sim_position")});
+  if (small && !run.box) inset(state, drones, passed, picture);  // first, for it is drawn on the same canvas and copied from there
   scene.draw(look, {drones, size: point.size, empty: run.box});
   say("into", `${time.toFixed(run.filled(time) ? 3 : 2)} s into the flight`);
   $("ahead").setAttribute("viewBox", `0 0 ${wide} ${high}`);
   const marked = !run.box && !laps.over, aboard = point.view === "On board", edge = marked ? run.outline(next) : [];
-  fill("ahead", !marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="#F7BE00" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>`);
+  fill("ahead", !marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="#F7BE00" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>` + (aboard && picture ? squares(look, run.known(picture.number), wide, high) : ""));
   const inside = see(look, edge).filter(p => p.ahead > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1), label = $("gatename");
   label.hidden = !inside.length;
   if (label.hidden) return;
   const top = inside.reduce((a, b) => b.y < a.y ? b : a);
   say("gatename", `Gate ${next + 1}`);
   label.style.transform = `translate(${Math.max(8, Math.min(wide - 82, top.x * wide - 34)).toFixed(0)}px,${Math.max(38, Math.min(high - 84, top.y * high - 32)).toFixed(0)}px)`;
+}
+
+// The joints that it found in its newest picture, where they are in the large one now.
+const squares = (look, joints, wide, high) => see(look, joints).filter(p => p.ahead > 0).map(p => `<rect x="${(p.x * wide - 13).toFixed(1)}" y="${(p.y * high - 13).toFixed(1)}" width="26" height="26" fill="none" stroke="#F7BE00" stroke-width="3"/>`).join("");
+
+// The small picture: what the drone's camera took last, with what was found in it, or while that is
+// the large one, the drone from outside.
+function inset(state, drones, passed, picture) {
+  const canvas = $("inset"), to = canvas.getContext("2d"), own = beside.view === "On board", {width, height} = canvas;
+  if (own && picture && run.told.sheets) to.drawImage($("seen"), 0, 0, width, height);
+  else {
+    const part = [Math.min(width, $("view").width), Math.min(height, $("view").height)], shape = PIXELS[0] / PIXELS[1];
+    const through = !own ? beside.from(state, run.told.lens, run.back(time), shape, passed) : picture ? run.taken(picture.number) : aboard(state, run.told.lens, shape, PIXELS[1]);
+    scene.draw(through, {drones, size: beside.size, empty: run.box, part});
+    to.drawImage($("view"), 0, 0, ...part, 0, 0, width, height);
+  }
+  fill("inset-marks", own && picture ? marks(picture) : "");
 }
 
 // How it is tilted, where the sticks are, and how fast and high it is.
@@ -389,6 +444,10 @@ function sheet(number) {
   return sheets.get(named);
 }
 
+const marks = picture => picture.marks.map(([x, y, kind]) => kind === MISTAKEN
+    ? `<path d="M${(x - 6.5).toFixed(1)} ${(y - 6.5).toFixed(1)}l13 13m0 -13l-13 13" stroke="#FF5C66" stroke-width="3.4"/>`
+    : `<rect x="${(x - 7.4).toFixed(1)}" y="${(y - 7.4).toFixed(1)}" width="14.8" height="14.8" fill="none" stroke-width="2.8" ${kind === FOUND ? 'stroke="#F7BE00"' : 'stroke="#fff" stroke-dasharray="3.7 2.8"'}/>`).join("");
+
 function gets(picture, i, off, unsure) {
   const kept = run.told.sheets, canvas = $("seen").getContext("2d");
   if (kept && picture) {
@@ -397,9 +456,7 @@ function gets(picture, i, off, unsure) {
     sheet(Math.floor(picture.number / each) + 1);
   }
   say("age", picture ? `its picture is ${(picture.age * 1000).toFixed(0)} ms old` : "no picture yet");
-  fill("marks", (picture ? picture.marks : []).map(([x, y, kind]) => kind === MISTAKEN
-    ? `<path d="M${(x - 6.5).toFixed(1)} ${(y - 6.5).toFixed(1)}l13 13m0 -13l-13 13" stroke="#FF5C66" stroke-width="3.4"/>`
-    : `<rect x="${(x - 7.4).toFixed(1)}" y="${(y - 7.4).toFixed(1)}" width="14.8" height="14.8" fill="none" stroke-width="2.8" ${kind === FOUND ? 'stroke="#F7BE00"' : 'stroke="#fff" stroke-dasharray="3.7 2.8"'}/>`).join(""));
+  fill("marks", picture ? marks(picture) : "");
   const found = picture ? picture.found : 0, there = picture ? found + picture.missed : 0;
   say("found", `${found} of ${there} joints found`);
   const count = (words, n, mark) => `<div class="kv"><span><i style="${mark}"></i>${words}</span><b>${n}</b></div>`;
@@ -467,20 +524,25 @@ function turnTo(name) {
 }
 
 function views() {
-  fill("views", VIEWS.map(name => `<button data-view="${name}" class="${name === point.view ? "on" : ""}">${name}</button>`).join(""));
+  fill("views", VIEWS.map((name, i) => `<button data-view="${name}" class="${name === point.view ? "on" : ""}" aria-pressed="${name === point.view}" title="Key ${i + 1}"><i>${i + 1}</i>${name}</button>`).join(""));
   say("n-eye", LOOKS[point.view]);
+  say("n-small", beside.view === "On board" ? "Drone's camera" : beside.view);
+  $("small").classList.toggle("shut", !small);
+  say("shut", small ? "\u00d7" : "Small picture");
+  $("shut").setAttribute("aria-label", small ? "Hide the small picture" : "Show the small picture");
 }
 
 async function open(chosen, at = 0) {
-  const told = await ask(`/flights/run?run=${encodeURIComponent(chosen)}`), before = run;
+  const told = await ask(`/flights/run?run=${encodeURIComponent(chosen)}`);
   run = told.kind === "blackbox" ? new Flown(told) : new Run(told);
   key = chosen;
   time = Math.min(at, run.seconds);
   sheets.clear();
   still();
   scene?.track(run.box ? null : told.track);
-  if (!before || Boolean(before.box) !== Boolean(run.box)) point.go(run.box ? "Chase" : "On board");
-  point.jumps = true;
+  if (run.box && point.view === "On board") [point, beside] = [beside, point];
+  const flown = [...run.rows.position.filter((_, i) => i % 5 === 0), ...(run.told.track?.joints || [])];
+  for (const eye of [point, beside]) { eye.watch(flown); eye.jumps = true; eye.inside = run.box ? place => place : place => scene.inside(place); }
   views();
   lines();
   folders();
@@ -541,7 +603,7 @@ document.addEventListener("click", event => {
   if (at("side")) return turnTo(at("side"));
   if (at("run")) return open(at("run")).then(() => play(true)).catch(trouble);
   if (!run) return;
-  if (at("view")) { point.go(at("view")); views(); stale = true; }
+  if (at("view")) choose(at("view"));
   if (at("line")) step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
   if (at("step") && !event.detail) step(run.step(time, Number(at("step"))));  // by a key, or by a program that reads the page out
@@ -554,6 +616,9 @@ for (const button of document.querySelectorAll("[data-step]")) {
 $("open").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("large").addEventListener("click", alone);
+const little = () => { small = !small; chosen(); };
+$("swap").addEventListener("click", () => run && swap());
+$("shut").addEventListener("click", little);
 $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) ** Number($("pace").value)));
 $("usual").addEventListener("click", () => pace(1));
 for (const name of ["track", "passed", "pilot", "by"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; folders(); });
@@ -586,7 +651,7 @@ function turned(node, {drag, nearer}) {
   node.addEventListener("contextmenu", event => event.preventDefault());
 }
 turned($("view"), {
-  drag: (across, down) => { if (point.view === "On board" || point.view === "Chase") { point.go("Around"); views(); } point.drag(across, down); },
+  drag: (across, down) => { if (point.view === "On board" || point.view === "Chase") choose("Around"); point.drag(across, down); },
   nearer: times => { if (point.view !== "On board") point.nearer(times); },
 });
 turned($("sky"), {
@@ -599,8 +664,8 @@ document.addEventListener("keydown", event => {
   if (!run || event.ctrlKey || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
   const one = way => event.altKey ? millisecond(way) : event.repeat ? null : event.shiftKey ? lap(way) : hold(way);
-  const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0), h: alone, f: () => { point.all([...run.rows.position.filter((_, i) => i % 5 === 0), ...run.told.track.joints]); views(); stale = true; }};
-  for (const [i, name] of VIEWS.entries()) does[i + 1] = () => { point.go(name); views(); stale = true; };
+  const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0), h: alone, x: swap, p: little, f: () => { choose("Free"); point.all(); views(); }};
+  for (const [i, name] of VIEWS.entries()) does[i + 1] = () => choose(name);
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
@@ -631,6 +696,7 @@ async function furnish() {
 async function start() {
   $("menu").innerHTML = parts("flights");
   remember();
+  kept();
   pace(1);
   play(false);
   fit();

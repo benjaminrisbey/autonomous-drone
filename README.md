@@ -869,8 +869,13 @@ left and right arrow keys, and the two buttons "Frame", go exactly one picture o
 back or on, and keep going while they are held. With Shift they go a whole lap, and with Alt a single
 millisecond. Things were written down only every 10 ms, so the page says whether the moment shown was
 recorded or filled in between.
-"As text" shows what the log says, in step. Four views look from on board, from behind, from beside
-the drone, or from anywhere: drag to turn, turn the wheel to go nearer.
+"As text" shows what the log says, in step.
+
+**Six views**, on the picture's lower edge and on the keys 1 to 6, look from on board, from behind the
+drone, from beside it, from above the track, from a fixed place beside the track, or from anywhere.
+Drag to turn and turn the wheel to go nearer. A small picture inside the large one shows what the
+drone's camera took last, with the joints that were found, missed or made up. A click on it, or `X`,
+swaps the two, and `P` hides it. The view stays when another flight is opened.
 
 **Every flight is shown in the same room**, whichever it was flown in, so an error that came from the
 real room can't be seen in the backdrop. The page therefore names the room the flight was really in,

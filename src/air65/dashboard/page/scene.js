@@ -5,6 +5,7 @@ import {PER_CORNER, pipework} from "./pipework.js";
 import {up} from "./look.js";
 
 const FARTHEST_M = 60, PIPE_M = .0107;
+const BEFORE = .88;  // of the way to a wall is as far as an eye goes that is kept in the room
 const NEAR_M = .02;
 const DIM = [.62, .86];  // of the room and of the pipes, seen from outside the drone, so that the drone stands out
 
@@ -250,6 +251,18 @@ export function skin(told, near, coarse = 1) {
   return {corners, where, faces};
 }
 
+// Keeps an eye in the room: it gives the same place, or one before the wall that it is behind.
+export function within(told, near) {
+  const [high, wide] = told.pieces, spot = up(told.spot);
+  return eye => {
+    const way = eye.map((x, i) => x - spot[i]), far = Math.hypot(...way);
+    if (far < 1e-6) return eye;
+    const row = Math.round((Math.asin(-way[1] / far) / Math.PI + .5) * high), column = Math.round(((Math.atan2(way[2], way[0]) - told.turn) / (2 * Math.PI) + 1.5) * wide) % wide;
+    const most = BEFORE * told.size / Math.max(near[row * wide + column] / 65535 * told.most, 1e-6);
+    return far <= most ? eye : spot.map((x, i) => x + way[i] / far * most);
+  };
+}
+
 export class Scene {
   // `coarse` is for a phone: a quarter of the triangles, and fewer pixels.
   constructor(canvas, coarse = false) {
@@ -298,8 +311,10 @@ export class Scene {
     const soft = new Uint16Array(numbers, 0, size(told.soft)), gloss = new Uint16Array(numbers, soft.byteLength, size(told.gloss));
     this.shine = {turn: told.turn ?? 0, lamp: [...up(told.lamp), told.lamp[3]], soft: this.texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, soft, told.soft), gloss: this.texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gloss, told.gloss)};
     this.room = null;
+    this.inside = eye => eye;
     if (!told.name || !picture) return;
-    const {corners, where, faces} = skin(told, new Uint16Array(numbers, soft.byteLength + gloss.byteLength), this.coarse ? 2 : 1);
+    const near = new Uint16Array(numbers, soft.byteLength + gloss.byteLength), {corners, where, faces} = skin(told, near, this.coarse ? 2 : 1);
+    this.inside = within(told, near);
     const mesh = this.mesh([[0, 3, gl.FLOAT, 12, 0, 0], [1, 2, gl.UNSIGNED_SHORT, 4, 0, 1]], corners, where), index = gl.createBuffer();
     gl.bindVertexArray(mesh.array);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
@@ -324,9 +339,11 @@ export class Scene {
   }
 
   // `drones` are {position, attitude, trail, paint, ghost}, drawn `size` times as large as they are.
-  draw(look, {drones, size, empty}) {
+  // It fills the canvas, or only as many of its pixels as `part` says, wide and high, at the top left.
+  draw(look, {drones, size, empty, part}) {
     const gl = this.gl, {canvas} = this, bends = look.lens[0] > 0, room = empty ? null : this.room;
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    const [wide, high] = part || [canvas.width, canvas.height];
+    gl.viewport(0, canvas.height - high, wide, high);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     if (!room) {

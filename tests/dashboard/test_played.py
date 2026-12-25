@@ -52,6 +52,36 @@ console.log(JSON.stringify({
 """
 
 
+# Asks for the views that stay in one place: how near to the picture's edge the track comes there.
+STAYS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const [{Run}, {Viewpoint, see}, {within}] = [
+  await from("flight"), await from("look"), await from("scene"),
+];
+const {told, room} = JSON.parse(readFileSync(given, "utf8"));
+const run = new Run(told), places = told.track.joints;
+const near = new Uint16Array(room.pieces[0] * room.pieces[1] + room.pieces[1]).fill(65535);
+const edge = looked => Math.max(...see(looked, places).map(p =>
+  p.ahead > 0 ? Math.max(Math.abs(p.x - .5), Math.abs(p.y - .5)) * 2 : 9));
+const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
+  const point = new Viewpoint(name);
+  point.watch(places);
+  point.inside = within(room, near);
+  const [first, later] = [0, 1].map(t =>
+    point.from(run.state(t), told.lens, run.back(t), shape, .1));
+  point.hidden = .3;
+  const beside = see(point.from(run.state(0), told.lens, run.back(0), shape, .1), places);
+  return {eye: first.eye, stays: String(first.eye) === String(later.eye), edge: edge(first),
+    left: Math.min(...beside.map(p => p.x)), right: Math.max(...beside.map(p => p.x))};
+}));
+console.log(JSON.stringify({views, known: told.pictures.map((_, i) => run.known(i))}));
+"""
+
+
 def a_run(best_s: float | None = 8.1, **changed) -> dict[str, Any]:
     """Two laps of two gates, a second each, along a line."""
     k = 260
@@ -238,6 +268,38 @@ def test_the_page_knows_how_the_laps_stand(work_out):
     assert before is None
     assert (seen["found"], seen["missed"], seen["mistaken"]) == (1, 1, 1)
     assert (seen["age"], seen["late"]) == (pytest.approx(0.69), pytest.approx(0.04))
+
+
+@needs_node
+def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path):
+    script, given = tmp_path / "stays.mjs", tmp_path / "given.json"
+    script.write_text(STAYS, encoding="utf-8")
+    # A room whose walls are all 3 m from its middle, 1 m above the floor.
+    room = {"pieces": [18, 36], "spot": [0, 0, -1], "turn": 0.4, "size": 1.5, "most": 0.5}
+    lens, joints = Lens(), np.array(a_run()["track"]["joints"])
+    looking = {"position": [-1.5, 0.0, -0.5], "attitude": [1.0, 0.0, 0.0, 0.0]}
+    told = a_run() | {"kind": "log"}
+    told["rows"] = told["rows"] | {name: [at] * 260 for name, at in looking.items()}
+    # It found the joint in the middle of what its camera sees, and something that is none.
+    spots, inside = lens.pixels(
+        torch.tensor(joints - looking["position"], dtype=torch.float32)[None]
+    )
+    middle = torch.tensor([WIDTH / 2, HEIGHT / 2])
+    first = int((spots[0] - middle).norm(dim=1).where(inside[0], torch.inf).argmin())
+    x, y = spots[0, first].tolist()
+    told["pictures"] = [{"at": 0, "came": 4, "marks": [[x + 2, y], [x + 40, y + 60]]}]
+    given.write_text(json.dumps({"told": told, "room": room}), encoding="utf-8")
+    done = subprocess.run(
+        [NODE or "node", script, PAGE, given], check=True, capture_output=True, timeout=60
+    )
+    answer = json.loads(done.stdout)
+    for view in answer["views"]:
+        assert view["stays"]
+        assert 0.4 < view["edge"] < 1
+        assert 0.28 < view["left"] < view["right"] < 1  # free of what lies over the picture
+        assert math.dist(view["eye"], (0, 1, 0)) < 3
+    ((*found,),) = answer["known"]
+    assert joints[first].tolist() in found and len(found) < inside.sum()
 
 
 @needs_node

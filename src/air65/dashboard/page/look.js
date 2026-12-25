@@ -7,8 +7,10 @@ import {add, between, cross, dot, length, rotate, unit} from "./vectors.js";
 
 export const PIXELS = [320, 240];  // of the drone's own camera
 export const LINES = 180;  // of them that the large view shows, the middle ones
-export const VIEWS = ["On board", "Chase", "Around", "Free"];
+export const VIEWS = ["On board", "Chase", "Around", "Above", "Trackside", "Free"];
 const WIDE_DEG = 50, WALK_MPS = 3;
+const [HIGH_M, BESIDE_M, EYES_M] = [4, 3.2, 1.3];  // over the track, beside it, and above the floor there
+const ROUND = 1.12, WIDEST = 2.9;  // left free round a track, and how wide a view of it may get
 
 export const up = ([north, east, down]) => [north, -down, east];
 const less = (a, b) => add(a, b, -1);
@@ -16,8 +18,18 @@ const less = (a, b) => add(a, b, -1);
 // A look is {eye, ahead, right, below, whole, lens}: `whole` is how wide and high the picture is, in
 // pixels of the drone's camera or for each metre ahead. A plain camera has a lens of zeros.
 export function plain(eye, middle, shape, degrees = WIDE_DEG) {
-  const ahead = unit(less(middle, eye)), right = unit(cross(ahead, [0, 1, 0])), high = 2 * Math.tan(degrees * Math.PI / 360);
-  return {eye, ahead, right, below: cross(ahead, right), whole: [high * shape, high], lens: [0, 0, 0, 0]};
+  const ahead = unit(less(middle, eye)), high = 2 * Math.tan(degrees * Math.PI / 360);
+  return towards(eye, ahead, unit(cross(ahead, [0, 1, 0])), [high * shape, high]);
+}
+const towards = (eye, ahead, right, whole) => ({eye, ahead, right, below: cross(ahead, right), whole, lens: [0, 0, 0, 0]});
+
+// Just wide enough for all these spots, which are in the picture's axes.
+function around(eye, ahead, right, spots, shape) {
+  const below = cross(ahead, right), high = spots.reduce((most, spot) => {
+    const way = less(spot, eye), far = Math.max(dot(way, ahead), .1);
+    return Math.max(most, Math.abs(dot(way, below)) / far, Math.abs(dot(way, right)) / far / shape);
+  }, .1) * 2 * ROUND;
+  return towards(eye, ahead, right, [between(high, .2, WIDEST) * shape, between(high, .2, WIDEST)]);
 }
 
 // Through the drone's lens. `state` is where it is, and `lines` how many of the picture's are shown.
@@ -55,10 +67,15 @@ export function path(look, places, wide, high) {
   return d;
 }
 
-// Where the one who watches stands: in the drone, behind it, beside it, or anywhere.
+// Where the one who watches stands: in the drone, behind it, beside it, over the track or next to
+// it, where they stay, or anywhere.
 export class Viewpoint {
-  constructor() {
-    this.view = VIEWS[0];
+  constructor(view = VIEWS[0]) {
+    this.view = view;
+    this.spots = [[-1, 0, -1], [1, 1, 1]];  // what the views that stay have to show
+    this.stays = {Above: {turn: 0, times: 1}, Trackside: {turn: -.6, times: 1}};  // rad, and how much nearer
+    this.hidden = 0;  // the share of the picture's left that something lies over
+    this.inside = eye => eye;  // the same place, or one on this side of the wall
     [this.turn, this.lift] = [.6, .35];  // rad: round the drone, or where the free one looks
     this.away = {Chase: .55, Around: 1.6};  // m
     [this.eye, this.middle] = [[-2, 1.5, 0], [0, 0, 0]];
@@ -73,21 +90,29 @@ export class Viewpoint {
     [this.view, this.jumps] = [view, true];
   }
 
-  // Freely, from where all these places are in the picture.
-  all(places) {
-    const spots = places.map(up), [low, high] = [Math.min, Math.max].map(f => [0, 1, 2].map(i => spots.reduce((a, p) => f(a, p[i]), spots[0][i])));
+  // The track and all of the flight.
+  watch(places) { this.spots = places.map(up); }
+
+  ends() { return [Math.min, Math.max].map(f => [0, 1, 2].map(i => this.spots.reduce((a, p) => f(a, p[i]), this.spots[0][i]))); }
+
+  // Freely, from where all of the flight is in the picture.
+  all() {
+    const [low, high] = this.ends();
     this.middle = low.map((x, i) => (x + high[i]) / 2);
     this.eye = add(this.middle, [-.75, .55, -.45], between(1.1 * Math.hypot(high[0] - low[0], high[2] - low[2]), 3, 40));
     this.go("Free");
   }
 
   drag(across, down) {
+    if (this.stays[this.view]) { this.stays[this.view].turn += .006 * across; return; }
     this.turn += .004 * across;
     this.lift = between(this.lift + (this.view === "Around" ? .004 : -.004) * down, -1.5, 1.5);
   }
 
   nearer(times) {
-    if (this.away[this.view]) this.away[this.view] = between(this.away[this.view] / times, .2, 15);
+    const stays = this.stays[this.view];
+    if (stays) stays.times = between(stays.times * times, .5, 6);
+    else if (this.away[this.view]) this.away[this.view] = between(this.away[this.view] / times, .2, 15);
     else if (this.view === "Free") this.eye = add(this.eye, this.look(), 3 * Math.log(times));
   }
 
@@ -109,6 +134,7 @@ export class Viewpoint {
       [this.eye, this.middle, this.jumps] = [here, add(here, look.ahead), false];
       return look;
     }
+    if (this.stays[this.view]) return this.stay(shape);
     if (this.view === "Free") this.middle = add(this.eye, this.look());
     else if (this.view === "Around") {
       this.eye = add(here, this.look(), this.away.Around);
@@ -124,6 +150,21 @@ export class Viewpoint {
     return plain(this.eye, this.middle, shape);
   }
 
+  // From one place that doesn't follow the drone, as wide as the whole track needs.
+  stay(shape) {
+    const {turn, times} = this.stays[this.view], [low, high] = this.ends(), middle = low.map((x, i) => (x + high[i]) / 2), way = [Math.cos(turn), 0, Math.sin(turn)];
+    const over = this.view === "Above", reach = Math.hypot(high[0] - low[0], high[2] - low[2]) / 2;
+    const wanted = over ? [middle[0], high[1] + HIGH_M, middle[2]] : add([middle[0], EYES_M, middle[2]], way, reach + BESIDE_M);
+    [this.eye, this.middle, this.jumps] = [this.inside(wanted), middle, false];
+    const ahead = over ? [0, -1, 0] : unit(less(middle, this.eye)), right = over ? [-way[2], 0, way[0]] : unit(cross(ahead, [0, 1, 0]));
+    // Beside what lies over the picture it has to be that much wider, and look that far to the left.
+    const free = 1 - this.hidden, wide = eye => around(eye, ahead, right, this.spots, shape).whole.map(x => x / free / times);
+    const whole = wide(this.eye), aside = -this.hidden / 2 * whole[0];
+    if (over) return towards(add(this.eye, right, aside * (this.eye[1] - middle[1])), ahead, right, whole);
+    const turned = unit(add(ahead, right, aside));
+    return towards(this.eye, turned, unit(cross(turned, [0, 1, 0])), whole);
+  }
+
   // How much larger than they are drones are drawn, or from afar they could not be seen.
-  get size() { return this.away[this.view] ? between(.9 * this.away[this.view], 1, 3) : this.view === "Free" ? 2.5 : 1; }
+  get size() { return this.stays[this.view] ? 2.5 : this.away[this.view] ? between(.9 * this.away[this.view], 1, 3) : this.view === "Free" ? 2.5 : 1; }
 }

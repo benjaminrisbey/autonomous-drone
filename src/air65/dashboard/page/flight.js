@@ -71,6 +71,18 @@ export class Run {
     return {...picture, number, age: (i - picture.at) * this.told.dt, late: (picture.came - picture.at) * this.told.dt, found: count(FOUND), missed: count(MISSED), mistaken: count(MISTAKEN)};
   }
 
+  // Through its camera when it took a picture: from where it was, or believed it was.
+  taken(number) {
+    const at = Math.max(0, Math.min(this.frames - 1, this.told.pictures[number].at));
+    return aboard({position: this.rows.was?.[at] ?? this.rows.position[at], attitude: this.rows.attitude[at]}, this.told.lens, PIXELS[0] / PIXELS[1], PIXELS[1]);
+  }
+
+  // The joints of the track that it found in a picture.
+  known(number) {
+    const {joints} = this.told.track, found = this.marks(number).filter(mark => mark[2] === FOUND), at = see(this.taken(number), joints);
+    return joints.filter((_, i) => at[i].ahead > 0 && found.some(([x, y]) => Math.hypot(at[i].x * PIXELS[0] - x, at[i].y * PIXELS[1] - y) < NEAR_PX));
+  }
+
   // What its joint finder made of a picture: each mark is [x, y, FOUND, MISSED or MISTAKEN]. A
   // simulated run was told that. In a log there is only what was found, so here it is held against
   // the joints that should be in the picture from where the drone was, or believed it was.
@@ -78,8 +90,7 @@ export class Run {
     const picture = this.told.pictures[number];
     if (!this.logged) return picture.marks;
     if (!this.judged.has(number)) {
-      const at = Math.max(0, Math.min(this.frames - 1, picture.at)), look = aboard({position: this.rows.was?.[at] ?? this.rows.position[at], attitude: this.rows.attitude[at]}, this.told.lens, PIXELS[0] / PIXELS[1], PIXELS[1]);
-      const due = see(look, this.told.track.joints).filter(p => p.ahead > 0).map(p => [p.x * PIXELS[0], p.y * PIXELS[1]]).filter(([x, y]) => x > 3 && x < PIXELS[0] - 3 && y > 3 && y < PIXELS[1] - 3);
+      const due = see(this.taken(number), this.told.track.joints).filter(p => p.ahead > 0).map(p => [p.x * PIXELS[0], p.y * PIXELS[1]]).filter(([x, y]) => x > 3 && x < PIXELS[0] - 3 && y > 3 && y < PIXELS[1] - 3);
       const near = ([a, b], [x, y]) => Math.hypot(a - x, b - y) < NEAR_PX;
       this.judged.set(number, [...picture.marks.map(([x, y]) => [x, y, due.some(p => near(p, [x, y])) ? FOUND : MISTAKEN]), ...due.filter(p => !picture.marks.some(m => near(p, m))).map(p => [...p, MISSED])]);
     }
