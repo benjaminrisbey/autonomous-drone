@@ -229,6 +229,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 | `logbook.py` | Makes flight logs of new pilots, files all logs and copies them to Google Drive |
+| `publish.py`, `door.py` | Send the site on the internet its files, and ask for its password |
 
 | In `windows/` | What |
 | --- | --- |
@@ -873,6 +874,8 @@ Under such a name it shows everything, and starts nothing but practice in Fly: a
 only on the machine itself. That also holds for a request that says it was handed on
 (`X-Forwarded-For`), whatever name it came under.
 
+**It can also stand on the internet**, so that no computer at home has to be on: see "On the internet".
+
 **It flies a pilot again when asked.** A training's test says how many drones got round, not where the
 others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400
 drones for ten laps to find where they crash, or eight for a replay. That is done by `air65 fly-again`
@@ -1170,6 +1173,42 @@ one wins, and nothing is deleted. Drive keeps the older one for 30 days.
 Left out are files that git has too and those that programs make again. Folders outside the repository
 are kept as well if `~/.config/air65/places.toml` names them, such as `"real rooms" = "~/real-places"`. A
 computer whose file doesn't name them gets them in `~/air65-files`.
+
+### On the internet
+
+The site can stand on a small server, so that it is there while the computers at home are off. It takes about
+0.4 GB of memory. Whoever comes is asked for a password first. There is no Fly there: a drone, simulated or
+real, is flown on the site of a computer at home.
+
+The server needs Docker, and a program that speaks https and hands `drone.example.com` on to
+`air65-site:8780` in the Docker network `sites`. With Caddy that is, on three lines:
+
+```
+drone.example.com {
+	reverse_proxy air65-site:8780
+}
+```
+
+```bash
+# at home, where the logbook runs:
+ssh-keygen -t ed25519 -N "" -f ~/.ssh/air65-site
+# on the server, with what is in ~/.ssh/air65-site.pub:
+sudo git clone --depth 1 https://github.com/benjaminrisbey/autonomous-drone /opt/air65
+sudo /opt/air65/hosting/install.sh drone.example.com "ssh-ed25519 AAAA..."
+sudo docker exec air65-site-1 python -m air65 door drone.example.com   # a link to choose the password with
+# at home, in ~/.config/air65/site.toml:
+#   to = "air65-files@drone.example.com:"
+#   key = "~/.ssh/air65-site"
+uv run air65 publish
+```
+
+From then on the logbook sends what is new every few minutes: trainings, pilots, replays and flight logs, but
+no videos, no rooms and nothing over 50 MB. `air65 publish --list` names it all. The key only lets files into
+one folder, so whoever breaks into the server finds copies there and no way back.
+
+The server looks every ten minutes for a newer commit of `main` whose checks have passed on GitHub, and shows
+that from then on. If it doesn't come up, the one before is put back. A forgotten password is replaced with
+a new link from `air65 door`, which works once and for a day.
 
 ### What a debrief tells
 

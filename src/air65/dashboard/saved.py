@@ -30,6 +30,7 @@ class Progress:
     settings: dict[str, Any] = field(default_factory=dict)  # each by its name, as lessons.flat()
     updates: int | None = None
     elapsed_s: float | None = None
+    told: Any = None  # the settings as they are saved
 
 
 def progress(path: Path) -> Progress | None:
@@ -40,7 +41,7 @@ def progress(path: Path) -> Progress | None:
         return None
     if not isinstance(saved, dict):
         return None
-    told = saved.get("settings")
+    told = as_saved = saved.get("settings")
     if isinstance(told, str):
         try:
             told = lessons.read(told)
@@ -51,6 +52,7 @@ def progress(path: Path) -> Progress | None:
         lessons.flat(told) if told is not None else {},
         int(updates) if isinstance(updates, (int, float)) else None,
         float(elapsed) if isinstance(elapsed, (int, float)) else None,
+        as_saved,
     )
 
 

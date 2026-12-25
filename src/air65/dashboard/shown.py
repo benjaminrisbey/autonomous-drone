@@ -414,7 +414,7 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
     if run.saved_at is not None:
         age = run.seen(now) - run.saved_at
         says = f"pilot file written {lasting(age)} {ago}"
-        found.append(_check("Saved lately", age <= SAVED_LATELY_S, says, says))
+        found.append(_check("Saved lately", age - run.behind_s <= SAVED_LATELY_S, says, says))
     if card_full is not None:
         room = f"{percent(card_full)} of the card's memory in use"
         found.append(
@@ -612,6 +612,7 @@ WHY = {  # what a state means, where that is the same for every training
         "Its pilot flies 1,000 new drones, ten laps on each track. A test prints nothing until it "
         "is done."
     ),
+    "elsewhere": "It runs on another computer. What it writes comes here every few minutes.",
     "stopped": "It ended early, with no error. Start it again with --resume to go on.",
     "ended": "Its files do not say whether it finished.",
 }

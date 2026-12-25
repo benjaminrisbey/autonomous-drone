@@ -57,8 +57,9 @@ function flying(state, station, gone) {
 export const tells = ({state = null, station = null, gone = false}) => ({training: training(state), flights: flights(state), fly: flying(state, station, gone)});
 
 // The menu, on the part of that name. `told` is what the blocks say, `inside` what the open one
-// holds, `keys` what Fly's holds in the air, and `shut` whether Flights has to wait for a landing.
-export function parts(on, {told = {}, inside = "", keys = "", shut = false} = {}) {
+// holds, `keys` what Fly's holds in the air, `shut` whether Flights has to wait for a landing,
+// and `flies` whether there is a Fly: a site on the internet has none.
+export function parts(on, {told = {}, inside = "", keys = "", shut = false, flies = true} = {}) {
   const block = ([id, name, address]) => {
     const {big = "", small = "", share = null, live = false, alarm = false} = told[id] || {}, here = id === on, waits = shut && id === "flights";
     const looks = ["block", here && "on", live && "live", alarm && "alarm", waits && "waits", id === "fly" && keys && "held"].filter(Boolean).join(" ");
@@ -66,7 +67,7 @@ export function parts(on, {told = {}, inside = "", keys = "", shut = false} = {}
     return `<div class="${looks}" data-block="${id}"><div class="titled"><a class="part${here ? " on" : ""}" href="${address}" data-part="${id}"${here ? ` aria-current="page"` : ""}>${name}</a><b class="gist">${esc(big)}</b>${says && !holds ? `<span class="detail">${says}</span>` : ""}`
       + `${share == null ? "" : `<i class="done" style="width:${(100 * share).toFixed(1)}%"></i>`}</div>${holds ? `<div class="inside">${inside}</div>` : ""}${id === "fly" && keys ? `<div class="keys">${keys}</div>` : ""}</div>`;
   };
-  return `<nav class="parts" aria-label="Parts of the site">${PARTS.map(block).join("")}</nav>`;
+  return `<nav class="parts" aria-label="Parts of the site">${PARTS.filter(([id]) => flies || id !== "fly").map(block).join("")}</nav>`;
 }
 
 // Where a press on the menu leads: to the address that the part was left at. `kept` is where the

@@ -77,3 +77,6 @@
 .all-keys div{display:grid;grid-template-columns:128px minmax(0,1fr);gap:14px;align-items:center;padding:5px 0;border-top:1px solid var(--line-faint);font-size:15px;line-height:20px} .all-keys kbd{font:inherit;font-weight:800;white-space:pre}
 /* And on a phone they reach nearer to the edges, as the panels do. */
 @media (max-width:759px){.parts{padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))} .readings{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))}}
+/* A site on the internet has every flight already, and takes no files. */
+.only-shows #open{display:none}
+@media (max-width:1099px){.only-shows .parts{grid-template-columns:repeat(2,minmax(0,1fr))}}

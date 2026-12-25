@@ -7,7 +7,8 @@ It looks every minute. When a training that flies by camera is finished, its pil
 it was tested on once more, from the floor to the landing, on the processor and at low priority. The
 logs of all flights that are over go into folders by track, passed and failed, and a copy of each
 goes to the same folders in Google Drive, once somebody has signed in there, with its video. So does
-what is new of the other files that git doesn't have, such as trainings: see store.py.
+what is new of the other files that git doesn't have, such as trainings: see store.py. A site on the
+internet is sent what it shows every few minutes: see publish.py.
 
 Nothing is ever deleted, here or in Drive. What was copied once isn't copied again, also if somebody
 deleted it there. Without a network the copies wait.
@@ -34,6 +35,7 @@ from air65.trials.playable import OURS, log_of, verdict
 
 from .dashboard import kept
 from .flights import pilot_of
+from .publish import PublishError, publish, site
 from .runs import Run, Runs
 from .saved import fingerprint
 
@@ -41,6 +43,7 @@ COPIED = (OURS, ".toml", ".mkv", *blackbox.ENDINGS)  # of what is in the folder 
 OTHERS = "Other flights"  # the folder in Drive for what isn't filed by track here
 REMOTE = (sys.executable, "-m", "air65", "remote")  # the program that flies one
 NICE = 15  # of 19: it gives way to everything else on the machine
+SITE_EVERY_S = 300.0  # between two times that the site on the internet is sent what is new
 LONGEST_S = 900.0  # a flight takes under a minute
 
 
@@ -164,6 +167,27 @@ class Copying:
         return count
 
 
+class Publishing:
+    """Keeps the site on the internet up to date, if there is one."""
+
+    def __init__(self) -> None:
+        self._at, self._trouble = -SITE_EVERY_S, ""
+
+    def look(self) -> None:
+        if time.monotonic() - self._at < SITE_EVERY_S:
+            return
+        now = ""
+        try:
+            if (there := site()) and (count := publish(there, trainings())):
+                _say(f"sent {count} files to the site")
+        except (PublishError, OSError) as error:
+            now = str(error)
+        if now != self._trouble:
+            _say(now or "the site gets its files again")
+            self._trouble = now
+        self._at = time.monotonic()
+
+
 def keep_on(
     runs: Runs,
     logs: Path,
@@ -173,7 +197,7 @@ def keep_on(
     every: float,
 ) -> None:
     """Looks after the logs until the program is ended."""
-    trouble = ""
+    trouble, publishing = "", Publishing()
     while True:
         for path in file_away(logs):
             _say(f"filed {path.relative_to(logs)}")
@@ -188,6 +212,7 @@ def keep_on(
         if now != trouble:
             _say(now or "Google Drive works again")
             trouble = now
+        publishing.look()
         due = flying.due(runs.look(time.time()), time.time()) if flying else []
         if flying and due:
             flying.fly(*due[0])

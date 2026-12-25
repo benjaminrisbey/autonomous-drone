@@ -275,7 +275,9 @@ def screens(board, machines, draw) -> dict[str, str]:
     and Pilots, Compare and all the runs."""
     now = machines
     state = board.state(now)
-    assert {run["state"] for run in state["runs"]} == set(STATES)
+    assert {run["state"] for run in state["runs"]} == STATES.keys() - {
+        "elsewhere"
+    }  # of copies only
     models = {
         "pilots": model(board, now, "pilots", state["lead"], pilots=board.pilots(now)),
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
