@@ -63,16 +63,6 @@ export class Run {
   // Whether it is on its way back to where it stood, or down there again.
   homing(t) { return this.logged && Boolean(this.told.home) && HOMING.includes(this.rows.phase[this.frame(t)]); }
 
-  // The corners of the two strokes of the X on that spot. Nothing if the log doesn't say.
-  pad() {
-    if (!this.told.home) return [];
-    const {at: [north, east], facing: [n, e]} = this.told.home, {long, wide} = PAD_M;
-    return [1, -1].map(way => {
-      const turn = Math.atan2(e, n) + way * Math.PI / 4, [c, s] = [Math.cos(turn), Math.sin(turn)];
-      return [[long, wide], [long, -wide], [-long, -wide], [-long, wide]].map(([a, b]) => [north + a * c - b * s, east + a * s + b * c, 0]);
-    });
-  }
-
   // The laps flown by time t, and the best of them.
   laps(t) {
     const all = this.told.laps, lap = this.lap(t), done = all.slice(0, Math.max(0, lap - 1)), threes = done.slice(2).map((_, i) => done[i] + done[i + 1] + done[i + 2]);

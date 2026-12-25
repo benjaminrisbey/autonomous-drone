@@ -139,7 +139,15 @@ def track(name: str) -> str:
 
 
 def _tracks(chosen: list[str]) -> str:
-    return listed([track(name) for name in chosen])
+    """Track 1 and Track 2, or Tracks 1 to 5. One that is flown more often than the others is
+    named again behind them, as it was chosen."""
+    names = [track(name) for name in chosen]
+    once = list(dict.fromkeys(names))
+    row = [f"Track {number}" for number in range(1, len(once) + 1)]
+    if len(once) < 3 or sorted(once) != sorted(row):
+        return listed(names)
+    more = [name for place, name in enumerate(names) if name in names[:place]]
+    return f"Tracks 1 to {len(once)}" + (f", and {listed(more)} more often" if more else "")
 
 
 def _yes(value: bool) -> str:

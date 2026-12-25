@@ -153,6 +153,7 @@ def told(path: Path) -> dict[str, Any]:
         "position": _rounded(place),
         "attitude": _rounded(np.array([q for _, q in moments])),
         "velocity": _rounded(np.array([f["velocity"] for f in beliefs])),
+        "rate": _rounded(np.array([f["rate"] for f in beliefs])),
         "sticks": _rounded(np.array([f["sticks"] for f in frames])),
         "charge": [round(f["charge"], 4) for f in frames],
         "volts": [f["volts"] for f in frames],

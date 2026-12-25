@@ -90,6 +90,16 @@ def test_a_detectors_training_saves_a_list_that_starts_with_its_minutes():
     assert lessons.said("real", told["real"]) == ("Real pictures as well", "a.mp4 and b.mp4")
 
 
+def test_many_tracks_are_named_together():
+    def tracks(*numbers: int) -> str:
+        return lessons.said("circuits", [f"track{number}" for number in numbers])[1]
+
+    assert tracks(1, 2) == "Track 1 and Track 2"
+    assert tracks(1, 2, 3, 4, 5) == "Tracks 1 to 5"
+    assert tracks(1, 2, 3, 3) == "Tracks 1 to 3, and Track 3 more often"
+    assert tracks(2, 3, 5) == "Track 2, Track 3 and Track 5"
+
+
 def test_settings_are_said_in_words():
     lesson = Lesson(("track1", "track2"), made_up=500, drones=16384, conditions=RADIO)
     said = dict(lessons.said(key, value) for key, value in told_by(lesson).items())

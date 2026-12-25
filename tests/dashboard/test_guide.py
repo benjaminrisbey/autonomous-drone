@@ -187,8 +187,8 @@ def test_the_numbers_of_a_journal_are_explained_only_for_a_run_that_keeps_one(le
         "Judge's error",
         "Pull",
     ]
-    assert told[len(plain)]["says"].startswith(
-        f"How far an update moved the pilot's choices. The training aims at {ppo.KL_TARGET:g}: "
+    assert told[len(plain)]["says"] == (
+        f"How far an update moved the pilot's choices. It aims at {ppo.KL_TARGET:g}."
     )
 
 

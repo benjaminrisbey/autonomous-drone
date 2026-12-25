@@ -1,12 +1,8 @@
-// A flight from Betaflight's blackbox, beside the same sticks in the simulator: how fast each
-// turned, and what their motors were told.
+// A flight from Betaflight's blackbox, beside the same sticks in the simulator.
 
 import {Run} from "./flight.js";
+import {most} from "./motion.js";
 import {length} from "./vectors.js";
-
-const SIDE_S = 1.5;  // of the curves, before and after this moment
-const AXES = ["Roll", "Pitch", "Yaw"];
-const MOTORS = [["Front left", 3], ["Front right", 1], ["Rear left", 2], ["Rear right", 0]];  // Betaflight counts from the rear right
 
 export class Flown extends Run {
   constructor(told) {
@@ -14,7 +10,7 @@ export class Flown extends Run {
     super({...told, laps: [], best_laps: null, crossings: [], pictures: [], track: {pipes: [], joints: [], middle: [], across: [], upright: []}, rows: {...told.rows, air: none, gate: none, picture: none.map(() => -1)}, logged: true, kind: "log"});
     this.box = true;
     this.turning = told.rows.rate.map(length);
-    this.most = [0, 1, 2].map(axis => Math.max(100, ...["rate", "sim_rate", "asked"].map(name => told.rows[name].reduce((m, r) => Math.max(m, Math.abs(r[axis])), 0))));
+    this.most = most([told.rows.rate, told.rows.sim_rate, told.rows.asked]);
   }
 
   // Whether it was in the air, as its throttle says.
@@ -22,26 +18,4 @@ export class Flown extends Run {
 
   // What was written down up to now, the last of it.
   event(t) { return this.told.events.findLast(([at]) => at <= t + 1e-9) ?? null; }
-}
-
-// The three turn rates round this moment: what was asked for, what the drone did, what the simulator did.
-export function curves(run, time, wide = 1152, high = 576) {
-  const {rows, dt} = run.told, now = run.frame(time), side = Math.round(SIDE_S / dt), from = Math.max(0, now - side), to = Math.min(run.frames - 1, now + side);
-  const left = 74, top = 38, row = (high - top - 26) / 3, x = k => left + ((k * dt - time) / SIDE_S + 1) / 2 * (wide - left - 12);
-  const parts = AXES.map((name, axis) => {
-    const middle = top + row * (axis + .5), y = v => middle - v / run.most[axis] * (row / 2 - 12), round = Math.round(run.most[axis] / 50) * 50;
-    const line = (values, look) => { let d = ""; for (let k = from; k <= to; k++) d += `${d ? "L" : "M"}${x(k).toFixed(1)} ${y(values[k][axis]).toFixed(1)}`; return `<path d="${d}" fill="none" stroke-linejoin="round" ${look}/>`; };
-    return `<path d="M${left} ${middle.toFixed(1)}H${wide - 12}" stroke="var(--line)"/><text x="14" y="${(middle - 3).toFixed(1)}" font-size="16" font-weight="800" fill="var(--ink)">${name}</text><text x="14" y="${(middle + 15).toFixed(1)}" font-size="13" fill="var(--quiet)">±${round}</text>`
-      + line(rows.asked, 'stroke="var(--grey)" stroke-width="1.5" stroke-dasharray="4 4"') + line(rows.sim_rate, 'stroke="var(--yellow)" stroke-width="4"') + line(rows.rate, 'stroke="var(--ink)" stroke-width="2"');
-  }).join("");
-  const nowX = x(time / dt).toFixed(1);
-  return `<rect width="${wide}" height="${high}" fill="var(--panel)"/>${parts}<path d="M${nowX} ${top}V${high - 24}" stroke="var(--red)" stroke-width="2"/>`
-    + [-1, 0, 1].map(s => `<text x="${x((time + s) / dt).toFixed(1)}" y="${high - 7}" text-anchor="middle" font-size="13" fill="var(--quiet)">${s ? `${s > 0 ? "+" : "−"}1 s` : "now"}</text>`).join("");
-}
-
-// What each motor is told, the drone's over the simulator's, and how fast it runs.
-export function motors(run, i) {
-  const {motors: real, sim_motors: sim, rpm} = run.told.rows;
-  const bar = (share, colour) => `<div class="mbar"><i style="width:${(share * 100).toFixed(1)}%;background:${colour}"></i></div>`;
-  return MOTORS.map(([name, m]) => `<div class="motor"><div class="mhead"><b>${name}</b><span>${rpm ? `${(rpm[i][m] / 1000).toFixed(1)} thousand rpm` : ""}</span></div>${real ? `<div class="mline"><span>Drone</span>${bar(real[i][m], "var(--ink)")}<b>${(real[i][m] * 100).toFixed(0)} %</b></div>` : ""}<div class="mline"><span>Simulator</span>${bar(sim[i][m], "var(--yellow)")}<b>${(sim[i][m] * 100).toFixed(0)} %</b></div></div>`).join("");
 }

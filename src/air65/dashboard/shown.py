@@ -77,37 +77,34 @@ MEASURES = {
         "points a second",
         "higher",
         2,
-        "What a drone earns in each second of flying: a point for every metre along the line and "
-        "half a point for a gate, less what a crash, spinning and jerky sticks cost.",
+        "What a drone earns in a second of flying.",
     ),
     "gates": Measure(
-        "Gates", "a second", "higher", 2, "How many gates a drone flies through in each second."
+        "Gates", "a second", "higher", 2, "Gates that a drone flies through in a second."
     ),
     "crashes": Measure(
-        "Crashes", "a second", "lower", 3, "How often a drone crashes, for each second it flies."
+        "Crashes", "a second", "lower", 3, "How often a drone crashes in a second of flying."
     ),
     "gave_up": Measure(
         "Gave up",
         "a second",
         "lower",
         3,
-        "How often a drone is taken out because it reached no gate for a while.",
+        "How often a drone is taken out for reaching no gate.",
     ),
     "spread": Measure(
         "Trying things out",
         "",
         "",
         2,
-        "How much chance it adds to its sticks, to find better ways. It shrinks as the pilot "
-        "grows sure of itself.",
+        "The chance it adds to its sticks, to find better ways.",
     ),
     "step": Measure(
         "Step size",
         "",
         "",
         None,
-        "How far one update may move the pilot. It shrinks to nothing by the end, so that the "
-        "pilot settles.",
+        "How far one update may move the pilot.",
     ),
     "loss": Measure(
         "Loss", "", "lower", 3, "How wrong the detector is about the pictures it is shown."
@@ -118,42 +115,38 @@ MEASURES = {
         "",
         "",
         3,
-        f"How far an update moved the pilot's choices. The training aims at {KL_TARGET:g}: above "
-        f"{LURCH:g} it takes smaller steps, below {KL_TARGET / 2:g} larger ones.",
+        f"How far an update moved the pilot's choices. It aims at {KL_TARGET:g}.",
     ),
     journals.FORESEEN: Measure(
         "Foreseen",
         "",
         "higher",
         2,
-        "The share of the swings in what its drones went on to earn that the judge had expected. "
-        "At 1 it foresaw them all, at 0 no more than their average.",
+        "How well the judge foresaw the points: 1 is fully, 0 not at all.",
     ),
     journals.HELD: Measure(
         "Held back",
         "",
         "",
         2,
-        f"The share of actions whose chance an update moved by more than {percent(CLIP)}. Moving "
-        "those further earns it nothing, which keeps an update from going too far.",
+        f"Share of choices that an update moved by more than {percent(CLIP)}.",
     ),
     journals.MISS: Measure(
         "Judge's error",
         "",
         "lower",
         3,
-        "How far the judge's guess of the points to come was from what came, squared.",
+        "How far off the judge's guess was, squared.",
     ),
     journals.PULL: Measure(
         "Pull",
         "",
         "",
         2,
-        "How hard a batch of frames pulls on the pilot's numbers, before that is cut to a safe "
-        "size. One that keeps growing says the learning is coming apart.",
+        "How hard a batch pulls on the pilot. It should not keep growing.",
     ),
 }
-SPEED_SAYS = "How fast the training runs. A drop means that something else is using the machine."
+SPEED_SAYS = "How fast the training runs."
 
 
 def measure(key: str, counts: str) -> Measure:
@@ -813,8 +806,10 @@ def events(runs: list[Run], now: float) -> list[dict[str, str]]:
         state = run.state(now)
         if not run.alive and run.queued != WAITING:
             tests = run.tests()
-            flew = listed([f"{test.finished} of {test.drones:,}" for test in tests])
-            told = f": {flew} flew clean" if state == "finished" and tests else f" at {_at(run)}"
+            told = f" at {_at(run)}"
+            if state == "finished" and tests:
+                flew = listed([str(test.finished) for test in tests])
+                told = f": {flew} of {tests[0].drones:,} flew clean"
             look = {"finished": "g", "failed": "r"}.get(state, "n")
             says = f"{run.name} {STATES[state][0].lower()}{_on(run)}{told}"
             found.append((run.written, look, says))
