@@ -203,9 +203,9 @@ def test_a_training_goes_on_with_the_code_it_learned_with(sent, slurm, there, fa
     newer = Code("0123456789ab", b"other packages", code.root)
     seen = fetch.look(far)
     assert not (there / "try-b.progress").exists()
-    a, b = plan(wanted, seen, newer.commit, newer.environment(far.site)).start
+    a, b = plan(wanted, seen, newer.commit, newer.environment(far.site.torch)).start
     assert (a.code, b.code) == (code.commit, newer.commit)
-    assert (a.env, b.env) == (code.environment(far.site), newer.environment(far.site))
+    assert (a.env, b.env) == (code.environment(far.site.torch), newer.environment(far.site.torch))
 
 
 def test_some_can_be_ended(sent, states, far, capsys):

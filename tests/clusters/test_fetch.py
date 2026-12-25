@@ -45,7 +45,7 @@ def test_why_it_waits():
 
 def test_what_the_dashboard_is_told():
     site = Site("Cluster", "n", "/x", {"time": "1:00"})
-    told = seen(RUNNING, RUNS, a_pt=File(NOW - 5, 10)).told(site, 60.0)
+    told = seen(RUNNING, RUNS, a_pt=File(NOW - 5, 10)).told(site.name, 60.0)
     assert (told["name"], told["at"], told["every_s"]) == ("Cluster", NOW, 60.0)
     assert told["runs"]["a"] == {
         "state": RUNNING,
@@ -60,7 +60,7 @@ def test_what_the_dashboard_is_told():
         "command": ["train", "--seed=1"],
         "code": "c0de",
     }
-    assert seen(WAITING, WAITS).told(site, None)["runs"]["a"]["until"] is None
+    assert seen(WAITING, WAITS).told(site.name, None)["runs"]["a"]["until"] is None
 
 
 def test_small_files_come_every_time_and_large_ones_when_they_are_left_alone(tmp_path):

@@ -3,10 +3,13 @@
 A job there may only take so long. A little before its time is up the scheduler tells it. Then the
 training is ended, which loses at most the ten seconds since it last saved, and the job asks to be
 put in the queue again, to go on with --resume.
+
+Where time costs money there is no such queue. There --most-hours ends a training for good.
 """
 
 import argparse
 import contextlib
+import math
 import os
 import shlex
 import shutil
@@ -25,6 +28,7 @@ from .record import ENDING, FAILED, FINISHED, RUNNING, RUNS, STOPPED, WAITING, R
 AIR65 = (sys.executable, "-u", "-m", "air65")
 TIME_IS_UP = signal.SIGUSR1  # what the scheduler is asked to say so with
 CARD_EVERY_S = 30
+COUNT_EVERY_S = 30.0  # how often the time it has trained is written down
 CARD = "utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,name"
 
 
@@ -34,8 +38,9 @@ class Job:
 
     name: str
     job: str  # the scheduler's name for it
-    again: Sequence[str]  # the command that puts this job in the queue again
-    most_starts: int
+    again: Sequence[str] = ()  # the command that puts this job in the queue again
+    most_starts: int = 1
+    most_s: float = math.inf  # that it may train, in all of its starts together
     runs: Path = Path(RUNS)
     program: Sequence[str] = AIR65
 
@@ -47,9 +52,12 @@ class Job:
         record.state, record.why, record.tries = RUNNING, "", record.tries + 1
         record.job, record.node, record.began = self.job, socket.gethostname(), time.time()
         record.save(self.runs)
-        code, told = self._train(record.command)
+        code, told = self._train(record)
         if code == 0:
             record.state = FINISHED
+        elif told is None and record.trained_s >= self.most_s:
+            record.state = STOPPED
+            record.why = f"it has trained for {self.most_s / 3600:g} h, the most it was allowed"
         elif told == TIME_IS_UP:
             return self._go_on_later(record)
         elif told is not None:
@@ -59,9 +67,9 @@ class Job:
         record.save(self.runs)
         return 0 if code == 0 else 1
 
-    def _train(self, command: Sequence[str]) -> tuple[int, int | None]:
-        """Trains until it is through or a signal comes. Returns what the program ended with, and
-        the signal."""
+    def _train(self, record: Record) -> tuple[int, int | None]:
+        """Trains until it is through, a signal comes or it has had its time. Returns what the
+        program ended with, and the signal."""
         told: int | None = None
         training: subprocess.Popen[bytes] | None = None
 
@@ -74,12 +82,23 @@ class Job:
         for number in (TIME_IS_UP, signal.SIGTERM):
             signal.signal(number, end)
         out = self.runs / f"{self.name}.pt"
-        line = (*self.program, *command, f"--out={out}", "--resume")
+        line = (*self.program, *record.command, f"--out={out}", "--resume")
         with out.with_suffix(".log").open("ab") as log, self._watched_card():
             training = subprocess.Popen(line, stdout=log, stderr=subprocess.STDOUT)
             if told is not None:  # it came before there was anything to end
                 training.terminate()
-            return training.wait(), told
+            before, start = record.trained_s, time.monotonic()
+            while True:
+                left = max(self.most_s - record.trained_s, 0.0)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    training.wait(min(COUNT_EVERY_S, left))
+                record.trained_s = before + time.monotonic() - start
+                if training.returncode is not None:
+                    return training.returncode, told
+                if record.trained_s >= self.most_s:
+                    training.terminate()
+                    return training.wait(), told
+                record.save(self.runs)
 
     @contextlib.contextmanager
     def _watched_card(self) -> Generator[None]:
@@ -131,10 +150,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("name", help="of the training, as in its NAME.job")
     parser.add_argument("--job", required=True, help="what the scheduler calls this job")
-    parser.add_argument("--again", required=True, help="the command that queues this job again")
-    parser.add_argument("--most-starts", type=int, required=True)
+    parser.add_argument("--again", default="", help="the command that queues this job again")
+    parser.add_argument("--most-starts", type=int, default=1, help="that --again is good for")
+    parser.add_argument("--most-hours", type=float, default=math.inf, help="of training in all")
     args = parser.parse_args()
-    sys.exit(Job(args.name, args.job, shlex.split(args.again), args.most_starts).run())
+    again, most_s = shlex.split(args.again), args.most_hours * 3600
+    sys.exit(Job(args.name, args.job, again, args.most_starts, most_s).run())
 
 
 if __name__ == "__main__":

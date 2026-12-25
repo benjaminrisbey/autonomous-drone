@@ -1,0 +1,16 @@
+# One short training like the real ones, to find out what an update costs on each kind of card:
+#
+#     uv run air65 modal compare my-modal.toml modal-trial.toml --cards A10 A100-40GB --hours 0.3
+
+program = "train-circuit"
+
+[options]
+circuits = ["track1", "track2"]
+by-camera = true
+updates = 100
+drones = 32768
+tune = "air65-ii-racing"
+video = [4, 8]
+sticks = [1, 3]
+measured-to = 1.0
+seed = 0
