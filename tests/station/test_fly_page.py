@@ -103,6 +103,11 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
     assert orders[st.READY] == {"stop", "start"}
     assert orders["over"] == orders["past"] | {"clear"}
     assert orders["gone"] == {"stop"}
+    # The station can be closed from the settings, also when it never gets as far as a track.
+    for name in (st.READY, "nothing loaded yet"):
+        assert drawn[name][2].count('data-end="station"') == 1, name
+    assert 'data-use="these"' in drawn[st.READY][2]
+    assert 'data-use="these"' not in drawn["nothing loaded yet"][2]
     # From another device all of that can be done to a stand-in, and nothing to the real drone.
     for name in models:
         if name.endswith("practised afar"):

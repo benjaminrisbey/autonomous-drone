@@ -3,6 +3,7 @@
 
 import {Above} from "./above.js";
 import {Flown, curves, motors} from "./blackbox.js";
+import {resizable} from "./boxes.js";
 import {esc} from "./draw.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
@@ -742,7 +743,7 @@ async function start() {
   kept();
   pace(1);
   play(false);
-  fit();
+  resizable(fit);
   requestAnimationFrame(tick);
   $("folders").innerHTML = '<div class="nothing">Reading the flights.</div>';
   [runs] = await Promise.all([ask("/flights/list"), furnish().catch(without)]);

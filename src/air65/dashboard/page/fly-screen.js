@@ -303,8 +303,8 @@ function flown(model, flight) {
   const most = (values, digits) => fix(Math.max(...values.filter(real)), digits), volts = flight.volts.filter(real);
   const rows = flight.rows.map((row, i) => `<div class="tr"><span>${i + 1}</span><b class="${row.s === best ? "good" : ""}">${row.s.toFixed(2)} s</b><span>${row.speed.toFixed(1)} m/s</span><span>${row.doubt_cm} cm</span></div>`).join("");
   return `<div class="col f-flown"><div class="p"><div class="h">${when(flight)}<span>${esc(flight.name)}</span></div><div class="cells">${cell("How it ended", esc(ending(flight)), "lead")}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(flight.best_three, 2))}${cell("In the air", `${fix(flight.seconds)} <small>s</small>`)}</div></div>`
-    + `<div class="f-both"><div class="p"><div class="h">The whole flight<span>lines are the starts of laps</span></div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
-    + `<div class="p"><div class="h">Where it flew<span>by its own reckoning</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
+    + `<div class="f-both"><div class="p f-whole"><div class="h">The whole flight<span>lines are the starts of laps</span></div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
+    + `<div class="p f-where"><div class="h">Where it flew<span>by its own reckoning</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
 }
 
 function past(model) {
@@ -327,11 +327,10 @@ export const screens = model => !model.state || !commands(model) ? "" : [["setti
 export const keys = model => !model.state || !commands(model) ? "" : `${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}`;
 
 // What is rarely changed. It is drawn only when it is opened and when the station has another
-// choice, so that what is being typed in it stays.
+// choice, so that what is being typed in it stays. Until it has loaded a track there is no choice
+// to change, and only what is known of the drone is told.
 export function settings(model) {
-  const {state, scene} = model, choice = scene.choice;
-  if (!choice) return `<div class="k">The ground station is still getting ready.</div>`;
-  const about = scene.setup || {}, free = can(model, "choose"), gates = choice.track === "gates" || choice.track === "practice";
+  const {state, scene} = model, choice = scene.choice, about = scene.setup || {}, free = can(model, "choose"), gates = choice?.track === "gates" || choice?.track === "practice";
   const field = (name, body, hint = "") => `<label class="f-field"><b>${name}</b>${body}${hint && `<div class="k">${hint}</div>`}</label>`;
   const pilots = [`<option value="">The usual one for this track</option>`, ...(scene.policies || []).map(name => `<option${name === choice.policy ? " selected" : ""}>${esc(name)}</option>`)].join("");
   const limit = ([key, [name, says, unit]]) => `<label class="f-limit"><div><b>${name}</b><div class="k">${says}${choice.limits[key] === scene.limits?.[key] ? "" : ` Tested with ${esc(scene.limits?.[key])}.`}</div></div><input data-limit="${key}" type="number" step="any" min="0" value="${choice.limits[key]}"><i>${unit}</i></label>`;
@@ -343,13 +342,14 @@ export function settings(model) {
     ["It starts at", about.place ? `${about.place[0]} m north, ${about.place[1]} m east, facing ${about.place[2]}°` : about.file ? "the track's own start place" : null],
     ["Room", about.room ? `${about.room.join(" × ")} m` : null]].filter(([, value]) => value != null);
   const wrong = state?.settings || [];
+  const rest = `<div class="h">This drone</div>${facts.map(([name, value]) => kv(name, value)).join("") || `<div class="k">${scene.real === false ? "A stand-in, with no setup file." : "No setup file is read yet."}</div>`}`
+    + (wrong.length ? `<div class="h">What doesn't fit in the drone's settings</div>${wrong.map(says => find(BAD, esc(says))).join("")}` : "")
+    + `<div class="h">Keys</div>${KEYS.map(([key, says]) => `<div class="f-key"><kbd>${key}</kbd><div>${says}</div></div>`).join("")}`
+    + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button><div class="k">To change between the drone and the simulated one, or when you have finished. Not during a flight.</div></div>`;
+  if (!choice) return `<div class="h">The next flight</div><div class="k">Its settings appear here once the track is loaded.</div>${rest}`;
   return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`, "Hovers and slow laps are flown by the careful pilot, which has no file.")}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
     + (scene.real === false ? field("Which practice track and stand-in", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`, "Each number is another track and a slightly different drone.") : "")
     + `<label class="f-check${gates ? "" : " q"}"><input type="checkbox" id="find-gates"${choice.find_gates ? " checked" : ""}${gates ? "" : " disabled"}><b>Before a race, find the gates on a slow lap</b></label>`
     + `<div class="h">When the motors are stopped</div><div class="k">Every limit switches the motors off: a 25 g drone that falls does less harm than one that is lost.</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
-    + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "The pilot is loaded again with the new choice." : "Not during a flight."}</div></div>`
-    + `<div class="h">This drone</div>${facts.map(([name, value]) => kv(name, value)).join("") || `<div class="k">${scene.real === false ? "A stand-in, with no setup file." : "No setup file is read yet."}</div>`}`
-    + (wrong.length ? `<div class="h">What doesn't fit in the drone's settings</div>${wrong.map(says => find(BAD, esc(says))).join("")}` : "")
-    + `<div class="h">Keys</div>${KEYS.map(([key, says]) => `<div class="f-key"><kbd>${key}</kbd><div>${says}</div></div>`).join("")}`
-    + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button><div class="k">To change between the drone and the simulated one, or when you have finished. Not during a flight.</div></div>`;
+    + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "The pilot is loaded again with the new choice." : "Not during a flight."}</div></div>` + rest;
 }
