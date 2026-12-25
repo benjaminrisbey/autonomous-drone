@@ -9,7 +9,7 @@ import {PIXELS, VIEWS, Viewpoint, aboard, path, see} from "./look.js";
 import {ordered} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
-import {Scene} from "./scene.js";
+import {NO_3D, Scene} from "./scene.js";
 import {length, rotate} from "./vectors.js";
 
 const $ = id => document.getElementById(id);
@@ -33,7 +33,7 @@ const meta = (name, value, look = "") => `<div class="meta${look}"><span>${esc(n
 const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`;
 
 let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
-let scene = null, room = {name: null}, sky = null, look = null, side = "flights", held = "";
+let scene = null, flat = "", room = {name: null}, sky = null, look = null, side = "flights", held = "";
 let point = new Viewpoint(), beside = new Viewpoint("Chase");  // of the large picture, and of the small one in it: one of them is on board
 let small = true;  // whether there is a small one
 const keys = new Set();
@@ -548,10 +548,11 @@ async function open(chosen, at = 0) {
   time = Math.min(at, run.seconds);
   sheets.clear();
   still();
+  if (flat) { $("none").hidden = false; say("none", flat); }
   scene?.track(run.box ? null : told.track);
   if (run.box && point.view === "On board") [point, beside] = [beside, point];
   const flown = [...run.rows.position.filter((_, i) => i % 5 === 0), ...(run.told.track?.joints || [])];
-  for (const eye of [point, beside]) { eye.watch(flown); eye.jumps = true; eye.inside = run.box ? place => place : place => scene.inside(place); }
+  for (const eye of [point, beside]) { eye.watch(flown); eye.jumps = true; eye.inside = run.box ? place => place : place => scene ? scene.inside(place) : place; }
   views();
   lines();
   folders();
@@ -735,6 +736,15 @@ function trouble(error) {
   say("none", `The flight could not be read (${error.message}). Reload the page to try again.`);
 }
 
+// Without the large picture all the rest is still there to see. `flat` says why it isn't.
+function without(error) {
+  scene = null;
+  flat = error.message === NO_3D
+    ? "This browser can't draw in 3D, so there is no large picture. All the rest works. To have it, turn on graphics or hardware acceleration in the browser's settings and start the browser again, or try another browser."
+    : `There is no large picture (${error.message}). All the rest works. Reload the page to try again.`;
+  $("scr").classList.add("flat-only");
+}
+
 // The room, its light and the drone, each from this computer's own files.
 async function furnish() {
   scene = new Scene($("view"), NARROW.matches);
@@ -752,7 +762,8 @@ async function start() {
   play(false);
   fit();
   requestAnimationFrame(tick);
-  [runs] = await Promise.all([ask("/flights/list"), furnish()]);
+  $("folders").innerHTML = '<div class="nothing">Reading the flights.</div>';
+  [runs] = await Promise.all([ask("/flights/list"), furnish().catch(without)]);
   filters();
   folders();
   const to = asked(), first = runs.find(r => r.key === to.run) || ordered(runs, SHOWN)[0];

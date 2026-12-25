@@ -264,6 +264,11 @@ class Dashboard:
             raise ValueError(f"it has more than {MOST_LOG >> 20} MB")
         return self.made.open(one.name, self.drive.get(id_), self.made.fetched)
 
+    def listed(self) -> list[dict[str, Any]]:
+        """What the list of flights says of each. The first time it reads every log, which takes
+        a few seconds, and after that only the new ones."""
+        return [run.told() | verdict(run).summary() for run in self.playable()]
+
     def latest(self) -> dict[str, Any] | None:
         """What the menu says of the flight that was written last on this machine, if any was."""
         last = newest(self.book.folders)
@@ -365,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             case "/flights":
                 self._file(PAGE / "flights.html")
             case "/flights/list":
-                self._json([run.told() | verdict(run).summary() for run in board.playable()])
+                self._json(board.listed())
             case "/flights/drive":
                 self._json(board.in_drive())
             case "/flights/run":
@@ -619,6 +624,8 @@ def main() -> None:
         names = ", ".join(sorted(server.also_as))
         told = f"Other devices may look at it, and practise in Fly, under these names: {names}"
         print(told, flush=True)
+    # So that whoever looks at the flights first needn't wait for it.
+    threading.Thread(target=server.dashboard.listed, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
