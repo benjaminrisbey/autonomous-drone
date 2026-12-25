@@ -353,11 +353,11 @@ def test_each_block_of_the_menu_says_what_goes_on_in_its_part(board, left, tmp_p
     }
     assert set(says["first"].values()) == {(None, None)}
     assert says["learns"]["training"] == ("20 %", "p, 9 min left")
-    assert says["air"]["training"] == ("Idle", "Last: p")
+    assert says["air"]["training"] == ("Nothing running", "Last: p")
     assert says["learns"]["flights"] == ("8.09 s", f"Latest: <swift>, {TRACK1}")
     assert says["practised"]["flights"] == ("No time", f"Latest: slow lap, {TRACK1}")
     assert "Latest: &lt;swift&gt;" in drawn["learns"][1]
-    assert says["learns"]["fly"] == ("No drone", "Press to connect or practise")
+    assert says["learns"]["fly"] == ("Not connected", "Practise, or connect the drone")
     assert says["nothing"]["training"] == ("None yet", "No trainings found")
     assert says["nothing"]["flights"] == ("None yet", "No flights found")
     assert says["air"]["fly"] == ("Slow lap", "Gate 5 next, 4.30 V")

@@ -94,6 +94,7 @@ NEWEST_PILOT = SAVED.parent / NEWEST  # wherever the station is started from
 HOVER, SLOW, RACE = "hover", "slow", "race"  # what a flight is to do
 GROUND_S = 0.1  # between two looks at a drone that stands on the floor
 RETRY_S = 3.0  # between two tries to open the video or the radio
+USUAL = {"policy", "start_volts", "number", "find_gates"}  # of a choice, what the page can put back
 HOVER_S = 5.0  # a first flight hovers this long, to tell how late the drone obeys
 # Of what the delay was unsure by before, as fit.py has it. A hover that leaves more says little.
 SURE_ENOUGH = 0.7
@@ -1027,6 +1028,7 @@ class Station:
         key = (self.setup_stamp, choice.track, choice.plan, choice.flown_laps, choice.policy)
         key = (*key, choice.find_gates, choice.number)
         if self.bench and self.bench.key == key:
+            self._say_choice()
             return
         if self.bench_trouble and self.bench_trouble[0] == key:
             return
@@ -1047,6 +1049,7 @@ class Station:
             if setup:
                 drone, lens = setup.drone, setup.lens
             race = put_down(course, "cpu", setup.place if setup else None, drone)
+            start = [*race.sim.position[0, :2].tolist(), tilt_of(race.sim.attitude[0].tolist())[2]]
             stand_in, late_s = None, setup.source.oldest_s if setup else 0.0
             sticks_late_s = setup.sticks_late_s if setup else None
             if self.simulate:
@@ -1080,17 +1083,30 @@ class Station:
             self.scene = scene(race.mine, title, records) | {
                 "pilot": flown_by.removesuffix(".pt") or "careful",
                 "real": not self.simulate,
-                "choice": asdict(choice) | {"track": choice.track or self._tracks(setup)[0]},
+                "choice": self._chosen(),
                 "says": choice.says(),
                 "tracks": self._tracks(setup),
                 "policies": list(known),
                 "limits": {f.name: f.default for f in fields(Limits)},
+                "usual": {f.name: f.default for f in fields(Choice) if f.name in USUAL},
+                "start": [round(v, 2) for v in start],  # north, east and heading, on the floor
                 "camera": [WIDTH, HEIGHT],
                 "hidden": choice.find_gates,  # the gates are for it to find
                 "setup": self._about_setup(),
             }
             self.picture = None
             self.version += 1
+
+    def _chosen(self) -> dict[str, Any]:
+        return asdict(self.choice) | {"track": self.choice.track or self._tracks(self.setup)[0]}
+
+    def _say_choice(self) -> None:
+        """Has the scene say what is chosen where that moves nothing in it, as with a limit."""
+        chosen = self._chosen()
+        if self.scene["choice"] != chosen:
+            with self.lock:
+                self.scene = self.scene | {"choice": chosen, "says": self.choice.says()}
+                self.version += 1
 
     def _about_setup(self) -> dict[str, Any]:
         setup = self.setup

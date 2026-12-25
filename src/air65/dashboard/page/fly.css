@@ -37,17 +37,10 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 #fly .p>svg{display:block;width:100%;height:auto} #fly svg text{font-family:Archivo;font-weight:800;font-size:14px} #fly svg text.m{font-weight:500;font-size:13px}
 .f-gates{display:flex;gap:3px;margin-top:10px} .f-gates>div{flex:1 1 0;min-width:0;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center} .f-gates b{font-weight:900;font-size:17px} .f-gates span{font-size:13px;line-height:16px;font-weight:600}
 .f-log .ev .t{width:70px} .f-log .ev .t+.dot+div{min-width:0}
-.f-start{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;width:min(100%,960px);margin:0 auto;padding:40px 16px} .f-start .note{margin-bottom:16px} .f-start .f-do{margin-top:auto}
-.f-start ol{margin:0 0 16px;padding-left:20px} .f-start li{padding:3px 0} .f-about{grid-column:1/-1} .f-about b{font-weight:900;font-size:26px;line-height:32px}
 .f-trouble{grid-column:1/-1;padding:14px 16px;border:2px solid var(--red-text)} .f-trouble .code{margin-top:6px}
 .f-past{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)} .f-both{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .f-curve{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:center;margin-top:10px} .f-curve svg{display:block;width:100%;height:64px} .f-laps .tr{grid-template-columns:40px 90px 1fr 80px} .f-laps .tr span:last-child{text-align:right}
-#fly-settings{position:absolute;left:8px;top:8px;z-index:20;width:640px;max-width:calc(100% - 16px);max-height:calc(var(--high) - 24px);overflow:auto;padding:14px 16px 16px;background:var(--panel);border:2px solid var(--ink)}
-#fly-settings :is(input:not([type=checkbox]),select){font:inherit;font-weight:600;color:inherit;height:40px;padding:0 10px;border:1px solid var(--grey);background:var(--panel)} #fly-settings option{background:var(--panel)}
-.f-field{display:flex;flex-direction:column;gap:4px;margin-top:10px} .f-check{display:flex;align-items:center;gap:10px;margin-top:12px} .f-check input{width:22px;height:22px}
-.f-limit{display:flex;align-items:center;gap:12px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-limit>div{flex:1 1 0} .f-limit input{width:100px} .f-limit i{width:20px;font-weight:700}
-.f-use{display:flex;align-items:center;gap:12px;margin-top:12px} .f-use .mk{flex:none;min-height:40px} .mk:disabled{border-color:var(--line);color:var(--grey);cursor:default}
-.f-key{display:flex;align-items:center;gap:14px;padding:6px 0;border-top:1px solid var(--line-faint)} .f-key kbd{width:110px}
+.mk:disabled{border-color:var(--line);color:var(--grey);cursor:default}
 @media (max-width:759px){.f-deck,.f-past{padding:8px;gap:8px} .f-tag{font-size:13px;padding:3px 7px} .f-blind b{font-size:18px;line-height:24px} .f-tag.bl{display:none}}
 @media (max-width:899px){
   .f-one{display:contents} .f-deck .ban{order:1} .f-keys{order:2;position:sticky;top:var(--head);z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}

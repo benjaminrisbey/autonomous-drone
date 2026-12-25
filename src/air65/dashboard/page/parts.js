@@ -21,7 +21,7 @@ function training(state) {
   if (!state) return {};
   const run = state.runs.find(r => r.key === state.lead);
   if (!run) return {big: "None yet", small: "No trainings found"};
-  if (!run.alive) return {big: "Idle", small: `Last: ${run.name}`};
+  if (!run.alive) return {big: "Nothing running", small: `Last: ${run.name}`};
   if (run.state === "out of touch") return {big: "No contact", small: run.name};
   return {big: run.share == null ? "Running" : `${Math.floor(100 * run.share)} %`, small: run.left ? `${run.name}, ${run.left} left` : run.name, share: run.share};
 }
@@ -47,10 +47,12 @@ function flying(state, station, gone) {
   if (station) {
     const volts = station.volts == null ? "" : `${station.volts.toFixed(2)} V`;
     if (station.motors) return {big: large(station.state), small: [station.why?.replace(/\.$/, "").split(". ").at(-1), volts].filter(Boolean).join(", "), live: true};
-    return {big: large(station.state) || "Getting ready", small: ["Motors off", volts].filter(Boolean).join(", ")};
+    const left = (station.checks || []).filter(row => !row.ok && !row.waits).length;
+    const says = {"getting ready": "Getting ready", "not ready": left > 2 ? "Not ready" : "Nearly ready", ready: "Ready"}[station.state] || large(station.state) || "Getting ready";
+    return {big: says, small: ["Motors off", volts].filter(Boolean).join(", ")};
   }
   if (!state) return {};
-  return state.station?.starting || state.station?.up ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: "Press to connect or practise"};
+  return state.station?.starting || state.station?.up ? {big: "Starting", small: "The ground station"} : {big: "Not connected", small: "Practise, or connect the drone"};
 }
 
 // What each block says, by the name of its part.

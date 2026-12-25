@@ -785,7 +785,8 @@ under each other and can't be dragged.
 
 ### Keys
 
-The site can be used without the mouse, with keys as in Vim. `?` lists those of the page that is open.
+The site can be used without the mouse, with keys as in Vim. `?` opens the help, which has the words and
+the keys of the page that is open.
 
 | Key | What it does |
 | --- | --- |
@@ -799,7 +800,8 @@ The site can be used without the mouse, with keys as in Vim. `?` lists those of 
 | On Flights | `h` `l` a frame back and on, `H` `L` a lap, `0` `$` start and end, `,` `.` slower and faster, `o` the whole track |
 
 **None of them flies the drone.** While the motors run they are all off, in Training too, but for `1` and
-`2` on Fly: `L` lands and `Esc` stops, whatever is open. No label is put on what starts, lands or stops a
+`2` on Fly: `L` lands and `Esc` stops, whatever is open. Only where the motors are off for certain does
+`Esc` do no more than shut the help or the settings. No label is put on what starts, lands or stops a
 drone, and none has a letter that Fly uses. A browser extension that takes keys itself, such as Vimium,
 has to be switched off for the site, or `L` and `R` may never reach it.
 
@@ -1632,6 +1634,10 @@ simulated drone, which needs no hardware. It is `remote.py` with a page in front
 rest of this section, it has only ever flown the stand-in**, and met a real video and a real serial
 line only as a recording and a pretend module.
 
+**Simple**, at the top right, is for somebody new: a line says what goes on, and one column leads from
+choosing a flight to the take-off. **Everything** shows all that is described below. The browser keeps
+the choice.
+
 What it adds is the time on the ground. It can be started before anything is plugged in:
 
 - The setup file, the drone's settings, the video and the radio are each looked at ten times a second
@@ -1655,11 +1661,14 @@ What it adds is the time on the ground. It can be started before anything is plu
 - **Copy report** puts all of that into the clipboard as text, with the list before take-off and
   what happened. The same lines are kept in `station.log` beside the flight logs.
 - **The large picture** shows what the drone's camera sees, or the track from above and from the side:
-  two tabs, on the keys `1` and `2`. Every flight begins with the camera. The gates are under it on both.
+  two tabs, on the keys `1` and `2`. Every flight begins with the camera, or in Simple with the track
+  where a simulated drone flies, which has no pictures. The gates are under it on both.
 - **Past flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
   and battery over the whole flight.
-- **Flight settings** has the pilot for a race, the limits, what the setup file says of this drone, the
-  keys, and the button that closes the ground station.
+- **Flight settings** has the track, the pilot for a race, the limits, what the setup file says of this
+  drone, and the button that closes the ground station. Each change holds at once. One that isn't the
+  usual value says what that is and can be put back. They can't be opened in the air, where they would
+  hide the stop.
 
 The ground station is a program of its own, so nothing of the dashboard is between `Esc` and the motors,
 and a flight goes on if the dashboard ends. It can also be started without the button, and the page

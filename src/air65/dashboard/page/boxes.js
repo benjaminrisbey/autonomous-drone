@@ -13,16 +13,16 @@
 // has a layout of its own has its own sizes. Under 900 across the boxes stand in one column, and
 // are as large as what they hold.
 
-const HOLDERS = ".main,.col,.f-deck,.f-one,.f-mid,.f-right,.f-past,.f-both,.replay,.upper,.lower,.lefts,.rights";
+const HOLDERS = ".main,.col,.f-deck,.f-one,.f-mid,.f-right,.f-past,.f-both,.deck,.steer,.beside,.before,.replay,.upper,.lower,.lefts,.rights";
 const FULL = ".replay,.lefts,.rights";  // the columns that are as high as the window, whatever they hold
-const FIXED = ".f-deck .ban,.f-keys,.f-stage,.tabs,.scr>.replay .ban,.play";  // boxes whose height stays
+const FIXED = ".f-deck .ban,.f-keys,.f-stage,.halt,.looks-at,.tabs,.scr>.replay .ban,.play";  // boxes whose height stays
 // How small a box can be made, in the page's own pixels, where that is not LEAST.
 const LEAST = {wide: 200, high: 80};
-const LEASTS = {"f-one": {wide: 300}, lefts: {wide: 300}, rights: {wide: 310}, eye: {wide: 640}, laps: {wide: 240}, gets: {wide: 420}, upper: {high: 440}, lower: {high: 200}, tilt: {high: 200}, power: {high: 160}};
+const LEASTS = {"f-one": {wide: 300}, steer: {wide: 300}, beside: {wide: 240}, "looks-at": {wide: 360}, connect: {wide: 320}, practise: {wide: 480}, lefts: {wide: 300}, rights: {wide: 310}, eye: {wide: 640}, laps: {wide: 240}, gets: {wide: 420}, upper: {high: 440}, lower: {high: 200}, tilt: {high: 200}, power: {high: 160}};
 const MOST_HIGH = 4000;
 const GAP = 20;  // no gap is wider, in the same pixels: further off, nothing is taken hold of
 const CORNER = 14;  // so far from a corner, in the same pixels and either way, it is taken hold of
-const PRESSED = "button,a,select,input,summary,label,.f-keys";
+const PRESSED = "button,a,select,input,summary,label,.f-keys,.halt";
 const STARTS = 3;  // the window's pixels that a drag has to go before it is one
 const SAYS_MS = 7000;
 const KEPT = "box sizes";

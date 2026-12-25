@@ -1,0 +1,79 @@
+/* What a page shows to somebody new, which simple.js decides: a line at its top that answers what
+   they came for, a few large boxes, and buttons that say what comes of a press. Its colours are in
+   site.css and its small pieces in style.css. On Fly the line and the buttons that stop a drone are
+   as high in every state, so that Stop never moves:
+     wide     from 1200 across: as high as the window, the picture between two columns
+     middle   from 900: the right column goes under the picture
+     narrow   one column. Land and Stop stand at the window's foot while the drone is in the air */
+
+/* The line that answers. */
+.answer{position:relative;flex:none;display:flex;align-items:stretch;height:72px;margin:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));border:2px solid var(--line);background:var(--panel)}
+.answer.go{border-color:var(--green-text)} .answer.wanted{border-color:var(--yellow)} .answer.y{background:var(--yellow);border-color:var(--yellow);color:var(--black)} .answer.r{background:var(--red);border-color:var(--red);color:var(--white)}
+.answer .mode{flex:none;display:flex;align-items:center;padding:0 20px;font-weight:900;font-size:22px;line-height:26px} .mode.ink{background:var(--ink);color:var(--black)}
+.tells{flex:1 1 auto;min-width:0;padding:0 20px;display:flex;flex-direction:column;justify-content:center;gap:2px} .tells b{font-weight:900;font-size:27px;line-height:32px;letter-spacing:-.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .tells span{font-size:16px;line-height:20px;color:var(--quiet);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .answer:is(.y,.r) .tells span{color:inherit}
+.acts{flex:none;display:flex;align-items:center;gap:12px;padding-right:16px} .acts .seg{flex-wrap:nowrap} .acts .seg button{height:34px;font-size:15px}
+.answer.y .seg button{border-color:var(--black);background:none;color:var(--black)} .answer.y .seg button.on{background:var(--black);color:var(--white)} .answer.r .seg button:not(.on){background:none}
+.helped{height:34px;display:flex;align-items:center;gap:9px;padding:0 5px 0 12px;border:2px solid currentColor;font-weight:700;font-size:15px;white-space:nowrap} .helped kbd{min-height:22px;border:0;background:var(--ink);color:var(--black);padding:0 7px}
+.links{padding:4px 10px;background:var(--red);color:var(--white);font-weight:800;font-size:15px;line-height:19px;white-space:nowrap}
+.readings>.acts:not(.meta){display:flex;margin-left:auto;padding:6px 0 6px 12px}
+
+/* A button that says what comes of it. */
+.does{position:relative;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:60px;padding:8px 16px;text-align:left} .does>*{position:relative} .does b{display:block;font-weight:800;font-size:19px;line-height:24px} .does small{display:block;font-size:14px;line-height:18px;font-weight:600}
+.does>i{position:absolute;left:0;top:0;bottom:0;background:var(--black);opacity:.35} .does.w{border:2px solid var(--ink)} .does:disabled{color:var(--quiet);cursor:default}
+.does.stop{height:96px;background:var(--red);color:var(--white)} .does.stop b{font-weight:900;font-size:28px;line-height:32px;text-transform:uppercase;white-space:nowrap} .does.stop.off{background:none;border:2px solid var(--red-text);color:var(--red-text)} .stop.off small{color:var(--quiet)}
+.does.land{height:96px} .does.land b{font-weight:900;font-size:28px;line-height:32px} .does:is(.stop,.land) small{font-size:15px;line-height:20px}
+@media (hover:hover){.does.w:hover,.plan:not(.on,:disabled):hover,.helped:hover{background-color:var(--page)} .answer:is(.y,.r) .helped:hover{background:none}}
+@media (pointer:coarse){.does kbd,.helped kbd{display:none} .helped{padding-right:12px}}
+.link{align-self:flex-start;font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
+/* Fly. */
+.deck{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)} .steer,.beside{display:flex;flex-direction:column;gap:12px;min-width:0;min-height:0} .halt{flex:none;display:flex;flex-direction:column;gap:12px} .room{flex:1 1 0;min-height:0}
+.todos{flex:1 1 auto} .titled-step{display:flex;align-items:center;gap:10px;margin-bottom:9px} .titled-step:not(:first-child){margin-top:18px} .titled-step b{font-weight:800;font-size:18px;line-height:24px} .titled-step span{margin-left:auto;font-size:14px;color:var(--quiet)}
+:is(.titled-step,.todo) i{flex:none;width:26px;height:26px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px} :is(.titled-step,.todo) i.off{border:2px solid var(--grey);color:var(--quiet)} .titled-step i.ink{background:var(--ink);color:var(--black)}
+.plans{display:grid;gap:6px} .plan{position:relative;display:flex;align-items:center;gap:12px;min-height:56px;padding:6px 12px;border:2px solid var(--line);text-align:left} .plan i{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid var(--quiet)} .plan.on{border-color:var(--ink)} .plan.on i{border:6px solid var(--ink)} .plan:disabled{cursor:default}
+.plan b{display:block;font-weight:800;font-size:17px;line-height:21px} .plan small{display:block;font-size:14px;line-height:18px;color:var(--quiet)}
+.todo{display:flex;gap:12px;padding:9px 0;border-top:1px solid var(--line-faint)} .todo b{display:block;font-weight:800;font-size:16px;line-height:21px} .todo span{color:var(--quiet);font-size:14px;line-height:19px} .todo .spin{width:22px;height:22px}
+.after>:is(.does,.find){margin-bottom:8px} .hint{margin-bottom:12px;font-size:15px;line-height:21px}
+.looks-at{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0} .tabbed{flex:none} :is(.tabbed,.acts) .seg{margin-right:0;padding-right:0} .tabbed .seg button{height:34px;padding:0 14px;font-size:15px}
+.looks-at .f-view{flex:1 1 0;min-height:260px;aspect-ratio:auto;max-height:none} .overhead{background:var(--ground)} .overhead svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible} #fly svg text.said{font-weight:800;font-size:20px} #fly svg text.dark{fill:var(--black)}
+.facts{flex:none;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px} .facts .p{padding:10px 16px} .facts span{font-size:14px;color:var(--quiet)} .facts b{font-weight:900;font-size:27px;line-height:32px;white-space:nowrap}
+.lap{display:flex;align-items:center;gap:14px;min-height:54px;padding:0 14px;margin-bottom:6px;border:1px solid var(--line)} .lap b{font-weight:900;font-size:19px} .lap span{flex:1 1 auto;color:var(--quiet)} .lap b:last-child{font-size:26px;font-variant-numeric:tabular-nums} .lap.flies{background:var(--yellow);border-color:var(--yellow);color:var(--black)} .lap.flies span{color:inherit;font-weight:600} .lap.was b:last-child{color:var(--green-text)}
+.gates{display:flex;flex-wrap:wrap;gap:4px} .gates b{flex:0 0 calc((100% - 20px)/6);height:48px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:17px} .gates .n{color:var(--quiet)}
+/* Before anything is connected. */
+.before{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)} .before .f-trouble{grid-column:1/-1} .before .h{font-size:18px;line-height:24px} .starts{grid-column:1/-1;flex-direction:row;align-items:center;gap:14px;justify-self:center;margin-top:80px;font-size:17px;font-weight:600}
+.practise{padding:0} .practise img{display:block;width:100%;height:260px;object-fit:contain;padding:12px;background:var(--ground)} .practise .in{display:flex;flex-direction:column;gap:14px;padding:16px 18px} .practise .h{margin:0} .connect .note+.todo{margin-top:12px} .connect .does{margin:14px 0 10px}
+
+@media (max-width:759px){.answer{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right));margin-top:8px} .deck,.before{padding:8px;gap:8px}}
+@media (max-width:899px){
+  .answer{height:auto;flex-wrap:wrap} .answer .mode{flex:1 0 100%;padding:6px 14px;font-size:16px;line-height:20px}
+  .tells{flex:1 1 100%;padding:10px 14px} .tells b{font-size:22px;line-height:27px;white-space:normal} .tells span{font-size:15px;white-space:normal}
+  .acts{flex:1 1 100%;flex-wrap:wrap;padding:0 14px 12px} .acts .seg button,.helped{height:40px} .readings>.acts:not(.meta){margin-left:0;padding:0} .answer.y .acts .seg{display:none}
+  .steer:has(>.halt .land){display:contents} .halt:has(.land){position:fixed;z-index:11;left:0;right:0;bottom:0;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--page)} .halt .land{order:-1;height:76px} .deck.up{padding-bottom:210px} .deck.up .looks-at{order:-1} .deck.up .room{display:none}
+  .does.stop.off{height:64px} .stop.off b{font-size:20px;line-height:24px} .looks-at .f-view{flex:none;height:min(300px,72vw)} .facts{grid-auto-flow:row;grid-template-columns:1fr 1fr} .lap{min-height:46px}
+}
+@media (min-width:900px){
+  .deck,.before{flex:1 1 auto;height:max(520px,calc(var(--high) - 84px))} .deck{grid-template-columns:minmax(300px,340px) minmax(0,1fr)} .before{grid-template-columns:minmax(0,1fr) minmax(320px,38%);grid-template-rows:minmax(0,1fr)} .before:has(.f-trouble){grid-template-rows:auto minmax(0,1fr)} .practise img{flex:1 1 0;height:auto;min-height:0}
+  .practise .plans{grid-template-columns:repeat(3,minmax(0,1fr))} .steer{overflow:hidden auto;scrollbar-width:none} .steer::-webkit-scrollbar{display:none} .steer>.halt{position:sticky;top:0;z-index:2;background:var(--page)}
+}
+@media (min-width:900px) and (max-width:1199px){.deck.up{grid-template-rows:minmax(0,1fr) auto} .deck.up .steer{grid-row:1/3} .beside{grid-column:2;flex-direction:row} .looks-at .f-view{min-height:150px} .lap{min-height:42px} .gates b{height:36px} .lap b:last-child{font-size:20px} .beside>.p{flex:1 1 0} .tells b{font-size:22px} .practise .plans{grid-template-columns:minmax(0,1fr)}}
+@media (min-width:1200px){.deck{grid-template-columns:340px minmax(0,1fr)} .deck.up{grid-template-columns:340px minmax(0,1fr) 300px} .beside{overflow:hidden auto}}
+@media (min-width:1500px){.deck{grid-template-columns:360px minmax(0,1fr)} .deck.up{grid-template-columns:360px minmax(0,1fr) 340px}}
+/* In a low window the steps make room, so that the take-off is in sight without scrolling. */
+@media (min-width:900px) and (max-height:859px){.answer{height:64px} .deck,.before{padding-top:10px;padding-bottom:10px;height:max(500px,calc(var(--high) - 76px))} .steer,.halt{gap:10px} .does:is(.stop,.land){height:76px} .todos .plan{min-height:42px} .todos .plan:not(.on) small{display:none} .titled-step:not(:first-child){margin-top:12px} .titled-step{margin-bottom:7px} .todos .does{min-height:52px} .todos{padding:10px 14px}}
+
+/* The settings, over the page and not beside it: nothing else is to be done while they are open. */
+#fly-settings{position:fixed;inset:0;z-index:20;overflow:auto;padding:max(16px,calc((100vh - 820px)/2)) 16px 16px;background:rgba(5,6,7,.72)}
+.dialog{width:min(1080px,100%);margin:0 auto;background:var(--panel);border:2px solid var(--ink)} .dialog>header{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;padding:14px 22px;border-bottom:1px solid var(--line)} .dialog h2{font-weight:900;font-size:24px;line-height:30px} .dialog header p{color:var(--quiet);font-size:16px} .dialog header button{margin-left:auto;display:flex;align-items:center;gap:10px;font-weight:700}
+.dialog .halves{display:grid;gap:8px 40px;padding:18px 22px 20px;grid-template-columns:minmax(0,1fr)} .dialog .h{font-size:18px;line-height:24px} .dialog :is(input:not([type=checkbox]),select){font:inherit;font-weight:700;font-size:16px;color:inherit;height:42px;padding:0 12px;border:2px solid var(--line);background:var(--panel)} .dialog option{background:var(--panel)} .dialog :is(input,select):disabled{color:var(--quiet)}
+.field{margin-bottom:14px} .field label{display:block;margin-bottom:5px;font-weight:700} .field>div{display:flex;align-items:center;gap:10px} .field select{width:100%} .field input{width:104px} .field .note{margin-top:5px}
+.limit{display:grid;grid-template-columns:minmax(0,1fr) 84px 16px 76px 76px;gap:10px;align-items:center;min-height:50px;padding:4px 0;border-top:1px solid var(--line-faint)} .limit label{font-weight:600;font-size:16px;line-height:20px} .limit input{width:84px} .limit strong,.field strong{color:var(--yellow);font-weight:800;white-space:nowrap} .dialog :is(.limit.mine input,input.mine){border-color:var(--yellow);color:var(--yellow)} .limit .link{align-self:center;justify-self:end;white-space:nowrap}
+.dialog .warn{margin:0 0 10px;padding:10px 14px;background:var(--yellow);color:var(--black);font-size:15px;line-height:21px;font-weight:600} .dialog .halves>div>.link{margin-top:12px} .tick{display:flex;align-items:center;gap:10px;margin-top:12px} .tick input{width:22px;height:22px} .ends-it{display:flex;align-items:center;gap:14px;margin-top:20px} .ends-it .mk{flex:none}
+.dialog .mk{min-height:40px;padding:0 16px;font-size:15px} .dialog>footer{position:sticky;bottom:-16px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:12px 22px;border-top:1px solid var(--line);background:var(--panel)} .dialog .was{background:var(--ink);color:var(--black)}
+@media (min-width:900px){.dialog .halves{grid-template-columns:minmax(0,5fr) minmax(0,7fr)}}
+@media (max-width:899px){#fly-settings{padding:8px} .dialog>footer{bottom:-8px} .dialog header p{flex:1 1 100%;order:3} .limit{grid-template-columns:minmax(0,1fr) 84px 16px} .limit strong{grid-column:1} .limit .link{grid-column:2/4}}
+
+/* The help, at the right of the page that it is about. */
+.helps{position:fixed;z-index:39;top:0;right:0;bottom:0;width:min(480px,100vw);display:flex;flex-direction:column;overflow:auto;background:var(--panel);color:var(--ink);border-left:2px solid var(--ink)} .helps[hidden]{display:none}
+.helps header{display:flex;align-items:center;justify-content:space-between;padding:16px 22px;border-bottom:1px solid var(--line)} .helps h2{font-weight:900;font-size:24px;line-height:30px} .helps header button{display:flex;align-items:center;gap:10px;font-weight:700} .helps .about{flex:1 0 auto;padding:4px 22px 18px} .helps h3{margin:16px 0 8px;font-weight:800;font-size:18px;line-height:24px} .helps .what-it-is{font-size:16px;line-height:23px;font-weight:600}
+.helps dl>div{padding:8px 0;border-top:1px solid var(--line-faint)} .helps dt{font-weight:800;font-size:16px;line-height:21px} .helps dd{color:var(--quiet)} .pair{display:grid;grid-template-columns:128px minmax(0,1fr);gap:12px;align-items:center;padding:5px 0;border-top:1px solid var(--line-faint)} .pair span{display:flex;flex-wrap:wrap;gap:6px} .pair kbd{min-height:26px;padding:0 8px} .pair p{color:var(--quiet)}
+.helps footer{position:sticky;bottom:0;display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:12px 22px 18px;background:var(--panel);border-top:1px solid var(--line)} .helps footer a{display:flex;align-items:center;min-height:52px;padding:6px 14px;border:2px solid var(--ink);font-weight:800;font-size:16px}

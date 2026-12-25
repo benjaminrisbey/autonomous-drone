@@ -1,5 +1,6 @@
-// Fly, as text: the drone that is flown, or that is made ready for it, from what the ground
-// station answered. `model` holds:
+// Everything there is to see on Fly, as text: the drone that is flown, or that is made ready for it,
+// from what the ground station answered. What somebody new sees of it is in fly-simple.js.
+// `model` holds:
 //   here      whether the page is open on the computer that flies, where alone a real drone obeys
 //   station   what the dashboard knows of the station's program: up, starting, trouble
 //   state     the station's answer to /state, or null
@@ -9,40 +10,28 @@
 //   wish      what was just chosen for the next flight, until the station has it
 //   past      null, or the flights that are over: {list, open}
 //   set       whether the settings are open
-//   view      what the large picture shows: "camera", or "track" from above
+//   view      what the large picture was chosen to show: "camera", "track" from above, or "" for neither
+//   simple    whether it is shown to somebody new, as simple.js has it
 //   deaf      true while the keyboard is another window's, so that Esc doesn't reach this page
 //   says      a word to whoever pressed something that can't be done now
 // Nothing here needs a browser, so a test can draw every state.
 
+import {acts} from "./answer.js";
 import {BLACK, BLU, BLU_TEXT, CROSS, FAINT, GREY, GRN, GRN_TEXT, GROUND, INK, LINE, MAG, OFF, PANEL, RED, RED_TEXT, SOFT, TICK, YEL, esc, fix, real} from "./draw.js";
 
 // How each state of a flight is shown.
 const LOOKS = {
   "getting ready": "n", "not ready": "w", "ready": "g", "taking off": "y", "hovering": "y", "looking round": "b",
   "slow lap": "b", "racing": "y", "flying back": "b", "landing": "y", "landed": "g", "motors stopped": "r", "link lost": "r", "not started": "r"};
-const LIMITS = {
-  video_s: ["No picture", "The video has stopped arriving.", "s"],
-  unsure_s: ["Lost, while racing", "No picture agrees with where it believes it is.", "s"],
-  unsure_slowly_s: ["Lost, while flying slowly", "The same, when no racing pilot flies.", "s"],
-  stuck_s: ["Stuck", "It gets through no gate while racing.", "s"],
-  fit: ["What counts as agreeing", "The share of the corners it sees that are where its map says.", ""],
-  silent_s: ["Drone silent", "Nothing heard from the drone over the radio.", "s"],
-  slow_s: ["Computer too slow", "The sticks leave later than they should.", "s"],
-  outside_m: ["Outside the room", "It believes it is beyond the walls by this much.", "m"],
-  tilt_deg: ["Crashed, by its tilt", "What the drone says about its tilt differs from what the pilot believes.", "°"],
-  volts: ["Battery empty", "The battery's voltage with the motors running.", "V"],
-  volts_s: ["for this long", "A moment of full throttle pulls the voltage down without the battery being empty.", "s"],
-  flight_s: ["Out of time", "The longest a flight may last.", "s"]};
 const PLANS = [["hover", "Hover"], ["slow", "Slow lap"], ["race", "Race"]];
-const KEYS = [["Esc", "Stop the motors, at any time and in every part of the page, while this window is in front"], ["Hold Space", "Start, once everything is there"], ["L", "Land now"], ["R", "Say that nobody is near the track"], ["Enter", "Clear a flight that is over"], ["1", "The camera's picture"], ["2", "The track from above"], ["?", "Every key, also those that only move about. They are off while the motors run"]];
-const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar
+export const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar
 const ROOM = [-5, 5, -3.5, 3.5];  // drawn until a track is known
 
 // Whether this page may do anything: on the computer that flies always, elsewhere to practise.
 export const commands = model => model.here || model.scene.real === false;
 export const can = (model, what) => commands(model) && !model.gone && (model.state?.can || []).includes(what);
-const limits = model => model.scene.choice?.limits || {};
-const things = (model, n = 2) => (model.scene.pipes ? "joint" : "corner") + (n === 1 ? "" : "s");
+export const limits = model => model.scene.choice?.limits || {};
+export const things = (model, n = 2) => (model.scene.pipes ? "joint" : "corner") + (n === 1 ? "" : "s");
 const sum = values => values.reduce((a, b) => a + b, 0);
 const button = (what, look, says, more = "") => `<button class="f-do ${look}" data-order="${what}"${look === "n" ? " disabled" : ""}>${more}<span>${says}</span></button>`;
 
@@ -59,12 +48,13 @@ function strip(model) {
     ? `<label class="meta"><span>Laps</span><input id="laps" data-pick="laps" type="number" min="1" max="50" value="${choice.laps}"${free ? "" : " disabled"}></label>`
     : `<div class="meta"><span>Laps</span><b>${choice.laps}</b></div>`;
   const pilot = !scene.pilot ? "–" : (scene.pilot === "careful" ? "Careful, no racing" : scene.pilot) + (scene.real ? "" : ", stand-in");
-  return `<div class="readings"><div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
+  return `<div class="readings"><div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div>${acts({simple: false, help: !s.motors})}</div>`;
 }
 
+// How good a number is: green, yellow or red.
+export const by = (value, good, fair) => value >= good ? "g" : value >= fair ? "y" : "r";
 function chips(model) {
   const {state: s} = model, video = s.video || {}, least = limits(model).volts || 3, none = ["–", "n"];
-  const by = (value, good, fair) => value >= good ? "g" : value >= fair ? "y" : "r";
   const rows = [
     ["Radio", ...(real(s.link) ? [`${fix(s.link, 0)} %`, by(s.link, 70, 40)] : none)],
     ["Video", ...(real(video.rate) ? [`${video.rate} a second`, by(video.rate, 41, 21)] : none)],
@@ -92,7 +82,7 @@ function controls(model) {
     + `<div class="note">Esc works in Training too, but only while this window is in front. ${model.here ? "If the page closes or the radio link drops, the motors stop by themselves, and the drone drops." : "If this page closes, or loses its connection for six seconds, the practice flight ends."}</div></div>`;
 }
 
-const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc(value)}</b></div>`;
+export const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${esc(value)}</b></div>`;
 
 function power(model) {
   const s = model.state, least = limits(model).volts || 3, at = v => 100 * Math.max(0, Math.min(1, (v - EMPTY_V) / (FULL_V - EMPTY_V)));
@@ -135,8 +125,8 @@ function video(model) {
 }
 
 const SPIN = `<div class="spin"></div>`;
-const find = (mark, says) => `<div class="find">${mark}<div>${says}</div></div>`;
-const BAD = `<b class="bad">!</b>`, PLAIN = `<b></b>`;
+export const find = (mark, says) => `<div class="find">${mark}<div>${says}</div></div>`;
+export const BAD = `<b class="bad">!</b>`, PLAIN = `<b></b>`;
 
 function checks(model) {
   const rows = model.state.checks, left = rows.filter(row => !row.ok).length;
@@ -146,7 +136,7 @@ function checks(model) {
 }
 
 // What the last hover told of how late the drone obeys.
-function delay(told, here) {
+export function delay(told, here) {
   if (!told) return "";
   const loop = fix(1000 * told.loop_s, 0), unsure = fix(told.unsure_ms, 0);
   if (told.state === "working") return find(SPIN, "Working out from this hover how late the drone obeys. That takes a few minutes.");
@@ -187,7 +177,7 @@ const under = model => `<div class="p f-under">${model.state.ended ? ended(model
 
 // The track from above and from the side. A room that is longer to the north
 // than to the east is drawn lying down.
-function projection(scene, w, h, pad = 14) {
+export function projection(scene, w, h, pad = 14) {
   const [n0, n1, e0, e1] = scene.view || ROOM, turned = n1 - n0 > e1 - e0;
   const across = turned ? n1 - n0 : e1 - e0, down = turned ? e1 - e0 : n1 - n0;
   const k = Math.min((w - 2 * pad) / across, (h - 2 * pad) / down), cx = w / 2, cy = h / 2, nm = (n0 + n1) / 2, em = (e0 + e1) / 2;
@@ -197,9 +187,9 @@ function projection(scene, w, h, pad = 14) {
   return {at, k, across, down, cx, cy, room, left: cx - across * k / 2, top: cy - down * k / 2};
 }
 const line = points => points.length < 2 ? "" : "M" + points.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L");
-const seenFrom = (points, at) => line(points.map(p => at(p[0], p[1])));
+export const seenFrom = (points, at) => line(points.map(p => at(p[0], p[1])));
 
-function gateMarks(scene, gates, pr, sure) {
+export function gateMarks(scene, gates, pr, sure) {
   const half = (scene.board_m || 0.6) / 2;
   return gates.map(([n, e, , heading], i) => {
     const sn = -Math.sin(heading) * half, se = Math.cos(heading) * half, colour = !sure || sure[i] ? INK : GREY;
@@ -223,6 +213,12 @@ function numbers(gates, pr, next) {
   }).join("");
 }
 
+// The drone from above, as an arrow that points where it does. `drone` is where it is and its heading.
+export function arrow(pr, drone, colour, size = 1) {
+  const [x, y] = pr.at(drone[0], drone[1]), turn = drone[2] * Math.PI / 180, to = pr.at(drone[0] + Math.cos(turn), drone[1] + Math.sin(turn));
+  return `<g transform="translate(${x} ${y}) rotate(${Math.atan2(to[0] - x, y - to[1]) * 180 / Math.PI}) scale(${size})"><circle r="19" fill="${YEL}" fill-opacity="0.45"/><path d="M0 -17L12 13L0 6L-12 13Z" fill="${colour}" stroke="${PANEL}" stroke-width="2"/></g>`;
+}
+
 function fromAbove(model, w, h, drone, gates, sure) {
   const {state: s, scene} = model, pr = projection(scene, w, h), {left, top, k, across, down} = pr, trail = s.trail || [];
   let grid = "";
@@ -234,10 +230,7 @@ function fromAbove(model, w, h, drone, gates, sure) {
   for (const joint of scene.joints || []) { const [x, y] = pr.at(joint[0], joint[1]); o += `<circle cx="${x}" cy="${y}" r="6" fill="${MAG}"/>`; }
   if (!scene.pipes) o += gateMarks(scene, gates, pr, sure);
   o += `<path d="${seenFrom(trail, pr.at)}" fill="none" stroke="${scene.pipes ? YEL : BLU_TEXT}" stroke-width="3"/>` + numbers(gates, pr, s.motors && real(s.next_gate) ? s.next_gate + 1 : 0);
-  if (drone) {
-    const [x, y] = pr.at(drone[0], drone[1]), turn = drone[2] * Math.PI / 180, to = pr.at(drone[0] + Math.cos(turn), drone[1] + Math.sin(turn));
-    o += `<g transform="translate(${x} ${y}) rotate(${Math.atan2(to[0] - x, y - to[1]) * 180 / Math.PI})"><circle r="19" fill="${YEL}" fill-opacity="0.45"/><path d="M0 -17L12 13L0 6L-12 13Z" fill="${LOOKS[s.state] === "r" ? RED : INK}" stroke="${PANEL}" stroke-width="2"/></g>`;
-  }
+  if (drone) o += arrow(pr, drone, LOOKS[s.state] === "r" ? RED : INK);
   return o + "</svg>";
 }
 
@@ -285,20 +278,6 @@ export const deaf = model => !!model.deaf && commands(model) && !!model.state?.m
 const EVENTS = {good: GRN, bad: RED, live: YEL, plain: GREY};
 const log = model => `<div class="p f-log"><div class="h">What happened${commands(model) ? `<button class="mk" data-copy="report">${model.copied ? "Copied" : "Copy report"}</button>` : ""}</div><div class="scroll" data-keep="happened">${(model.state.events || []).map(e => `<div class="ev"><div class="t">${esc(e.at)}</div><div class="dot" style="background:${EVENTS[e.kind] || GREY}"></div><div>${esc(e.what)}</div></div>`).join("")}</div></div>`;
 
-// Before the station's program runs: how to start it, or where.
-function start({here, station}) {
-  const trouble = station.trouble ? `<div class="f-trouble"><b>It didn't stay on.</b><div class="code">${esc(station.trouble)}</div></div>` : "";
-  if (station.starting || station.up) return `<div class="f-start"><div class="p"><div class="h">Starting</div><div class="find">${SPIN}<div>The program that flies the drone is starting. That takes some seconds.</div></div></div></div>`;
-  const about = `<div class="f-about"><b>This is where you fly the drone.</b><div>Start a flight here, watch it, and land or stop it. Nothing is flying now.</div></div>`;
-  const steps = ["Press the button below.", "At the top, choose a hover, a slow lap or a race.", "Press Nobody is near the track. With the real drone, look first.", "Hold Start for one second."];
-  const practise = `<div class="p"><div class="h">Practise with a simulated drone</div><div class="note">It works as the real drone does, but nothing real moves and there is no video.</div><ol>${steps.map(step => `<li>${step}</li>`).join("")}</ol><button class="f-do ${here ? "w" : "g"}" data-start="stand-in"><span>Practise</span></button></div>`;
-  const note = says => `<div class="note">${says}</div>`;
-  const drone = `<div class="p"><div class="h">Fly the real drone</div>${here
-    ? note("This has to be the computer that the radio module and the video receiver are plugged into, with the drone's setup file, my-drone.toml, in the folder that this site was started from.") + note("Connecting switches no motors on. It lists what is still missing, and cables can be plugged in later.") + `<button class="f-do g" data-start="drone"><span>Connect the drone</span></button>`
-    : note("For safety, that is only possible on the computer that the radio module is plugged into. Open this site there. Here you can watch its flights.")}</div>`;
-  return `<div class="f-start">${trouble}${about}${here ? drone + practise : practise + drone}</div>`;
-}
-
 // The flights that are over, from the station's folder of logs.
 const when = flight => new Date(flight.written).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
 const ending = flight => flight.good ? `${flight.laps.length} laps, ${flight.ended}` : flight.ended.charAt(0).toUpperCase() + flight.ended.slice(1);
@@ -327,43 +306,15 @@ function past(model) {
   return `<div class="f-past"><div class="p list"><div class="h">Past flights<span>${list.length} in the log folder</span></div><div class="scroll" data-keep="flights">${list.map(row).join("") || `<div class="note">No flights yet. Every flight is written here.</div>`}</div></div>${flown(model, open)}</div>`;
 }
 
-// The whole of Fly.
+// All of it, once there is a station that answers.
 export function fly(model) {
-  if (!model.state) return start(model);
   if (model.past) return strip(model) + past(model);
   return `${strip(model)}<div class="f-deck"><div class="f-one">${banner(model)}${controls(model)}${power(model)}${attitude(model)}</div><div class="f-mid">${stage(model)}</div><div class="f-right">${under(model)}${log(model)}</div></div>`;
 }
 
 // What the block of Fly in the site's menu holds: while Fly is open its own screens, and in every
 // other part of the page Land and Stop, for as long as the motors run.
-export const screens = model => !model.state || !commands(model) ? "" : [["settings", "Flight settings", model.set], ["past", "Past flights", model.past]]
-  .map(([id, name, on]) => `<button class="tab${on ? " on" : ""}" data-open="${id}" aria-expanded="${!!on}">${name}</button>`).join("");
+// The settings would hide the stop, and nothing in them can be changed in the air: they wait.
+export const screens = model => !model.state || !commands(model) ? "" : [["settings", "Flight settings", model.set, model.state.motors], ...(model.simple ? [] : [["past", "Past flights", model.past]])]
+  .map(([id, name, on, off]) => `<button class="tab${on ? " on" : ""}" data-open="${id}" aria-expanded="${!!on}"${off ? " disabled" : ""}>${name}</button>`).join("");
 export const keys = model => !model.state || !commands(model) ? "" : `${button("land", can(model, "land") ? "b" : "n", "Land", `<kbd>L</kbd>`)}${button("stop", "r f-stop", "Stop motors", `<kbd>Esc</kbd>`)}`;
-
-// What is rarely changed. It is drawn only when it is opened and when the station has another
-// choice, so that what is being typed in it stays. Until it has loaded a track there is no choice
-// to change, and only what is known of the drone is told.
-export function settings(model) {
-  const {state, scene} = model, choice = scene.choice, about = scene.setup || {}, free = can(model, "choose"), gates = choice?.track === "gates" || choice?.track === "practice";
-  const field = (name, body, hint = "") => `<label class="f-field"><b>${name}</b>${body}${hint && `<div class="k">${hint}</div>`}</label>`;
-  const pilots = [`<option value="">The usual one for this track</option>`, ...(scene.policies || []).map(name => `<option${name === choice.policy ? " selected" : ""}>${esc(name)}</option>`)].join("");
-  const limit = ([key, [name, says, unit]]) => `<label class="f-limit"><div><b>${name}</b><div class="k">${says}${choice.limits[key] === scene.limits?.[key] ? "" : ` Tested with ${esc(scene.limits?.[key])}.`}</div></div><input data-limit="${key}" type="number" step="any" min="0" value="${choice.limits[key]}"><i>${unit}</i></label>`;
-  const facts = [
-    ["Setup file", about.file], ["Video from", about.video], ["Radio on", about.port && `${about.port} at ${about.baud} baud`],
-    ["Video is late by", real(about.late_ms) ? `${about.late_ms} ms, as the setup file says` : null],
-    ["It obeys after", about.file ? (real(about.loop_ms) ? `${about.loop_ms} ms, measured` : "not measured yet: fly a hover") : null],
-    ["Camera looks up by", real(about.camera_deg) ? `${about.camera_deg}°` : null],
-    ["It starts at", about.place ? `${about.place[0]} m north, ${about.place[1]} m east, facing ${about.place[2]}°` : about.file ? "the track's own start place" : null],
-    ["Room", about.room ? `${about.room.join(" × ")} m` : null]].filter(([, value]) => value != null);
-  const wrong = state?.settings || [];
-  const rest = `<div class="h">This drone</div>${facts.map(([name, value]) => kv(name, value)).join("") || `<div class="k">${scene.real === false ? "A stand-in, with no setup file." : "No setup file is read yet."}</div>`}`
-    + (wrong.length ? `<div class="h">What doesn't fit in the drone's settings</div>${wrong.map(says => find(BAD, esc(says))).join("")}` : "")
-    + `<div class="h">Keys</div>${KEYS.map(([key, says]) => `<div class="f-key"><kbd>${key}</kbd><div>${says}</div></div>`).join("")}`
-    + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button><div class="k">To change between the drone and the simulated one, or when you have finished. Not during a flight.</div></div>`;
-  if (!choice) return `<div class="h">The next flight</div><div class="k">Its settings appear here once the track is loaded.</div>${rest}`;
-  return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`, "Hovers and slow laps are flown by the careful pilot, which has no file.")}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
-    + (scene.real === false ? field("Which practice track and stand-in", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`, "Each number is another track and a slightly different drone.") : "")
-    + `<label class="f-check${gates ? "" : " q"}"><input type="checkbox" id="find-gates"${choice.find_gates ? " checked" : ""}${gates ? "" : " disabled"}><b>Before a race, find the gates on a slow lap</b></label>`
-    + `<div class="h">When the motors are stopped</div><div class="k">Every limit switches the motors off: a 25 g drone that falls does less harm than one that is lost.</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
-    + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "The pilot is loaded again with the new choice." : "Not during a flight."}</div></div>` + rest;
-}
