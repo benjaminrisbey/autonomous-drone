@@ -1230,7 +1230,7 @@ all differ a little. With an Air65 II Racing's settings:
 |---|---|---|---|
 | `box` | 79 | 79 | 78 |
 | `orbit` | 80 | 80 | 78 |
-| `clover` | 80 | 80 | 77 |
+| `clover` | 80 | 80 | 78 |
 | `track1` | 80 | 80 | 75 |
 | `track2` | 80 | 80 | 78 |
 | `track3` | 78 | 78 | 79 |
@@ -1256,7 +1256,7 @@ uv run air65 remote --setup my-drone.toml --log logs --circuit clover --laps 1
 
 The setup file's `[start]` says where the drone stands, and each track needs its own. Leave `[start]` out and it
 is taken to stand on the spot where the track begins, which `circuits.json` has as `start`. Put it down there
-each time, as it also lands there. For these two, seen from the middle of the box, with the room's length
+each time, as it also lands there. For the first three, seen from the middle of the box, with the room's length
 as north, and for the others from the middle of their plan:
 
 | | North | East | Heading |
