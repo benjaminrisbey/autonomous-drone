@@ -5,6 +5,7 @@ import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {resizable} from "./boxes.js";
+import {moving} from "./keys.js";
 import {TABS, tabs} from "./top.js";
 import {heading, tell} from "./heading.js";
 import {remember} from "./parts.js";
@@ -28,7 +29,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is s
 
 const kept = new Map();  // answers by address, each with when it came
 const places = new Map();  // how far down each screen was, for when it is come back to
-let drawn = "", shown = "", opened = "", busy = false, again = false;
+let drawn = "", shown = "", opened = "", busy = false, again = false, seeks = false;
 let made = "", touched = 0;  // the mark of the files this page is made of, and when it was last touched
 
 function readAddress() {
@@ -179,6 +180,7 @@ function draw() {
   const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));
   if (measured()) show(screen(model));
+  if (seeks && field()) { seeks = false; field().focus(); }
   if (now === shown) return;
   places.set(shown, down);
   shown = now;
@@ -187,6 +189,26 @@ function draw() {
   if (open) opened = model.chosen.key;
   if (model.tab === "runs" && opened) reveal(app.querySelector(`.list [data-run="${CSS.escape(opened)}"]`));
 }
+
+// The field to find a run in, where it is in sight, and the way there where it isn't.
+const field = () => { const at = app.querySelector("#find"); return at?.offsetParent ? at : null; };
+function seek() {
+  if (field()) return field();
+  seeks = true;
+  Object.assign(picks, {tab: "runs", run: ""});
+  changed(true);
+  return null;
+}
+
+// What the keys of keys.js do in Training: a number opens the screen in that place of the menu.
+function own() {
+  const screens = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
+  const back = () => { if (!picks.run || picks.tab !== "runs") return false; Object.assign(picks, {run: ""}); changed(true); };
+  const enter = () => { const row = document.activeElement; if (!app.contains(row) || !row.matches(ROWS)) return false; row.click(); row.blur(); };
+  return [[`1 to ${TABS.length}`, TABS.map(([, name]) => name).join(", "), screens], ["l", "Open the run that is marked", {l: enter}], ["h", "Back to all runs", {h: back}]];
+}
+const ROWS = "#runs .pick[data-run],#pilots [data-run]";
+const FLY = [["1  2", "The camera's picture, the track from above"], ["Space", "Held for a second: start"], ["L", "Land"], ["R", "Nobody is near the track"], ["Enter", "Clear a flight that is over"], ["Esc", "Stop the motors, always"], ["", "In the air only 1, 2, L and Esc do anything."]];
 
 // Draws at once what the list of runs is to show: nothing new has to be asked for that.
 function sift(changes) {
@@ -294,5 +316,6 @@ history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
 resizable();
+moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => [...app.querySelectorAll(ROWS)].filter(row => row.offsetParent), find: seek, more: () => model.tab === "fly" ? FLY : own()});
 enlarge();
 refresh();

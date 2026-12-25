@@ -783,6 +783,26 @@ layout of its own. On Fly the buttons that stop and land the drone stay where th
 dragged. In a window under 900 pixels across, or 1,000 on Flights, as on a phone, the boxes stand
 under each other and can't be dragged.
 
+### Keys
+
+The site can be used without the mouse, with keys as in Vim. `?` lists those of the page that is open.
+
+| Key | What it does |
+| --- | --- |
+| `j` `k`, `gg` `G` | Down and up, first and last: in the runs, the pilots and the flights, and elsewhere the page scrolls |
+| `Ctrl-d` `Ctrl-u` | Half a page down and up |
+| `/`, then `n` `N` | Search the runs or the flights, then along what was found |
+| `Enter` | Open the one that is marked. In Training `l` does too, and `h` goes back to all runs |
+| `1` to `6` | The screens of Training, the views of Flights, the two tabs of Fly |
+| `gt` `gf` `gy` | To Training, Flights and Fly |
+| `f` | A label on everything that can be pressed. Typing the label presses it |
+| On Flights | `h` `l` a frame back and on, `H` `L` a lap, `0` `$` start and end, `,` `.` slower and faster, `o` the whole track |
+
+**None of them flies the drone.** While the motors run they are all off, in Training too, but for `1` and
+`2` on Fly: `L` lands and `Esc` stops, whatever is open. No label is put on what starts, lands or stops a
+drone, and none has a letter that Fly uses. A browser extension that takes keys itself, such as Vimium,
+has to be switched off for the site, or `L` and `R` may never reach it.
+
 There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
 first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
 are in the table on Runs. A press on the name of a column puts the runs in the order of that column, and
@@ -873,8 +893,8 @@ The dashboard's page "Flights" plays any flight again, live and in 3D. Beside it
 did, saw and believed at every moment: its laps, its tilt and sticks, the air to the nearest pipe, the
 track from above, and the joints that were found, missed or made up in the network's picture.
 
-**The list**, under "Flights" beside "Score", has every flight there is, by track, then passed and failed. It can be filtered by track,
-result and pilot, and put in order by score, time or date. It shows the logs in the folder `logs`
+**The list**, under "Flights" beside "Score", has every flight there is, by track, then passed and failed. It can be
+searched, filtered by track, result and pilot, and put in order by score, time or date. It shows the logs in the folder `logs`
 beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's blackbox files.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot
@@ -888,7 +908,7 @@ left and right arrow keys, and the two buttons "Frame", go exactly one picture o
 back or on. With Shift they go a whole lap, and with Alt a single millisecond, as the buttons "ms" do.
 While a key or a button is held they run on, and ever quicker. Things were written down only every 10 ms, so the page says whether the moment shown was
 recorded or filled in between.
-"As text" shows what the log says, in step.
+"As text" shows what the log says, in step. [Keys](#keys) do the same as the buttons.
 
 **Six views**, on the picture's lower edge and on the keys 1 to 6, look from on board, from behind the
 drone, from beside it, from above the track, from a fixed place beside the track, or from anywhere.
@@ -1634,6 +1654,8 @@ What it adds is the time on the ground. It can be started before anything is plu
   or came too late to use.
 - **Copy report** puts all of that into the clipboard as text, with the list before take-off and
   what happened. The same lines are kept in `station.log` beside the flight logs.
+- **The large picture** shows what the drone's camera sees, or the track from above and from the side:
+  two tabs, on the keys `1` and `2`. Every flight begins with the camera. The gates are under it on both.
 - **Past flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
   and battery over the whole flight.
 - **Flight settings** has the pilot for a race, the limits, what the setup file says of this drone, the
@@ -1664,7 +1686,8 @@ all that is passed on is marked as coming from one, and the station itself refus
 
 Three things to know before trusting it with a real drone:
 
-- A browser only hears keys while its window is in front. Keep it in front during a flight.
+- A browser only hears keys while its window is in front. Keep it in front during a flight. If another
+  window comes in front while the motors run, the page says in red that `Esc` and `L` don't reach it.
 - If the page that started the flight is closed, left for another page or stops asking for 1.5 s,
   the flight ends as if `Esc` had been pressed. If the program itself dies, the radio process stops the
   motors, as above.
