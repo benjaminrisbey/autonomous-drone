@@ -994,7 +994,11 @@ per batch, so also set a budget for the month on Modal's page Usage & Billing.
 
 Modal may take a machine away at any time. It then starts the training anew on another, which goes on from
 what was saved. What was ended goes on when its batch is sent again, with the code it began with and
-`most_hours` more. What comes back is in `runs/machines/modal`, and on the dashboard.
+`most_hours` more.
+
+**To watch one**, leave `fetch --every 60` running: the dashboard shows it as running, a minute behind.
+What comes back is in `runs/machines/modal`. Without this computer, the app's log on Modal's own page has
+the lines that the training prints. A training goes on there whether or not anything here is on.
 
 ## Flight logs
 

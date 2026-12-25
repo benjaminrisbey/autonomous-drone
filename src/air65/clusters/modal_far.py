@@ -78,6 +78,9 @@ def app_for(site: ModalSite, project: Path, python: str, disk: modal.Volume) -> 
         source, cache = f"{folder}/versions/{code}/src", "/tmp/cache"  # noqa: S108
         line = [sys.executable, "-m", "air65", "cluster-job", name]
         line += [f"--job={modal.current_function_call_id()}", f"--most-hours={most_hours}"]
+        # What it prints, on Modal's own page too, which can be read while this computer is off.
+        log = f"{folder}/runs/{name}.log"
+        shown = subprocess.Popen(["tail", "-n", "0", "-F", log], stderr=subprocess.DEVNULL)
         job = subprocess.Popen(
             line,
             cwd=folder,
@@ -89,6 +92,8 @@ def app_for(site: ModalSite, project: Path, python: str, disk: modal.Volume) -> 
         finally:  # also when Modal takes the machine away or somebody ends the call
             job.terminate()
             job.wait()
+            shown.terminate()
+            shown.wait()
 
     return app
 

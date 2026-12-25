@@ -24,6 +24,7 @@ from air65.clusters.modal_far import ModalFar, app_for
 from air65.clusters.modal_site import CARDS, ModalSite
 from air65.clusters.record import FINISHED, RUNNING, STOPPED, WAITING, Record
 from air65.clusters.site import RefusedError
+from air65.dashboard.runs import Runs
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -199,6 +200,20 @@ def test_a_training_goes_on_when_modal_takes_its_machine_away(far, account, code
     assert "resuming after" in log
 
 
+def test_the_dashboard_shows_a_training_there_while_it_runs(far, account, code, small, tmp_path):
+    send(far, batch.read(small), code)
+    first = account.job("fc-1")
+    begun(account, "try-s1")
+    fetch(far, tmp_path / "machines", 60.0)
+    # Later than any file, whose times are whole seconds there.
+    runs = {run.name: run for run in Runs([tmp_path]).look(time.time() + 1.0, {})}
+    assert (runs["try-s1"].alive, runs["try-s2"].alive) == (True, False)
+    assert runs["try-s1"].queued == RUNNING and runs["try-s2"].queued == WAITING
+    assert (there := runs["try-s1"].far) and there.name == "Modal"
+    first.terminate()
+    first.wait()
+
+
 def test_a_training_that_takes_too_long_is_ended(far, account, code, small):
     short = ModalFar(far.site.but(None, 1.5 / 3600))
     send(short, batch.read(small)[:1], code)
@@ -286,6 +301,8 @@ def test_the_function_needs_nothing_from_here(tmp_path, monkeypatch):
         "def end(*_):\n    pathlib.Path('ended').touch()\n    sys.exit(1)\n"
         "signal.signal(signal.SIGTERM, end)\n"
         "pathlib.Path('told').write_text(' '.join(sys.argv[1:]))\n"
+        "pathlib.Path('runs').mkdir()\n"
+        "open('runs/a.log', 'w').write('update 1\\n')\n"
         "time.sleep(60)\n"
     )
     program = (
@@ -294,9 +311,10 @@ def test_the_function_needs_nothing_from_here(tmp_path, monkeypatch):
         "modal.current_function_call_id = lambda: 'fc-7'\n"
         f"pickle.load(open('train', 'rb'))('a', 'c0de', 0.5, {str(tmp_path)!r})\n"
     )
-    running = subprocess.Popen([sys.executable, "-c", program], cwd=tmp_path)
+    with (tmp_path / "shown").open("wb") as shown:
+        running = subprocess.Popen([sys.executable, "-c", program], cwd=tmp_path, stdout=shown)
     end = time.monotonic() + 30
-    while not (tmp_path / "told").exists() or not (tmp_path / "told").read_text():
+    while (tmp_path / "shown").read_text() != "update 1\n":
         assert running.poll() is None and time.monotonic() < end
         time.sleep(0.02)
     running.send_signal(signal.SIGINT)
