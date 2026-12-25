@@ -1213,7 +1213,7 @@ laps and landed:
 | | `track1` | `track2` | `track3` | `track4` | `track5` |
 |---|---|---|---|---|---|
 | Wherever there was free air, slowing down after the first gate | 988 | 984 | 523 | 853 | 983 |
-| Where they started, slowing down at the place for the track | 981 | 982 | 969 | 975 | 976 |
+| Where they started, slowing down at the place for the track | 985 | 982 | 969 | 975 | 976 |
 
 They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm and 1°. Only that comes from
 the landing: nearly all the others hit a pipe while still racing. A real drone, with a worse camera, will be
