@@ -87,6 +87,25 @@ def test_how_much_it_tries_things_out_can_shrink_until_the_steps_fade():
     falling = [math.exp(most_spread(spent, 0.16)) for spent in (0.0, 0.25, 0.5, 1.0)]
     assert falling == pytest.approx([1.0, 0.4, 0.16, 0.16])
     assert most_spread(1.0, 0.01) == SPREADS[0]
+    assert [most_spread(spent, 0.16, 0.0) for spent in (0.0, 1.0)] == [math.log(0.16)] * 2
+
+
+@pytest.mark.parametrize(
+    ("command", "fades"),
+    [("", [1.0, 1.0, 1.0, 0.5]), ("--fades-from 0", [1.0, 0.75, 0.5, 0.25])],
+)
+def test_when_the_steps_shrink(monkeypatch, tmp_path, command, fades):
+    monkeypatch.setattr(train_circuit, "FastSim", Sim)
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    seen, improve = [], Learner.improve
+
+    def remembers(learner: Learner, fade: float, most: float) -> None:
+        seen.append(fade)
+        improve(learner, fade, most)
+
+    monkeypatch.setattr(Learner, "improve", remembers)
+    train(lesson_for(f"--circuits track1 --drones 8 --updates 4 {command}"), tmp_path / "p.pt")
+    assert seen == fades
 
 
 def test_a_training_ends_with_as_little_chance_as_it_was_told(monkeypatch, tmp_path):

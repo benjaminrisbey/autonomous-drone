@@ -13,6 +13,7 @@ from air65.pilots.policy import ITSELF, MOTION
 from air65.tracks.circuit_race import LAPS_TIMED
 from air65.training import ppo, train_circuit
 
+from . import lessons
 from .runs import LEVEL_LINES, QUIET_S, STATES, Run
 from .shown import inner, measure
 from .words import MINUS, big, percent
@@ -216,6 +217,8 @@ def stages(run: Run | None) -> list[dict[str, str]]:
         start = "It goes on from a pilot that can already fly."
     else:
         start = "It starts from a pilot that knows nothing: for the first minutes its drones fall."
+    fades_from = lessons.had(settings, "fades_from")
+    since = f"From {percent(fades_from)} on" if fades_from else "All the time"
     rows = (
         (
             "Starting",
@@ -230,8 +233,8 @@ def stages(run: Run | None) -> list[dict[str, str]]:
             "Settling",
             "y",
             (
-                f"From {percent(ppo.FADES_FROM)} on, its steps and its trying out shrink, to "
-                "nothing at the end. The pilot stops exploring and polishes what it has."
+                f"{since}, its steps and its trying out shrink, to nothing at the end. The pilot "
+                "stops exploring and polishes what it has."
             ),
         ),
         (

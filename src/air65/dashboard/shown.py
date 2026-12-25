@@ -13,7 +13,7 @@ from air65.clusters.record import WAITING
 from air65.physics.sim import STICK_HZ
 from air65.tracks.circuit import about, names
 from air65.training import journal as journals
-from air65.training.ppo import CLIP, FADES_FROM, FRAMES, KL_TARGET, Crashes
+from air65.training.ppo import CLIP, FRAMES, KL_TARGET, Crashes
 
 from . import lessons, pilots
 from .airtime import flown
@@ -331,7 +331,8 @@ def marks(run: Run) -> list[dict[str, Any]]:
     """Where in a training its rules change, as shares of it."""
     if run.kind != "pilot" or run.share is None:
         return []
-    found = [{"share": FADES_FROM, "says": "Steps and trying out shrink from here"}]
+    fades_from = lessons.had(run.settings, "fades_from")
+    found = [{"share": fades_from, "says": "Steps and trying out shrink from here"}]
     crash = run.settings.get("last_crash")
     if crash is not None and not run.settings.get("carry_on"):
         start, end = Crashes().grows

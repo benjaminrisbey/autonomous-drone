@@ -160,6 +160,7 @@ def test_the_last_minute_as_a_sentence_about_one_drone(left):
 def test_where_the_rules_of_a_training_change(left):
     left.run("from_scratch", SHORT, upto=50)
     left.run("went_on", WENT_ON, upto=50)
+    left.run("sooner", replace(WENT_ON, fades_from=0.2), upto=50)
     by = {run.name: run for run in left.look()[0]}
     grows, full = Crashes().grows, shown.marks(by["from_scratch"])[-1]
     assert [mark["share"] for mark in shown.marks(by["from_scratch"])] == sorted(
@@ -167,6 +168,7 @@ def test_where_the_rules_of_a_training_change(left):
     )
     assert full == {"share": max(grows), "says": "A crash costs the full 5 points"}
     assert [mark["share"] for mark in shown.marks(by["went_on"])] == [FADES_FROM]
+    assert [mark["share"] for mark in shown.marks(by["sooner"])] == [0.2]
 
 
 def test_a_healthy_training_passes_every_check(left):

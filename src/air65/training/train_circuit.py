@@ -43,7 +43,17 @@ from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import Given, test
 from air65.vision.real_rooms import RealRooms
 
-from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
+from .ppo import (
+    DISCOUNT,
+    ENTROPY,
+    FADES_FROM,
+    LAST_SPREAD,
+    Budget,
+    Crashes,
+    Env,
+    Learner,
+    load_progress,
+)
 from .saving import new_name
 
 # Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
@@ -155,8 +165,9 @@ class Lesson:
     close: float = 0.0  # reward for each metre flown right beside a pipe
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     entropy: float = ENTROPY  # how much to try things out
-    last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
+    last_spread: float = LAST_SPREAD  # and the most it may do so once its steps shrink
     discount: float = DISCOUNT  # what a reward is worth a frame later
+    fades_from: float = FADES_FROM  # share of the training after which its steps shrink
 
     def policy(self) -> Policy:
         """As it is before the first update."""
@@ -208,7 +219,7 @@ def train(
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
     env = CircuitEnv(race, link, crashes.first, lesson.unsure, lesson.pace, lesson.close)
-    how = lesson.entropy, lesson.discount, lesson.last_spread
+    how = lesson.entropy, lesson.discount, lesson.last_spread, lesson.fades_from
     learner = Learner(env, policy, out, settings, saved, *how)
     budget = Budget(updates=lesson.updates)
     if keep_history:
@@ -286,8 +297,16 @@ def _parser() -> argparse.ArgumentParser:
         "--last-spread",
         type=float,
         default=usual.last_spread,
-        help="how far its sticks may be from what it means to do, by chance, in the second half: "
-        "0.1 is little, so that it practises flying as it will in a race",
+        help="how far its sticks may be from what it means to do, by chance, once its steps shrink"
+        ": 0.1 is little, so that it practises flying as it will in a race",
+    )
+    parser.add_argument(
+        "--fades-from",
+        type=float,
+        default=usual.fades_from,
+        metavar="SHARE",
+        help="when its steps and its trying out begin to shrink, to nothing by the end, as a share "
+        "of the training: 0 is at once, for a good pilot that goes on for fewer updates",
     )
     parser.add_argument(
         "--discount",
@@ -329,6 +348,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         entropy=args.entropy,
         last_spread=args.last_spread,
         discount=args.discount,
+        fades_from=args.fades_from,
     )
 
 
@@ -339,6 +359,8 @@ def main() -> None:
         parser.error("--unsure needs --by-camera: else it is told where it is")
     if args.know_itself and not args.by_camera:
         parser.error("--know-itself needs --by-camera: only then is there a filter")
+    if not 0.0 <= args.fades_from < 1.0:
+        parser.error("--fades-from is a share of the training: 0 or more, and less than 1")
     if args.rooms and not args.draw:
         parser.error("--rooms needs --draw: only drawn pictures show a room")
     lesson = _lesson(args)

@@ -687,6 +687,7 @@ new name after `--out`, and some of these:
 | `--crash -15` | A crash costs 15 points instead of 5 |
 | `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
 | `--close -3` | A metre flown right beside a pipe costs 3 points, and less the more air there is, up to 12 cm |
+| `--fades-from 0` | The steps in which it learns shrink from the start, instead of from half of the updates on. Until they do, a good policy that goes on hardly gets better, so this is for going on with fewer updates |
 | `--pace 4` | Flying faster than 4 m/s costs points. It does not make a policy steadier by itself: kept slow, it cuts corners |
 | `--weak-motor 0.15 --freezes 0.2` | A rougher simulator: one motor up to 15 % weaker, and video that stands still for a moment every five seconds |
 | `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |

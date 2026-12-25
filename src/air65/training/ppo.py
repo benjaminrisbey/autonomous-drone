@@ -31,7 +31,7 @@ DISCOUNT, TRACE = 0.99, 0.95  # what a reward is worth a frame later, so it look
 CLIP = 0.2
 KL_TARGET = 0.02
 ENTROPY = 0.01  # reward for trying things out; fades to nothing by the end, as does the step size
-FADES_FROM = 0.5  # share of the training
+FADES_FROM = 0.5  # share of the training, if not told otherwise
 FIRST_STEP, LEAST_STEP, MAX_STEP = 1e-3, 1e-5, 2e-3
 SPREADS = (-2.3, 0.0)  # logarithms of the least and the most it may try things out
 LAST_SPREAD = 1.0  # the most by the end, not as a logarithm: as much as at any other time
@@ -149,11 +149,12 @@ def load_progress(out: Path, settings: str) -> Progress | None:
     return saved
 
 
-def most_spread(spent: float, last: float) -> float:
+def most_spread(spent: float, last: float, fades_from: float = FADES_FROM) -> float:
     """The logarithm of the most it may try things out when this share of the training is over. It
     falls evenly to that of `last`, and is there when the steps begin to fade."""
     least, most = SPREADS
-    return max(least, most + (math.log(last) - most) * min(1.0, spent / FADES_FROM))
+    fallen = min(1.0, spent / fades_from) if fades_from else 1.0
+    return max(least, most + (math.log(last) - most) * fallen)
 
 
 def log_likelihood(action: Tensor, mean: Tensor, log_std: Tensor) -> Tensor:
@@ -192,9 +193,11 @@ class Learner:
         entropy: float = ENTROPY,
         discount: float = DISCOUNT,
         last_spread: float = LAST_SPREAD,
+        fades_from: float = FADES_FROM,
     ) -> None:
         self.env, self.policy, self.out, self.settings = env, policy, out, settings
-        self.entropy, self.discount, self.last_spread = entropy, discount, last_spread
+        self.entropy, self.discount = entropy, discount
+        self.last_spread, self.fades_from = last_spread, fades_from
         self.updates, self.rate, self.resumed = 0, FIRST_STEP, saved is not None
         self.adam = torch.optim.Adam(policy.parameters(), lr=self.rate, fused=True)
         elapsed = 0.0
@@ -235,10 +238,10 @@ class Learner:
         while (spent := budget.spent(self.elapsed_s, self.updates)) < 1.0:
             if watch:
                 watch()
-            fade = 1.0 - max(0.0, (spent - FADES_FROM) / (1.0 - FADES_FROM))
+            fade = 1.0 - max(0.0, (spent - self.fades_from) / (1.0 - self.fades_from))
             self.env.crash.fill_(crashes.at(spent))
             self.fly()
-            self.improve(fade, most_spread(spent, self.last_spread))
+            self.improve(fade, most_spread(spent, self.last_spread, self.fades_from))
             self.updates, since = self.updates + 1, since + 1
             if time.perf_counter() - shown > SHOW_EVERY_S:
                 self.show(since, time.perf_counter() - shown)

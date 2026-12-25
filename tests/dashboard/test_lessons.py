@@ -103,6 +103,8 @@ def test_settings_are_said_in_words():
     assert lessons.said("last_crash", -5.0) == ("A crash costs", "5 points")
     assert lessons.said("conditions.video_frames", [0, 0])[1] == "not at all"
     assert lessons.said("standing", 0.1) == ("Flights that start from the floor", "10 %")
+    assert lessons.said("fades_from", 0.5) == ("Its steps shrink from", "50 % on")
+    assert lessons.said("fades_from", 0.0) == ("Its steps shrink from", "the start")
 
 
 def test_a_setting_that_is_not_known_here_keeps_its_own_name():
@@ -124,6 +126,8 @@ def test_a_setting_in_a_few_words():
     assert lessons.brief("last_crash", -8.0) == "a crash costs 8 points"
     assert lessons.brief("made_up", 2000) == "2,000 made-up tracks"
     assert lessons.brief("standing", 1.0) == "100 % start from the floor"
+    assert lessons.brief("fades_from", 0.5) == "steps shrink from 50 %"
+    assert lessons.brief("fades_from", 0.0) == "steps shrink from the start"
     assert lessons.brief("conditions.video_jitter", 0.5) == (
         "video a frame later still 50 % of the time"
     )

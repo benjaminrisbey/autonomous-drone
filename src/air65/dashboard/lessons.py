@@ -38,6 +38,7 @@ _PIPES = (
 BEFORE: dict[str, Any] = {
     "standing": 0.1,
     "last_spread": 1.0,
+    "fades_from": 0.5,
     "conditions.camera_deg": 32.0,
     "conditions.camera_off_deg": 0.5,
     "conditions.measured_to": None,
@@ -213,6 +214,7 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
         "Most chance in its sticks by the end",
         lambda v: f"{v:g}" if v < LAST_SPREAD else "as much as it likes",
     ),
+    "fades_from": ("Its steps shrink from", lambda v: f"{percent(v)} on" if v else "the start"),
     "discount": ("A reward one frame later counts", lambda v: f"{v:g} as much"),
     "seed": ("Seed for its chances", str),
 }
@@ -296,6 +298,7 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
     "entropy": lambda v: f"{v:g} for trying things out",
     "last_spread": lambda v: f"chance falls to {v:g}" if v < LAST_SPREAD else "chance as it likes",
+    "fades_from": lambda v: f"steps shrink from {percent(v) if v else 'the start'}",
     "discount": lambda v: f"later rewards count {v:g}",
     "seed": lambda v: f"seed {v}",
 }

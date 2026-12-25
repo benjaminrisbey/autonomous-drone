@@ -148,7 +148,7 @@ def test_doubt_costs_points_only_in_a_training_that_says_so(left):
 
 def test_how_a_training_goes_from_start_to_end(left):
     left.run("from_scratch", LESSON, upto=20)
-    left.run("went_on", WENT_ON, upto=20)
+    left.run("went_on", replace(WENT_ON, fades_from=0.0), upto=20)
     by = {run.name: run for run in left.look()[0]}
     stages = guide.stages(by["from_scratch"])
     assert [(stage["name"], stage["look"]) for stage in stages] == [
@@ -163,6 +163,7 @@ def test_how_a_training_goes_from_start_to_end(left):
     assert guide.stages(by["went_on"])[1]["says"] == (
         "It does 100 updates. It goes on from a pilot that can already fly."
     )
+    assert guide.stages(by["went_on"])[2]["says"].startswith("All the time, its steps")
     assert guide.stages(None)[1]["says"].startswith("It does its updates. ")
 
 
