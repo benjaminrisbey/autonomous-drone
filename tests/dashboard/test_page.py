@@ -879,6 +879,7 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     assert "Reading…" in drawn["guide"]
     assert "No answer since</span>" in drawn["lost"]
     assert "No answer since</span>" not in drawn["now"]
+    assert "<span>Time</span>" not in "".join(drawn.values())  # no clock is shown
 
 
 def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(board, left, draw):

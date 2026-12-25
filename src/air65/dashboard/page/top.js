@@ -40,8 +40,8 @@ export function top(model) {
   if (model.tab === "fly") return "";  // it has a row of its own
   const state = model.state, race = state.race;
   const chips = state.chips.map(chip => gauge(chip, model)).join("");
-  // Its time is that of the last answer. When no answer comes any more, it says so.
-  const time = `<div class="meta time${state.lost ? " lost" : ""}"><span>${state.lost ? "No answer since" : "Time"}</span><b>${esc(state.time)}</b></div>`;
+  // When no answer comes any more, it says since when: that of the last one.
+  const lost = state.lost ? `<div class="meta time lost"><span>No answer since</span><b>${esc(state.time)}</b></div>` : "";
   return `<header class="top"><label class="meta watch"><span>Watching</span>${watching(model)}</label><div class="chips">${chips}</div>`
-    + `<div class="meta card"><b>${state.card_in_use ? "Card in use" : "Card free"}</b></div><div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>${time}</header>`;
+    + `<div class="meta card"><b>${state.card_in_use ? "Card in use" : "Card free"}</b></div><div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>${lost}</header>`;
 }

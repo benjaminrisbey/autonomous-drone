@@ -25,7 +25,7 @@ i{font-style:normal}
 .meta,.chip{display:flex;align-items:baseline;gap:7px;white-space:nowrap;line-height:34px} .meta span,.chip span{color:var(--quiet)} .meta b,.meta select,.chip b{font-weight:700}
 .meta select{min-width:0;max-width:210px;text-overflow:ellipsis} .meta option{background:var(--panel);color:var(--ink)} .watch{min-width:0}  /* a long name gives way */
 .k{font-size:13px;line-height:16px;color:var(--quiet)}
-.time{margin-left:auto} .time.lost :is(span,b){color:var(--red-text)}
+.time{margin-left:auto} .lost :is(span,b){color:var(--red-text)}
 .chips{position:relative;display:flex;flex-wrap:wrap;gap:0 24px;min-width:0}
 .chip.y b{color:var(--yellow)} .chip.r b{color:var(--red-text)} .chip:is(.g,.y,.r,.n){background:none;color:var(--ink)}
 /* All there is to say of a number is in a panel under its box, while the mouse is on either or once
