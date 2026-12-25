@@ -61,13 +61,14 @@ def places(root: Path, told: Path | None = None) -> dict[str, Path]:
         found[OF + folder.name] = folder
     for folder in sorted(root.glob(f".worktrees/*/{RUNS}")):
         found[OF + folder.parent.name] = folder
+    beside = {folder.name: folder for folder in sorted((Path.home() / BESIDE).glob("*"))}
     told = told or secrets().with_name("places.toml")
     with contextlib.suppress(FileNotFoundError):
         for name, folder in tomllib.loads(told.read_text(encoding="utf-8")).items():
             if name in (found.keys() | {LOGS[-1]}) or not _plain((name,)):
                 raise ValueError(f"{told}: {name} can't be the name of a place")
             found[name] = Path(folder).expanduser()
-    return found
+    return beside | found
 
 
 def trainings(root: Path = Path()) -> list[Path]:
@@ -306,6 +307,7 @@ class Store:
         self, wanted: Sequence[str] = (), say: Callable[[str], None] = lambda _: None
     ) -> Done:
         """Brings those files here."""
+        self.places = places(self.root, self._told)
         done, lock = Done(), threading.Lock()
 
         def one(item: tuple[Way, Kept, Path]) -> None:
@@ -321,6 +323,7 @@ class Store:
                 done.files, done.size = done.files + 1, done.size + kept.size
                 if done.files % 100 == 0:
                     say(f"brought {done.files} files, {done.size / 1e6:,.0f} MB")
+                    self.notes.keep()
 
         with ThreadPoolExecutor(AT_ONCE) as pool:
             list(pool.map(one, self.missing(wanted)))
