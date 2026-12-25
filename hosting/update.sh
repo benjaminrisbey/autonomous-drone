@@ -19,7 +19,7 @@ passed=$(curl -fsS "https://api.github.com/repos/$repository/commits/$new/check-
 [ "$passed" = True ] || { echo "$new has not passed its checks yet"; exit 0; }
 
 git checkout --quiet --force "$new"
-nice docker build --quiet -f hosting/Dockerfile --label "commit=$new" -t air65-site:new .
+nice docker build --quiet -f hosting/Dockerfile --label "commit=$new" --label air65-site -t air65-site:new .
 docker image inspect air65-site >/dev/null 2>&1 && docker tag air65-site air65-site:before
 docker tag air65-site:new air65-site:latest
 if compose up -d --wait --wait-timeout 300 --remove-orphans; then
@@ -35,4 +35,4 @@ else
   fi
   exit 1
 fi
-docker image prune --force >/dev/null
+docker image prune --force --filter label=air65-site >/dev/null  # its own only
