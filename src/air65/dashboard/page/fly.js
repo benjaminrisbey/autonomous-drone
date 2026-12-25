@@ -3,19 +3,21 @@
 //
 // On the computer that flies, the page talks to the station's own port, so nothing of the
 // dashboard is between a press on Esc and the motors, and a flight goes on if the dashboard ends.
-// Any other device gets what it is shown from the dashboard, and can order nothing.
+// Any other device asks through the dashboard. It can fly a simulated drone, and only look at a
+// real one: the station itself refuses it more.
 //
 // The station ends a flight when the page that started it stops asking. Going to Training keeps
 // this page, and so the flight, and the bar at the bottom of the window keeps the stop in sight.
 // Going to another page would lose both, so no link does while the motors run.
 
-import {can, dock, fly, settings} from "./fly-screen.js";
+import {can, commands, dock, fly, settings} from "./fly-screen.js";
 import {patch} from "./patch.js";
 
 const ASK_MS = 100, LOOK_MS = 500;  // between two questions, here and on another device
-const PATIENCE_MS = 700;  // for an answer. The station waits 1.5 s for the next question
-const GONE_MS = {here: 1500, away: 5000};  // without an answer, until the page says so
-const FORGET_MS = 6000;  // and until it takes a station that is not running for gone
+// For an answer. The station waits 1.5 s for the next question, or 6 s for another device's.
+const PATIENCE_MS = {here: 700, away: 3000};
+const GONE_MS = {here: 1500, away: 6000};  // without an answer, until the page says so
+const FORGET_MS = 7000;  // and until it takes a station that is not running for gone
 const HOLD_MS = 1000;  // a start is held for so long
 const WISH_MS = 8000;  // a choice is shown before the station has it for so long at the most
 const SAYS_MS = 5000;
@@ -39,10 +41,11 @@ const name = (() => {
   }
 })();
 
+const from = () => model.here ? "here" : "away";
 const base = () => model.here && LOCAL.includes(location.hostname) ? `http://${location.hostname}:${model.station.port}/` : "/station/";
 
 async function ask(what) {
-  const reply = await fetch(base() + what, {cache: "no-store", signal: AbortSignal.timeout(PATIENCE_MS)});
+  const reply = await fetch(base() + what, {cache: "no-store", signal: AbortSignal.timeout(PATIENCE_MS[from()])});
   if (!reply.ok) throw new Error(`${what} answered ${reply.status}`);
   return reply;
 }
@@ -69,12 +72,12 @@ export function attend(part, state) {
 }
 
 async function poll() {
-  const every = model.here ? ASK_MS : LOOK_MS, now = performance.now();
+  const every = commands(model) ? ASK_MS : LOOK_MS, now = performance.now();
   if (asking || now - asked < every - 10 || !model.station.up && !model.state) return;
   asking = true;
   asked = now;
   try {
-    const state = await (await ask(model.here ? `state?${name}` : "state")).json();
+    const state = await (await ask(commands(model) ? `state?${name}` : "state")).json();
     if (state.scene !== model.scene.version) {
       model.scene = await (await ask("scene")).json();
       model.wish = {};
@@ -136,7 +139,7 @@ function open(on) {
 
 function tick() {
   const now = performance.now(), quiet = now - answered;
-  model.gone = !!model.state && quiet > (model.here ? GONE_MS.here : GONE_MS.away);
+  model.gone = !!model.state && quiet > GONE_MS[from()];
   if (model.state && !model.station.up && quiet > FORGET_MS) {
     Object.assign(model, {state: null, scene: {}, past: null, gone: false});
     open(false);
@@ -200,10 +203,10 @@ function press(event) {
   const what = at("order");
   if (what === "stop") stop();
   else if (what === "start") return;  // that is held, not pressed
-  else if (what === "save-delay" || what && can(model, what)) order(what);
+  else if (what === "save-delay" || what === "room" || what && can(model, what)) order(what);
   else if (at("open") === "settings") open(!model.set);
   else if (at("open") === "past") { open(false); pastFlights(!model.past); }
-  else if (at("start")) { model.station = {...model.station, starting: true, trouble: ""}; fetch(`/station/start?kind=${at("start")}`, {method: "POST"}).catch(console.warn); }
+  else if (at("start")) { model.station = {...model.station, starting: true, trouble: ""}; fetch(`/station/run?kind=${at("start")}`, {method: "POST"}).catch(console.warn); }
   else if (at("end")) { open(false); order("close"); }
   else if (at("flight")) flight(at("flight"));
   else if (at("copy")) copy();
@@ -226,7 +229,7 @@ root.addEventListener("pointerout", event => { if (event.target.closest?.('[data
 document.addEventListener("click", event => {
   if (model.set && !event.target.closest('#fly-settings,[data-open="settings"]')) open(false);
   const link = event.target.closest("a[href]");
-  if (!link || !model.here || !airborne() || link.origin === location.origin && link.pathname === location.pathname) return;
+  if (!link || !commands(model) || !airborne() || link.origin === location.origin && link.pathname === location.pathname) return;
   event.preventDefault();
   event.stopPropagation();
   model.says = "That opens once the drone is down: the stop and Esc are only on this page.";
@@ -235,7 +238,7 @@ document.addEventListener("click", event => {
 }, true);
 
 addEventListener("keydown", event => {
-  if (!model.here || !model.state) return;
+  if (!commands(model) || !model.state) return;
   if (event.key === "Escape") {  // the motors first, whatever is open
     if (shown || airborne()) { event.preventDefault(); stop(); }
     if (model.set) open(false);

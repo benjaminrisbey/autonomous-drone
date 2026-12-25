@@ -3,9 +3,11 @@ starting it.
 
 The station is a program of its own, `air65 station`, because nothing may hold up the pilot. The
 page that is open on this computer talks to it directly, so the sticks, the stop and the video
-don't pass through the dashboard, and a flight goes on if the dashboard ends. Any other device is
-shown a flight through here, and can do nothing to it: only what is in LOOKS is asked for, and the
-station doesn't count such a look as somebody watching over the drone.
+don't pass through the dashboard, and a flight goes on if the dashboard ends.
+
+Any other device goes through here. It is shown every flight, and can practise with a simulated
+drone. A real drone is out of its reach: whatever is passed on is marked with AFAR, and the station
+itself refuses all but a look to what has that mark, unless it flies a stand-in.
 """
 
 import http.client
@@ -17,16 +19,33 @@ import threading
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 PORT = 8770  # where the station listens
 SITE = 8780  # where the dashboard does, which serves the page of both
 STATION = (sys.executable, "-m", "air65", "station")
 KINDS = {"drone": (), "stand-in": ("--simulate",)}  # what can be started, and how that is told
+PRACTICE = "stand-in"  # the one that another device can start
+OURS = "X-Ground-Station"  # on every order from the site's own page
+AFAR = "X-Ground-Station-Afar"  # on all that is passed on for another device
+ORDERS = frozenset({"start", "stop", "land", "clear", "room", "choose", "save-delay", "close"})
+# What another device can order of a stand-in. A delay goes into the setup file of the real drone.
+AFAR_ORDERS = ORDERS - {"save-delay"}
 # What another device may look at, and for how many seconds one answer does for all who ask.
 LOOKS = {"state": 0.2, "scene": 1.0, "picture": 0.4}
+# What it can ask besides, of a stand-in only.
+AFAR_ASKS = frozenset({"flights", "flight", "report"})
+MOST_TOLD = 1 << 16  # bytes that come with an order
 PATIENCE_S = 2.0
 SAID = 6  # lines of what a station printed, to say why it ended
+
+
+class Answer(NamedTuple):
+    """What the station answered to something that was passed on."""
+
+    status: int
+    kind: str
+    body: bytes
 
 
 class Station:
@@ -100,19 +119,28 @@ class Station:
             at, had = self._had.get(what, (-LOOKS[what], b""))
             if time.monotonic() - at < LOOKS[what]:
                 return had
-            asking = http.client.HTTPConnection("127.0.0.1", self.port, timeout=PATIENCE_S)
-            try:
-                asking.request("GET", f"/{what}")
-                answer = asking.getresponse()
-                body = answer.read()
-            except (OSError, http.client.HTTPException):
+            answer = self.pass_on("GET", what)
+            if answer is None or answer.status != http.client.OK:
                 return None
-            finally:
-                asking.close()
-            if answer.status != http.client.OK:
-                return None
-            self._had[what] = (time.monotonic(), body)
-            return body
+            self._had[what] = (time.monotonic(), answer.body)
+            return answer.body
+
+    def pass_on(
+        self, method: str, what: str, body: bytes = b"", ours: str | None = None
+    ) -> Answer | None:
+        """Asks the station something for another device, marked as that. `ours` is what the
+        device sent as OURS. None if the station doesn't answer."""
+        marks = {AFAR: "1"} | ({OURS: ours} if ours else {})
+        asking = http.client.HTTPConnection("127.0.0.1", self.port, timeout=PATIENCE_S)
+        try:
+            asking.request(method, f"/{what}", body or None, marks)
+            answer = asking.getresponse()
+            kind = answer.getheader("Content-Type", "application/octet-stream")
+            return Answer(answer.status, kind, answer.read())
+        except (OSError, http.client.HTTPException):
+            return None
+        finally:
+            asking.close()
 
     def _last_words(self) -> str:
         try:

@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 import torch
 
-from air65.dashboard.flying import SITE
+from air65.dashboard.flying import AFAR, LOOKS, ORDERS, SITE
 from air65.flight import preflight
 from air65.flight.rehearsal import Rehearsal
 from air65.flight.remote import Limits
@@ -312,6 +312,82 @@ def test_only_the_page_that_started_a_flight_watches_over_it(tmp_path):
     assert station.asked_at == 0.0
     station.look("mine")
     assert station.asked_at > 0.0
+
+
+def test_a_practice_from_another_device_outlasts_a_hiccup(tmp_path):
+    station = station_for(tmp_path)
+    station.order("start", {"page": "phone"}, afar=True)
+    telling = st.Telling.__new__(st.Telling)
+    telling.station, telling.stopped_by = station, ""
+    station.needs_page = True
+    station.asked_at = time.monotonic() - st.AFAR_GONE_S + 1.0
+    assert not telling.asked_to_stop()
+    station.asked_at = time.monotonic() - st.AFAR_GONE_S - 0.1
+    assert telling.asked_to_stop()
+    # The next flight is started here, and is watched over as closely as before.
+    station.order("start", {"page": "here"})
+    station.asked_at, telling.stopped_by = time.monotonic() - st.PAGE_GONE_S - 0.1, ""
+    assert telling.asked_to_stop()
+
+
+def test_a_stand_in_that_was_left_ends(tmp_path):
+    station = station_for(tmp_path)
+    waited = threading.Event()
+
+    def wait() -> None:
+        assert station.wait_until_left(0.5)
+        waited.set()
+
+    threading.Thread(target=wait, daemon=True).start()
+    for _ in range(10):
+        time.sleep(0.1)
+        station.look(None)
+        assert not waited.is_set()
+    assert waited.wait(5.0)
+    station.closing.set()
+    station.look()
+    assert not station.wait_until_left(60.0)
+
+
+@pytest.mark.parametrize("simulate", [True, False])
+def test_another_device_can_fly_a_stand_in_and_never_the_real_drone(tmp_path, simulate):
+    station = Station(Choice(), tmp_path, None, simulate=simulate)
+    serving = st.server(station, 0)
+    threading.Thread(target=serving.serve_forever, daemon=True).start()
+
+    def ask(how: str, what: str, body: bytes | None = None) -> int:
+        asking = http.client.HTTPConnection("127.0.0.1", serving.server_address[1], timeout=5)
+        try:
+            asking.request(how, f"/{what}", body, {AFAR: "1", st.OURS: "page"})
+            return asking.getresponse().status
+        finally:
+            asking.close()
+
+    allowed = 200 if simulate else 403
+    try:
+        for look in LOOKS:
+            assert ask("GET", look) == 200
+        assert ask("GET", "report") == ask("GET", "flights") == allowed
+        # Only somebody who could stop the drone watches over it.
+        station.asked_at = 0.0
+        assert ask("GET", "state?phone") == 200
+        assert (station.asked_at > 0.0) == simulate
+        for order in sorted(ORDERS - {"close", "save-delay"}):
+            assert ask("POST", order, b'{"page": "phone", "real": true}') == allowed, order
+        assert ask("POST", "save-delay") == 403  # into the real drone's setup file
+        assert station.simulate == simulate
+        if not simulate:
+            assert station.orders.empty()
+            assert not station.stop_now.is_set()
+            assert not station.land_now.is_set()
+            assert station.watcher == ""
+            for order in ORDERS:
+                with pytest.raises(PermissionError):
+                    station.order(order, afar=True)
+        assert ask("POST", "close") == allowed
+    finally:
+        serving.shutdown()
+        serving.server_close()
 
 
 def test_a_track_that_isnt_there_is_said_and_can_be_put_right(tmp_path):

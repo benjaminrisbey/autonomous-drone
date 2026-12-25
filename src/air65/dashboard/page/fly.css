@@ -22,6 +22,8 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-keys{display:flex;flex-direction:column;gap:8px} .f-two{display:grid;grid-template-columns:1fr 1fr;gap:8px} .f-keys .note{font-size:13px;line-height:17px}
 .f-do{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:56px;padding:0 14px;font-weight:800;font-size:18px;line-height:22px;white-space:nowrap} .f-do.n{color:var(--quiet);cursor:default} .f-do.w{border:2px solid var(--ink)}
 .f-do i{position:absolute;left:0;top:0;bottom:0;background:var(--black);opacity:.3} .f-do :is(span,kbd){position:relative} .f-do kbd{order:1}
+[data-order="start"]{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+@media (pointer:coarse){.f-do kbd:not(.hold),.hold span{display:none}}
 .f-stop{min-height:84px;font-size:28px;line-height:32px;font-weight:900;text-transform:uppercase} .f-stop kbd{text-transform:none}
 .f-power .bar{margin:10px 0 6px} .f-power .kv:nth-of-type(5){margin-top:8px}
 .f-dials{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px} .f-stick{text-align:center} .f-stick svg{display:block;margin:0 auto 4px} .f-three{display:flex;justify-content:space-between;margin-top:12px}
@@ -37,6 +39,7 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-gates{display:flex;gap:3px;margin-top:10px} .f-gates>div{flex:1 1 0;min-width:0;height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center} .f-gates b{font-weight:900;font-size:17px} .f-gates span{font-size:13px;line-height:16px;font-weight:600}
 .f-log .ev .t{width:70px} .f-log .ev .t+.dot+div{min-width:0}
 .f-start{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;width:min(100%,960px);margin:0 auto;padding:40px 16px} .f-start .note{margin-bottom:16px} .f-start .f-do{margin-top:auto}
+.f-start ol{margin:0 0 16px;padding-left:20px} .f-start li{padding:3px 0} .f-about{grid-column:1/-1} .f-about b{font-weight:900;font-size:26px;line-height:32px}
 .f-trouble{grid-column:1/-1;padding:14px 16px;border:2px solid var(--red-text)} .f-trouble .code{margin-top:6px}
 .f-past{display:grid;gap:12px;padding:12px 16px 16px;grid-template-columns:minmax(0,1fr)} .f-both{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 .f-curve{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:center;margin-top:10px} .f-curve svg{display:block;width:100%;height:64px} .f-laps .tr{grid-template-columns:40px 90px 1fr 80px} .f-laps .tr span:last-child{text-align:right}

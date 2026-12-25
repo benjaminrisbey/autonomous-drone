@@ -17,7 +17,7 @@ that in a folder of its own.
 
 It listens on this machine only. Another device sees it where a program on this machine hands the
 page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
-such a device is shown everything, and can start nothing.
+such a device is shown everything, and can start nothing but practice with a simulated drone.
 """
 
 import argparse
@@ -42,7 +42,16 @@ from air65.trials import logged_run
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
 from .best_runs import RUN, Made, Playable, best_runs, boxes, flights
 from .flights import Flights, pilot_of
-from .flying import LOOKS, Station
+from .flying import (
+    AFAR_ASKS,
+    AFAR_ORDERS,
+    LOOKS,
+    MOST_TOLD,
+    OURS,
+    PRACTICE,
+    Answer,
+    Station,
+)
 from .flying import PORT as STATION_PORT
 from .flying import SITE as PORT
 from .jobs import KINDS as FLIGHTS
@@ -257,7 +266,7 @@ class Server(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     """Answers the page's questions with GET. What it does when asked, with POST, is to have a
     flight made or the ground station started, and that only for a page that is open on this
-    machine itself."""
+    machine itself. Another device can start and fly a simulated drone, and nothing else."""
 
     @property
     def serving(self) -> Server:
@@ -292,7 +301,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND)
             case path if path.startswith("/station/"):
-                self._look_on(path.removeprefix("/station/"))
+                self._look_on(path.removeprefix("/station/"), url.query)
             case "/best":
                 self._file(PAGE / "best.html")
             case "/best/runs":
@@ -307,21 +316,26 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         if not self._ours():
             return
-        if not self._here():
+        url = urlsplit(self.path)
+        asked = {name: values[0] for name, values in parse_qs(url.query).items()}
+        order = url.path.removeprefix("/station/")
+        if url.path.startswith("/station/") and order in AFAR_ORDERS:
+            self._pass_on_order(order)
+            return
+        practice = url.path == "/station/run" and asked.get("kind") == PRACTICE
+        if not (practice or self._here()):
             self.send_error(  # which ends what it is given to explain with a full stop itself
                 HTTPStatus.FORBIDDEN,
                 explain="Only a page that is open on the dashboard's own machine can ask for that",
             )
             return
-        url = urlsplit(self.path)
-        asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         wanted = [asked.get(name, "") for name in ("kind", "run", "circuit")]
         if url.path == "/best/open":
             self._open(asked.get("name", ""))
             return
         board = self.serving.dashboard
         match url.path:
-            case "/station/start":
+            case "/station/run":
                 done = board.station.start(wanted[0])
             case "/make":
                 done = board.make(*wanted, time.time())
@@ -332,15 +346,37 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(HTTPStatus.NOT_FOUND)
 
-    def _look_on(self, what: str) -> None:
-        """The ground station as another device is shown it."""
-        said = self.serving.dashboard.station.look(what) if what in LOOKS else None
+    def _look_on(self, what: str, query: str) -> None:
+        """The ground station as another device is shown it. A page that names itself flies a
+        stand-in, and is answered by the station each time."""
+        station = self.serving.dashboard.station
+        if what in AFAR_ASKS or (what == "state" and query):
+            self._passed_on(station.pass_on("GET", f"{what}?{query}"))
+            return
+        said = station.look(what) if what in LOOKS else None
         if said is None:
             self.send_error(HTTPStatus.NOT_FOUND)
         else:
             self._send(
                 said, "application/octet-stream" if what == "picture" else "application/json"
             )
+
+    def _pass_on_order(self, what: str) -> None:
+        """Hands an order of another device to the station, which takes it for a stand-in only."""
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 <= size <= MOST_TOLD:
+            self.close_connection = True  # what it sends is not read
+            self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+            return
+        station, told = self.serving.dashboard.station, self.rfile.read(size)
+        self._passed_on(station.pass_on("POST", what, told, self.headers.get(OURS)))
+
+    def _passed_on(self, answer: Answer | None) -> None:
+        """Gives a device what the station answered it."""
+        if answer is None:
+            self.send_error(HTTPStatus.NOT_FOUND)
+        else:
+            self._send(answer.body, answer.kind, answer.status)
 
     def _open(self, name: str) -> None:
         """Takes a log that was chosen on the page, or says why it can't be played."""
@@ -442,8 +478,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(body)
                     left -= len(body)
 
-    def _send(self, body: bytes, kind: str) -> None:
-        self.send_response(HTTPStatus.OK)
+    def _send(self, body: bytes, kind: str, status: int = HTTPStatus.OK) -> None:
+        self.send_response(status)
         self.send_header("Content-Type", kind)
         # A look at many runs is long, and a phone may pay for each: packed it is a tenth.
         taken = "gzip" in self.headers.get("Accept-Encoding", "")
@@ -468,7 +504,7 @@ def serve(
     station: Station | None = None,
 ) -> Server:
     """A server for the dashboard of these folders, which keeps the flights it makes in `kept`
-    and also answers, to look at only, under the names `also_as`. Not yet serving. Raises OSError
+    and also answers other devices, under the names `also_as`. Not yet serving. Raises OSError
     if the port cannot be had."""
     machine = Machine(disk=next((folder for folder in folders if folder.exists()), Path.home()))
     station = station or Station(kept)
@@ -495,7 +531,7 @@ def main() -> None:
         default=[],
         metavar="NAME",
         help="names under which a program on this machine hands the page on to other devices, "
-        "as Tailscale Serve does. They are shown everything and can start nothing",
+        "as Tailscale Serve does. They are shown everything and can fly a simulated drone",
     )
     parser.add_argument(
         "--station-port", type=int, default=STATION_PORT, help="where the ground station listens"
@@ -517,7 +553,7 @@ def main() -> None:
     print(f"http://localhost:{server.server_port} shows the trainings. Ctrl-C ends it.", flush=True)
     if server.also_as:
         names = ", ".join(sorted(server.also_as))
-        told = f"Other devices may look at it under these names, and can start nothing: {names}"
+        told = f"Other devices may look at it, and practise in Fly, under these names: {names}"
         print(told, flush=True)
     try:
         server.serve_forever()
