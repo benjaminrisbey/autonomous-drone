@@ -442,11 +442,12 @@ def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
         all_of_them | {"by": "date"},
         all_of_them | {"passed": "no"},
         all_of_them | {"track": "two"},
+        all_of_them | {"find": "TWO"},
     ]
     told = work_out(told=a_run(), times=[], points=[], pose=LOOKING, list=flights, asked=asked)
     # What has no score or time comes last, however the list is turned.
     listed = ["".join(keys) for keys in told["listed"]]
-    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b"]
+    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b", "b"]
 
 
 @needs_node

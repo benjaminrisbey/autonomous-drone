@@ -81,6 +81,7 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
     # The station answers a moment before it has loaded the track and the pilot.
     early = flying["state"] | {"state": st.GETTING_READY}
     models["nothing loaded yet"] = model(early, {"version": 0})
+    models["seen from above"] = flying | {"view": "track"}
     models["gone"] = flying | {"gone": True}
     models["starting"] = model(None, {})
     none = PROGRAM | {"up": False}
@@ -114,8 +115,16 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
             assert orders[name] == orders[name.removesuffix(" practised afar")], name
         elif name.endswith("afar") and name != "off from afar":
             fly, menu, _ = drawn[name]
+            # But for what the large picture shows, which is only looked at.
+            fly = re.sub(r"<button[^>]* data-view=.*?</button>", "", fly)
             assert "<button" not in fly + menu, name
             assert "<select" not in fly, name
+    # The gates are under the large picture whatever it shows.
+    track = drawn["seen from above"][0]
+    camera = drawn[st.SLOW_LAP][0]
+    assert 'id="picture"' in camera and "Where it believes it is" not in camera
+    assert 'id="picture"' not in track and "Where it believes it is" in track
+    assert 'class="f-gates"' in camera and 'class="f-gates"' in track
     assert "&lt;no&gt; drone" in drawn["ended"][0]
     starts = {name: re.findall(r'data-start="([\w-]+)"', drawn[name][0]) for name in drawn}
     assert starts["ended"] == starts["off"] == ["drone", "stand-in"]

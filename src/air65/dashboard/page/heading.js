@@ -7,17 +7,18 @@ import {parts, tells} from "./parts.js";
 import {patch} from "./patch.js";
 
 export const heading = document.getElementById("heading");
-const model = {on: "training", state: null, station: null, gone: false, own: {}, inside: "", keys: "", shut: false, note: ""};
+const model = {on: "training", state: null, station: null, gone: false, own: {}, inside: "", keys: "", shut: false, note: "", urgent: false};
 let drawn = "";
 
 // `on` is the part that is open, `state` the dashboard's answer to /state, `station` and `gone` the
 // ground station's and whether its answers stay away, and `own` what the page itself knows better
-// of a part. `note` is a word to whoever pressed what can't be done now. The rest is as in parts.js.
+// of a part. `note` is a word to whoever pressed what can't be done now, or,
+// where it is `urgent`, a warning. The rest is as in parts.js.
 export function tell(changes) {
   Object.assign(model, changes);
   const told = tells(model);
   for (const id in model.own) told[id] = {...told[id], ...model.own[id]};
-  const html = parts(model.on, {...model, told}) + (model.note ? `<p class="warns" role="status">${esc(model.note)}</p>` : "");
+  const html = parts(model.on, {...model, told}) + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${esc(model.note)}</p>` : "");
   if (html === drawn) return;
   drawn = html;
   const now = document.createElement("template");

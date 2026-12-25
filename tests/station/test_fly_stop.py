@@ -35,7 +35,7 @@ const wide = [300, 330, 360, 420, 600, 900], found = [];
 for (const screen of SCREENS) {
   for (const width of wide) {
     document.getElementById("fly-screen").innerHTML = screen;
-    document.querySelector(".f-main").style.gridTemplateColumns = `${width}px 1fr 1fr`;
+    document.querySelector(".f-deck").style.gridTemplateColumns = `${width}px 1fr 1fr`;
     const [stop, land, says] = ['[data-order="stop"]', '[data-order="land"]', ".ban .d"]
       .map(name => document.querySelector(name).getBoundingClientRect());
     const banner = document.querySelector(".ban").getBoundingClientRect();

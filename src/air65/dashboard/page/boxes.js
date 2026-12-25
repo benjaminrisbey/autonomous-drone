@@ -13,9 +13,9 @@
 // has a layout of its own has its own sizes. Under 900 across the boxes stand in one column, and
 // are as large as what they hold.
 
-const HOLDERS = ".main,.col,.f-main,.f-one,.f-mid,.f-right,.f-past,.f-both,.replay,.upper,.lower,.lefts,.rights";
+const HOLDERS = ".main,.col,.f-deck,.f-one,.f-mid,.f-right,.f-past,.f-both,.replay,.upper,.lower,.lefts,.rights";
 const FULL = ".replay,.lefts,.rights";  // the columns that are as high as the window, whatever they hold
-const FIXED = ".f-main .ban,.f-keys,.tabs,.scr>.replay .ban,.play";  // boxes whose height stays
+const FIXED = ".f-deck .ban,.f-keys,.f-stage,.tabs,.scr>.replay .ban,.play";  // boxes whose height stays
 // How small a box can be made, in the page's own pixels, where that is not LEAST.
 const LEAST = {wide: 200, high: 80};
 const LEASTS = {"f-one": {wide: 300}, lefts: {wide: 300}, rights: {wide: 310}, eye: {wide: 640}, laps: {wide: 240}, gets: {wide: 420}, upper: {high: 440}, lower: {high: 200}, tilt: {high: 200}, power: {high: 160}};

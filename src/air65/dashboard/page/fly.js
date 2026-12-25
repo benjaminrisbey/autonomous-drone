@@ -10,7 +10,7 @@
 // this page, and so the flight, and the block of Fly in the menu keeps the stop in sight.
 // Going to another page would lose both, so no link does while the motors run.
 
-import {can, commands, fly, keys, screens, settings} from "./fly-screen.js";
+import {DEAF, VIEWS, can, commands, deaf, fly, keys, screens, settings} from "./fly-screen.js";
 import {heading, tell} from "./heading.js";
 import {patch} from "./patch.js";
 
@@ -26,7 +26,8 @@ const LOCAL = ["localhost", "127.0.0.1"];
 
 const root = document.getElementById("fly"), screen = document.getElementById("fly-screen"), set = document.getElementById("fly-settings");
 const nothing = {up: false, starting: false, trouble: ""};
-const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, past: null, set: false, says: "", copied: false, sent: false};
+const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, past: null, set: false, says: "", copied: false, sent: false, view: "camera", deaf: false};
+const typed = matchMedia("(any-hover:hover)");  // whether there is likely a keyboard, whose keys can go astray
 let shown = false, answered = 0, asking = false, asked = 0, holdFrom = null, wished = 0, said = 0, pictured = -1, picturing = false;
 
 // The name this window has for itself. It keeps it when it is loaded anew, so that it goes on
@@ -86,6 +87,7 @@ async function poll() {
       pictured = -1;
       if (model.set) options();
     }
+    if (state.motors && !airborne()) look("camera");  // every flight begins with what the drone sees
     model.state = state;
     answered = performance.now();
     picture();
@@ -113,6 +115,13 @@ async function picture() {
   picturing = false;
 }
 
+// Shows that in the large picture.
+function look(view) {
+  model.view = view;
+  pictured = -1;  // the picture is drawn again on a canvas that is new
+  draw();
+}
+
 function show(where, html) {
   if (where.said === html) return;
   where.said = html;
@@ -125,7 +134,8 @@ function draw() {
   if (shown) show(screen, fly(model));
   // Past flights hide the stop that Fly has, so the menu has it then too.
   const up = airborne(), needs = up && (!shown || !!model.past);
-  tell({station: model.state, gone: model.gone, note: model.says, shut: up && commands(model), keys: needs ? keys(model) : "", ...(shown && {inside: screens(model)})});
+  model.deaf = typed.matches && !document.hasFocus();
+  tell({station: model.state, gone: model.gone, note: deaf(model) ? DEAF : model.says, urgent: deaf(model), shut: up && commands(model), keys: needs ? keys(model) : "", ...(shown && {inside: screens(model)})});
 }
 
 function options() {
@@ -204,6 +214,7 @@ function press(event) {
   if (what === "stop") stop();
   else if (what === "start") return;  // that is held, not pressed
   else if (what === "save-delay" || what === "room" || what && can(model, what)) order(what);
+  else if (at("view")) look(at("view"));
   else if (at("open") === "settings") open(!model.set);
   else if (at("open") === "past") { open(false); pastFlights(!model.past); }
   else if (at("start")) { model.station = {...model.station, starting: true, trouble: ""}; fetch(`/station/run?kind=${at("start")}`, {method: "POST"}).catch(console.warn); }
@@ -238,13 +249,16 @@ document.addEventListener("click", event => {
 }, true);
 
 addEventListener("keydown", event => {
-  if (!commands(model) || !model.state) return;
+  if (!model.state) return;
+  const typing = event.target.matches("input,select") || event.ctrlKey || event.metaKey || event.altKey;
+  if (shown && !model.past && !typing && VIEWS[event.key - 1]) return look(VIEWS[event.key - 1][0]);  // also for who only watches
+  if (!commands(model)) return;
   if (event.key === "Escape") {  // the motors first, whatever is open
     if (shown || airborne()) { event.preventDefault(); stop(); }
     if (model.set) open(false);
     return;
   }
-  if (event.target.matches("input,select") || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (typing) return;
   const key = event.key.toLowerCase();
   if (key === "l" && can(model, "land")) order("land");
   if (!shown || model.past) return;

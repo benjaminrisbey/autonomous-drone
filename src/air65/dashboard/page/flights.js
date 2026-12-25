@@ -5,6 +5,7 @@ import {Above} from "./above.js";
 import {Flown, curves, motors} from "./blackbox.js";
 import {resizable} from "./boxes.js";
 import {esc} from "./draw.js";
+import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ordered} from "./order.js";
@@ -482,7 +483,7 @@ function text(i, {position, velocity}) {
 
 // ---- Which flight: the folders, and what of them is shown.
 
-const SHOWN = {track: "", passed: "", pilot: "", by: "score", turned: false};
+const SHOWN = {track: "", passed: "", pilot: "", by: "score", turned: false, find: ""};
 const TURNS = {score: ["Best first", "Worst first"], time: ["Quickest first", "Slowest first"], date: ["Newest first", "Oldest first"]};
 const shut = new Set();
 
@@ -656,7 +657,8 @@ $("from-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) ** Number($("pace").value)));
 $("usual").addEventListener("click", () => pace(1));
-for (const name of ["track", "passed", "pilot", "by"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; folders(); });
+for (const name of ["track", "passed", "pilot", "by"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); folders(); });
+$("f-find").addEventListener("input", event => { SHOWN.find = event.target.value.trim(); folders(); });
 $("f-turn").addEventListener("click", () => { SHOWN.turned = !SHOWN.turned; $("f-turn").setAttribute("aria-pressed", String(SHOWN.turned)); folders(); });
 $("folders").addEventListener("toggle", event => { const {track} = event.target.dataset; event.target.open ? shut.delete(track) : shut.add(track); }, true);
 addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });
@@ -699,12 +701,38 @@ document.addEventListener("keydown", event => {
   if (!run || event.ctrlKey || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
   const one = way => event.repeat ? null : event.shiftKey ? lap(way) : hold(way, event.altKey);
-  const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0), f: () => { choose("Free"); point.all(); views(); }};
+  const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0)};
   for (const [i, name] of VIEWS.entries()) does[i + 1] = () => choose(name);
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
-document.addEventListener("keyup", event => { keys.delete(event.code); if (event.key.startsWith("Arrow")) letGo(); });
+document.addEventListener("keyup", event => { keys.delete(event.code); if (/^(Arrow.*|h|l)$/i.test(event.key)) letGo(); });
+
+// And what those of keys.js do here. A row is gone to in the list, so that is brought into sight.
+function listed() {
+  if (side === "text") return [];
+  if (side !== "drive") turnTo("flights");
+  show("list");
+  return [...document.querySelectorAll("#folders .run,#drive .run")].filter(row => row.offsetParent);
+}
+const flying = does => () => { if (!run) return false; does(); };
+const held_on = way => event => { if (!run) return false; if (!event.repeat) hold(way, false); };
+const QUICKER = 1.25;
+const paced = times => flying(() => pace(Math.max(SLOWEST, Math.min(QUICKEST, rate * times))));
+const OWN = [
+  ["Space", "Play and pause"],
+  ["h  l", "A frame back and on. Held, it runs on", {h: held_on(-1), l: held_on(1)}],
+  ["H  L", "A lap back and on", {H: flying(() => lap(-1)), L: flying(() => lap(1))}],
+  ["0  $", "The start and the end of the flight", {0: flying(() => step(0)), $: flying(() => step(run.seconds))}],
+  [",  .", "Slower and faster", {",": paced(1 / QUICKER), ".": paced(QUICKER)}],
+  ["1 to 6", "From where to look"],
+  ["o", "The whole track in view", {o: flying(() => { choose("Free"); point.all(); views(); })}],
+  ["W A S D Q E", "Fly the free camera"],
+];
+moving({
+  on: () => "flights", rows: listed, more: () => OWN,
+  find: () => { turnTo("flights"); show("list"); return $("f-find"); },
+});
 addEventListener("blur", () => { keys.clear(); letGo(); });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
 addEventListener("resize", fit);
