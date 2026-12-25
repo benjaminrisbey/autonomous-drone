@@ -278,8 +278,8 @@ def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path)
     room = {"pieces": [18, 36], "spot": [0, 0, -1], "turn": 0.4, "size": 1.5, "most": 0.5}
     lens, joints = Lens(), np.array(a_run()["track"]["joints"])
     looking = {"position": [-1.5, 0.0, -0.5], "attitude": [1.0, 0.0, 0.0, 0.0]}
-    told = a_run() | {"kind": "log"}
-    told["rows"] = told["rows"] | {name: [at] * 260 for name, at in looking.items()}
+    told = a_run(kind="log")
+    told["rows"].update({name: [at] * 260 for name, at in looking.items()})
     # It found the joint in the middle of what its camera sees, and something that is none.
     spots, inside = lens.pixels(
         torch.tensor(joints - looking["position"], dtype=torch.float32)[None]
