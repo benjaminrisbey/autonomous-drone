@@ -43,7 +43,7 @@ function rules(where, {columns, shares, high, stacked}) {
   if (columns) return `${where}{grid-template-columns:${columns.map(c => `minmax(0,${Math.round(c)}fr)`).join(" ")}}`;
   if (shares) return Object.entries(shares).map(([i, s]) => `${where}>:nth-child(${i}){flex:${Math.round(s)} 1 ${px(s)};min-width:0;max-width:none;min-height:0}`).join("") + `${where} .p{overflow:auto}`;
   return `${where}{${stacked ? "flex:none" : "align-self:flex-start"};height:${px(high)};min-height:0;max-height:none;overflow:auto}`
-    + `${where}>.scroll:not(.legend){flex:1 1 0px;min-height:64px;max-height:none;overflow:hidden auto}${where}>.legend{flex:none}${where}>.fit{flex:1 1 0px;height:auto;min-height:120px}${where}>svg{flex:1 1 auto;min-height:0}${where} .heads{top:0}`;
+    + `${where}>*{flex:none}${where}>.scroll:not(.legend){flex:1 1 0px;min-height:64px;max-height:none;overflow:hidden auto}${where}>.fit{flex:1 1 0px;height:auto;min-height:120px}${where}>svg{flex:1 1 auto;min-height:0}${where} .heads{top:0}`;
 }
 
 // The style sheet for all sizes: `kept` has those of each kind of window, by where they are.
