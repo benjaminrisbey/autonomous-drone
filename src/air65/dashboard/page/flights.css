@@ -18,7 +18,7 @@ svg text{font-family:Archivo}
 .k{font-size:13px;line-height:16px;color:var(--quiet)}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .n{background:var(--off);color:var(--ink)}
 
-.replay{flex:1;min-height:0;padding:0 16px 16px;display:grid;gap:12px;grid-template:106px 172px minmax(0,1fr) 300px 76px / 300px 340px 412px minmax(0,1fr) 344px;grid-template-areas:"list ban eye eye tilt" "list score eye eye tilt" "list score eye eye power" "list laps above gets gets" "play play play play play"}
+.replay{flex:1;min-height:0;padding:0 16px 16px;display:grid;gap:12px;grid-template:100px 170px minmax(0,1fr) 300px 76px / 300px 340px 412px minmax(0,1fr) 344px;grid-template-areas:"list ban eye eye tilt" "list score eye eye tilt" "list score eye eye power" "list laps above gets gets" "play play play play play"}
 .ban{grid-area:ban} .list{grid-area:list} .score{grid-area:score} .laps{grid-area:laps} .eye{grid-area:eye} .tilt{grid-area:tilt} .power{grid-area:power} .above,.motorbox{grid-area:above} .gets,.eye2{grid-area:gets} .play{grid-area:play}
 .box :is(.of-track,.within,[data-view="On board"]),.scr:not(.box) .of-box{display:none} .box .motorbox{grid-column:2/4}
 .p{background:var(--panel);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
