@@ -35,9 +35,9 @@ UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 RESUMABLE = "?uploadType=resumable&fields=id,md5Checksum"
 FOLDER = "application/vnd.google-apps.folder"
 BY_CODE = "urn:ietf:params:oauth:grant-type:device_code"
-PATIENCE_S = 60.0
+PATIENCE_S = 180.0  # in which a part has to be sent, also while others are sent too
 EARLY_S = 120.0  # a pass is asked for anew this long before it runs out
-PART = 32 << 20  # bytes that are sent or fetched at once; Google wants a multiple of 256 kB
+PART = 8 << 20  # bytes that are sent or fetched at once; Google wants a multiple of 256 kB
 MORE = 308  # Google's answer to a part that isn't the last one
 DEEPEST = 30  # folders in one another
 BUSY = (429, 500, 502, 503, 504)
@@ -331,7 +331,7 @@ class Drive:
 
     def _fill(self, place: str, path: Path, size: int) -> Reply:
         """Sends what is in a file, a part at a time."""
-        kind, at = "application/octet-stream", 0
+        kind, at, waits = "application/octet-stream", 0, list(WAITS_S)
         if not size:
             return self._ask("PUT", place, b"", kind)
         with path.open("rb") as file:
@@ -341,7 +341,13 @@ class Drive:
                 if not part:
                     raise DriveError(f"{path.name} changed while it was sent")
                 span = f"bytes {at}-{at + len(part) - 1}/{size}"
-                reply = self._ask("PUT", place, part, kind, Content_Range=span)
+                try:
+                    reply = self._ask("PUT", place, part, kind, Content_Range=span)
+                except DriveError:
+                    if not waits:
+                        raise
+                    self._wait(waits.pop(0))  # and then it says how much of it arrived
+                    reply = self._ask("PUT", place, b"", kind, Content_Range=f"bytes */{size}")
                 if reply.status != MORE:
                     return reply
                 took = reply.headers.get("range", "")  # such as bytes=0-99, or none if nothing

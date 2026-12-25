@@ -21,6 +21,7 @@ class Google:
         self.page, self.up, self.takes = page, True, True
         self.answers = ["authorization_pending", "slow_down"]  # before somebody types the code
         self.busy = 0  # how many requests for files it turns down first
+        self.cut = 0  # how many parts of files arrive only by half, before the network fails
         self._coming: list[tuple[str | None, dict[str, Any], bytes]] = []
 
     def signed_in(self, folder: Path) -> Path:
@@ -72,6 +73,12 @@ class Google:
     def _take(self, number: int, headers: dict[str, str], part: bytes) -> Reply:
         """A part of a file that is being sent."""
         id_, told, held = self._coming[number]
+        if headers.get("Content-Range", "").startswith("bytes */"):  # how much arrived
+            return Reply(MORE, {"range": f"bytes=0-{len(held) - 1}"} if held else {}, b"")
+        if self.cut:
+            self.cut -= 1
+            self._coming[number] = id_, told, held + part[: len(part) // 2]
+            raise DriveError("Google Drive can't be reached")
         held += part
         self._coming[number] = id_, told, held
         if span := headers.get("Content-Range"):
