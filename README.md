@@ -863,7 +863,7 @@ The dashboard's page "Flights" plays any flight again, live and in 3D. Beside it
 did, saw and believed at every moment: its laps, its tilt and sticks, the air to the nearest pipe, the
 track from above, and the joints that were found, missed or made up in the network's picture.
 
-**The list** has every flight there is, by track, then passed and failed. It can be filtered by track,
+**The list**, under "Flights" beside "Score", has every flight there is, by track, then passed and failed. It can be filtered by track,
 result and pilot, and put in order by score, time or date. It shows the logs in the folder `logs`
 beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's blackbox files.
 
@@ -875,8 +875,8 @@ have it, and those were not flown back to it.
 
 **A flight repeats** until it is paused. The slider sets the speed, from a tenth to four times. The
 left and right arrow keys, and the two buttons "Frame", go exactly one picture of the drone's camera
-back or on, and keep going while they are held. With Shift they go a whole lap, and with Alt a single
-millisecond. Things were written down only every 10 ms, so the page says whether the moment shown was
+back or on. With Shift they go a whole lap, and with Alt a single millisecond, as the buttons "ms" do.
+While a key or a button is held they run on, and ever quicker. Things were written down only every 10 ms, so the page says whether the moment shown was
 recorded or filled in between.
 "As text" shows what the log says, in step.
 
