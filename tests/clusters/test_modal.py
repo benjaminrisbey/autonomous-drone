@@ -320,8 +320,11 @@ def test_the_function_needs_nothing_from_here(tmp_path, monkeypatch):
         "open('runs/a.log', 'w').write('update 1\\n')\n"
         "time.sleep(60)\n"
     )
+    # Tests that run in the background are deaf to an interrupt, and so is all that they start.
+    # On Modal nothing is.
     program = (
-        "import pickle, sys, modal\n"
+        "import pickle, signal, sys, modal\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"
         "sys.modules['air65'] = None\n"
         "modal.current_function_call_id = lambda: 'fc-7'\n"
         f"pickle.load(open('train', 'rb'))('a', 'c0de', 0.5, {str(tmp_path)!r})\n"
