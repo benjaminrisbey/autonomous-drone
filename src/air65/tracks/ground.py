@@ -8,7 +8,7 @@ import torch
 from air65.physics import quat
 from air65.physics.sim import Sim
 
-from .circuit import Circuits
+from .circuit import START_M, Circuits
 from .circuit_race import CircuitRace
 from .course import Tracks
 from .race import Race
@@ -33,9 +33,9 @@ def stand(
     everyone = torch.ones(n, dtype=torch.bool, device=device)
     if isinstance(course, Circuits):
         race = CircuitRace(sim, course.to(device), patience_s=math.inf, seed=seed)
-        start, then = race.mine.on_guide(torch.tensor([[0.0, 0.05]], device=device))[0]
+        start, then = race.mine.on_guide(torch.tensor([[0.0, START_M]], device=device))[0]
         position = torch.cat((start[:2], start.new_zeros(1)))[None]
-        heading = torch.atan2(then[1] - start[1], then[0] - start[0])[None]
+        heading = torch.atan2(then[1] - start[1], then[0] - start[0]) + race.mine.aside[:1]
         attitude = quat.from_heading(heading)
     else:
         race = Race(sim, course.to(device), patience_s=math.inf, seed=seed)

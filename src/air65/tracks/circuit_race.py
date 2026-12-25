@@ -9,7 +9,7 @@ from torch import Tensor
 from air65.physics.fast import FastSim
 from air65.physics.sim import Sim
 
-from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, nearest_on
+from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, START_M, Circuits, nearest_on
 from .race import Outcome
 
 LAPS_TIMED = 3  # in a row, as in RaceGOW
@@ -154,7 +154,7 @@ class CircuitRace:
         shift, drift = 2 * chance[:, 5:8] - 1, 2 * chance[:, 8:] - 1
         standing = stands < self.starts.standing
         along = torch.where(standing, 0.0, where * mine.lap_m)
-        ends = mine.on_guide(torch.stack((along, along + 0.05), 1))
+        ends = mine.on_guide(torch.stack((along, along + START_M), 1))
         way = ends[:, 1] - ends[:, 0]
         way = way / way.norm(dim=-1, keepdim=True)
         flying = ~standing[:, None]
@@ -162,7 +162,8 @@ class CircuitRace:
         position = torch.where(flying, ends[:, 0] + 0.04 * shift, floor)
         velocity = way * (self.starts.fastest_mps * speed)[:, None] + 0.3 * drift
         velocity = torch.where(flying, velocity, 0.0)
-        half = (torch.atan2(way[:, 1], way[:, 0]) + 0.3 * (2 * yaw - 1)) / 2
+        heading = torch.atan2(way[:, 1], way[:, 0]) + mine.aside * standing
+        half = (heading + 0.3 * (2 * yaw - 1)) / 2
         zero = torch.zeros_like(half)
         attitude = torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
         slot = torch.arange(mine.gate_at.shape[1], device=along.device)
