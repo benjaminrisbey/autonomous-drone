@@ -50,6 +50,8 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
   .f-one{display:contents} .f-main .ban{order:1} .f-keys{order:2;position:sticky;top:var(--head);z-index:5;background:var(--page)} .f-mid{order:3} .f-right{order:4} .f-power{order:5} .f-tilt{order:6}
 }
 @media (min-width:900px){
+  /* As high whatever it says and however wide its column is dragged, so that the stop under it never moves. */
+  .f-main .ban{height:200px;min-height:0} .f-main .ban>*{flex:none} .f-main .ban>.d{flex:0 1 auto;display:block;overflow:hidden auto}
   .f-main{grid-template-columns:minmax(300px,380px) minmax(0,1fr)} .f-right{grid-column:2} .f-one{grid-row:1/3;align-self:start;position:sticky;top:calc(var(--head) + 12px)}
   .f-past{grid-template-columns:320px minmax(0,1fr);align-items:start} .f-past .list{position:sticky;top:calc(var(--head) + 12px);max-height:calc(var(--high) - 28px)} .f-past .list>.scroll{flex:1 1 auto;overflow:hidden auto}
 }
