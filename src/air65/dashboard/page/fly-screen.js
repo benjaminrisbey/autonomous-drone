@@ -17,7 +17,7 @@ import {BLACK, BLU, BLU_TEXT, CROSS, FAINT, GREY, GRN, GRN_TEXT, GROUND, INK, LI
 // How each state of a flight is shown.
 const LOOKS = {
   "getting ready": "n", "not ready": "w", "ready": "g", "taking off": "y", "hovering": "y", "looking round": "b",
-  "slow lap": "b", "racing": "y", "landing": "y", "landed": "g", "motors stopped": "r", "link lost": "r", "not started": "r"};
+  "slow lap": "b", "racing": "y", "flying back": "b", "landing": "y", "landed": "g", "motors stopped": "r", "link lost": "r", "not started": "r"};
 const LIMITS = {
   video_s: ["No picture", "The video has stopped arriving.", "s"],
   unsure_s: ["Lost, while racing", "No picture agrees with where it believes it is.", "s"],
