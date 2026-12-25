@@ -258,6 +258,35 @@ def test_a_slow_lap_can_be_told_to_land_early(tmp_path):
         station.close()
 
 
+@pytest.mark.parametrize("plan", [SLOW, RACE])
+@pytest.mark.parametrize("told_to_land", [False, True])
+def test_after_its_laps_it_flies_back_which_is_no_lap_and_can_be_cut_short(
+    tmp_path, monkeypatch, plan, told_to_land
+):
+    monkeypatch.setattr(st, "NEWEST_PILOT", tmp_path / "none")  # the saved one is always there
+    station = station_for(tmp_path, track="track1", plan=plan)
+    station.start()
+    try:
+        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+        station.order("room")
+        wait_for(station, st.READY)
+        station.order("start")
+        back = wait_for(station, st.FLYING_BACK)
+        assert "land" in back["can"]
+        assert "back to where it started" in back["why"]
+        if told_to_land:
+            station.order("land")
+        over = wait_for(station, st.LANDED, and_also=lambda v: v.get("ended"))
+        assert over["passed"] == back["passed"] <= over["gates"] + 1  # though it flew through more
+        assert len(over["laps"]) == (plan == RACE)
+        [log] = tmp_path.glob("*.jsonl")
+        flight = read(log)
+        off_m = math.dist(flight.frames[-1]["position"][:2], flight.start["home"]["at"][:2])
+        assert (off_m > 0.3) if told_to_land else (off_m < 0.1)
+    finally:
+        station.close()
+
+
 def test_stop_ends_a_flight_even_while_the_motors_are_starting(tmp_path, monkeypatch):
     def start(_self, asked_to_stop):
         """A drone that takes its time to arm, as a real one does."""

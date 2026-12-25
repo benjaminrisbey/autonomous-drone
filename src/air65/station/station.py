@@ -114,12 +114,13 @@ AROUND_M = 0.9  # of floor that the map shows round a circuit of pipes
 
 # What the banner can say.
 GETTING_READY, NOT_READY, READY = "getting ready", "not ready", "ready"
-TAKING_OFF, HOVERING, LOOKING, SLOW_LAP, RACING, LANDING = (
+TAKING_OFF, HOVERING, LOOKING, SLOW_LAP, RACING, FLYING_BACK, LANDING = (
     "taking off",
     "hovering",
     "looking round",
     "slow lap",
     "racing",
+    "flying back",
     "landing",
 )
 LANDED, STOPPED, LINK_LOST, FAILED = "landed", "motors stopped", "link lost", "not started"
@@ -128,6 +129,7 @@ STATES = {
     "look": LOOKING,
     "slow lap": SLOW_LAP,
     "race": RACING,
+    "flying back": FLYING_BACK,
     "landing": LANDING,
     "motors off": LANDING,
     "take-off": TAKING_OFF,
@@ -1535,6 +1537,7 @@ class Telling:
         self.clock, self.trail = LapClock(), deque(maxlen=TRAIL)
         self.began: tuple[float, float] | None = None  # on the drone's clock, and on ours
         self.state, self.laps_told, self.frames = TAKING_OFF, 0, 0
+        self.passed = 0  # gates, in the laps that were asked for
         self.things: list[list[float]] = []
         self.stopped_by = ""
         self.landing_asked = False
@@ -1558,7 +1561,12 @@ class Telling:
         lander, explorer = pilot.lander, pilot.sight.explorer
         if isinstance(lander, Careful) and (pilot.policy is None or bool(lander.down[0])):
             name = PHASES[CAREFUL[int(lander.phase[0])]]
-            return "landing" if pilot.policy and name == "slow lap" else name
+            if name != "slow lap":
+                return name
+            flown = int(pilot.sight.passed[0]) >= (pilot.laps or 0) * int(pilot.sight.lap_gates[0])
+            if bool(lander.homing[0]) and flown:
+                return "flying back"
+            return "landing" if pilot.policy or self.state == FLYING_BACK else name
         if bool(lander.down[0]):
             return "landing"
         if explorer and not bool(explorer.done[0]):
@@ -1567,9 +1575,9 @@ class Telling:
         return "race"
 
     def land(self) -> None:
-        """Has the pilot land now, wherever it is in its flight."""
+        """Has the pilot land now, wherever it is in its flight, and not where it started."""
         pilot, lander = self.pilot, self.pilot.lander
-        if pilot.policy is not None:
+        if pilot.policy is not None and not bool(lander.down[0]):
             pilot.laps = 0  # which the pilot takes as: every lap is flown, so land
         elif isinstance(lander, Careful):
             flying = lander.phase == careful.FLYING
@@ -1592,9 +1600,14 @@ class Telling:
         *most, error, charge = floats.tolist()
         place, speed, attitude = most[:3], most[3:6], most[6:]
         passed, next_gate, gates, used, off = whole.reshape(-1).tolist()
-        clock.note(passed, t)
         state = STATES[self.phase()]
         down = state == LANDING
+        wanted = max(station.choice.flown_laps, 1)
+        # After its laps a drone flies on through gates, to where it slows down and then back to
+        # where it started. Those don't count, and neither does the time they take.
+        if self.state not in (FLYING_BACK, LANDING):
+            self.passed = min(passed, wanted * gates + 1)
+        clock.note(self.passed, t)
         up = not down and not bool(pilot.looking[0])
         if station.land_now.is_set() and not self.landing_asked and up:
             self.landing_asked = True
@@ -1616,13 +1629,15 @@ class Telling:
         if self.frames % 2:  # the page asks ten times a second, so every other frame is plenty
             self.trail.append([round(v, 2) for v in place])
             roll, pitch, heading = tilt_of(attitude)
-            wanted = max(station.choice.flown_laps, 1)
             whys = {
                 TAKING_OFF: "Rising from the floor.",
                 HOVERING: "Hovering in place.",
                 LOOKING: "Looking round the room for gates.",
                 SLOW_LAP: f"Flying slowly. Gate {next_gate + 1} is next.",
-                RACING: f"Lap {min(len(laps) + 1, wanted)} of {wanted}, gate {next_gate + 1} next.",
+                RACING: f"Lap {len(laps) + 1} of {wanted}, gate {next_gate + 1} next."
+                if len(laps) < wanted
+                else "Every lap is flown. On to where it can slow down well.",
+                FLYING_BACK: "Every lap is flown. Flying slowly back to where it started.",
                 LANDING: "Braking, then sinking to the floor.",
             }
             view = {
@@ -1645,7 +1660,7 @@ class Telling:
                 "doubt_cm": round(100 * error, 1),
                 "place": [round(v, 2) for v in place],
                 "trail": list(self.trail),
-                "passed": passed,
+                "passed": self.passed,
                 "next_gate": next_gate,
                 "gates": gates,
                 "laps": [round(lap, 2) for lap in laps],
