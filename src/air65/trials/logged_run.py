@@ -82,6 +82,17 @@ def _ending(side: Side) -> str:
     return describe(last) if last and last["what"] not in GOING_ON else "no word of how"
 
 
+def _ended(side: Side) -> dict[str, Any]:
+    """What ended it, and what it flew into if that is known. The last word may be a second one
+    about the same end, such as trouble with the video that was kept."""
+    ends = [
+        e for _, e in side.events if e["what"] not in GOING_ON or e["what"] == "end of recording"
+    ]
+    chosen = next((e for e in ends if e["what"].startswith(("crash", "landed"))), None)
+    last = chosen or (ends[-1] if ends else {"what": ""})
+    return {"what": last["what"], "into": last.get("into", "something")}
+
+
 def _summary(side: Side) -> dict[str, Any]:
     start = side.flight.start
     _, laps = _laps(side)
@@ -147,6 +158,10 @@ def told(path: Path) -> dict[str, Any]:
         "laps": [round(lap, 3) for lap in laps],
         "crossings": [round(t, 3) for t in crossings],
         "crashed": side.ends_badly,
+        "planned": start.get("laps") or 0,
+        "passed": max(side.passes, default=0),
+        "ending": _ended(side),
+        "blind_s": round(sum(until - since for since, until in side.without_video()), 2),
         "dt": DT,
         "lens": vars(Lens()),
         "rows": rows,

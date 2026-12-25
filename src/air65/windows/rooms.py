@@ -21,6 +21,11 @@ SMALL = 3  # pixels of a panorama, each way, become one of its small picture
 GAIN = 0.8  # of the light before it is developed, as best_film.py has it
 LARGEST = 4.0  # times as large as it is, for a flight that needs more room
 AIR = 1.15  # to the walls: how much farther away they are than anything flew
+BLOCK = 8  # pixels, each way, of which only the nearest counts when a track must fit
+SIZES = (1.0, 1.15, 1.3)  # a room may be drawn this many times as large, or doors would look wrong
+ASIDE, STEP_M, TURNS = 3, 0.5, 12  # how the track may be moved and turned in it
+LOW_M = 0.25  # What is lower counts as this high, or the floor itself would be in the way.
+DOUBT, SPARE_M = 1.03, 0.08  # how much farther than a place the next thing must be
 EYE_M = 0.6  # What is lower than this could only touch furniture, and the floor is always near.
 
 
@@ -81,6 +86,66 @@ def small(room: Room) -> np.ndarray:
     x = GAIN * functional.avg_pool2d(ahead.permute(2, 0, 1), SMALL).permute(1, 2, 0)
     x = (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)  # as best_film.py develops it
     return (255 * x.clamp(0, 1) ** (1 / 2.2)).round().byte().numpy().copy()
+
+
+@dataclass(frozen=True)
+class Walls:
+    """How near the nearest thing is in each direction from the spot of a room, coarsely."""
+
+    near: np.ndarray  # (h / BLOCK, w / BLOCK)
+    height_m: float
+
+
+@dataclass(frozen=True)
+class Stand:
+    """How a room is put round a track."""
+
+    spot: np.ndarray  # where it was scanned from: north, east, down
+    turn: float  # rad
+    size: float  # times as large as it is
+
+
+def walls(room: Room) -> Walls:
+    told = _file(room.path)
+    near = functional.max_pool2d(told["near"][room.place].float()[None, None], BLOCK)[0, 0]
+    return Walls(near.numpy(), float(told["height_m"][room.place]))
+
+
+def needed(track: dict[str, Any], flown: np.ndarray) -> np.ndarray:
+    """Every place (k, 3) that a room must leave free: the pipes, the way round them, and the
+    flight itself, whose first place is where it starts."""
+    ends = np.array(track["pipes"], dtype=float).reshape(-1, 2, 3)
+    along = np.linspace(0, 1, 7)[:, None, None]
+    pipes = ends[:, 0] + along * (ends[:, 1] - ends[:, 0])
+    return np.concatenate((pipes.reshape(-1, 3), np.array(track["guide"]).reshape(-1, 3), flown))
+
+
+def _free(room: Walls, places: np.ndarray, at: Stand) -> bool:
+    """Whether nothing of the room is in front of, or in, any of these places."""
+    rows, columns = room.near.shape
+    way = np.minimum(places, (np.inf, np.inf, -LOW_M)) - at.spot
+    far = np.linalg.norm(way, axis=1)
+    down = np.arcsin(np.clip(way[:, 2] / np.maximum(far, 1e-6), -1, 1))
+    row = np.clip(((down / math.pi + 0.5) * rows).astype(int), 0, rows - 1)
+    across = (np.arctan2(way[:, 1], way[:, 0]) - at.turn) / (2 * math.pi) + 0.5
+    column = (across * columns).astype(int) % columns
+    return bool(((DOUBT * far + SPARE_M) * room.near[row, column] <= at.size).all())
+
+
+def fit(room: Walls, places: np.ndarray) -> Stand | None:
+    """How the room can stand round these places so that they run into nothing in it, with its spot
+    as near to their middle as can be. None if it can't."""
+    middle = (places.min(0) + places.max(0)) / 2
+    steps = np.arange(-ASIDE, ASIDE + 1) * STEP_M
+    aside = sorted(((a, b) for a in steps for b in steps), key=lambda ab: math.hypot(*ab))
+    for size in SIZES:
+        for north, east in aside:
+            spot = np.array([middle[0] + north, middle[1] + east, -room.height_m * size])
+            for k in range(TURNS):
+                at = Stand(spot, 2 * math.pi * k / TURNS, size)
+                if _free(room, places, at):
+                    return at
+    return None
 
 
 def stand(room: Scan, flown: np.ndarray, track: np.ndarray) -> tuple[np.ndarray, float]:

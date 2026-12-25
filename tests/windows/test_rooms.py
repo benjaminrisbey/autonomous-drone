@@ -10,7 +10,20 @@ from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.real_rooms import RealRooms
 from air65.windows import pick
 from air65.windows.again import Again, Camera, Shot, turning
-from air65.windows.rooms import DEEP, LARGEST, Scan, real, rooms, scan, small, stand
+from air65.windows.rooms import (
+    DEEP,
+    LARGEST,
+    Scan,
+    Walls,
+    fit,
+    needed,
+    real,
+    rooms,
+    scan,
+    small,
+    stand,
+    walls,
+)
 from air65.windows.take import taken
 
 FAR_M = 3.0
@@ -56,6 +69,36 @@ def test_a_room_is_as_large_as_the_flight_needs():
     assert 6.0 < size * FAR_M < 9.0
     _, size = stand(room, 100 * flown, track)
     assert size == LARGEST
+
+
+def an_empty_room(far_m=4.0, height_m=1.5):
+    """Round, with a floor. (90, 180), as near as things are in each direction."""
+    down = (np.arange(90) + 0.5) / 90 * np.pi - np.pi / 2
+    floor = np.sin(np.maximum(down, 0.0)) / height_m
+    return np.maximum(floor, 1 / far_m)[:, None].repeat(180, axis=1)
+
+
+def test_a_track_fits_only_where_nothing_is_in_its_way():
+    places = needed(track_of(load(["track1"]), "track1"), np.array([[0.3, 0.9, 0.0]]))
+    near = an_empty_room()
+    at = fit(Walls(near, 1.5), places)
+    assert at and at.size == 1.0 and at.turn == 0.0
+    assert np.abs(at.spot[:2] - (places.min(0) + places.max(0))[:2] / 2).max() < 1e-6
+    near[:, 80:100] = 1 / 0.7  # a door right ahead of the spot: the track goes beside it
+    moved = fit(Walls(near, 1.5), places)
+    assert moved and np.linalg.norm(moved.spot - at.spot) > 0.4
+    assert fit(Walls(an_empty_room(far_m=1.0), 1.5), places) is None
+
+
+def test_the_nearest_thing_counts_in_each_direction(tmp_path):
+    a_file(tmp_path, "attic")
+    path = tmp_path / "rooms/some.pt"
+    told = torch.load(path, weights_only=True)
+    told["near"][0, 9, 17] = 2.0  # a thin post, half a metre away
+    torch.save(told, path)
+    found = walls(rooms([tmp_path])[0])
+    assert found.near.shape == (7, 15) and found.near[1, 2] == 2.0
+    assert (found.near > 1.0).sum() == 1
 
 
 def a_program(path, says):

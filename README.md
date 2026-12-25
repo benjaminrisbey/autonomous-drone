@@ -172,7 +172,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
 | `logged_run.py` | Turns a flight log into what the playback window plays |
 | `blackbox_run.py` | Flies the sticks of a Betaflight blackbox file in the simulator, beside what the drone did |
-| `playable.py` | The kept runs, logs and blackbox files that the window can play |
+| `playable.py` | The kept runs, logs and blackbox files that the window can play, by track, passed or failed, and score |
+| `score.py` | How well a flight went: passed or failed, why, and its score with what that is made of |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
