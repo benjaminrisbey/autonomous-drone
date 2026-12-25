@@ -8,16 +8,17 @@ body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:
 button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 svg text{font-family:Archivo}
 :focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
-.scr{width:1920px;height:1080px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:0;transform-origin:0 0}
-.top{height:64px;flex:none;background:var(--panel);border-bottom:2px solid var(--ink);display:flex;align-items:stretch;position:relative}
-.menu{display:flex;flex:none}
+.scr{width:1920px;height:984px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:var(--head);transform-origin:0 0}
+/* A row of plain numbers under the menu. Track and pilot are in the menu, where it has room for them. */
+.top{height:44px;flex:none;display:flex;align-items:center;gap:26px;padding:0 20px;font-size:14px}
 .metas,.chips,.seg,.strip{display:flex}
-.metas{flex:1 1 0;min-width:0} .meta{padding:0 14px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid var(--line);white-space:nowrap} .meta:first-child{border-left:0} .meta:last-child{border-right:1px solid var(--line)}
-.meta span,.k{font-size:13px;line-height:16px;color:var(--quiet)} .meta b{font-size:16px;line-height:20px;font-weight:700}
-.chips{gap:4px;align-items:center;padding-right:16px} .chip{min-width:102px;height:44px;padding:4px 10px;white-space:nowrap;overflow:hidden} .chip span{display:block;font-size:13px;line-height:16px;font-weight:500} .chip b{display:block;font-size:15px;line-height:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.metas,.chips{gap:26px} .metas{margin-right:auto} .meta,.chip{display:flex;gap:7px;white-space:nowrap;font-variant-numeric:tabular-nums} .meta span,.chip span{color:var(--quiet)} .meta.flown{display:none}
+.chip:is(.g,.y,.r,.n){background:none;color:var(--ink)} .chip.y b{color:var(--yellow)} .chip.r b{color:var(--red-text)}
+@media (max-width:1099px){.meta.flown{display:flex}}
+.k{font-size:13px;line-height:16px;color:var(--quiet)}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .n{background:var(--off);color:var(--ink)}
 
-.replay{flex:1;min-height:0;padding:12px 16px 16px;display:grid;gap:12px;grid-template:118px 176px minmax(0,1fr) 300px 76px / 300px 340px 412px minmax(0,1fr) 344px;grid-template-areas:"list ban eye eye tilt" "list score eye eye tilt" "list score eye eye power" "list laps above gets gets" "play play play play play"}
+.replay{flex:1;min-height:0;padding:0 16px 16px;display:grid;gap:12px;grid-template:100px 170px minmax(0,1fr) 300px 76px / 300px 340px 412px minmax(0,1fr) 344px;grid-template-areas:"list ban eye eye tilt" "list score eye eye tilt" "list score eye eye power" "list laps above gets gets" "play play play play play"}
 .ban{grid-area:ban} .list{grid-area:list} .score{grid-area:score} .laps{grid-area:laps} .eye{grid-area:eye} .tilt{grid-area:tilt} .power{grid-area:power} .above,.motorbox{grid-area:above} .gets,.eye2{grid-area:gets} .play{grid-area:play}
 .box :is(.of-track,.within,[data-view="On board"]),.scr:not(.box) .of-box{display:none} .box .motorbox{grid-column:2/4}
 .p{background:var(--panel);border:1px solid var(--line);padding:14px 16px;display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
@@ -44,7 +45,7 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .now{flex:none;font-size:13px;line-height:18px;font-variant-numeric:tabular-nums;padding-bottom:10px} .now div{display:flex;justify-content:space-between;gap:8px} .now span{color:var(--quiet)} .now :is(b,span){white-space:nowrap}
 .tl-line{display:flex;gap:10px;width:100%;padding:3px 16px;text-align:left;font-size:14px;line-height:18px;border-top:1px solid var(--line-faint)} .tl-line i{font-style:normal;width:46px;flex:none;text-align:right;color:var(--quiet);font-variant-numeric:tabular-nums} .tl-line.big-one{font-weight:800} .tl-line.later{opacity:.5} .tl-line.on{background:var(--yellow);color:var(--black);opacity:1} .tl-line.on i{color:inherit}
 
-.count{padding:4px 0 3px;border-top:1px solid var(--line-faint)}  .count .l{display:flex;justify-content:space-between;font-weight:700} .count .l b{font-weight:800;font-variant-numeric:tabular-nums} .count .bar{height:5px;margin:2px 0} .count .bar i{height:5px} .count .k{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .count.no .l{color:var(--quiet)} .total{display:flex;align-items:center;justify-content:space-between;margin:4px 0 6px} .total .big{font-size:46px;line-height:46px} .total .flag{padding:4px 10px;font-weight:800}
+.score{padding-bottom:8px} .count{padding:2px 0 1px;border-top:1px solid var(--line-faint)}  .count .l{display:flex;justify-content:space-between;font-weight:700;font-size:14px;line-height:18px} .count .l b{font-weight:800;font-variant-numeric:tabular-nums} .count .bar{height:4px;margin:1px 0} .count .bar i{height:4px} .count .k{line-height:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .count.no .l{color:var(--quiet)} .total{display:flex;align-items:center;justify-content:space-between;margin:2px 0 4px} .total .big{font-size:46px;line-height:46px} .total .flag{padding:4px 10px;font-weight:800}
 .four{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px} .lapc{padding:7px 12px;height:66px;box-shadow:inset 0 0 0 1px var(--line)} .lapc:is(.y,.n){box-shadow:none} .lapc .k{color:inherit} .lapc .big{font-size:32px;line-height:36px}
 .bars{width:100%;margin-top:10px;flex:none}
 .vid{position:relative;background:#000;overflow:hidden} .vid>:is(svg,canvas){position:absolute;left:0;top:0;width:100%;height:100%} #ahead,#marks{pointer-events:none} #view{touch-action:none;cursor:grab} #view:active{cursor:grabbing}
@@ -78,8 +79,8 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 /* A phone, or a narrow window: one part under the other, and what plays the flight stays in reach. */
 .narrow{height:auto;overflow:auto} .narrow body{height:auto;overflow:visible}
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:150px}
-.narrow .top{height:auto;flex-wrap:wrap;padding-bottom:8px} .narrow .menu{height:48px;flex:1 0 100%}
-.narrow .metas{flex:1 0 100%;flex-wrap:wrap;gap:6px 0;margin:0} .narrow .chips{flex:1 0 100%;padding:8px 12px 0} .narrow .chip{flex:1;min-width:0;padding:4px 7px} .narrow .says{position:fixed}
+.narrow .top{height:auto;flex-wrap:wrap;gap:2px 16px;padding:6px 12px}
+.narrow :is(.metas,.chips){flex-wrap:wrap;gap:2px 16px;margin:0} .narrow .says{position:fixed}
 .narrow .replay{display:flex;flex-direction:column;padding:10px} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .list{order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
 .narrow .views{left:0;right:0;bottom:0} .narrow .views button{padding:0 2px;height:38px;font-size:12px;flex:1 1 auto;justify-content:center} .narrow .views i{display:none} .narrow .within{left:0;top:0;bottom:auto;width:36%;height:auto;aspect-ratio:4/3} .narrow .within.shut{width:auto;aspect-ratio:auto;height:36px} .narrow #n-small{display:none} .narrow .large,.narrow #open{display:none}
 .narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .above .gate{flex:1 0 15%} .narrow .sky{height:230px;flex:none}

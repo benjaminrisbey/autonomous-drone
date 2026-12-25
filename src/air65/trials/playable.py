@@ -186,6 +186,24 @@ def boxes(folders: Sequence[Path]) -> list[Playable]:
     return sorted(found, key=lambda run: (-run.listed["written"], run.listed["number"]))
 
 
+def newest(folders: Sequence[Path]) -> Playable | None:
+    """The run or flight that was written last. The files are tried from the newest on, so that it
+    needn't read all there are."""
+    runs = [path for folder in folders for path in folder.glob(f"{KEPT}/*/{RUN}")]
+    marks = {path: _mark(path) for path in [*runs, *_logs(folders, OURS, *blackbox.ENDINGS)]}
+    there = {path: mark for path, mark in marks.items() if mark}
+    for path in sorted(there, key=lambda path: there[path], reverse=True):
+        if path.name == RUN:
+            found = _run(path.parent, there[path])
+        elif path.suffix.lower() == OURS:
+            found = _log(path, there[path])
+        else:
+            found = next(iter(_boxes(path, there[path])), None)
+        if found:
+            return found
+    return None
+
+
 def _whole(logs: list[blackbox.Blackbox]) -> None:
     """Whether the longest flight of a file has all that is needed. ValueError if not."""
     longest = max(logs, key=lambda log: len(log.packed))

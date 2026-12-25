@@ -1,0 +1,44 @@
+// Puts the menu on the page. What it says comes from more than one side: the dashboard's program
+// and, ten times a second, the ground station. Each tells what it knows, and only what is another
+// than before is changed on the page, so that a press on Land or Stop is never lost.
+
+import {esc} from "./draw.js";
+import {parts, tells} from "./parts.js";
+import {patch} from "./patch.js";
+
+export const heading = document.getElementById("heading");
+const model = {on: "training", state: null, station: null, gone: false, own: {}, inside: "", keys: "", shut: false, note: ""};
+let drawn = "";
+
+// `on` is the part that is open, `state` the dashboard's answer to /state, `station` and `gone` the
+// ground station's and whether its answers stay away, and `own` what the page itself knows better
+// of a part. `note` is a word to whoever pressed what can't be done now. The rest is as in parts.js.
+export function tell(changes) {
+  Object.assign(model, changes);
+  const told = tells(model);
+  for (const id in model.own) told[id] = {...told[id], ...model.own[id]};
+  const html = parts(model.on, {...model, told}) + (model.note ? `<p class="warns" role="status">${esc(model.note)}</p>` : "");
+  if (html === drawn) return;
+  drawn = html;
+  const now = document.createElement("template");
+  now.innerHTML = html;
+  patch(heading, now.content);
+}
+
+// For a page that asks nothing of the two programs itself: has the menu say what goes on.
+export async function attendTo(on, everyMs = 5000) {
+  const ask = async path => { const reply = await fetch(path, {cache: "no-store"}); return reply.ok ? reply.json() : null; };
+  tell({on});
+  for (;;) {
+    if (!document.hidden) {
+      try {
+        const state = await ask("/state");
+        tell({state, station: state?.station?.up ? await ask("/station/state") : null});
+      } catch { /* the menu goes on saying what it last knew */ }
+    }
+    await new Promise(next => setTimeout(next, everyMs));
+  }
+}
+
+// What stands still under the menu while the page scrolls has to know how high it is.
+new ResizeObserver(() => document.documentElement.style.setProperty("--head", `${heading.offsetHeight}px`)).observe(heading);

@@ -7,7 +7,8 @@ import {esc} from "./draw.js";
 import {FOUND, MISTAKEN, Run} from "./flight.js";
 import {PIXELS, VIEWS, Viewpoint, aboard, path, see} from "./look.js";
 import {ordered} from "./order.js";
-import {parts, remember} from "./parts.js";
+import {attendTo, heading, tell as tellMenu} from "./heading.js";
+import {remember} from "./parts.js";
 import {Scene} from "./scene.js";
 import {length, rotate} from "./vectors.js";
 
@@ -28,7 +29,7 @@ const say = (id, text) => { const node = $(id); if (node.textContent !== text) n
 const fill = (id, html) => { const node = $(id); if (node.said !== html) node.innerHTML = node.said = html; };
 const ask = async (path, as = "json") => { const answer = await fetch(path); if (!answer.ok) throw new Error(`${answer.status}`); return answer[as](); };
 const kv = (name, value) => `<div class="kv"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
-const meta = (name, value) => `<div class="meta"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
+const meta = (name, value, look = "") => `<div class="meta${look}"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
 const chip = (name, value, look) => `<div class="chip ${look}"><span>${name}</span><b>${value}</b></div>`;
 
 let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
@@ -135,7 +136,9 @@ function still() {
   say("total", ` of ${run.seconds.toFixed(1)} s`);
   $("none").hidden = true;
   if (run.box) return stillBox();
-  $("metas").innerHTML = meta("Track", told.track.title) + meta("Pilot", run.logged ? told.pilot : `${told.pilot}, by camera`)
+  const pilot = run.logged ? told.pilot : `${told.pilot}, by camera`;
+  tellMenu({own: {flights: {big: told.best_s === null ? "" : `${told.best_s.toFixed(2)} s`, small: `${told.track.title}, ${pilot}`}}});
+  $("metas").innerHTML = meta("Track", told.track.title, " flown") + meta("Pilot", pilot, " flown")
     + meta(run.logged ? told.source : "Simulated", when(told.written)) + meta("Best three laps in a row", told.best_s === null ? "\u2013" : `${told.best_s.toFixed(2)} s`);
   score(told.verdict);
   say("n-cross", run.knows ? "Cross: where it really is" : "Its own estimate, no cross");
@@ -168,6 +171,7 @@ function score(verdict) {
 
 function stillBox() {
   const {told} = run, turn = x => `${x.dps.toFixed(0)}\u00b0/s apart${x.later_ms === null ? "" : Math.abs(x.later_ms) < 3 ? ", in step" : `, ${Math.abs(x.later_ms)} ms ${x.later_ms > 0 ? "later" : "sooner"}`}`;
+  tellMenu({own: {flights: {big: "", small: `Blackbox file ${told.file}`}}});
   $("metas").innerHTML = meta("Blackbox file", told.file) + meta("Flight in it", String(told.number)) + meta("Flight controller", told.firmware);
   $("against").innerHTML = told.apart.length ? ["Roll", "Pitch", "Yaw"].map((name, i) => `<div class="kv tall"><span>${name}</span><b>${turn(told.apart[i])}</b></div>`).join("") : '<div class="kv tall"><span>It did not take off.</span></div>';
   say("against-says", "Typical difference in the air. The simulator flies the same sticks with the drone's own settings, and starts from the drone's tilt every half a second. A blackbox doesn't know where the drone was: its path is worked out from its tilt and motors, and drifts.");
@@ -580,13 +584,14 @@ async function take(file) {
   } catch (error) { tell(`${file.name} could not be opened (${error.message}).`); }
 }
 
-// A wide window shows the whole page at once, made as large as it fits. A narrow one has a layout
-// of its own.
+// A wide window shows the whole page at once, made as large as it fits under the menu. What is
+// left under it goes to the pictures and the lists. A narrow one has a layout of its own.
 function fit() {
   const narrow = NARROW.matches, page = $("scr"), root = document.documentElement;
   root.classList.toggle("narrow", narrow);
-  const [wide, high] = [root.clientWidth, root.clientHeight], scale = Math.min(wide / 1920, high / 1080);
-  page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,${((high - 1080 * scale) / 2).toFixed(1)}px) scale(${scale})`;
+  const [wide, high] = [root.clientWidth, root.clientHeight - heading.offsetHeight], scale = Math.min(wide / 1920, high / 984);
+  page.style.transform = narrow ? "" : `translate(${((wide - 1920 * scale) / 2).toFixed(1)}px,0) scale(${scale})`;
+  page.style.height = narrow ? "" : `${(high / scale).toFixed(1)}px`;
   if (run) line();
   sized();
   stale = true;
@@ -697,7 +702,7 @@ async function furnish() {
 }
 
 async function start() {
-  $("menu").innerHTML = parts("flights");
+  attendTo("flights");
   remember();
   kept();
   pace(1);

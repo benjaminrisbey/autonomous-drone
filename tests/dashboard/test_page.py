@@ -48,7 +48,7 @@ PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one scree
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice,
 # and measures the room that a drawing has.
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
-MARKS |= {"menu", "part"}  # of the top bar
+MARKS |= {"menu"}  # of the machine's numbers
 MARKS |= {"show", "at", "sort"}  # of the list of runs
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
@@ -57,6 +57,7 @@ import {pathToFileURL} from "node:url";
 
 const [page] = process.argv.slice(2);
 const {PARTS, leads, parts} = await import(pathToFileURL(`${page}/parts.js`).href);
+const {TABS, tabs} = await import(pathToFileURL(`${page}/top.js`).href);
 const refuse = () => { throw new Error("this browser keeps nothing"); };
 const held = new Map();
 const keeping = {
@@ -65,6 +66,7 @@ const keeping = {
 };
 console.log(JSON.stringify({
   menus: PARTS.map(([id]) => parts(id)),
+  tabs: TABS.map(([id]) => [id, parts("training", {inside: tabs(id)})]),
   led: [
     leads("training", "flights", "/#tab=runs&run=q", keeping),
     leads("flights", "training", "/flights#run=r", keeping),
@@ -75,6 +77,20 @@ console.log(JSON.stringify({
 }));
 """
 
+# Asks the menu what it says when these are told to it, and what it then looks like.
+TELLS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const {parts, tells} = await import(pathToFileURL(`${page}/parts.js`).href);
+const drawn = ({on, shut, keys, inside, ...heard}) => {
+  const told = tells(heard);
+  return [told, parts(on, {told, shut, keys, inside})];
+};
+const asked = Object.entries(JSON.parse(readFileSync(given, "utf8")));
+console.log(JSON.stringify(Object.fromEntries(asked.map(([name, told]) => [name, drawn(told)]))));
+"""
 
 # Asks it for charts of dots, narrow and wide, each with a line to beat somewhere in it.
 BEATS = """
@@ -279,20 +295,18 @@ def test_no_screen_of_any_run_has_a_slip_in_it(screens):
     assert len(screens) == 4 + 3 * 16
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
-        tab = name.split()[0]
-        assert screen.startswith('<header class="top"><div class="t1"><nav class="parts"'), name
-        assert f'<button class="tab on" data-tab="{tab}" aria-current="page">' in screen, name
+        assert screen.startswith('<header class="top"><label class="meta watch">'), name
 
 
 def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     marks = set().union(*(read(screen).marks for screen in screens.values()))
     assert marks == MARKS | {KEEPS}
-    listens = "".join((PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "parts"))
+    listens = "".join((PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "fly"))
     for mark in sorted(MARKS):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
 
 
-def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(screens, tmp_path):
+def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(tmp_path):
     asked = answer(tmp_path, LEADS)
     links = r'<a class="part( on)?" href="([^"]+)" data-part="(\w+)"[^>]*>(\w+)</a>'
     for i, menu in enumerate(asked["menus"]):
@@ -300,11 +314,57 @@ def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(
         assert [name for *_, name in found] == ["Training", "Flights", "Fly"]
         assert [bool(on) for on, *_ in found] == [j == i for j in range(3)]
         assert menu.count('aria-current="page"') == 1
-    for name, screen in screens.items():
-        assert asked["menus"][0] in screen, name
+    # The block of Training holds the names of its screens, with the open one marked.
+    assert tuple(name for name, _ in asked["tabs"]) == TABS
+    for name, menu in asked["tabs"]:
+        assert faults(menu) == [], name
+        assert re.findall(r'<button class="tab on" data-tab="(\w+)"', menu) == [name]
+        assert re.findall(r'data-tab="(\w+)"', menu) == list(TABS)
     # A part that was never open is entered at its own address, and any other where it was left.
     assert asked["led"] == [None, "/#tab=runs&run=q", "/flights#run=r", None]
     assert asked["refused"] is None
+
+
+def test_each_block_of_the_menu_says_what_goes_on_in_its_part(board, left, tmp_path):
+    left.run("p", LESSON, upto=20)
+    state = json.loads(json.dumps(clean(board.state(left.look()[1])), allow_nan=False))
+    (run,) = state["runs"]
+    goes = {"runs": [run | {"alive": True, "state": "learning", "share": 0.209, "left": "9 min"}]}
+    flight = {"pilot": "<swift>", "track": TRACK1, "best_s": 8.094}
+    air = {"state": "slow lap", "motors": True, "volts": 4.3, "why": "Flying slowly. Gate 5 next."}
+    keys = '<button data-order="stop">Stop</button>'
+    asked: dict[str, dict[str, Any]] = {
+        "first": {"on": "training"},
+        "learns": {"on": "fly", "state": state | goes | {"latest": flight}},
+        "nothing": {"on": "flights", "state": state | {"runs": [], "latest": None}},
+        "air": {"on": "training", "state": state, "station": air, "shut": True, "keys": keys},
+        "silent": {"on": "training", "state": state, "station": air, "gone": True, "keys": keys},
+        "down": {"on": "fly", "state": state, "station": air | {"motors": False}},
+    }
+    given = tmp_path / "told.json"
+    given.write_text(json.dumps(asked), encoding="utf-8")
+    drawn = answer(tmp_path, TELLS, str(given))
+    assert {name: faults(menu) for name, (_, menu) in drawn.items() if faults(menu)} == {}
+    says = {
+        name: {part: (told.get("big"), told.get("small")) for part, told in blocks.items()}
+        for name, (blocks, _) in drawn.items()
+    }
+    assert set(says["first"].values()) == {(None, None)}
+    assert says["learns"]["training"] == ("20 %", "p, 9 min left")
+    assert says["air"]["training"] == ("Idle", "Last: p")
+    assert says["learns"]["flights"] == ("8.09 s", f"Latest: <swift>, {TRACK1}")
+    assert "Latest: &lt;swift&gt;" in drawn["learns"][1]
+    assert says["learns"]["fly"] == ("No drone", "Press to connect or practise")
+    assert says["nothing"]["training"] == ("None yet", "No trainings found")
+    assert says["nothing"]["flights"] == ("None yet", "No flights found")
+    assert says["air"]["fly"] == ("Slow lap", "Gate 5 next, 4.30 V")
+    assert says["silent"]["fly"] == ("No answer", "Its flight ends by itself")
+    assert says["down"]["fly"] == ("Slow lap", "Motors off, 4.30 V")
+    # The stop is there whenever it is asked for, and Flights says that it waits for the landing.
+    for name in ("air", "silent"):
+        assert drawn[name][1].count(keys) == 1, name
+    assert "after landing" in drawn["air"][1]
+    assert "after landing" not in drawn["down"][1]
 
 
 def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_its_box(board, left, draw):
@@ -814,8 +874,8 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     assert "Reading the tests…" in drawn["pilots"]
     assert "Reading the runs…" in drawn["compare"]
     assert "Reading…" in drawn["guide"]
-    assert "No answer since " in drawn["lost"]
-    assert "No answer since " not in drawn["now"]
+    assert "No answer since</span>" in drawn["lost"]
+    assert "No answer since</span>" not in drawn["now"]
 
 
 def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(board, left, draw):
@@ -988,8 +1048,8 @@ def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screen
 def test_the_mark_of_the_race_windows_pilot_shows_where_the_top_bar_has_no_room_for_it(screens):
     sheet = (PAGE / "style.css").read_text(encoding="utf-8")
     hidden = re.findall(r"([^{}]+)\{display:none\}", sheet)
-    # What the bar says of that pilot gives way at three widths. Both are of the class "race".
-    assert [head.strip() for head in hidden if ".race" in head] == [".meta.race"] * 3
+    # What the bar says of that pilot gives way at two widths. Both are of the class "race".
+    assert [head.strip() for head in hidden if ".race" in head] == [".meta.race"] * 2
     assert '<div class="meta race">' in screens["pilots"]
     assert '<div class="flag race">Race window</div>' in screens["pilots"]
 

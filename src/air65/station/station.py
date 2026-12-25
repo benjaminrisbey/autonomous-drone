@@ -49,7 +49,7 @@ from urllib.parse import unquote
 import torch
 from torch import Tensor
 
-from air65.dashboard.flying import PORT, SITE
+from air65.dashboard.flying import AFAR, AFAR_ORDERS, LOOKS, ORDERS, OURS, PORT, SITE
 from air65.flight import preflight
 from air65.flight.rehearsal import Plan, rehearse
 from air65.flight.remote import (
@@ -96,6 +96,7 @@ HOVER_S = 5.0  # a first flight hovers this long, to tell how late the drone obe
 # Of what the delay was unsure by before, as fit.py has it. A hover that leaves more says little.
 SURE_ENOUGH = 0.7
 PAGE_GONE_S = 1.5  # a flight ends if the page hasn't asked for this long
+AFAR_GONE_S = 6.0  # or this long, if it is a stand-in's and the page is open on another device
 THINGS_TO_SEE = 2  # joints or corners it has to find before it may start: what the guard asks for
 FRESH_S = 1.0  # how old the drone's last word may be on the ground
 TRAIL = 400  # places behind the drone on the map
@@ -103,7 +104,8 @@ SERIES = 600  # points in each curve of a flight that is looked at afterwards
 EVENTS = 40
 LAST_S = 2.0  # of a flight are looked at closely when it is over
 GAP_S = 0.1  # between two pictures is worth a word
-OURS = "X-Ground-Station"  # on every order from our own page
+LEFT_S = 900.0  # a stand-in that nobody looks at for so long ends, for the memory it holds
+REFUSED_AFAR = "another device can only practise with a simulated drone"
 HOSTS = ("localhost", "127.0.0.1", "[::1]")  # the names this computer may be asked by
 LEFT_GROUND_M = 0.2
 AROUND_M = 0.9  # of floor that the map shows round a circuit of pipes
@@ -691,7 +693,9 @@ class Station:
         self.orders: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
         self.stop_now, self.land_now, self.closing = (threading.Event() for _ in range(3))
         self.asked_at = time.monotonic()  # when the page that watches over a flight last asked
+        self.seen_at = self.asked_at  # when anyone last looked
         self.watcher = ""  # the page that started the last flight; "" for any
+        self.patience_s = PAGE_GONE_S  # with that page
         self.view: dict[str, Any] = {"state": GETTING_READY, "why": "Starting."}
         self.scene: dict[str, Any] = {}
         self.version = 0  # of the scene
@@ -723,7 +727,13 @@ class Station:
 
     # What the page may do. None of these wait for the drone.
 
-    def order(self, what: str, told: Any = None) -> None:
+    def order(self, what: str, told: Any = None, afar: bool = False) -> None:
+        """`afar` is whether it comes from another device. A real drone takes no such order."""
+        if afar and not (self.simulate and what in AFAR_ORDERS):
+            raise PermissionError(REFUSED_AFAR)
+        if what == "start":
+            self.patience_s = AFAR_GONE_S if afar else PAGE_GONE_S
+            self.asked_at = time.monotonic()
         if what == "start" and isinstance(told, dict):
             self.watcher = str(told.get("page", ""))
         if what == "stop":
@@ -737,8 +747,9 @@ class Station:
         """What the page shows. `page` is the name that the asking page has for itself. A flight
         goes on only while the page that started it asks: another window that was left open
         somewhere may have nobody in front of it. None is a look that doesn't count at all."""
+        self.seen_at = time.monotonic()
         if page is not None and self.watcher in ("", page):
-            self.asked_at = time.monotonic()
+            self.asked_at = self.seen_at
         with self.lock:
             return self.view | {
                 "events": list(self.events)[:12],
@@ -747,6 +758,13 @@ class Station:
                 "last": self.last,
                 "delay": self.delay,
             }
+
+    def wait_until_left(self, after_s: float = LEFT_S) -> bool:
+        """Waits until nobody has looked for so long. False if it is closed before."""
+        while (left := self.seen_at + after_s - time.monotonic()) > 0:
+            if self.closing.wait(left):
+                return False
+        return True
 
     def flights(self) -> list[dict[str, Any]]:
         """Every log in the folder, the newest first."""
@@ -1213,7 +1231,7 @@ class Station:
                 "Room",
                 self.room_checked,
                 "You have checked that nobody is near the track",
-                "Check that nobody is near the track, then press R.",
+                "Check that nobody is near the track, then say so (R).",
             )
         )
         free_gb = shutil.disk_usage(self.logs).free / 1e9
@@ -1513,7 +1531,7 @@ class Telling:
         station = self.station
         if station.stop_now.is_set():
             self.stopped_by = "You pressed Esc."
-        elif station.needs_page and time.monotonic() - station.asked_at > PAGE_GONE_S:
+        elif station.needs_page and time.monotonic() - station.asked_at > station.patience_s:
             self.stopped_by = "This page stopped asking, so nobody could have stopped the drone."
         return bool(self.stopped_by)
 
@@ -1695,6 +1713,12 @@ def server(station: Station, port: int, site: int = SITE) -> ThreadingHTTPServer
             if not self.ours():
                 return
             path, _, query = self.path.partition("?")
+            afar = AFAR in self.headers
+            if afar and not station.simulate:  # it may look on, and doesn't count as watching
+                query = ""
+                if path.removeprefix("/") not in LOOKS:
+                    self.reply("text/plain", REFUSED_AFAR.encode(), 403)
+                    return
             if path == "/":
                 self.send_response(302)
                 self.send_header("Location", f"http://localhost:{site}/#tab=fly")
@@ -1723,12 +1747,15 @@ def server(station: Station, port: int, site: int = SITE) -> ThreadingHTTPServer
 
         def do_POST(self) -> None:
             what = unquote(self.path.lstrip("/"))
-            # Anyone may stop the motors, whatever they call this computer.
+            # Any page on this computer may stop the motors, whatever it calls the computer.
             if what != "stop" and not self.ours():
                 return
-            known = ("start", "stop", "land", "clear", "room", "choose", "save-delay", "close")
-            if what not in known:
+            if what not in ORDERS:
                 self.reply("text/plain", b"not here", 404)
+                return
+            afar = AFAR in self.headers
+            if afar and not (station.simulate and what in AFAR_ORDERS):
+                self.reply("text/plain", REFUSED_AFAR.encode(), 403)
                 return
             # A browser lets any web page post here, but only our own page can add this, so no
             # other page can start the motors.
@@ -1744,7 +1771,7 @@ def server(station: Station, port: int, site: int = SITE) -> ThreadingHTTPServer
             if what == "close":
                 self.close_down()
                 return
-            station.order(what, told)
+            station.order(what, told, afar)
             self.tell({"ok": True})
 
         def close_down(self) -> None:
@@ -1792,6 +1819,8 @@ def main() -> None:
     )
     parser.add_argument("--camera-deg", type=float, default=Lens.tilt_deg)
     args = parser.parse_args()
+    if args.simulate:  # a stand-in is flown on the processor, and leaves the card to the trainings
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
     torch.set_num_threads(1)  # with one drone, more only get in each other's way
     args.logs.mkdir(parents=True, exist_ok=True)
     setup = args.setup or (None if args.simulate else SETUP)
@@ -1812,6 +1841,13 @@ def main() -> None:
             "`air65 dashboard` runs too. Ctrl+C ends it.",
             flush=True,
         )
+        if args.simulate:
+
+            def end_when_left() -> None:
+                if station.wait_until_left():
+                    answering.shutdown()
+
+            threading.Thread(target=end_when_left, name="left", daemon=True).start()
         try:
             answering.serve_forever()
         except KeyboardInterrupt:
