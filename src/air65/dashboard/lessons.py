@@ -37,6 +37,7 @@ _PIPES = (
 # does not say. These are what was, and do not follow what a training does today if not told.
 BEFORE: dict[str, Any] = {
     "standing": 0.1,
+    "start_off": [0.0, 0.0],
     "last_spread": 1.0,
     "conditions.camera_deg": 32.0,
     "conditions.camera_off_deg": 0.5,
@@ -167,6 +168,10 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
     "minutes": ("Minutes to train", lambda v: f"{v:g}"),
     "drones": ("Drones flying at once", lambda v: f"{v:,}"),
     "standing": ("Flights that start from the floor", percent),
+    "start_off": (
+        "Those stand off their spot by up to",
+        lambda v: f"{100 * v[0]:g} cm and {v[1]:g}°" if any(v) else "nothing",
+    ),
     "batch": ("Pictures in a batch", lambda v: f"{v:,}"),
     "pictures": ("Pictures it is shown", str),
     "real": (
@@ -269,6 +274,9 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "minutes": lambda v: f"{v:g} minutes",
     "drones": lambda v: f"{v:,} drones",
     "standing": lambda v: f"{percent(v)} start from the floor",
+    "start_off": lambda v: (
+        f"starts up to {100 * v[0]:g} cm and {v[1]:g}° off" if any(v) else "starts on the spot"
+    ),
     "by_camera": lambda v: "flies by its camera" if v else "is told where it is",
     "look_ahead": lambda v: "looks ahead" if v else "does not look ahead",
     "know_itself": lambda v: "knows its own drone" if v else "does not know its own drone",

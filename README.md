@@ -700,6 +700,7 @@ new name after `--out`, and some of these:
 | Option | What it does |
 | --- | --- |
 | `--standing 0.3` | Three flights in ten start from the floor, as every race does, instead of one in ten |
+| `--start-off 1 90` | Those stand up to 1 m from the spot of their track and turned by up to 90°, as a hand puts them down. A pilot that never practised it lost a quarter to a half of its flights from 50 cm off |
 | `--crash -15` | A crash costs 15 points instead of 5 |
 | `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
 | `--close -3` | A metre flown right beside a pipe costs 3 points, and less the more air there is, up to 12 cm |

@@ -33,6 +33,20 @@ from air65.vision.camera import Lens
 BALL_M = 0.05
 
 
+def test_drones_are_put_down_near_the_spot_but_not_in_a_pipe():
+    starts = Starts(standing=1.0, off_m=1.0, off_deg=90.0)
+    race = CircuitRace(Sim(AIR65, 2000), load(["track1"]), starts=starts)
+    race.restart(torch.ones(2000, dtype=torch.bool))
+    off = (race.sim.position - race.mine.start).norm(dim=-1)
+    assert off.max() <= 1.0 + 1e-5
+    assert 0.2 < (off > 0.5).float().mean() < 0.8
+    assert race.air(race.sim.position).min() > 0
+    ahead = quat.rotate(race.sim.attitude, torch.tensor([1.0, 0.0, 0.0]).expand(2000, 3))
+    turned = torch.atan2(ahead[:, 1], ahead[:, 0]) - race.mine.facing
+    turned = torch.remainder(turned + math.pi, 2 * math.pi) - math.pi
+    assert math.radians(80) < turned.abs().max() < math.radians(90) + 0.31
+
+
 def racing(circuit: str, n: int = 1, standing: float = 1.0) -> CircuitRace:
     race = CircuitRace(Sim(AIR65, n), load([circuit]), starts=Starts(standing))
     race.restart(torch.ones(n, dtype=torch.bool))

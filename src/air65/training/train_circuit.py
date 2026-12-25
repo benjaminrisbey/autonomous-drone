@@ -164,6 +164,7 @@ class Lesson:
     close: float = 0.0  # reward for each metre flown right beside a pipe
     missed: float = 0.0  # reward for not getting through the next gate within MISSED_S
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
+    start_off: tuple[float, float] = (0.0, 0.0)  # and up to how far from the spot, m and degrees
     entropy: float = ENTROPY  # how much to try things out
     last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
     discount: float = DISCOUNT  # what a reward is worth a frame later
@@ -180,7 +181,7 @@ class Lesson:
 
     @property
     def patience_s(self) -> float:
-        """How long a drone may take to the next gate."""
+        """How long a drone may take to the next gate, after its first one."""
         return MISSED_S if self.missed else PATIENCE_S
 
     @property
@@ -197,7 +198,9 @@ class Lesson:
 
     def race(self, seed: int) -> CircuitRace:
         sim = FastSim(fleet(tuned(self.tune), self.drones, self.conditions, self.seed), self.drones)
-        tracks, starts = self.tracks().to(sim.device), Starts(self.standing)
+        off_m, off_deg = self.start_off
+        starts = Starts(self.standing, off_m=off_m, off_deg=off_deg)
+        tracks = self.tracks().to(sim.device)
         return CircuitRace(sim, tracks, patience_s=self.patience_s, starts=starts, seed=seed)
 
 
@@ -308,6 +311,15 @@ def _parser() -> argparse.ArgumentParser:
         help="share of flights that start from the floor; the others start on the way",
     )
     parser.add_argument(
+        "--start-off",
+        type=float,
+        nargs=2,
+        default=usual.start_off,
+        metavar=("M", "DEG"),
+        help="put the drones that start from the floor down up to so far from the spot of their "
+        "track, and turned by up to so much either way, such as 1 90",
+    )
+    parser.add_argument(
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
     parser.add_argument(
@@ -362,6 +374,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         close=args.close,
         missed=args.missed,
         standing=args.standing,
+        start_off=tuple(args.start_off),
         entropy=args.entropy,
         last_spread=args.last_spread,
         discount=args.discount,
