@@ -30,11 +30,11 @@ class ModalSite:
     """How trainings run on Modal, and what they may cost."""
 
     name: str = "Modal"  # as the dashboard shows it
-    card: str = "A100-40GB"
+    card: str = "RTX-PRO-6000"
     cores: float = 1.0
     memory_gib: float = 8.0
     at_once: int = 2  # trainings that may run at the same time
-    most_hours: float = 3.0  # that one training may take
+    most_hours: float = 1.0  # that one training may take
     most_dollars: float = 10.0  # that what is sent together may cost, if all of it takes that long
 
     def __post_init__(self) -> None:

@@ -961,8 +961,7 @@ once they stop changing, because they are large. Nothing is ever deleted, neithe
 ## On Modal
 
 [Modal](https://modal.com) rents out graphics cards by the second, without a queue. `air65 modal` sends it
-the same batches as `air65 cluster` sends a cluster. It has been tested with a stand-in for Modal, and has
-not run a training there yet.
+the same batches as `air65 cluster` sends a cluster. Short trainings have run there on five kinds of card.
 
 ```bash
 uv run modal setup                                                    # once: logs in, in the browser
@@ -976,8 +975,21 @@ uv run air65 modal stop my-modal.toml first-batch-calm-s0
 `modal setup` keeps the login in `~/.modal.toml`, outside the repository. Nothing of it belongs in here.
 
 **What it costs** is the card's time, and a little for processor and memory. The prices of 25 December
-2026 are in `modal_site.py`. With the example's one core and 8 GiB, an hour is $1.10 on an A10, $2.10 on an
-L40S and $2.30 on an A100 with 40 GB. The dearest is not always the quickest for its money, so try some:
+2026 are in `modal_site.py`. These were timed that day, with 100 updates of 32,768 drones on Tracks 1 and 2
+by camera, with the position filter of branch `quicker-filter`. The last two columns are worked out from
+that, with the start and the test at the end, which take 2 to 5 minutes together:
+
+| Card | An hour | An update | 2,500 updates | They cost |
+| --- | --- | --- | --- | --- |
+| RTX PRO 6000 | $3.50 | 0.74 s | 33 min | $1.95 |
+| A100, 40 GB | $2.30 | 1.14 s | 52 min | $1.98 |
+| A10 | $1.10 | 2.67 s | 115 min | $2.11 |
+| H100 | $4.40 | 0.64 s | 30 min | $2.18 |
+| L40S | $2.10 | 1.49 s | 65 min | $2.29 |
+
+Two trainings at once on one A100 took 2.75 s an update each, so sharing a card costs more. Half the drones
+take 0.71 s there and a quarter 0.38 s: less for an update, more for each drone. Another kind of training may
+rank the cards differently, so try some:
 
 ```bash
 uv run air65 modal compare my-modal.toml modal-trial.toml --cards A10 L40S A100-40GB --hours 0.3

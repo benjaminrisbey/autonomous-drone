@@ -183,7 +183,7 @@ def test_what_a_card_is_asked_for(far, account, code, small):
     asked = account.apps["air65-a10"]
     assert (asked["gpu"], asked["max_containers"], asked["retries"]) == ("A10", 2, 0)
     assert asked["single_use_containers"]
-    assert 3 * 3600 < asked["timeout"] < 24 * 3600
+    assert 3600 < asked["timeout"] < 24 * 3600
 
 
 def test_a_training_goes_on_when_modal_takes_its_machine_away(far, account, code, small, tmp_path):
@@ -261,8 +261,8 @@ def test_the_same_trainings_on_several_cards(account, code, small, monkeypatch):
 
 
 def test_nothing_is_sent_that_may_cost_too_much(account, code, small):
-    far = ModalFar(ModalSite(card="H100"))
-    with pytest.raises(RefusedError, match=r"could cost \$26\.41, and most_dollars is \$10\.00"):
+    far = ModalFar(ModalSite(card="H100", most_dollars=8))
+    with pytest.raises(RefusedError, match=r"could cost \$8\.80, and most_dollars is \$8\.00"):
         send(far, batch.read(small), code)
     assert not account.calls
     assert not account.disk.folder.exists()
@@ -355,7 +355,7 @@ def test_what_a_settings_file_may_say(tmp_path):
 
 def test_what_a_training_costs():
     site = ModalSite()
-    assert site.dollars(3600) == pytest.approx(2.30, abs=0.01)
+    assert site.dollars(3600) == pytest.approx(3.50, abs=0.01)
     assert site.dollars(3600, "A10") == pytest.approx(1.10, abs=0.01)
     assert site.card in CARDS
 
