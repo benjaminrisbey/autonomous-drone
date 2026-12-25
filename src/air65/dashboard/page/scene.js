@@ -263,11 +263,13 @@ export function within(told, near) {
   };
 }
 
+export const NO_3D = "this browser can't draw in 3D";
+
 export class Scene {
   // `coarse` is for a phone: a quarter of the triangles, and fewer pixels.
   constructor(canvas, coarse = false) {
     const gl = canvas.getContext("webgl2", {antialias: true, alpha: false, powerPreference: "high-performance"});
-    if (!gl) throw new Error("this browser can't draw in 3D");
+    if (!gl) throw new Error(NO_3D);
     [this.gl, this.canvas, this.coarse] = [gl, canvas, coarse];
     this.programs = {ground: new Program(gl, GROUND_VS, GROUND_FS), room: new Program(gl, ROOM_VS, ROOM_FS), pipes: new Program(gl, PIPE_VS, PIPE_FS), drone: new Program(gl, DRONE_VS, FLAT_FS), trail: new Program(gl, TRAIL_VS, TRAIL_FS)};
     this.nothing = gl.createVertexArray();
