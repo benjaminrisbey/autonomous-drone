@@ -44,11 +44,13 @@ from typing import Any, override
 from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
+import torch
 
 from air65.paths import SMALL_MODEL
 from air65.records.drive import Drive, DriveError, SignedOutError
 from air65.records.store import trainings
 from air65.trials.backdrop import backdrop
+from air65.trials.noted import keep_in
 from air65.trials.playable import (
     PLAYED,
     Made,
@@ -147,6 +149,7 @@ class Dashboard:
         self.book, self.machine, self.jobs = Runs(folders, copies), machine, jobs
         self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
         self.answers = Answers()
+        keep_in(jobs.kept)
         self._lock, self._listing = threading.Lock(), threading.Lock()
         self._runs: list[Run] = []
         self._at = 0.0
@@ -725,6 +728,8 @@ def main() -> None:
     # The card belongs to the trainings. Nothing here asks torch for it, and with this torch
     # could not have it either.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    # Every request has a thread of its own, and each of those would start one more for each core.
+    torch.set_num_threads(1)
     door = Door(args.door) if args.door else None
     try:
         server = serve(args.runs or trainings(), args.port, args.kept, args.also_as, station, door)
