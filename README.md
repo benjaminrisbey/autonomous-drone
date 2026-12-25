@@ -705,6 +705,7 @@ new name after `--out`, and some of these:
 | `--unsure -10` | Each metre of doubt about where it is costs 10 points a second |
 | `--close -3` | A metre flown right beside a pipe costs 3 points, and less the more air there is, up to 12 cm |
 | `--missed -15` | Flying past a gate costs 15 points, and the flight ends after a second without a gate instead of three. Otherwise it costs nothing, and pilots that trained long came to miss gates more often than they hit pipes |
+| `--guarded` | A flight also ends when no picture has fitted for half a second, which is when the guard of a real drone switches its motors off. That costs what `--missed` says. Only with `--by-camera`. |
 | `--pace 4` | Flying faster than 4 m/s costs points. It does not make a policy steadier by itself: kept slow, it cuts corners |
 | `--weak-motor 0.15 --freezes 0.2` | A rougher simulator: one motor up to 15 % weaker, and video that stands still for a moment every five seconds |
 | `--know-itself` | It is told what the filter works out about its own drone as it flies: how strong it is, how late it obeys, how much the air slows it, and how sure it is of its place |

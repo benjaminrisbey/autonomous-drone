@@ -48,6 +48,7 @@ BEFORE: dict[str, Any] = {
     "pace": None,
     "close": 0.0,
     "missed": 0.0,
+    "guarded": False,
 }
 _UNKNOWN = object()
 
@@ -219,6 +220,10 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
     ),
     "last_crash": ("A crash costs", lambda v: _points(-v)),
     "missed": ("Flying past a gate costs", lambda v: _points(-v) if v else "nothing"),
+    "guarded": (
+        "Getting lost",
+        lambda v: "ends the flight, and costs as much" if v else "doesn't end a flight",
+    ),
     "unsure": (
         "A metre of doubt where it is costs",
         lambda v: f"{_points(-v)} a second" if v else "nothing",
@@ -314,6 +319,7 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     "missed": lambda v: (
         f"a missed gate costs {_points(-v)}" if v else "a missed gate costs nothing"
     ),
+    "guarded": lambda v: "getting lost ends a flight" if v else "getting lost ends no flight",
     "unsure": lambda v: f"doubt costs {_points(-v)}" if v else "doubt costs nothing",
     "entropy": lambda v: f"{v:g} for trying things out",
     "last_spread": lambda v: f"chance falls to {v:g}" if v < LAST_SPREAD else "chance as it likes",

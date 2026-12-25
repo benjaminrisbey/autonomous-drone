@@ -30,6 +30,7 @@ from torch import Tensor
 
 from air65.navigation.eyes import Draw
 from air65.navigation.joint_sight import JointSight
+from air65.navigation.sight import FIT, UNSURE_S
 from air65.physics.fast import FastSim
 from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.options import add_drone_options, conditions_from, tuned
@@ -41,6 +42,7 @@ from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
 from air65.trials.racers import Given, test, test_all
+from air65.vision.detector import SURE
 from air65.vision.real_rooms import RealRooms
 
 from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
@@ -76,13 +78,16 @@ class CircuitEnv(Env[CircuitRace]):
         pace: float | None = None,  # m/s: flying faster costs reward
         close: float = 0.0,  # reward for each metre flown right beside a pipe
         missed: float = 0.0,  # reward for not getting through the next gate in time
+        guarded: bool = False,  # and for getting lost, which then ends the flight too
     ) -> None:
-        if unsure and not isinstance(link, JointSight):
+        if (unsure or guarded) and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
         self._look, self._earn = torch.compile(circuit_look), torch.compile(_earn)
         self.unsure = unsure * race.sim.stick_dt
         self.pace, self.too_fast = pace, TOO_FAST * race.sim.stick_dt
         self.close, self.missed = close * race.sim.stick_dt, missed
+        self.guarded = guarded
+        self.lost_s = torch.zeros_like(race.time)  # since a picture last agreed
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     @property
@@ -97,6 +102,23 @@ class CircuitEnv(Env[CircuitRace]):
     def truth(self) -> Tensor:
         sim = self.race.sim
         return self._look(self.race.mine, sim, self.race.next_gate, sim.position, sim.velocity)
+
+    @override
+    def judged(self, out: Outcome) -> Outcome:
+        """With `guarded`, being lost ends a flight as the guard of a real drone ends it
+        (flight/remote.py), and costs as much as a missed gate."""
+        if not self.guarded:
+            return out
+        sight, frame_s = self.sight, self.race.sim.stick_dt
+        lost_s = self.lost_s + frame_s
+        if sight.found:
+            found, taken = sight.found
+            seen = (found.sure > SURE).sum(-1)
+            agrees = taken & (sight.filter.used >= (FIT * seen).clamp(min=2.0))
+            lost_s = lost_s.masked_fill(agrees, 0.0)
+        # A flight that has just begun is not lost yet.
+        self.lost_s = lost_s.masked_fill(self.race.time < 1.5 * frame_s, 0.0)
+        return replace(out, gave_up=out.gave_up | ((self.lost_s > UNSURE_S) & ~out.crashed))
 
     @override
     def before(self) -> tuple[Tensor, ...]:
@@ -163,6 +185,7 @@ class Lesson:
     pace: float | None = None  # m/s: flying faster than this costs reward
     close: float = 0.0  # reward for each metre flown right beside a pipe
     missed: float = 0.0  # reward for not getting through the next gate within MISSED_S
+    guarded: bool = False  # and for getting lost, which would end a real flight
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     start_off: tuple[float, float] = (0.0, 0.0)  # and up to how far from the spot, m and degrees
     entropy: float = ENTROPY  # how much to try things out
@@ -230,7 +253,7 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    costs = lesson.unsure, lesson.pace, lesson.close, lesson.missed
+    costs = lesson.unsure, lesson.pace, lesson.close, lesson.missed, lesson.guarded
     env = CircuitEnv(race, link, crashes.first, *costs)
     how = lesson.entropy, lesson.discount, lesson.last_spread
     learner = Learner(env, policy, out, settings, saved, *how, rival)
@@ -305,6 +328,12 @@ def _parser() -> argparse.ArgumentParser:
         f"within {MISSED_S:g} s, where the flight then ends. Without it that costs nothing",
     )
     parser.add_argument(
+        "--guarded",
+        action="store_true",
+        help=f"also end a flight when no picture has fitted for {UNSURE_S:g} s, as the guard of a "
+        "real drone does, at the cost of --missed; only with --by-camera",
+    )
+    parser.add_argument(
         "--standing",
         type=float,
         default=usual.standing,
@@ -373,6 +402,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         pace=args.pace,
         close=args.close,
         missed=args.missed,
+        guarded=args.guarded,
         standing=args.standing,
         start_off=tuple(args.start_off),
         entropy=args.entropy,
@@ -386,6 +416,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.unsure and not args.by_camera:
         parser.error("--unsure needs --by-camera: else it is told where it is")
+    if args.guarded and not (args.by_camera and args.missed):
+        parser.error("--guarded needs --by-camera, and --missed to say what it costs")
     if args.know_itself and not args.by_camera:
         parser.error("--know-itself needs --by-camera: only then is there a filter")
     if args.rooms and not args.draw:

@@ -71,6 +71,10 @@ class Env[R: (Race, CircuitRace)](ABC):
     ) -> Tensor:
         """What each drone earned with its last move, (n,). `last` is the action before this one."""
 
+    def judged(self, out: Outcome) -> Outcome:
+        """What a move did, if more ends a flight than the rules of the race."""
+        return out
+
     @torch.no_grad()
     def observe(self) -> Tensor:
         """What the policy is told, and after that the truth, for the judge only."""
@@ -83,7 +87,7 @@ class Env[R: (Race, CircuitRace)](ABC):
         race = self.race
         action = action.clamp(-2.0, 2.0)
         before, last = self.before(), self.link.actions[:, 0]
-        out = race.step(self.link.send(action))
+        out = self.judged(race.step(self.link.send(action)))
         reward = self.reward(before, action, last, out)
         cut = torch.rand_like(reward) < race.sim.stick_dt / self.flight_s
         cut = cut & ~out.done

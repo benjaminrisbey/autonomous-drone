@@ -35,6 +35,9 @@ FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for
 # somewhere else, or looks another way.
 ENOUGH, SHARE = 20, 0.7
 GIVES_UP_S = 2.0  # and a flight ends if they haven't been by then
+# A real flight that a policy flies is ended when for so long no picture agreed with where the drone
+# believes it is: one in which this share of what it sees, and no fewer than two, fits.
+UNSURE_S, FIT = 0.5, 0.35
 
 
 @dataclass
