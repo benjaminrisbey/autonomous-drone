@@ -329,9 +329,12 @@ def test_after_its_laps_a_logged_flight_flies_back_to_where_it_stood(work_out):
     assert answer["homing"] == [False, False, True, True]
     assert [laps["over"] for laps in answer["laps"]] == [False, True, True, True]
     assert answer["laps"][3]["now"] == 0.5  # The last lap's time stands still.
-    middle, nose, *_ = answer["pad"]
-    assert middle == [2.0, 1.0, 0]
-    assert nose[0] == pytest.approx(2.0) and nose[1] > 1.1  # east of it, where it faced
+    # An X of two strokes on the floor, both through that spot, and a quarter turn apart.
+    one, other = np.array(answer["pad"])
+    assert one.mean(axis=0) == pytest.approx([2, 1, 0])
+    assert other.mean(axis=0) == pytest.approx([2, 1, 0])
+    assert (one[1] - one[2]) @ (other[1] - other[2]) == pytest.approx(0)
+    assert np.linalg.norm(one[1] - one[2]) == pytest.approx(0.4)
     # Fewer laps than planned are no finish, and an older log doesn't say where it stood.
     told |= {"planned": 3, "home": None}
     answer = work_out(told=told, times=[2.2], points=[], pose=LOOKING)

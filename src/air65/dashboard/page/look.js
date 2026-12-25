@@ -67,6 +67,8 @@ export function path(look, places, wide, high) {
   return d;
 }
 
+const LOWEST_M = .05;  // for the eye on board: the scanned floor is not quite flat, and a drone that stands would look from under it
+
 // Where the one who watches stands: in the drone, behind it, beside it, over the track or next to
 // it, where they stay, or anywhere.
 export class Viewpoint {
@@ -130,7 +132,8 @@ export class Viewpoint {
     const here = up(state.position);
     if (this.view === "On board") {
       const look = aboard(state, lens, shape);
-      [this.eye, this.middle, this.jumps] = [here, add(here, look.ahead), false];
+      look.eye = [here[0], Math.max(here[1], LOWEST_M), here[2]];
+      [this.eye, this.middle, this.jumps] = [look.eye, add(look.eye, look.ahead), false];
       return look;
     }
     if (this.stays[this.view]) return this.stay(shape);
