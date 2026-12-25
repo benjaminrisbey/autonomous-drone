@@ -185,6 +185,7 @@ def test_the_page_and_every_file_of_it_are_served(ask):
     assert start.body == (PAGE / "index.html").read_bytes()
     assert start.headers["Cache-Control"] == "no-store"  # a browser never shows an old answer
     assert re.findall(r'(?:href|src)="([^"]+)"', start.body.decode()) == [
+        "/page/site.css",
         "/page/style.css",
         "/page/main.js",
     ]
@@ -215,7 +216,7 @@ def test_a_page_that_is_open_is_told_when_there_is_a_newer_one(ask, monkeypatch,
 
 
 def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
-    named = set(re.findall(r"url\(([^)]+)\)", (PAGE / "style.css").read_text(encoding="utf-8")))
+    named = set(re.findall(r"url\(([^)]+)\)", (PAGE / "site.css").read_text(encoding="utf-8")))
     for file in PAGE.glob("*.js"):
         named |= set(re.findall(r'from "\./([^"]+)"', file.read_text(encoding="utf-8")))
     assert {"Archivo.woff2", "screen.js", "draw.js"} <= named

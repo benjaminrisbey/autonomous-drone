@@ -1,0 +1,25 @@
+/* What every page of the site has alike: its letters, its colours, and the menu that leads from
+   one part of it to the others, which parts.js draws. The site is dark and nothing else.
+   --ink         text, strong lines, and a block of ink, on which text is --panel
+   --panel       panels and the top bar
+   --page        what lies behind the panels
+   --ground      the ground of a chart
+   --off         a block that says nothing, and the part of a bar that is not filled
+   --line        the edge of a panel          --line-faint   between rows, and a chart's grid
+   --quiet       quiet text                   --grey         fainter still: switched off, a sister's curve
+   --yellow --red --green --blue   blocks of a state. Text on them is --black on yellow, and
+                 --white on the other three
+   --red-text --green-text --blue-text   a state as text or as a thin line on a panel
+   --magenta     crashes, the race window, the joint of a gate. Nothing is written on it */
+@font-face{font-family:Archivo;font-weight:100 900;src:url(Archivo.woff2) format("woff2")}
+:root{color-scheme:dark;--ink:#F2F4F6;--panel:#181B20;--page:#0D0F12;--ground:#121519;--off:#2C3139;--line:#3B414A;--line-faint:#272B32;--quiet:#A0A8B2;--grey:#6B737D;
+  --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
+  --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
+
+/* The menu. It stands at the left end of the top bar and is as high as the bar. */
+.parts{flex:none;display:flex;padding-left:4px;border-right:1px solid var(--line)}
+.part{display:flex;align-items:center;padding:0 12px;border-bottom:4px solid transparent;border-top:4px solid transparent;font-weight:900;font-size:20px;line-height:24px;color:var(--quiet);text-decoration:none;white-space:nowrap}
+.part.on{color:var(--ink);border-bottom-color:var(--yellow)}
+.part:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
+@media (hover:hover){.part:not(.on):hover{color:var(--ink)}}
+@media (max-width:759px){.parts{padding-left:0} .part{padding:0 9px;font-size:16px}}

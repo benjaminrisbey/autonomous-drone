@@ -3,7 +3,7 @@
 
 import {FOUND, MISSED, Run, length, path, rotate} from "./best-run.js";
 import {Flown, curves, follow, motors} from "./blackbox.js";
-import {DISPLAYS, chosen, choose, dark} from "./display.js";
+import {parts, remember} from "./parts.js";
 import {esc} from "./draw.js";
 
 const $ = id => document.getElementById(id);
@@ -19,7 +19,7 @@ const ask = async path => { const answer = await fetch(path); if (!answer.ok) th
 
 const film = $("film");
 const PHASES = {look: "Looking", "slow lap": "Slow lap", race: "Racing", landing: "Landing", "motors off": "Motors off", "take-off": "Take-off", hover: "Hovering"};  // of a logged flight
-let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, wanted = null, last = 0, sky = null, display = chosen();
+let run = null, runs = [], key = null, time = 0, rate = 1, playing = false, wanted = null, last = 0, sky = null;
 
 // ---- The clock. With a film it is the picture that is on the screen, without one it runs by itself.
 
@@ -487,20 +487,6 @@ addEventListener("dragover", event => { event.preventDefault(); $("scr").classLi
 addEventListener("dragleave", event => { if (!event.relatedTarget) $("scr").classList.remove("drop"); });
 addEventListener("drop", event => { event.preventDefault(); $("scr").classList.remove("drop"); take(event.dataTransfer.files[0]); });
 
-function settings(on) {
-  $("menu").hidden = !on;
-  $("brand").setAttribute("aria-expanded", String(on));
-  $("menu").innerHTML = `<h2>Settings</h2><div class="k">Display</div><div class="seg">${DISPLAYS.map(([name, words]) => `<button data-choose="${name}" class="${name === display ? "on" : ""}" aria-pressed="${name === display}">${words}</button>`).join("")}</div><div class="k">As this device: dark when the computer or phone is set to dark, and light when it is not.</div>`;
-}
-
-const night = matchMedia("(prefers-color-scheme: dark)");
-function lit() {
-  if (dark(display, night.matches)) document.documentElement.dataset.display = "dark";
-  else delete document.documentElement.dataset.display;
-  sized();
-  paint();
-}
-
 // A wide window shows the whole page at once, made as large as it fits. A narrow one has a layout
 // of its own.
 function fit() {
@@ -515,11 +501,10 @@ function fit() {
 
 // ---- What the page is asked.
 
+$("menu").innerHTML = parts("flights");
+remember();
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
-  if (event.target.closest("#brand")) return settings($("menu").hidden);
-  if (at("choose")) { display = at("choose"); choose(display); settings(true); return lit(); }
-  if (!event.target.closest("#menu")) settings(false);
   if (at("tab")) return tab(at("tab"));
   if (at("run")) return open(at("run")).then(() => { tab("replay"); play(true); }).catch(trouble);
   if (!run) return;
@@ -539,7 +524,6 @@ document.addEventListener("keydown", event => {
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
-night.addEventListener("change", lit);
 addEventListener("resize", fit);
 document.fonts.ready.then(() => paint());
 

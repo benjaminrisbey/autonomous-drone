@@ -52,56 +52,30 @@ SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in th
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice,
 # and measures the room that a drawing has.
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
-MARKS |= {"menu", "choose"}  # of the settings
+MARKS |= {"menu", "part"}  # of the top bar
 MARKS |= {"show", "at", "sort"}  # of the list of runs
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
-# Asks the page's own code whether it shows the page dark: by its rule, with what a browser
-# keeps and with one that keeps nothing, and by what index.html does before anything is drawn.
-SHOWS = """
-import {readFileSync} from "node:fs";
+# Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
+LEADS = """
 import {pathToFileURL} from "node:url";
 
 const [page] = process.argv.slice(2);
-const {DISPLAYS, chosen, choose, dark} = await import(pathToFileURL(`${page}/display.js`).href);
+const {PARTS, leads, parts} = await import(pathToFileURL(`${page}/parts.js`).href);
 const refuse = () => { throw new Error("this browser keeps nothing"); };
-const refuses = {getItem: refuse, setItem: refuse, removeItem: refuse};
-const keeping = held => ({
+const held = new Map();
+const keeping = {
   getItem: name => held.get(name) ?? null,
-  setItem: (name, value) => held.set(name, String(value)),
-  removeItem: name => held.delete(name),
-});
-
-const place = keeping(new Map()), kept = [chosen(place)];
-for (const display of ["dark", "light", "device"]) {
-  kept.push([choose(display, place), chosen(place)]);
-}
-
-// What index.html does first, with what a browser keeps, on a device that is dark or not.
-const html = readFileSync(`${page}/index.html`, "utf8");
-const [, first] = html.match(/<script>([\\s\\S]*?)<\\/script>/);
-function before(place, deviceIsDark) {
-  const root = {dataset: {}}, matchMedia = () => ({matches: deviceIsDark});
-  const world = {localStorage: place, matchMedia, document: {documentElement: root}};
-  new Function(...Object.keys(world), first)(...Object.values(world));
-  return root.dataset.display === "dark";
-}
-const places = {nothing: keeping(new Map()), refuses};
-for (const said of ["light", "dark", "purple"]) {
-  places[said] = keeping(new Map([["display", said]]));
-}
-const cases = [];
-for (const [name, place] of Object.entries(places)) {
-  for (const deviceIsDark of [false, true]) {
-    const then = dark(chosen(place), deviceIsDark);
-    cases.push({kept: name, deviceIsDark, first: before(place, deviceIsDark), then});
-  }
-}
-
+  setItem: (name, at) => held.set(name, at),
+};
 console.log(JSON.stringify({
-  dark: Object.fromEntries(DISPLAYS.map(([key]) => [key, [dark(key, false), dark(key, true)]])),
-  kept,
-  refused: [chosen(refuses), choose("dark", refuses), chosen(null), choose("dark", null)],
-  cases,
+  menus: PARTS.map(([id]) => parts(id)),
+  led: [
+    leads("training", "flights", "/#tab=runs&run=q", keeping),
+    leads("flights", "training", "/best#run=r", keeping),
+    leads("training", "flights", "/#", keeping),
+    leads("flights", "fly", "/best#", keeping),
+  ],
+  refused: leads("training", "fly", "/#", {getItem: refuse, setItem: refuse}),
 }));
 """
 
@@ -229,7 +203,7 @@ def model(
     if more.get("chosen"):
         picks["run"] = more["chosen"]["key"]
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "still": False}
-    held |= {"picks": picks, "menu": "", "display": "device"}
+    held |= {"picks": picks, "menu": ""}
     held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
 
@@ -332,7 +306,7 @@ def machines(left, evening) -> float:
 @pytest.fixture
 def screens(board, machines, draw) -> dict[str, str]:
     """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
-    and Pilots, Compare and all the runs. "pilots settings" is Pilots with the settings open."""
+    and Pilots, Compare and all the runs."""
     now = machines
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == set(STATES)
@@ -341,7 +315,6 @@ def screens(board, machines, draw) -> dict[str, str]:
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
         "runs": model(board, now, "runs", state["lead"]),
     }
-    models["pilots settings"] = models["pilots"] | {"menu": "settings"}
     three = board.compare(["sure10", "sure0", "faster"], now)
     models["compare three"] = model(board, now, "compare", state["lead"], compare=three)
     for key in (run["key"] for run in state["runs"]):
@@ -353,59 +326,35 @@ def screens(board, machines, draw) -> dict[str, str]:
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 5 + 3 * 16
+    assert len(screens) == 4 + 3 * 16
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         tab = name.split()[0]
-        assert screen.startswith('<header class="top"><div class="t1"><button class="brand'), name
+        assert screen.startswith('<header class="top"><div class="t1"><nav class="parts"'), name
         assert f'<button class="tab on" data-tab="{tab}" aria-current="page">' in screen, name
 
 
 def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     marks = set().union(*(read(screen).marks for screen in screens.values()))
     assert marks == MARKS | {KEEPS}
-    listens = (PAGE / "main.js").read_text(encoding="utf-8")
+    listens = "".join((PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "parts"))
     for mark in sorted(MARKS):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
-    # The page itself is marked too: <html data-display="dark"> is the dark. A click looks
-    # upwards from where it fell for a mark, so no element of a screen may carry that one.
-    assert 'root.dataset.display = "dark"' in listens
-    assert "display" not in marks
 
 
-def test_the_settings_stay_out_of_sight_until_they_are_asked_for(screens, board, draw):
-    # The page's name opens them, at the left end of the bar. Nothing else of them is on a
-    # screen, so the bar ends as it did without them: with the machine's numbers and the card.
-    bar = '<header class="top"><div class="t1">'
-    name = bar + '<button class="brand{}" data-menu="settings" aria-haspopup="dialog"'
-    shut, opened = name.format("") + ' aria-expanded="false"', name.format(" on")
-    for said, screen in screens.items():
-        bar = screen.split('<div class="main ')[0]
-        assert re.search(r">Card (in use|free)</b></div></div></header>$", bar), said
-        assert bar.count('data-menu="settings"') == 1, said
-        if said != "pilots settings":
-            assert screen.startswith(shut), said
-            assert 'class="menu"' not in screen and "data-choose" not in screen, said
-    # Open, they offer the three ways to display the page, with the one that holds pressed in.
-    offered = r'<button class="(\w*)" data-choose="(\w+)" aria-pressed="(\w+)">([^<]+)</button>'
-    assert re.findall(offered, screens["pilots settings"]) == [
-        ("on", "device", "true", "As this device"),
-        ("", "light", "false", "Light"),
-        ("", "dark", "false", "Dark"),
-    ]
-    assert screens["pilots settings"].startswith(opened + ' aria-expanded="true"')
-    now = time.time()
-    told = model(board, now, "now") | {"menu": "settings", "display": "dark"}
-    drawn = draw({"dark": told, "picture": told | {"still": True}})
-    assert [(key, on) for on, key, _, _ in re.findall(offered, drawn["dark"])] == [
-        ("device", ""),
-        ("light", ""),
-        ("dark", "on"),
-    ]
-    # A screen that is a picture has the name and no settings: nothing can be pressed in it.
-    named = '<header class="top"><div class="t1"><div class="brand"><span>Training</span></div>'
-    assert drawn["picture"].startswith(named)
-    assert "data-menu" not in drawn["picture"] and "data-choose" not in drawn["picture"]
+def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(screens, tmp_path):
+    asked = answer(tmp_path, LEADS)
+    links = r'<a class="part( on)?" href="([^"]+)" data-part="(\w+)"[^>]*>(\w+)</a>'
+    for i, menu in enumerate(asked["menus"]):
+        found = re.findall(links, menu)
+        assert [name for *_, name in found] == ["Training", "Flights", "Fly"]
+        assert [bool(on) for on, *_ in found] == [j == i for j in range(3)]
+        assert menu.count('aria-current="page"') == 1
+    for name, screen in screens.items():
+        assert asked["menus"][0] in screen, name
+    # A part that was never open is entered at its own address, and any other where it was left.
+    assert asked["led"] == [None, "/#tab=runs&run=q", "/best#run=r", None]
+    assert asked["refused"] is None
 
 
 def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_its_box(board, left, draw):
@@ -454,7 +403,6 @@ def test_another_device_is_shown_every_flight_and_offered_none(board, evening, d
         for key in ("sure0", "sure3", "sure10"):
             chosen = board.run(key, now)
             models[f"{key} {here}"] = model(board, now, "runs", key, here, chosen=chosen)
-        models[f"settings {here}"] = model(board, now, "now", here=here) | {"menu": "settings"}
     drawn = draw(models)
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
     for key in ("sure0", "sure3", "sure10"):
@@ -472,30 +420,14 @@ def test_another_device_is_shown_every_flight_and_offered_none(board, evening, d
     assert asked_there in drawn["sure0 False"] and asked_there not in drawn["sure0 True"]
     assert ">Try again</button>" in drawn["sure3 True"]
     assert "Try again" not in drawn["sure3 False"]
-    # The settings say so too, to whoever opens them there.
-    seen_from = "This is the dashboard seen from another device."
-    assert seen_from in drawn["settings False"] and seen_from not in drawn["settings True"]
 
 
-def test_the_page_is_dark_where_that_was_chosen_or_is_left_to_a_dark_device(tmp_path):
-    shows = answer(tmp_path, SHOWS)
-    # Each way to display the page, on a device that is set to light and on one set to dark.
-    assert shows["dark"] == {"device": [False, True], "light": [False, False], "dark": [True, True]}
-    # What is chosen is kept, and leaving it to the device again forgets it.
-    assert shows["kept"] == ["device", [True, "dark"], [True, "light"], [True, "device"]]
-    # A browser that keeps nothing leaves it to the device, and says that it kept nothing.
-    assert shows["refused"] == ["device", False, "device", False]
-    # Before anything is drawn, index.html shows the page as the page's code does after it:
-    # whatever is kept, also something that is no way to display it, on either kind of device.
-    assert len(shows["cases"]) == 10
-    assert [case for case in shows["cases"] if case["first"] != case["then"]] == []
-    assert [case["kept"] for case in shows["cases"] if case["then"]] == [
-        "nothing",
-        "refuses",
-        "dark",
-        "dark",
-        "purple",
-    ]
+def test_the_site_is_dark_and_nothing_else():
+    assert "color-scheme:dark" in (PAGE / "site.css").read_text(encoding="utf-8")
+    for file in PAGE.iterdir():
+        if file.suffix in {".html", ".css", ".js"}:
+            code = file.read_text(encoding="utf-8")
+            assert not re.search("prefers-color-scheme|data-display|dataset.display", code), file
 
 
 def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
@@ -1078,7 +1010,7 @@ def test_the_names_in_a_crowd_of_dots_cover_none_of_them_and_no_other_words(tmp_
 
 
 def test_dark_reader_is_asked_to_leave_the_page_as_it_is():
-    # That browser extension darkens pages. This one has a dark of its own, and the extension
+    # That browser extension darkens pages. This one is dark by itself, and the extension
     # leaves a page alone that has this in its head: its CONTRIBUTING.md says so.
     head = (PAGE / "index.html").read_text(encoding="utf-8").split("</head>")[0]
     assert '<meta name="darkreader-lock">' in head

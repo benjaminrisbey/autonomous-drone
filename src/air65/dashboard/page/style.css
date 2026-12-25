@@ -7,26 +7,7 @@
    How a panel lays out what it holds goes by its own width, not by the window's: those are the
    rules under @container. In a window larger than the 1920 by 1080 that the screens were drawn
    for, main.js has everything drawn larger, by --larger. */
-@font-face{font-family:Archivo;font-weight:100 900;src:url(Archivo.woff2) format("woff2")}
-/* The colours by name, as the ground station has them too. Each has its value in the light, and
-   in the dark where that is another: <html data-display="dark"> is the dark, which index.html
-   sets before anything is drawn.
-   --ink         text, strong lines, and a block of ink, on which text is --panel
-   --panel       panels and the top bar
-   --page        what lies behind the panels
-   --ground      the ground of a chart
-   --off         a block that says nothing, and the part of a bar that is not filled
-   --line        the edge of a panel          --line-faint   between rows, and a chart's grid
-   --quiet       quiet text                   --grey         fainter still: switched off, a sister's curve
-   --yellow --red --green --blue   blocks of a state. They are the same in the dark, and so is
-                 the text on them: --black on yellow, --white on the other three
-   --red-text --green-text --blue-text   a state as text or as a thin line on a panel
-   --magenta     crashes, the race window, the joint of a gate. Nothing is written on it */
-:root{color-scheme:light;--ink:#15181C;--panel:#FFFFFF;--page:#EDEFF2;--ground:#F3F5F7;--off:#DCE0E5;--line:#C6CBD2;--line-faint:#E1E4E8;--quiet:#5A626C;--grey:#8A929C;
-  --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
-  --red-text:#CF1322;--green-text:#0E8F63;--blue-text:#1677D2;--magenta:#C2187A}
-:root[data-display=dark]{color-scheme:dark;--ink:#F2F4F6;--panel:#181B20;--page:#0D0F12;--ground:#121519;--off:#2C3139;--line:#3B414A;--line-faint:#272B32;--quiet:#A0A8B2;--grey:#6B737D;
-  --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
+/* The colours, the letters and the menu of the site are in site.css. */
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{font-family:Archivo,sans-serif;color:var(--ink);background:var(--page);font-size:15px;line-height:20px;font-weight:500}
@@ -43,13 +24,6 @@ i{font-style:normal}
 .top{display:contents}
 .t1{position:sticky;top:0;z-index:10;flex:none;display:flex;height:56px;padding:0 var(--right) 0 var(--left);background:var(--panel);border-bottom:2px solid var(--ink)}
 .t2{position:relative;z-index:9;flex:none;display:flex;gap:4px;padding:8px calc(16px + var(--right)) 8px calc(16px + var(--left));background:var(--panel);border-bottom:1px solid var(--line)}
-.brand{flex:none;display:flex;align-items:center;gap:9px;padding:0 16px;font-weight:900;font-size:20px;line-height:24px}
-/* The page's name opens the settings, in a panel under it. They take no room on the bar: the
-   small wheel beside the name is all that shows of them, and it is quiet until it is near. */
-.brand svg{flex:none;color:var(--grey)}
-button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(--page)}
-.menu{position:absolute;left:8px;top:calc(100% + 8px);z-index:20;width:348px;max-width:calc(100vw - 16px);padding:14px 16px 16px;background:var(--panel);border:2px solid var(--ink)}
-.menu .k{margin-bottom:6px} .menu .note{margin-top:8px} .menu .away{margin-top:12px;padding-top:10px;border-top:1px solid var(--line-faint)}
 .tabs{flex:none;display:flex}
 .tab{padding:0 20px;font-weight:700;font-size:16px;color:var(--quiet)}
 .tab.on{background:var(--ink);color:var(--panel)}
@@ -284,7 +258,7 @@ button.brand:hover svg,.brand.on svg{color:var(--ink)} .brand.on{background:var(
   .back{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);font-weight:800} .back::before{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(45deg)}
 }
 @media (max-width:759px){
-  .t1{height:52px} .brand{padding:0 14px} .brand span{display:none} .brand svg{width:20px;height:20px;color:var(--ink)}
+  .t1{height:52px}
   .watch{position:relative;flex:1 1 0;min-width:0} .watch span{position:absolute;left:14px;top:8px;pointer-events:none} .watch select{position:absolute;left:0;top:0;width:100%;height:100%;max-width:none;margin:0;padding:20px 10px 0} .watch>b{padding-top:16px} .meta{padding:0 14px} .time.lost{max-width:150px;white-space:normal} .time.lost b{font-size:13px;line-height:15px}
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:12;height:calc(54px + env(safe-area-inset-bottom));padding:0 var(--right) env(safe-area-inset-bottom) var(--left);background:var(--panel);border-top:2px solid var(--ink)} .tab{flex:1 1 0;padding:0;font-size:15px}
   .t2{flex-direction:column;padding:8px calc(8px + var(--right)) 8px calc(8px + var(--left))} .chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))} .chip{height:48px;padding:4px 8px} .tip{--gap:4px} .card{width:auto;height:26px}

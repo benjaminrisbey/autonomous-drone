@@ -3,14 +3,13 @@
 // How a screen is laid out is in style.css, by the classes of what is made here. Only what a
 // number decides is written on an element itself: how far a bar is filled, where a mark stands.
 
-// Each colour is named here by its name in style.css, which has its value in the light and in the
-// dark. A block of ink has text of PANEL on it; a block of red, green or blue has WHITE, and
-// yellow has BLACK, in the dark as in the light.
+// Each colour is named here by its name in site.css, which has its value. A block of ink has text
+// of PANEL on it; a block of red, green or blue has WHITE, and yellow has BLACK.
 export const INK = "var(--ink)", PANEL = "var(--panel)", YEL = "var(--yellow)", RED = "var(--red)", GRN = "var(--green)", BLU = "var(--blue)", MAG = "var(--magenta)";
 export const LINE = "var(--line)", SOFT = "var(--quiet)", FAINT = "var(--line-faint)", GREY = "var(--grey)", GROUND = "var(--ground)", OFF = "var(--off)";
 export const WHITE = "var(--white)", BLACK = "var(--black)";
-// A state's colour where it is text or a thin line on a panel: in the dark it is lighter than
-// the block of that state, which would not stand out there.
+// A state's colour where it is text or a thin line on a panel: it is lighter than the
+// block of that state, which would not stand out there.
 export const RED_TEXT = "var(--red-text)", GRN_TEXT = "var(--green-text)", BLU_TEXT = "var(--blue-text)";
 // A state's colour where it is a small mark and not a block. White and grey would not show.
 export const MARK = {g: GRN, y: YEL, r: RED, b: BLU, n: GREY, w: INK};
