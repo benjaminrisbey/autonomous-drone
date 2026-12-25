@@ -142,6 +142,25 @@ def test_it_finds_its_place_anywhere_on_the_floor_or_knows_that_it_cannot():
     assert torch.equal(place, course.start)
 
 
+def test_it_trusts_the_mark_and_not_what_it_has_come_to_believe():
+    """On small tracks one joint looks like the next, and until it is placed its filter may take
+    one for another."""
+    n = 24
+    race = stand(load(["box"]), Sim(AIR65, n))
+    sight = JointSight(race, Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK).wants, LATE, 3)
+    sight.look_first = True
+    truly = race.sim.position.clone()
+    away = torch.linspace(-0.8, 0.8, n)[:, None] * torch.tensor([[1.0, 0.0, 0.0]])
+    for _ in range(60):
+        sight.see()
+        f = sight.filter
+        f.reset(~sight.placed, truly + away, torch.zeros(n, 3), f.attitude, torch.ones(n))
+        sight.send(torch.zeros(n, 4))
+    assert sight.placed.float().mean() > 0.8
+    off = (sight.filter.position - truly)[sight.placed].norm(dim=-1)
+    assert off.max() < 0.15
+
+
 def test_what_only_one_picture_shows_is_left_out():
     spots = torch.full((1, 12, 32, 2), 50.0)
     sure = torch.zeros(1, 12, 32)

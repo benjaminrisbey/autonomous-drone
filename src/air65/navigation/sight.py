@@ -216,9 +216,11 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
             return
         both = put_together(spots[rows], sure[rows])
         lens = lens_of(self.lens, rows, f.n)
-        floor = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
-        there, way, clear = find_place(both, marks[rows], lens, floor[rows], f.attitude[rows])
-        place, attitude = floor.clone(), f.attitude.clone()
+        # Where it was told that it stands. By now the filter may believe something else, because it
+        # takes one joint for another as long as it isn't placed.
+        told, _, facing, _ = self.began
+        place, attitude = told * told.new_tensor([1.0, 1.0, 0.0]), facing.clone()
+        there, way, clear = find_place(both, marks[rows], lens, place[rows], attitude[rows])
         place[rows], attitude[rows] = there, way
         sees = (both.sure > SURE).any(-1)
         placed = torch.zeros_like(self.placed)
