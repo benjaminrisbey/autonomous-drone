@@ -629,7 +629,8 @@ uv run air65 seeing policies/seeing.pt --find-gates --draw   # every picture dra
 ## Racing round pipes
 
 The tracks people race these drones on are built from plastic pipe. The gates are one pipe wide,
-61 cm, and stand close together. Five such tracks are in `circuits.json`, Tracks 1 to 5 of
+61 cm, and stand close together. Five such tracks are in `circuits.json`, beside two simpler ones for
+[first flights](#the-first-flights): Tracks 1 to 5 of
 [RaceGOW](https://racegow.com) 6, with 12, 14, 15, 11 and 13 gates. Of these, `policies/pipes.pt` has
 only practised on the first two. Coloured joints hold the pipes together, and they are what the drone
 looks for: from across the room a pipe is hardly wider than a pixel, but a joint is a spot in a
@@ -1208,6 +1209,8 @@ all differ a little. With an Air65 II Racing's settings:
 
 | 80 drones, one slow lap and land | Joints 1 cm off the plan | Late video and sticks too | Joints 3 cm off |
 |---|---|---|---|
+| `box` | 79 | 77 | 79 |
+| `orbit` | 80 | 80 | 79 |
 | `track1` | 80 | 80 | 75 |
 | `track2` | 80 | 80 | 78 |
 | `track3` | 78 | 78 | 79 |
@@ -1216,6 +1219,28 @@ all differ a little. With an Air65 II Racing's settings:
 
 Off means typically, in each direction, and the pipes and gates are off with their joints. The camera is at
 35°. Late is a video 50 to 70 ms old and sticks that take 10 to 30 ms.
+
+**The tracks to start with** are `orbit` and `box`, which need no trained pilot. Both are flown with one box:
+a cube of 12 pipes and 8 corner joints that stands on the floor in the middle of the room. The orbit goes
+round it at 1.2 m from its middle and 55 cm above the floor, with the camera towards it. The box track goes
+through it and back round the outside. After a hover, the orbit is the easier first lap, as it never comes
+nearer to a pipe than 70 cm:
+
+```bash
+uv run air65 remote --setup my-drone.toml --log logs --circuit orbit --laps 0   # hover beside the box
+uv run air65 remote --setup my-drone.toml --log logs --circuit orbit --laps 1
+uv run air65 remote --setup my-drone.toml --log logs --circuit box --laps 1
+```
+
+The setup file's `[start]` says where the drone stands, and each track needs its own. Leave `[start]` out and it
+is taken to stand on the spot where the track begins, which `circuits.json` has as `start`. Seen from the middle of the box, with the room's length as north:
+
+| | North | East | Heading |
+|---|---|---|---|
+| `orbit` | -1.06 m | 0.61 m | -31°, towards the box |
+| `box` | -0.98 m | 0.00 m | 0°, towards the box |
+
+`train-circuit` only practises on them if it is told to.
 
 `remote.py` does the same with the real drone's settings before each flight, and doesn't start the motors
 if fewer than 80 % land.
