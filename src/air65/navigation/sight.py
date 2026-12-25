@@ -564,13 +564,16 @@ class SeeingPilot[S: AnySight]:
             sight.passed = torch.where(new, 1, sight.passed)
             sight.filter.finish_map(new)
         if self.laps is not None:
-            count = sight.lap_gates
-            new = (sight.passed > self.laps * count) & ~lander.down
+            count, course = sight.lap_gates, sight.map()
+            more = sight.passed - self.laps * count
+            new = (more > 0) & ~lander.down
             if new.any():
-                last = (sight.next_gate - 1) % count
-                if isinstance(lander, Careful):
-                    lander.begin(new, sight.filter, sight.map(), last)
-                else:
+                if isinstance(lander, Careful) and isinstance(course, Circuits):
+                    # The policy flies on to a place where slowing down goes well.
+                    new = new & course.past(course.slow_from, more, sight.filter.position)
+                    lander.begin(new, sight.filter, course, course.slow_from)
+                elif isinstance(lander, Lander):
+                    last = (sight.next_gate - 1) % count
                     lander.begin(new, sight.filter, self._gates(), last)
             if lander.down.any():
                 action = torch.where(lander.down[:, None], self._land(), action)
