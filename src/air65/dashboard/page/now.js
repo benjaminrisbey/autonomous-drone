@@ -113,7 +113,7 @@ function training(state, run) {
   const alive = state.runs.filter(r => r.alive), many = alive.length > FEW, waits = state.runs.filter(r => r.waits).length;
   const asks = (show, says) => `<button class="mk" data-tab="runs" data-show="${show}">${says}</button>`;
   const queue = waits ? asks("waiting", `${waits} wait${waits === 1 ? "s" : ""} in a queue`) : "";
-  if (!alive.length) return `<div class="p training"><div class="h">Training now<span>nothing</span></div><div class="note">Nothing is training, so the graphics card is free. The screen shows the run that was heard from last.</div>${queue}</div>`;
+  if (!alive.length) return `<div class="p training"><div class="h">Training now<span>nothing</span></div><div class="note">${state.card_in_use ? "Nothing is training, but something else computes on the graphics card, such as a test." : "Nothing is training, so the graphics card is free."} The screen shows the run that was heard from last.</div>${queue}</div>`;
   const wrong = r => r.look === "r" ? 0 : 1;  // one that is in trouble stands first
   const line = r => pick(r, r.key === run.key, "watch", r.name, percent(r.share), "", many ? `<div class="left">${esc(r.left || r.banner)}</div>` : "");
   const rows = [...alive].sort((a, b) => wrong(a) - wrong(b)).map(line).join("");

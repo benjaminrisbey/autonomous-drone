@@ -25,18 +25,23 @@ export function tell(changes) {
   patch(heading, now.content);
 }
 
-// For a page that asks nothing of the two programs itself: has the menu say what goes on.
+// For a page that asks nothing of the two programs itself: has the menu say what goes on. A page
+// that is out of sight asks only once, and again as soon as it is looked at.
 export async function attendTo(on, everyMs = 5000) {
   const ask = async path => { const reply = await fetch(path, {cache: "no-store"}); return reply.ok ? reply.json() : null; };
   tell({on});
-  for (;;) {
-    if (!document.hidden) {
+  for (let first = true; ; first = false) {
+    if (first || !document.hidden) {
       try {
         const state = await ask("/state");
         tell({state, station: state?.station?.up ? await ask("/station/state") : null});
       } catch { /* the menu goes on saying what it last knew */ }
     }
-    await new Promise(next => setTimeout(next, everyMs));
+    await new Promise(next => {
+      const go = () => { clearTimeout(wait); document.removeEventListener("visibilitychange", go); next(); };
+      const wait = setTimeout(go, everyMs);
+      document.addEventListener("visibilitychange", go);
+    });
   }
 }
 

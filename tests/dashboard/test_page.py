@@ -865,6 +865,18 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     assert all("<span>Graphics card</span><b>Free</b>" in screen for screen in drawn.values())
 
 
+def test_the_card_is_not_called_free_while_something_else_computes_on_it(board, left, draw):
+    left.run("p", LESSON, upto=20)
+    now = left.look()[1]
+    models = {name: model(board, now, "now", "p", run=board.run("p", now)) for name in "ab"}
+    models["b"]["state"]["card_in_use"] = True
+    drawn = draw(models)
+    assert faults(drawn["b"]) == []
+    assert "so the graphics card is free" in drawn["a"]
+    assert "something else computes on the graphics card" in drawn["b"]
+    assert "is free" not in drawn["b"]
+
+
 def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, left, draw):
     left.run("p", LESSON, upto=20)
     now = left.look()[1]
