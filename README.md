@@ -825,7 +825,7 @@ left open starts anew by itself once there is a newer version of it, and shows w
 It waits with that while a drone is in the air.
 
 The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
-is on it, or once it is pressed: how it went through the last hour, the highest it was, what it means,
+is on it, or once it is pressed: how it went through the last hour, the highest it was,
 and why its box is yellow or red. For the graphics card that takes in its fans, its power, and how
 many degrees are left before it slows itself down.
 

@@ -146,11 +146,11 @@ function still() {
   score(told.verdict);
   say("n-cross", run.knows ? "Cross: where it really is" : "Its own estimate, no cross");
   say("n-off", run.knows ? " cm off" : " cm unsure");
-  say("n-key", !run.logged ? "Which joints there were, the simulator knows." : run.knows ? "Held against the joints that were in the picture." : "Held against the joints that should be there from where it believed it was. The truth isn't known.");
+  say("n-key", run.knows ? "" : "By its own estimate of where it was.");
   const human = Object.entries(told.track.records).filter(([name]) => /human/i.test(name)).map(([, s]) => s).sort((a, b) => a - b)[0];
   say("human", human ? `best human, three: ${human.toFixed(2)} s` : "seconds");
   say("gates", `${run.gates} gates`);
-  say("leastsays", `Red mark: ${(run.least * 100).toFixed(0)} cm, its closest in this flight`);
+  say("leastsays", `Red mark: ${(run.least * 100).toFixed(0)} cm, its closest`);
   $("least").style.left = `${Math.min(run.least / .6, .99) * 100}%`;
   say("slow", String(SLOW));
   say("fast", String(FAST));
@@ -158,7 +158,7 @@ function still() {
   say("shown-in", room.name ?? "no room");
   $("seen").getContext("2d").clearRect(0, 0, 320, 240);
   $("unseen").hidden = Boolean(told.sheets);
-  say("unseen", "The pictures of this flight were not kept. What was found in them was.");
+  say("unseen", "The pictures of this flight were not kept.");
 }
 
 const when = written => new Date(written * 1000).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
@@ -167,7 +167,7 @@ const when = written => new Date(written * 1000).toLocaleString("en-GB", {day: "
 function score(verdict) {
   const {passed, reason, points, most, parts} = verdict, flag = passed === null ? "" : `<div class="flag ${passed ? "g" : "r"}">${passed ? "Passed" : "Failed"}</div>`;
   const known = parts.reduce((sum, part) => sum + (part.points === null ? 0 : part.most), 0);
-  const of = !most ? "" : passed && known < 100 ? `of the ${known} that this flight can tell` : "of 100";
+  const of = !most ? "" : passed && known < 100 ? `of ${known}` : "of 100";
   $("parts").innerHTML = `<div class="total"><div class="big">${most ? points : "\u2013"}</div><div class="of">${of}</div>${flag}</div>${reason ? `<div class="k">${esc(reason[0].toUpperCase() + reason.slice(1))}</div>` : ""}`
     + parts.map(part => `<div class="count${part.points === null ? " no" : ""}"><div class="l"><span>${esc(part.name)}</span><b>${part.points === null ? "not counted" : `${Math.round(part.points)} of ${part.most}`}</b></div><div class="bar"><i style="width:${part.points === null ? 0 : part.points / part.most * 100}%"></i></div><div class="k">${esc(part.measured)}</div></div>`).join("");
 }
@@ -177,7 +177,7 @@ function stillBox() {
   tellMenu({own: {flights: {big: "", small: `Blackbox file ${told.file}`}}});
   $("metas").innerHTML = meta("Blackbox file", told.file) + meta("Flight in it", String(told.number)) + meta("Flight controller", told.firmware);
   $("against").innerHTML = told.apart.length ? ["Roll", "Pitch", "Yaw"].map((name, i) => `<div class="kv tall"><span>${name}</span><b>${turn(told.apart[i])}</b></div>`).join("") : '<div class="kv tall"><span>It did not take off.</span></div>';
-  say("against-says", "Typical difference in the air. The simulator flies the same sticks with the drone's own settings, and starts from the drone's tilt every half a second. A blackbox doesn't know where the drone was: its path is worked out from its tilt and motors, and drifts.");
+  say("against-says", "Typical difference with the same sticks. The path is an estimate and drifts.");
   $("x-file").innerHTML = kv("Numbers written", `${Math.round(told.frames / Math.max(.01, told.seconds)).toLocaleString("en")} times a second`) + kv("Damaged", told.damaged ? `${told.damaged} of ${told.frames + told.damaged}` : "none") + kv("Tilt", told.own_attitude ? "written by the drone" : "from its turning");
 }
 
@@ -604,7 +604,7 @@ function tell(words, stays) {
 async function take(file) {
   if (!file) return;
   if (run) play(false);
-  tell(`Reading ${file.name}. The sticks of a blackbox file are flown in the simulator first, and for a long flight that takes a while.`, true);
+  tell(`Reading ${file.name}. A long flight takes a while.`, true);
   try {
     const answer = await fetch(`/flights/open?name=${encodeURIComponent(file.name)}`, {method: "POST", body: file});
     if (answer.status === 403) return tell("A log can only be opened on the computer that the dashboard runs on.");
@@ -759,8 +759,8 @@ function trouble(error) {
 function without(error) {
   scene = null;
   flat = error.message === NO_3D
-    ? "This browser can't draw in 3D, so there is no large picture. All the rest works. To have it, turn on graphics or hardware acceleration in the browser's settings and start the browser again, or try another browser."
-    : `There is no large picture (${error.message}). All the rest works. Reload the page to try again.`;
+    ? "This browser can't draw in 3D, so there is no large picture. Turn on hardware acceleration in its settings and start it again, or try another browser."
+    : `There is no large picture (${error.message}). Reload the page to try again.`;
   $("scr").classList.add("flat-only");
 }
 
@@ -788,6 +788,6 @@ async function start() {
   const to = asked(), first = runs.find(r => r.key === to.run) || ordered(runs, SHOWN)[0];
   if (first) { await open(first.key, first.key === to.run ? to.t : 0); return play(true); }
   $("none").hidden = false;
-  say("none", "Open a log to play it: a blackbox file of Betaflight, or a flight log of ours. Every flight that the drone logs shows up here by itself.");
+  say("none", "No flights yet. Open a log to play one.");
 }
 start().catch(trouble);
