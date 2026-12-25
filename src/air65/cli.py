@@ -30,6 +30,7 @@ COMMANDS = {
     "footage": "air65.records.footage",
     "history": "air65.training.history",
     "live": "air65.windows.live",
+    "logbook": "air65.dashboard.logbook",
     "marking": "air65.training.marking",
     "measuring": "air65.training.measuring",
     "modal": "air65.clusters.modal",

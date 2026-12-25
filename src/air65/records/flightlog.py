@@ -17,6 +17,7 @@ real flight's log doesn't have. Nothing here needs torch, or knows whether the d
 import atexit
 import json
 import math
+import re
 import sys
 import threading
 from collections.abc import Callable
@@ -33,6 +34,9 @@ LOST_VIDEO_S = 0.1  # six pictures in a row
 LOST_GATES_S = 0.5  # pictures arrive, but nothing in them fits any gate it knows
 DIGITS = 5
 FILM_ENDING = ".mkv"  # of the video next to a log. One that is cut off can still be played.
+# How FlightLog.new() names them: no two flights share one, wherever they are.
+NAMED = re.compile(r"\d{4}-\d\d-\d\d_\d{6}_\d{3}_")
+FILED = "*/*/*"  # by its track and by how it went, as trials/filing.py files them
 
 type Record = dict[str, Any]  # one line of a log
 
@@ -219,6 +223,14 @@ class Flight:
     @property
     def events(self) -> list[Record]:
         return self._of("event")
+
+
+def logs_in(folder: Path, *endings: str) -> list[Path]:
+    """The logs in a folder, and those that were filed in folders of it, by their names. Without
+    `endings` they are our own."""
+    found = (path for way in ("*", FILED) for path in folder.glob(way))
+    wanted = endings or (".jsonl",)
+    return sorted((p for p in found if p.suffix.lower() in wanted), key=lambda path: path.name)
 
 
 def read(path: Path) -> Flight:

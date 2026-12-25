@@ -18,10 +18,12 @@ that in a folder of its own.
 
 It listens on this machine only. Another device sees it where a program on this machine hands the
 page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
-such a device is shown everything, and can start nothing but practice with a simulated drone.
+such a device is shown everything, and can start nothing but practice with a simulated drone, and
+have a flight log brought here from Google Drive, where logbook.py keeps copies.
 """
 
 import argparse
+import contextlib
 import gzip
 import hashlib
 import json
@@ -39,8 +41,18 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from air65.paths import SMALL_MODEL
+from air65.records.drive import Drive, DriveError, SignedOutError
 from air65.trials.backdrop import backdrop
-from air65.trials.playable import Made, Playable, best_runs, boxes, flights, newest, verdict
+from air65.trials.playable import (
+    PLAYED,
+    Made,
+    Playable,
+    best_runs,
+    boxes,
+    flights,
+    newest,
+    verdict,
+)
 from air65.trials.sheets import Sheets
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
@@ -106,8 +118,15 @@ def version(now: float) -> str | None:
 class Dashboard:
     """Everything the page can ask for."""
 
-    def __init__(self, folders: list[Path], machine: Machine, jobs: Jobs, station: Station) -> None:
-        self.station = station
+    def __init__(
+        self,
+        folders: list[Path],
+        machine: Machine,
+        jobs: Jobs,
+        station: Station,
+        drive: Drive | None = None,
+    ) -> None:
+        self.station, self.drive = station, drive or Drive()
         self.book, self.machine, self.jobs = Runs(folders), machine, jobs
         self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
         self._lock = threading.Lock()
@@ -199,8 +218,51 @@ class Dashboard:
         """What the page of flights can play: the kept runs, the logged flights and
         those from blackbox files."""
         folders = self.book.folders
-        logs = [*folders, self.made.opened]
+        logs = [*folders, self.made.opened, self.made.fetched]
         return best_runs(folders) + flights(logs) + boxes(logs)
+
+    def _here(self) -> dict[tuple[str, int], str]:
+        """By which key each log plays that is on this machine, by its name and size."""
+        there: dict[tuple[str, int], str] = {}
+        for run in self.playable():
+            if run.kind != "run":
+                with contextlib.suppress(FileNotFoundError):  # it is just being filed
+                    there.setdefault((run.path.name, run.path.stat().st_size), run.key)
+        return there
+
+    def in_drive(self) -> dict[str, Any]:
+        """The logs in Google Drive, or why they can't be told. Those that are on this machine
+        too have the key by which they play."""
+        try:
+            kept = self.drive.files()
+        except DriveError as error:
+            return {"why": str(error), "signed_in": not isinstance(error, SignedOutError)}
+        here = self._here()
+        return {
+            "flights": [
+                {
+                    "id": one.id,
+                    "name": one.name,
+                    "folders": one.folders,
+                    "about": one.about,
+                    "key": here.get((one.name, one.size)),
+                }
+                for one in kept
+                if Path(one.name).suffix.lower() in PLAYED
+            ]
+        }
+
+    def fetch(self, id_: str) -> str:
+        """Has a log from Drive here, and says by which key it plays. DriveError or ValueError if
+        it can't be had or played."""
+        one = next((one for one in self.drive.files() if one.id == id_), None)
+        if one is None:
+            raise DriveError("it is no longer in Google Drive")
+        if key := self._here().get((one.name, one.size)):
+            return key
+        if one.size > MOST_LOG:
+            raise ValueError(f"it has more than {MOST_LOG >> 20} MB")
+        return self.made.open(one.name, self.drive.get(id_), self.made.fetched)
 
     def latest(self) -> dict[str, Any] | None:
         """What the menu says of the flight that was written last on this machine, if any was."""
@@ -304,6 +366,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(PAGE / "flights.html")
             case "/flights/list":
                 self._json([run.told() | verdict(run).summary() for run in board.playable()])
+            case "/flights/drive":
+                self._json(board.in_drive())
             case "/flights/run":
                 self._flight(board.to_play(asked.get("run", "")))
             case "/flights/sheet":
@@ -331,6 +395,9 @@ class Handler(BaseHTTPRequestHandler):
         order = url.path.removeprefix("/station/")
         if url.path.startswith("/station/") and order in AFAR_ORDERS:
             self._pass_on_order(order)
+            return
+        if url.path == "/flights/fetch":
+            self._fetch(asked.get("id", ""))
             return
         practice = url.path == "/station/run" and asked.get("kind") == PRACTICE
         if not (practice or self._here()):
@@ -398,6 +465,13 @@ class Handler(BaseHTTPRequestHandler):
         try:
             self._json({"key": self.serving.dashboard.made.open(name, self.rfile.read(size))})
         except ValueError as error:
+            self._json({"why": str(error)})
+
+    def _fetch(self, id_: str) -> None:
+        """Brings a log from Google Drive, or says why it can't."""
+        try:
+            self._json({"key": self.serving.dashboard.fetch(id_)})
+        except (DriveError, ValueError, OSError) as error:
             self._json({"why": str(error)})
 
     def _ours(self) -> bool:
