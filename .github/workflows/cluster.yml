@@ -38,9 +38,10 @@ jobs:
       - run: ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/laptop
       - run: sudo mknod -m 666 /dev/no-card c 1 3
       - run: sudo AIR65_CARD=/dev/no-card training-queue/install.sh "$(cat ~/.ssh/laptop.pub)"
+        timeout-minutes: 5
       - run: sudo AIR65_CARD=/dev/no-card training-queue/install.sh "$(cat ~/.ssh/laptop.pub)"  # again
       - run: AIR65_QUEUE=~/.ssh/laptop uv run pytest -rP --durations=0 tests/clusters/test_queue.py
       - if: failure()
         run: |
-          sudo systemctl status --no-pager ssh munge slurmctld slurmd air65-queue || true
+          sudo systemctl status --no-pager --lines=30 ssh munge slurmctld slurmd air65-queue || true
           sudo tail -n 50 /var/log/slurm/*.log

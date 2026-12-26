@@ -113,10 +113,14 @@ install -d -o slurm -g slurm /var/lib/slurm/slurmctld /var/log/slurm
 install -d /var/lib/slurm/slurmd
 systemctl enable --quiet munge slurmctld slurmd
 systemctl restart munge slurmctld slurmd
-for _ in $(seq 60); do
-    [ "$(sinfo --noheader --format=%t 2>/dev/null)" = idle ] && break
-    sleep 1
+ready() {
+    case "$(timeout 5 sinfo --noheader --format=%t 2>/dev/null)" in idle | mix | alloc) ;; *) return 1 ;; esac
+}
+for _ in $(seq 12); do
+    ready && break
+    sleep 2
 done
+ready || { echo "The queue doesn't answer. Look into /var/log/slurm" >&2; exit 1; }
 sinfo --Node --format='%N: %t, %c processors, %G'
 
 # So that the dashboard here shows the queue too, and what this computer sends on goes along.

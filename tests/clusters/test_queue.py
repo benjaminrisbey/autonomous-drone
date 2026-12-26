@@ -1,5 +1,5 @@
 """The queue on a computer of one's own, as training-queue/install.sh has set it up. AIR65_QUEUE
-names the private key of a computer that may send there. GitHub's workflow `cluster.yml` does that."""
+names the private key of a computer that may send there. The workflow `cluster.yml` does that."""
 
 import os
 import subprocess
