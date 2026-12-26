@@ -42,15 +42,6 @@ def roughly(seconds: float) -> str:
     return many(round(seconds), "second")
 
 
-def big(count: float) -> str:
-    """A count too long to read as digits: 1.5 billion, 48 million, 131,460."""
-    for size, word in ((1e12, "trillion"), (1e9, "billion"), (1e6, "million")):
-        if count >= size:
-            amount = count / size
-            return f"{amount:.1f} {word}" if amount < 10 else f"{amount:.0f} {word}"
-    return f"{count:,.0f}"
-
-
 def many(count: int, thing: str) -> str:
     """1 day, 2 days, 1,000 drones."""
     return f"{count:,} {thing}" + ("" if count == 1 else "s")

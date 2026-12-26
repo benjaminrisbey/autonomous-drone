@@ -1,7 +1,7 @@
-"""Flights that the screens ask for: a replay of a pilot, or where its drones crash.
+"""Flights that the screens ask for, to find where a pilot's drones crash.
 
 Each is flown by `air65 fly-again` in a program of its own, on the processor and at low priority,
-one at a time. What it makes is kept in a folder of the dashboard's own under the fingerprint of
+one at a time. What it finds is kept in a folder of the dashboard's own under the fingerprint of
 the pilot's file, so that each is made once. Nothing here uses the graphics card, and nothing is
 written into a folder of runs.
 """
@@ -18,7 +18,6 @@ from typing import Any
 
 from .saved import fingerprint
 
-KINDS = {"replay": ".html", "places": ".json"}  # what can be asked for, and the file it makes
 FLY_AGAIN = (sys.executable, "-m", "air65", "fly-again")  # the program that flies one
 SAID = 12  # lines kept of what a flight printed, to say why it failed
 
@@ -27,7 +26,6 @@ SAID = 12  # lines kept of what a flight printed, to say why it failed
 class Job:
     """One flight that was asked for."""
 
-    kind: str
     pilot: Path
     circuit: str
     out: Path
@@ -37,8 +35,8 @@ class Job:
 
 
 class Jobs:
-    """Has flights made and knows how far each is. `program` flies one: it is given the kind of
-    flight, the pilot's file, the track and where to keep what it makes."""
+    """Has flights made and knows how far each is. `program` flies one: it is given the
+    pilot's file, the track and where to keep what it finds."""
 
     def __init__(self, kept: Path, program: Sequence[str] = FLY_AGAIN) -> None:
         self.kept, self.program = kept, tuple(program)
@@ -50,37 +48,37 @@ class Jobs:
         self._worker: threading.Thread | None = None
         self._closed = False
 
-    def out(self, kind: str, pilot: Path, circuit: str) -> Path | None:
+    def out(self, pilot: Path, circuit: str) -> Path | None:
         """Where that flight of that pilot is kept, or None if the pilot's file is not there."""
         mark = fingerprint(pilot)
-        return self.kept / f"{mark[:16]}-{circuit}{KINDS[kind]}" if mark else None
+        return self.kept / f"{mark[:16]}-{circuit}.json" if mark else None
 
-    def made(self, kind: str, pilot: Path) -> list[Path]:
-        """Every flight of that kind that is kept of that pilot's file."""
+    def made(self, pilot: Path) -> list[Path]:
+        """Every flight that is kept of that pilot's file."""
         mark = fingerprint(pilot)
-        return sorted(self.kept.glob(f"{mark[:16]}-*{KINDS[kind]}")) if mark else []
+        return sorted(self.kept.glob(f"{mark[:16]}-*.json")) if mark else []
 
-    def ask(self, kind: str, pilot: Path, circuit: str) -> bool:
+    def ask(self, pilot: Path, circuit: str) -> bool:
         """Has that flight made, unless it is made already, being made or waiting its turn.
         False if the pilot's file is not there."""
-        out = self.out(kind, pilot, circuit)
+        out = self.out(pilot, circuit)
         if out is None:
             return False
         with self._turn:
             known = [job.out for job in (*self._waiting, self._making) if job]
             if not out.exists() and out not in known and not self._closed:
                 self._failed.pop(out, None)
-                self._waiting.append(Job(kind, pilot, circuit, out))
+                self._waiting.append(Job(pilot, circuit, out))
                 if self._worker is None:
                     self._worker = threading.Thread(target=self._work, name="flights", daemon=True)
                     self._worker.start()
                 self._turn.notify()
         return True
 
-    def state(self, kind: str, pilot: Path, circuit: str) -> dict[str, Any]:
+    def state(self, pilot: Path, circuit: str) -> dict[str, Any]:
         """How far that flight is: "none" was never asked for, then "waiting", "making" with its
         share, and "made" with its file, or "failed" with why."""
-        out = self.out(kind, pilot, circuit)
+        out = self.out(pilot, circuit)
         if out is None:
             return {"state": "none"}
         with self._turn:
@@ -126,7 +124,7 @@ class Jobs:
     def _fly(self, job: Job) -> str:
         """Runs the program for it and follows what it prints. Why it failed, or nothing if it
         did not."""
-        asked = [*self.program, job.kind, str(job.pilot), job.circuit, str(job.out)]
+        asked = [*self.program, str(job.pilot), job.circuit, str(job.out)]
         hidden = os.environ | {"CUDA_VISIBLE_DEVICES": ""}  # it cannot see the graphics card
         try:
             self.kept.mkdir(parents=True, exist_ok=True)

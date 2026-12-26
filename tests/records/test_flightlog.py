@@ -17,7 +17,7 @@ from air65.physics.sim import Sim
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, assorted
 from air65.records import flightlog
-from air65.records.debrief import again, column, in_force, numbers, page, times
+from air65.records.debrief import again, column, in_force, numbers, times
 from air65.records.flightlog import FlightLog, read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
@@ -225,12 +225,3 @@ def test_the_debrief_shows_how_a_drone_differs(tmp_path):
     slower = "Slows down more than it, m/s²"
     assert said["strong"]["Stronger than a typical Air65, %"] == pytest.approx(12, abs=4)
     assert abs(float(said["strong"][slower])) < 0.5 < float(said["draggy"][slower])
-
-
-@one_worker
-def test_the_page_holds_the_flight(flown):
-    text = page(flown[1][0])
-    assert "/*FLIGHT*/" not in text
-    data = text.split("const F = ", 1)[1].split(";\n", 1)[0]
-    flight = json.loads(data.replace("<\\/", "</"))
-    assert len(flight["t"]) == len(flight["position"]) == len(flight["truth"])

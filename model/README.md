@@ -10,7 +10,7 @@ blender --background OUT_DIR/air65.blend --python model/render.py -- OUT_DIR
 ```
 
 The first makes `OUT_DIR/air65.blend`, and two files with the model in `src/air65/assets/`:
-`air65.glb` (31,442 triangles, for web pages) and `air65.npy` (2,718, for the Raylib windows). The
+`air65.glb` (31,442 triangles, for web pages) and `air65.npy` (2,718, for the page "Flights"). The
 second makes pictures, on the processor. Made with Blender 5.3.
 
 ## Sizes that are published

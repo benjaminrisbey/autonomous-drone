@@ -364,7 +364,7 @@ def test_of_many_sisters_those_most_like_it_are_shown_and_all_are_counted(left, 
     left.run("mine", SHORT, then=[left.test("track1", 870)])
     runs, now = left.look()
     mine = next(run for run in runs if run.name == "mine")
-    told = shown.detail(mine, runs, now, Flights(jobs, [], now))
+    told = shown.detail(mine, runs, now, Flights(jobs, now))
     assert len(told["beside"]) == shown.NEAREST
     assert told["beside"][0]["name"] == "near"  # nothing but its seed is another
     against = told["result"]["against"]
@@ -448,11 +448,10 @@ def test_a_batch_that_began_together_is_one_event(left):
 def test_everything_about_one_run(left, jobs):
     left.run("p", SHORT, then=[left.test("track1", 870), left.test("unseen", 610)])
     run, now = left.one("p")
-    told = shown.detail(run, [run], now, Flights(jobs, [], now))
+    told = shown.detail(run, [run], now, Flights(jobs, now))
     assert (told["state"], told["checks"], told["beside"]) == ("finished", [], [])
     assert [track["circuit"] for track in told["result"]["tracks"]] == ["track1", "unseen"]
-    assert told["flights"] == {"track1": {"replay": {"state": "none"}, "places": {"state": "none"}}}
-    assert told["replays"] == []
+    assert told["flights"] == {"track1": {"state": "none"}}
     assert [file["name"] for file in told["files"]] == ["p.pt", "p.progress", "p.log"]
     assert told["origin"] is None  # it kept no journal
     assert told["settings"][0] == {
@@ -471,7 +470,7 @@ def test_a_learning_run_is_shown_with_its_checks_and_its_sisters_behind_it(left,
     left.run("q", replace(LESSON, last_crash=-8.0), upto=500, noted={"held": 0.3})
     runs, now = left.look(alive=["p", "q"])
     run = next(run for run in runs if run.name == "p")
-    told = shown.detail(run, runs, now, Flights(jobs, [], now), card_full=0.5)
+    told = shown.detail(run, runs, now, Flights(jobs, now), card_full=0.5)
     assert [check["name"] for check in told["checks"]][-1] == "Card has room"
     assert [(other["name"], other["tries"]) for other in told["beside"]] == [
         ("q", ["a crash costs 8 points"])

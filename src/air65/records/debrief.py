@@ -3,7 +3,6 @@ flights.
 
     air65 debrief logs/a.jsonl                       numbers and events
     air65 debrief logs/simulated.jsonl logs/real.jsonl    two flights side by side
-    air65 debrief logs/a.jsonl --page a.html         a page that replays it
     air65 debrief logs/a.jsonl --again               what today's filter makes of it
 
 The numbers about the simulator come from flying the simulated Air65 from many moments of
@@ -31,14 +30,11 @@ from air65.vision.camera import Lens
 from air65.vision.detector import Found
 
 from .flightlog import Flight, Record, read
-from .pages import filled
 
-PAGE = Path(__file__).with_name("flight.html")
 WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, and between them
 FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_CORNERS = 40
 SENT = 12  # actions the filter was shown, in logs that don't say
-SHOW_EVERY = 2  # frames for each one on the page
 # Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
 GOING_ON = (
     "phase",
@@ -305,57 +301,13 @@ def describe(event: Record) -> str:
     return what
 
 
-def page(flight: Flight) -> str:
-    """One file that replays the flight, with no server."""
-    frames = flight.frames
-
-    def track(name: str, rows: list[Record], digits: int = 3) -> list[list[float]]:
-        return [[round(v, digits) for v in r[name]] for r in rows]
-
-    some = frames[::SHOW_EVERY]
-    data = {
-        "name": flight.path.stem,
-        "source": flight.start["source"],
-        "room": flight.start["room"],
-        "t": [f["t"] for f in some],
-        "phase": [f["phase"] for f in some],
-        "position": track("position", some),
-        "attitude": track("attitude", some, 4),
-        "velocity": track("velocity", some, 2),
-        "sticks": track("sticks", some, 2),
-        "volts": [round(f["volts"], 2) for f in some],
-        "truth": track("position", [f["truth"] for f in some]) if "truth" in frames[0] else None,
-        "pictures": [
-            {
-                "t": p["t"],
-                "fitted": p["fitted"],
-                "corners": [[round(v, 2) for v in c] for c in p["corners"]],
-            }
-            for p in flight.pictures
-        ],
-        "maps": [{"t": m["t"], "gates": [g for g in m["gates"] if g]} for m in flight.maps],
-        "events": [{"t": e["t"], "what": e["what"], "says": describe(e)} for e in flight.events],
-        "numbers": [[k, _rounded(v)] for k, v in numbers(flight).items()],
-    }
-    return filled(PAGE, FLIGHT=data)
-
-
-def _rounded(value: float | str) -> float | str | None:
-    """As the page shows it. A number that is none, such as the typical lap of a flight without a
-    lap, is left out: JSON has no way to write it."""
-    if isinstance(value, float):
-        return round(value, 2) if math.isfinite(value) else None
-    return value
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("logs", type=Path, nargs="+")
-    parser.add_argument("--page", type=Path, metavar="FILE", help="write a page that replays it")
     parser.add_argument("--again", action="store_true", help="show the flight to today's filter")
     args = parser.parse_args()
-    if len(args.logs) > 1 and (args.page or args.again):
-        parser.error("--page and --again take one log")
+    if len(args.logs) > 1 and args.again:
+        parser.error("--again takes one log")
     torch.set_num_threads(4)
     flights = [read(path) for path in args.logs]
     print(_table(flights))
@@ -377,9 +329,6 @@ def main() -> None:
             was = (column(flight.frames, "position") - true).norm(dim=-1) * 100
             now = (column(new, "position") - true).norm(dim=-1) * 100
             print(f"Its typical error is {_middle(now):.2f} cm, and was {_middle(was):.2f} cm.")
-    if args.page:
-        args.page.write_text(page(flight), encoding="utf-8")
-        print(f"\nOpen {args.page} in a browser to replay it.")
 
 
 if __name__ == "__main__":

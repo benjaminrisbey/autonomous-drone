@@ -3,8 +3,7 @@
     blender --background --factory-startup --python model/air65.py -- OUT_DIR
 
 writes OUT_DIR/air65.blend, and the two forms that the viewers load, in src/air65/assets:
-air65.glb for the browser and air65.npy, a few thousand triangles, for the thousand drones in
-Raylib.
+air65.glb in full, and air65.npy, a few thousand triangles, for the page "Flights".
 
 All sizes are in mm, from the bottom of the frame up: x forward, y left, z up. Where each came from
 is in model/README.md. PUBLISHED sizes are BETAFPV's; the others were measured in its pictures.

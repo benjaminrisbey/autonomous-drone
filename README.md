@@ -35,8 +35,7 @@ The comparison with C++ needs a `drone-project` checkout in `~/drone-project`, o
 one it leaves out why. One of them asks every function in the package to say what it takes and what
 it gives back. The tests and the Blender scripts in `model/` need not.
 
-`uv run --group live ty check` checks the types, as `pyproject.toml` tells it to. It needs the
-windows' library installed to read their code, hence the group.
+`uv run ty check` checks the types, as `pyproject.toml` tells it to.
 
 GitHub checks every push to `main` and every pull request: the formatting, `ruff`, the order of the
 folders, the types, and the tests, which are shared out over three machines. They have no graphics
@@ -47,36 +46,12 @@ The programs run from this checkout, started at its top. The trained pilots are 
 beside the code and not inside the package, so a wheel built from here would have the code and no
 pilots. `runs/`, `logs/` and `labels/` are looked for where a program is started.
 
-Watch a thousand drones at once in a Raylib window, with what they get wrong and where they lose
-time:
-
-```bash
-uv run --group live air65 live                  # on RaceGOW Track 1, built from pipes
-uv run --group live air65 live --track gates    # learning, from the first try on
-```
-
-The keys 1 to 7 switch between RaceGOW's Track 1 and Track 2, made-up pipe tracks, gates, and the three
-[tracks to start with](#the-first-flights), orbit, box and clover. 3 or 4 again gives another one. The made-up ones are flown by `policies/any-pipes.pt`, which practised on
-1,000 other made-up tracks. More about the window [below](#the-window).
-
-Tracks 1 and 2 are flown by the newest pilot, if a training has left one in `runs/latest/`: `pipes.pt`,
-and `pipes.json` with the drone and the delays it learned with, which the window then uses as well.
-Otherwise, or if the window can't give it all that, `policies/pipes.pt` flies them. The window says
-which pilot it is. The tracks to start with have theirs in `runs/latest-starter/`, in two files with the same
-names, or else `any-pipes.pt` flies them. That pilot races: a real drone's first laps are flown slowly, without
-it.
-
-Or watch a dozen of them race by camera, with the first one's video, the map it makes, and every lap:
-
-```bash
-uv run --group live air65 solo              # P changes the pilot, T the track
-```
-
-Click a drone in the list to follow it. `--room 6.5 5 2.4` sets the room's length, width and height.
+Everything is watched on [one site in the browser](#the-training-dashboard): the trainings, any flight in 3D,
+and the real drone. Start it with `uv run air65 dashboard`.
 
 ## What's here
 
-The code is in `src/air65`, in thirteen folders. They are in an order, and each uses only the ones
+The code is in `src/air65`, in twelve folders. They are in an order, and each uses only the ones
 before it, which `uv run lint-imports` checks. Every program is started as `uv run air65 <name>`, and
 `uv run air65` lists them all.
 
@@ -94,7 +69,6 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
 | `clusters/` | Sending trainings to a cluster of other machines or to Modal, and bringing back what they write |
 | `dashboard/` | The site in the browser: every training, the flights to play back, and the ground station's page |
-| `windows/` | The Raylib windows: many drones learning and racing, a few by camera, and logged flights |
 
 | In `physics/` | What |
 | --- | --- |
@@ -160,10 +134,10 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `recorder.py` | Fills them from a pilot that flies by camera |
 | `footage.py` | Keeps the video next to the flight's log, and records flights by hand |
 | `drive.py` | Copies of flight logs in Google Drive |
-| `debrief.py`, `flight.html` | What happened in a flight, compared with the simulator or another flight |
-| `pair.py` | Puts two logged flights on one clock |
+| `debrief.py` | What happened in a flight, compared with the simulator or another flight |
+| `side.py` | A logged flight as numbers over time |
 | `fit.py` | Works out from flight logs how late a drone obeys, how strong it is and more |
-| `pages.py` | Web pages that work as one file, for the debrief and the replay |
+| `pages.py` | Web pages that work as one file, for the marked pictures |
 
 | In `trials/` | What |
 | --- | --- |
@@ -172,7 +146,6 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `racers.py` | Racing one round pipes, and how it did |
 | `places.py` | Where on the track its drones ended that did not get round |
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
-| `replay.py`, `replay.html` | A page that replays a race, with slow motion |
 | `best_run.py`, `best_film.py` | Finds the best run of a pilot, keeps all there is to see of it, and draws its film |
 | `playable.py` | The flights that the page "Flights" can play: kept runs, logs and blackbox files |
 | `filing.py` | Files logs in folders by track, passed and failed |
@@ -194,7 +167,6 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `detector_figures.py` | Measures a detector's mistakes, for the stand-in that makes the same ones |
 | `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
 | `measuring.py` | Measures from a video where a track's joints really stand |
-| `history.py` | Copies of a policy as it learns, and how well each flies |
 | `rival.py` | Gives a training up that falls far behind an earlier one |
 | `journal.py` | What a training notes beside its pilot: where it came from, and how its learning went |
 | `logs.py` | Reads what a training printed |
@@ -228,30 +200,15 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `shown.py`, `pilots.py` | What the screens show of a training, and of the tested pilots |
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
-| `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
+| `jobs.py`, `flights.py` | The flights that the screens ask for, to find where a pilot's drones crash |
 | `fly_again.py` | Flies a finished pilot again on the processor, as its own test flew it |
 | `logbook.py` | Makes flight logs of new pilots, files all logs and copies them to Google Drive |
 | `publish.py`, `door.py` | Send the site on the internet its files, and ask for its password |
 
-| In `windows/` | What |
-| --- | --- |
-| `live.py`, `grounds.py` | The Raylib window with many drones, and the tracks it shows |
-| `airfield.py` | The program of their own that those drones fly in |
-| `tally.py`, `insight.py` | What it counts for each gate and run, and how it draws that |
-| `causes.py`, `margins.py`, `facts.py` | Why the drones crash, how much they have to spare, and how it draws that |
-| `aboard.py` | What the followed drone's camera sees |
-| `film.py` | Its last half minute, for winding back and replays |
-| `crowd.py`, `swarm.py`, `glow.py`, `panels.py` | Flying them for it, drawing them, the glow, and its panels |
-| `shaders.py`, `smooth.py` | Lines without gaps on the graphics card, and letters, bars and curves with clean edges |
-| `solo.py` | The Raylib window with a few that fly by camera |
-| `viewer.py`, `feed.py` | The flights that window shows, and the drone's video |
-| `flown.py` | The Raylib window with a logged flight beside another |
-| `window.py` | What the windows have in common |
-
 | Elsewhere | What |
 | --- | --- |
 | `src/air65/cli.py` | The `air65` command, which starts each program by its name |
-| `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and as the windows draw it |
+| `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and in few triangles |
 | `model/` | The Blender script that makes those two models |
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
 | `modal.example.toml`, `modal-trial.toml` | What Modal's settings file says, and one short training to compare its cards with |
@@ -261,7 +218,6 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `policies/seeing.pt` | The policy that flies on what the filter works out |
 | `policies/first.pt` | The first trained policy, which knows no delays |
 | `policies/real.pt` | The one trained for real-life conditions |
-| `policies/learning.pt` | Copies of one policy as it learned |
 | `real.example.toml` | What has to be said about the hardware |
 | `video-sender/` | Video from a Wi-Fi adapter on Windows (GPL) |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
@@ -377,89 +333,6 @@ move the count by one or so.
 The delays are in line with tAInyPilot's 36 to 70 ms. The other ranges are guesses until there is a
 drone to measure. Its speed, tilt and height are late but otherwise exact; stages 6 and 7 replace
 them with what the camera can work out.
-
-## The window
-
-In `live.py` all drones share a track and start again after a crash. Each is a streak of light:
-brighter where it is fast, paler where many fly together, and orange if it ends in a crash. Around
-them stands what has happened since the track was chosen:
-
-- How many get through three laps. Crashes come early in a flight and finishes late, so this
-  multiplies the shares that get past each gate, rather than counting flights.
-- How long three laps take, beside the best human's.
-- For each gate, its share of the crashes, and how much longer a typical drone takes to get there
-  than the fastest one. The places where they crash glow orange, and the worst two gates are named.
-- The last lap of the fastest run, in blue.
-
-The last half minute can be wound back by dragging the line at the bottom. Clicking a crash replays
-it in slow motion from behind the drone, clicking a gate shows its numbers, and clicking a drone
-follows it.
-
-Among pipes there is more to know, and I shows or hides it:
-
-- Why they crash, as far as the simulator can tell. The first of these that is true counts. It lost
-  its place: in the last half second it was 10 cm or more from where it took itself to be. It was a
-  few cm off: it took itself to have at least 1 cm of air left. It flew too close, and knew. Or it
-  missed a gate and found none for three seconds. Crashes before a flight's second gate are left
-  out, because everybody starts by being thrown into the air.
-- For each gate, how close to a pipe a typical drone comes on the way there, and how far it is from
-  where it takes itself to be.
-- For the followed drone, its speed, the nearest pipe and how wrong it is about its place, over the
-  last three seconds. From behind it, a second drone made of green light flies where it takes itself
-  to be.
-- For a crash that is replayed, what went wrong, how many joints the drone had to steer by, and both
-  ways: the one it flew and, dashed, the one it took itself to fly.
-
-V shows or hides what the followed drone's camera sees. The picture is drawn as in training, with a
-made-up room, and has a ring round each joint that the drone recognised. It is drawn only as often as
-leaves the graphics card enough time for the drones.
-
-The drones fly in a program of their own beside the one that draws, because Python does one thing at
-a time and each would keep the other waiting. A thousand fly among pipes, and 4,000 among gates,
-where they fly without a camera and that takes less time. `--drones` sets another number. If the
-computer can't fly them in real time, the window slows down and says so. On a screen with small
-pixels it opens bigger, with everything in it.
-
-| Key | What it does |
-| --- | --- |
-| Space | Pause, or go on |
-| Left, Right | Back or on by half a second |
-| `,` and `.` | Back or on by one moment |
-| L | Back to live |
-| X | Replay the last crash, at the chosen gate if there is one. Again: the one before |
-| F | Replay the fastest three laps of the last half minute |
-| 1 to 7, T | The track |
-| C | The view: from around, from behind a drone, through its eyes, or from above |
-| I | Show or hide why they crash and how much they have to spare |
-| V | Show or hide the picture of the followed drone's camera |
-| K | Mark where drones come closer than 6 cm to a pipe, in white, or are more than 5 cm wrong about their place, in green |
-| W, A, S, D, Q, E | Move the view. Dragging turns it, or moves it with the right button |
-| R | Put the view back |
-| N | Follow the next drone |
-| +, - | Speed |
-| Up, Down | Longer or shorter streaks |
-| M | Show or hide the crash places and the fastest lap |
-| H | Show or hide the numbers |
-| F11 | Full screen |
-
-## Watching it learn
-
-On the gates, `live.py` flies copies of one policy, kept while it was learning, so that you can see
-it go from falling over to racing. The captions say how long it has practised and how the score
-grew. Click the curve to go to a stage, or use `[` and `]`. P plays them one after the other.
-
-These are real flights, with the delays, errors and differences above, but not by camera. In training
-the policy also tries things at random, which is left out here.
-
-The training of `real.pt` kept no copies, so `policies/learning.pt` is from a repeat of it with the
-same settings. The graphics card was shared at the time, so it got through 521 updates in its eight
-minutes, not 1,407. Its last copy flew ten clean laps on 988 of 1,000 unseen tracks. To make another:
-
-```bash
-uv run air65 train --minutes 8 --out runs/learning.pt --keep-history runs/history.pt
-uv run air65 history runs/history.pt        # measures each copy, for the chart
-uv run --group live air65 live --track gates --history runs/history.pt
-```
 
 ## The camera and the gate detector
 
@@ -685,8 +558,6 @@ uv run air65 train-circuit $RACE --look-ahead --updates 3000 --out runs/told.pt
 uv run air65 train-circuit $RACE --by-camera --carry-on runs/told.pt --updates 2500 \
     --drones 32768 --entropy 0.003 --video 4 8 --sticks 1 3 --measured-to 1 --camera-deg 35 \
     --out runs/mine.pt
-uv run air65 replay runs/mine.pt --by-camera --circuit track2 --tune air65-ii-racing \
-    --video 4 8 --sticks 1 3 --measured-to 1 --camera-deg 35 --out race.html
 ```
 
 The options after `--entropy` say what the drone is like. `--tune` takes the settings of its flight
@@ -853,8 +724,8 @@ mouse rests on the name of its chart. A run from before there was a journal is s
 | Screen | What it shows |
 | --- | --- |
 | Now | One run: its state, how far it is and when it will end, its curves with those of the runs most like it behind them, whether it is healthy, and what the machine is doing |
-| Runs | Every run in a table, to search and to put in order, and how long all their drones have flown. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
-| Pilots | The tested pilots side by side, each held against the pilot in the race window and the best human |
+| Runs | Every run in a table, to search and to put in order, and how long all their drones have flown. Of the one that is chosen in it: its tests, where its drones crash, everything it was told, and its files |
+| Pilots | The tested pilots side by side, each held against the standard pilot and the best human |
 | Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
 
 **It only reads.** Nothing is asked of a training and nothing is written into a folder of runs, so the
@@ -871,17 +742,17 @@ tailscale serve --bg --http=80 8780           # once: http://my-pc is then port 
 uv run air65 dashboard --also-as my-pc my-pc.example.ts.net
 ```
 
-Under such a name it shows everything, and starts nothing but practice in Fly: a replay is asked for
-only on the machine itself. That also holds for a request that says it was handed on
+Under such a name it shows everything, and starts nothing but practice in Fly: a pilot is flown
+again only for the machine itself. That also holds for a request that says it was handed on
 (`X-Forwarded-For`), whatever name it came under.
 
 **It can also stand on the internet**, so that no computer at home has to be on: see "On the internet".
 
 **It flies a pilot again when asked.** A training's test says how many drones got round, not where the
 others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400
-drones for ten laps to find where they crash, or eight for a replay. That is done by `air65 fly-again`
+drones for ten laps to find where they crash. That is done by `air65 fly-again`
 on the processor, at low priority and one flight at a time. Beside a training it took five minutes to
-find the crash places and three to make a replay. What it makes is kept in `~/.cache/air65-dashboard`,
+find them. What it finds is kept in `~/.cache/air65-dashboard`,
 or where `--kept` says, under the fingerprint of the pilot's file, so that each is made once.
 
 **It holds a pilot only against one that was tested alike.** A training tests its pilot in the
@@ -1123,7 +994,6 @@ reached never holds a training up.
 uv run air65 seeing policies/seeing.pt --drones 24 --laps 3 --log logs --logged 2
 uv run air65 debrief logs/A.jsonl                    # numbers and events
 uv run air65 debrief logs/A.jsonl logs/B.jsonl       # two flights side by side
-uv run air65 debrief logs/A.jsonl --page flight.html # a page that replays it
 uv run air65 debrief logs/A.jsonl --again            # what today's filter makes of it
 ```
 
@@ -1232,7 +1102,7 @@ sudo docker exec air65-site-1 python -m air65 door drone.example.com   # a link 
 uv run air65 publish
 ```
 
-From then on the logbook sends what is new every two minutes: trainings, pilots, replays, and flights with
+From then on the logbook sends what is new every two minutes: trainings, pilots, and flights with
 their scores as the page shows them, but no videos, no rooms and nothing over 50 MB. What the camera saw
 goes along for the best flight of each track and the newest. A flight that is gone here goes there too, and
 nothing else is deleted there. `air65 publish --list` names it all. With them goes which trainings run and
@@ -1254,32 +1124,7 @@ sent, for 0.3 s each, and says where it ends up compared with the log. In tests 
 drones with 12 % more thrust, and with more drag, from typical ones. Motors twice as slow barely
 showed.
 
-To watch a flight again, beside another one:
-
-```bash
-uv run --group live air65 flown                            # the newest real flight in logs/
-uv run --group live air65 flown logs/real.jsonl logs/simulated.jsonl
-```
-
-Without names it takes the newest real flight, or the newest flight if none is real, and looks for
-one of another kind round the same gates to put beside it. (`air65 remote --simulate --log logs`
-flies one round any track.) The first is magenta and the second blue,
-and both clocks start at their first gate. The window has both routes, the numbers of the debrief
-side by side, the corners the drone found in its last picture, its sticks, its speed over time, and
-the seconds the first flight lost or gained at each gate. A drone is drawn where it believed it was,
-because a real one knows no better.
-
-| Key | What it does |
-| --- | --- |
-| Space | Pause, and start again from the beginning at the end |
-| Left, Right | Wind half a second (or drag the film) |
-| `,` `.` | One hundredth of a second back or on |
-| `[` `]` | The event before or after this moment |
-| N | Look at the other drone |
-| C | From around, from behind, from above |
-| `+` `-` | Speed |
-| W A S D Q E | Move the view; drag to turn it, wheel to zoom |
-| H, F11 | Hide the numbers, whole screen |
+To watch a flight again, open the page ["Flights"](#watching-flights).
 
 `--again` shows the logged pictures and sticks to the filter as it is now, so a change to it can be
 tried on flights that have already been flown.

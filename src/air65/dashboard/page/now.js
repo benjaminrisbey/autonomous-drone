@@ -1,7 +1,7 @@
 // The Now screen: one training, watched. What state it is in and why, how far it is, its curve
 // beside those of its sister runs, its numbers of this moment, and whether it is healthy.
 
-import {INK, GRN_TEXT, MAG, GREY, esc, fix, count, real, shown, box, dot, flag, kv, pick, reasons, trend, sized, chart, spark, play} from "./draw.js";
+import {INK, GRN_TEXT, MAG, GREY, esc, fix, count, real, shown, box, dot, flag, kv, pick, reasons, trend, sized, chart, spark} from "./draw.js";
 import {behind, details, lately} from "./details.js";
 import {big, little} from "./reading.js";
 
@@ -100,8 +100,7 @@ export function tested(run) {
       const told = behind(`${t.circuit}-${i}`, more[i]);
       return `<div class="cell${look}"${told.marks}><div class="k">${k}</div><div class="big">${v}</div>${told.more}</div>`;
     };
-    const flight = (run.flights || {})[t.circuit], replay = flight && flight.replay.state === "made" ? play({page: flight.replay.page, track: t.full}, "Replay") : "";
-    return `<div class="track"><div><b>${esc(t.full)}</b>${t.gates ? `<span class="k">${t.gates} gates a lap</span>` : ""}${replay}</div>
+    return `<div class="track"><div><b>${esc(t.full)}</b>${t.gates ? `<span class="k">${t.gates} gates a lap</span>` : ""}</div>
 <div class="cells">${cell(0, `Flew ${t.laps} clean laps`, `${count(t.finished)} <small>of ${count(t.drones)}</small>`)}${cell(1, "Middle drone's best 3", `${fix(t.run_s, 2)} <small>s</small>`, t.beats.length ? " g" : "")}${cell(2, "Fastest drone's best 3", `${fix(t.best_run_s, 2)} <small>s</small>`)}${cell(3, "Best lap", `${fix(t.best_lap_s, 2)} <small>s</small>`)}</div>
 ${records ? `<div class="k">${records}</div>` : ""}</div>`;
   }).join("");

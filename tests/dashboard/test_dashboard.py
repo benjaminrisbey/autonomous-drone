@@ -35,7 +35,7 @@ from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
 TRACK1 = "RaceGOW 6, Track 1"
-PLACES = "/make?kind=places&run=p&circuit=track1"
+PLACES = "/make?run=p&circuit=track1"
 PATIENCE_S = 60.0  # for the command to start, or to end
 COMMAND = (sys.executable, "-m", "air65", "dashboard")
 SAYS = re.compile(r"http://localhost:(\d+) shows the trainings\. Ctrl-C ends it\.\n")
@@ -249,7 +249,7 @@ def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
 def test_nothing_else_is_served(ask, left, jobs, address):
     pilot = run_with_a_test(left)
     assert ask(address).status == 404
-    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    assert jobs.state(pilot, "track1") == {"state": "none"}
 
 
 def test_no_address_leads_out_of_the_pages_folder(ask, tmp_path):
@@ -284,7 +284,7 @@ def test_a_page_of_another_site_is_told_nothing_and_has_nothing_made(
         assert answer.status == 403, address
         assert b"track1" not in answer.body
     assert ask(PLACES, "POST", **headers).status == 403
-    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    assert jobs.state(pilot, "track1") == {"state": "none"}
 
 
 @pytest.mark.parametrize("name", ["localhost", "127.0.0.1"])
@@ -307,21 +307,16 @@ def test_this_machines_own_page_is_answered_under_either_of_its_names(ask, serve
     ],
     ids=lambda headers: " ".join(headers.values()),
 )
-def test_another_device_is_shown_everything_and_can_start_nothing(
-    lent, left, jobs, replay_page, headers
-):
+def test_another_device_is_shown_everything_and_can_start_nothing(lent, left, jobs, headers):
     pilot = run_with_a_test(left)
-    page = replay_page(left.folder / "show" / "race.html", TRACK1, ["p"])
     ask = functools.partial(asked, lent.server_port)
     for address in ("/", "/run?name=p", "/pilots", "/compare", "/page/main.js"):
         assert ask(address, **headers).status == 200, address
     assert ask("/state", **headers).json()["here"] is False  # so its screens offer no flight
-    (linked,) = ask("/run?name=p", **headers).json()["replays"]
-    assert ask(f"/replay?page={linked['page']}", **headers).body == page.read_bytes()
     refused = ask(PLACES, "POST", **headers)
     assert refused.status == 403
     assert b"own machine" in refused.body
-    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    assert jobs.state(pilot, "track1") == {"state": "none"}
     # On the machine itself the same dashboard does what it did before.
     assert ask("/state").json()["here"] is True
     assert ask(PLACES, "POST").status == 200
@@ -348,7 +343,7 @@ def test_a_name_for_other_devices_lets_no_other_site_in(lent, left, jobs, header
         assert answer.status == 403, address
         assert b"track1" not in answer.body
     assert asked(lent.server_port, PLACES, "POST", **sent).status == 403
-    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    assert jobs.state(pilot, "track1") == {"state": "none"}
 
 
 @pytest.mark.parametrize("mark", ["X-Forwarded-For", "X-Forwarded-Host", "Forwarded"])
@@ -359,7 +354,7 @@ def test_what_is_handed_on_under_the_machines_own_name_starts_nothing_either(ask
     assert ask("/state", **handed_on).json()["here"] is False
     assert ask("/run?name=p", **handed_on).status == 200
     assert ask(PLACES, "POST", **handed_on).status == 403
-    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    assert jobs.state(pilot, "track1") == {"state": "none"}
 
 
 def test_it_prints_nothing_however_often_the_page_asks(ask, capfd):
@@ -475,25 +470,12 @@ def test_a_run_that_saved_its_settings_without_names_is_compared_like_any_other(
         assert differs["Drones flying at once"] == (drones if old_first else drones[::-1])
 
 
-def test_a_replay_is_served_by_the_key_that_the_screens_link_it_by(ask, left, replay_page):
-    run_with_a_test(left)
-    page = replay_page(left.folder / "show" / "race.html", TRACK1, ["p"])
-    (linked,) = ask("/run?name=p").json()["replays"]
-    assert linked["track"] == TRACK1
-    answer = ask(f"/replay?page={linked['page']}")
-    assert (answer.status, answer.kind) == (200, "text/html; charset=utf-8")
-    assert answer.body == page.read_bytes()
-    assert ask("/replay?page=0123456789abcdef").status == 404
-    assert ask(f"/replay?page={quote(str(page))}").status == 404  # not by where it is
-    assert ask("/replay").status == 404
-
-
 def test_a_flight_is_made_when_a_screen_asks_and_shown_once_it_is_made(ask, left, stand_in, until):
     run_with_a_test(left)
     flying = {"name": "Flying for these screens", "value": "p on Track 1"}
 
     def places() -> dict[str, Any]:
-        return ask("/run?name=p").json()["flights"]["track1"]["places"]
+        return ask("/run?name=p").json()["flights"]["track1"]
 
     assert places() == {"state": "none"}
     stand_in.will("wait")
@@ -507,19 +489,18 @@ def test_a_flight_is_made_when_a_screen_asks_and_shown_once_it_is_made(ask, left
     until(lambda: places()["state"] == "made", "the flight")
     assert (places()["drones"], places()["finished"]) == (400, 344)
     assert flying not in ask("/state").json()["machine"]
-    assert stand_in.asked == ["places p track1"]
+    assert stand_in.asked == ["p track1"]
 
 
 @pytest.mark.parametrize(
     "wanted",
     [
-        "kind=rm&run=p&circuit=track1",
-        "kind=places&run=nobody&circuit=track1",
-        "kind=places&run=p&circuit=track2",  # it was not tested there
-        "kind=places&run=p&circuit=../../elsewhere",
-        "kind=places&run=gone&circuit=track1",
-        "kind=places&run=untested&circuit=track1",
-        "kind=places&run=p",
+        "run=nobody&circuit=track1",
+        "run=p&circuit=track2",  # it was not tested there
+        "run=p&circuit=../../elsewhere",
+        "run=gone&circuit=track1",
+        "run=untested&circuit=track1",
+        "run=p",
         "",
     ],
 )
@@ -528,18 +509,18 @@ def test_no_flight_is_made_that_the_screens_do_not_offer(ask, left, jobs, wanted
     run_with_a_test(left, "gone").unlink()  # the run is there, and its pilot's file is not
     left.run("untested", LESSON)
     assert ask(f"/make?{wanted}", "POST").status == 404
-    assert jobs.state("places", pilot, "track1") == {"state": "none"}
+    assert jobs.state(pilot, "track1") == {"state": "none"}
     assert not jobs.kept.exists()
 
 
 def test_closing_ends_the_flight_in_the_air(board, left, stand_in, until):
     pilot = run_with_a_test(left)
     stand_in.will("wait")
-    assert board.make("places", "p", "track1", left.look()[1])
+    assert board.make("p", "track1", left.look()[1])
     until(lambda: board.jobs.making() and board.jobs.making().share == 0.25, "its first word")
     board.close()
     assert board.jobs.making() is None
-    assert board.jobs.made("places", pilot) == []
+    assert board.jobs.made(pilot) == []
 
 
 def test_the_runs_are_read_again_only_once_they_are_no_longer_fresh(board, left):
@@ -653,10 +634,9 @@ def test_serving_on_a_port_that_is_taken_starts_nothing(served, left, tmp_path):
     assert all(thread.name != "machine" for thread in threading.enumerate())
 
 
-def test_asking_for_everything_never_wakes_the_graphics_card(left, tmp_path, replay_page):
+def test_asking_for_everything_never_wakes_the_graphics_card(left, tmp_path):
     run_with_a_test(left, by_camera=True)
     left.run("q", LESSON, upto=20)
-    replay_page(left.folder / "show" / "race.html", TRACK1, ["p"])
     program = [sys.executable, "-c", ASKS_FOR_EVERYTHING, str(left.folder), str(tmp_path / "kept")]
     said = subprocess.run(program, capture_output=True, text=True, check=True, timeout=PATIENCE_S)
     assert said.stdout.split() == ["2", "False"]

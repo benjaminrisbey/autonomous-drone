@@ -54,10 +54,10 @@ def test_it_is_what_the_site_shows_and_nothing_else(home, tmp_path):
     out = files(tmp_path / "out")
     beside = {f"runs/wild{ending}" for ending in (".log", ".progress")}
     assert beside <= out
-    assert {"runs/elsewhere/gates/own.log", "runs/show/a.html"} <= out
+    assert {"runs/elsewhere/gates/own.log"} <= out
     assert {"runs/backdrop.npz", "runs/flights/flights.json"} <= out
     assert not any(
-        word in name for name in out for word in ("rooms", "notes", "alone", "marks", "one")
+        word in name for name in out for word in ("rooms", "notes", "alone", "show", "marks", "one")
     )
 
 
@@ -146,9 +146,9 @@ def test_only_what_is_new_is_sent(home, tmp_path):
     with (home[0] / "wild.log").open("a", encoding="utf-8") as log:
         log.write("more\n")
     assert publish(there, home, tmp_path / "notes", SEEN) == 1
-    (home[0] / "show/a.html").unlink()
+    (home[1] / "own.log").unlink()
     assert publish(there, home, tmp_path / "notes", SEEN) == 0
-    assert "runs/show/a.html" in files(tmp_path / "server")
+    assert "runs/elsewhere/gates/own.log" in files(tmp_path / "server")
     # But a flight goes when it is no longer among those that are shown.
     (tmp_path / "server/runs/flights/0123456789abcdef-0.jpg").write_bytes(b"x")
     (tmp_path / "server/other.txt").write_bytes(b"x")

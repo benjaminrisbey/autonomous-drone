@@ -118,12 +118,9 @@ class Lesson:
         )
 
 
-def train(
-    lesson: Lesson, out: Path, resume: bool = False, keep_history: Path | None = None
-) -> Policy:
+def train(lesson: Lesson, out: Path, resume: bool = False) -> Policy:
     """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
-    is one, and without it there may be none of that name. `keep_history` is a file for copies of
-    the policy along the way, for live.py to show."""
+    is one, and without it there may be none of that name."""
     if not resume:
         new_name(out)
     settings = repr(lesson)
@@ -143,10 +140,7 @@ def train(
     env = TrackEnv(race, link, lesson.speed_limit_mps, crashes.first)
     learner = Learner(env, policy, out, settings, saved, lesson.entropy)
     budget = Budget(minutes=lesson.minutes)
-    if keep_history:
-        learner.learn_and_keep(budget, crashes, keep_history)
-    else:
-        learner.learn(budget, crashes)
+    learner.learn(budget, crashes)
     return policy
 
 
@@ -165,7 +159,6 @@ def main() -> None:
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
-    parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
     parser.add_argument("--out", type=Path, default=Path("runs/policy.pt"))
     args = parser.parse_args()
     lesson = Lesson(
@@ -180,7 +173,7 @@ def main() -> None:
         room=usual.room.with_gates(args.gate),
     )
     try:
-        train(lesson, args.out, args.resume, args.keep_history)
+        train(lesson, args.out, args.resume)
     except FileExistsError as error:
         sys.exit(str(error))
     if lesson.by_camera:

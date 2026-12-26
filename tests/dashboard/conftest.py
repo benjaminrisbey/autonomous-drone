@@ -31,12 +31,10 @@ from air65.dashboard.machine import Machine
 from air65.dashboard.runs import Run, Runs
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
-from air65.records.pages import filled
 from air65.training.journal import NUMBERS, Journal
 from air65.training.ppo import FRAMES, Progress, line_of_progress, save_policy, save_progress
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Raced
-from air65.trials.replay import PAGE as REPLAY_PAGE
 
 DRONES = 32768
 PRINTS_EVERY = 5  # updates, at two seconds each: a line every ten seconds
@@ -196,8 +194,8 @@ class Left:
         os.utime(path, (came, came))
         return came
 
-    def race_window(self, pilot: Path, **changed: object) -> None:
-        """Leaves a pilot beside the runs for the race window, as a training that did well does:
+    def standard_pilot(self, pilot: Path, **changed: object) -> None:
+        """Leaves a pilot beside the runs as the standard one, as a training that did well does:
         what is said of that file there, where it is called cam9. Every condition of its tests
         is said, and all but its delays are what a training has that is not told otherwise."""
         usual = vars(Lesson(("track1",)).conditions)
@@ -294,23 +292,6 @@ def board(left: Left, jobs: Jobs, station: Station) -> Dashboard:
     """A dashboard of the runs that `left` leaves. It does not look at the machine: a test says
     what is seen of it."""
     return Dashboard([left.folder], Machine(disk=left.folder), jobs, station)
-
-
-@pytest.fixture
-def replay_page() -> Callable[..., Path]:
-    """Writes a page as replay.py fills it in: of a track by its title and of pilots by their
-    names, with nothing flown in it, last written `age_s` ago."""
-
-    def write(path: Path, track: str, pilots: Sequence[str], age_s: float = 0.0) -> Path:
-        teams = [{"name": name, "poses": "", "laps": [], "ended": []} for name in pilots]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        race = {"title": track, "records": {}, "teams": teams}
-        path.write_text(filled(REPLAY_PAGE, MODEL="", RACE=race), encoding="utf-8")
-        then = time.time() - age_s
-        os.utime(path, (then, then))
-        return path
-
-    return write
 
 
 @pytest.fixture

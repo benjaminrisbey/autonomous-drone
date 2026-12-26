@@ -527,7 +527,7 @@ def result(run: Run, runs: list[Run], race: pilots.Pilot | None = None) -> dict[
     """How its pilot did in its tests, against the records, against what it went on from and
     against its sisters, each with what it was told differently. Where it has many, that is told
     of those most like it, and of all of them only how many it is better than. `race` is the
-    pilot in the race window, the standard one."""
+    pilot that is the standard one."""
     mine = pilots.by_circuit(run.tests())
     if not mine:
         return None
@@ -760,7 +760,6 @@ def detail(
         "place": place(run, now),
         "checks": checks(run, now, card_full) if state in (*LEARNING, "stalled") else [],
         "result": result(run, runs, race),
-        "replays": flights.replays(run),
         "flights": flights.of(run),
         "files": files(run, now),
         "said": run.log.said[-8:],

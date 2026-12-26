@@ -63,7 +63,7 @@ export function top(model) {
   if (model.tab === "fly") return "";  // it has a row of its own
   const state = model.state, race = state.race, run = state.runs.find(r => r.key === model.watch), far = run?.machine && run.alive;
   const chips = ((far ? run.chips : state.chips) || []).map(chip => gauge(chip, model)).join(""), boxes = chips && `<div class="chips">${chips}</div>`;
-  const pilot = cell("race", state.only_shows ? "Standard pilot" : "In the race window", race ? race.name : "–");
+  const pilot = cell("race", "Standard pilot", race ? race.name : "–");
   let says;
   if (far) says = away(run, (state.machines || []).find(m => m.name === run.machine), boxes) + pilot;
   else if (state.only_shows) says = (run ? over(run) : "") + pilot;

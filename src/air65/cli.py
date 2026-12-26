@@ -1,11 +1,11 @@
 """The air65 command: one name for each program here.
 
     air65                         lists them
-    air65 live                    starts one
+    air65 dashboard               starts one
     air65 train-circuit --help    says what one takes
 
-`python -m air65 live` does the same. Every program is a file with a main(), and none is loaded
-before it is asked for: the windows need Raylib, and most of the rest takes seconds to load.
+`python -m air65 dashboard` does the same. Every program is a file with a main(), and none is loaded
+before it is asked for, as most take seconds to load.
 """
 
 import ast
@@ -26,11 +26,8 @@ COMMANDS = {
     "door": "air65.dashboard.door",
     "evaluate": "air65.trials.evaluate",
     "fit": "air65.records.fit",
-    "flown": "air65.windows.flown",
     "fly-again": "air65.dashboard.fly_again",
     "footage": "air65.records.footage",
-    "history": "air65.training.history",
-    "live": "air65.windows.live",
     "logbook": "air65.dashboard.logbook",
     "marking": "air65.training.marking",
     "measuring": "air65.training.measuring",
@@ -41,10 +38,8 @@ COMMANDS = {
     "realtime": "air65.trials.realtime",
     "rehearsal": "air65.flight.rehearsal",
     "remote": "air65.flight.remote",
-    "replay": "air65.trials.replay",
     "rooms": "air65.training.rooms",
     "seeing": "air65.trials.seeing",
-    "solo": "air65.windows.solo",
     "speed": "air65.physics.speed",
     "station": "air65.station.station",
     "store": "air65.records.store",

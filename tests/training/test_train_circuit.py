@@ -21,7 +21,6 @@ from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import ppo, train_circuit, train_detector
 from air65.training import train as train_gates
-from air65.training.history import History
 from air65.training.ppo import (
     LAST_SPREAD,
     SPREADS,
@@ -246,19 +245,17 @@ def test_a_policy_that_is_told_where_it_is_cannot_be_made_to_pay_for_doubt():
 @pytest.mark.xdist_group("gpu")
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="needs an NVIDIA GPU")
 def test_a_training_goes_on_where_it_was_interrupted(tmp_path):
-    out, kept = tmp_path / "p.pt", tmp_path / "p.history"
+    out = tmp_path / "p.pt"
     lesson = Lesson(("track1", "track2"), updates=3, drones=64, tune="air65-ii-racing", remember=12)
-    train(lesson, out, keep_history=kept)
-    assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
+    train(lesson, out)
 
     progress = load_progress(out, repr(lesson))
     assert progress is not None
     progress.updates = 2
     save_progress(out, progress)
-    train(lesson, out, resume=True, keep_history=kept)
+    train(lesson, out, resume=True)
     again = load_progress(out, repr(lesson))
     assert again is not None and again.updates == 3
-    assert [copy.updates for copy in History.load(kept).copies] == [0, 3]
     assert Policy.load(out, CIRCUIT_LOOK).history == 12 != HISTORY
 
     given = racers.Given(lesson.conditions, drone=tuned(lesson.tune))

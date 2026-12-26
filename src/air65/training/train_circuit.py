@@ -234,13 +234,11 @@ def train(
     lesson: Lesson,
     out: Path,
     resume: bool = False,
-    keep_history: Path | None = None,
     rival: Rival | None = None,
 ) -> Policy:
     """Saves to `out` every ten seconds. `resume` picks up a training that was interrupted, if there
-    is one, and without it there may be none of that name. `keep_history` is a file for copies of
-    the policy along the way, for live.py to show. Raises FellBehind if it falls far behind
-    `rival`."""
+    is one, and without it there may be none of that name. Raises FellBehind if it
+    falls far behind `rival`."""
     if not resume:
         new_name(out)
     settings = repr(lesson)
@@ -261,10 +259,7 @@ def train(
     how = lesson.entropy, lesson.discount, lesson.last_spread
     learner = Learner(env, policy, out, settings, saved, *how, rival)
     budget = Budget(updates=lesson.updates)
-    if keep_history:
-        learner.learn_and_keep(budget, crashes, keep_history)
-    else:
-        learner.learn(budget, crashes)
+    learner.learn(budget, crashes)
     return policy
 
 
@@ -368,7 +363,6 @@ def _parser() -> argparse.ArgumentParser:
         help="what a reward is worth a frame later",
     )
     parser.add_argument("--resume", action="store_true", help="go on if it was interrupted")
-    parser.add_argument("--keep-history", type=Path, help="also keep copies along the way here")
     parser.add_argument(
         "--rival",
         type=Path,
@@ -432,7 +426,7 @@ def main() -> None:
     lesson = _lesson(args)
     if not args.test:
         try:
-            train(lesson, args.out, args.resume, args.keep_history, rival)
+            train(lesson, args.out, args.resume, rival)
         except FileExistsError as error:
             sys.exit(str(error))
         except FellBehind as why:

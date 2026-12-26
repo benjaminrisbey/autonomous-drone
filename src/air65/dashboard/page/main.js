@@ -77,7 +77,7 @@ function renew(mark) {
 }
 
 // Whether a flight of this run is being made for the screens, or waits its turn.
-const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
+const flying = run => Object.values(run.flights || {}).some(told => told.state === "making" || told.state === "waiting");
 
 // The screen that is asked for.
 const wanted = () => picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
@@ -253,10 +253,10 @@ function menu(name) {
   draw();
 }
 
-// Has a flight of the chosen run made: a replay, or where its drones crash.
-async function make(kind, circuit) {
+// Has the chosen run's pilot flown again, to find where its drones crash.
+async function make(circuit) {
   if (!model.chosen) return;
-  const asked = new URLSearchParams({kind, run: model.chosen.key, circuit});
+  const asked = new URLSearchParams({run: model.chosen.key, circuit});
   const reply = await fetch("/make?" + asked, {method: "POST"});
   if (!reply.ok) console.warn(`/make answered ${reply.status}`);
   kept.clear();  // what the screens show of the run is no longer so
@@ -276,7 +276,7 @@ document.addEventListener("click", event => {
 function press(event) {
   if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
-  if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
+  if (asks) { make(asks.dataset.make); return; }
   const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-across],[data-tab][data-show],[data-sort]");
   if (!el) return;
   const d = el.dataset;

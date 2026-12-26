@@ -35,8 +35,10 @@ def test_without_a_command_it_lists_them_all(monkeypatch, capsys):
     cli.main()
     said = capsys.readouterr().out
     assert all(f"  {name} " in said for name in cli.COMMANDS)
-    assert "Watch thousands of drones race, live, in a window drawn with Raylib\n" in said
-    assert "Tests a trained policy\n" in said  # and no more of that line
+    assert (
+        "Fetches real rooms to draw pipes in, from 360-degree photos that are free for any use\n"
+        in said
+    )  # and no more of that line
 
 
 def test_an_unknown_command_is_refused(monkeypatch):

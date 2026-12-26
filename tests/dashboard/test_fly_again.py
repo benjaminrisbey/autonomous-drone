@@ -9,9 +9,9 @@ from typing import Any
 import pytest
 import torch
 
-from air65.dashboard import lessons, replays
+from air65.dashboard import lessons
 from air65.dashboard.flights import Flights, pilot_of
-from air65.dashboard.fly_again import flight_of, like_its_test, places, replayed
+from air65.dashboard.fly_again import flight_of, like_its_test, places
 from air65.dashboard.jobs import FLY_AGAIN, Jobs
 from air65.navigation.eyes import Draw
 from air65.navigation.joint_sight import JointSight
@@ -23,7 +23,6 @@ from air65.tracks.layouts import about
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Given
-from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
 DRONES = 16  # as many as tests/trials/test_places.py flies, and in its process: see there
@@ -94,27 +93,18 @@ def test_its_test_flown_again_says_where_every_drone_ended(left, capsys):
     assert all(0.0 <= share <= 1.0 for share in shares)
 
 
-@pytest.mark.xdist_group("cpu")
-def test_a_replay_of_it_is_a_page_that_the_dashboard_knows_for_that_pilots(left, tmp_path):
-    pilot = left.saved("p", LESSON, updates=5)
-    page = tmp_path / "replay.html"
-    page.write_text(replayed(pilot, "track1", drones=DRONES, seconds=1.0), encoding="utf-8")
-    replay = there(replays.read(page))
-    assert (replay.track, replay.pilots) == (about("track1")["title"], ("p",))
-
-
 def test_the_program_makes_what_the_screens_show(left, tmp_path, until):
     left.run("p", LESSON, then=[left.test("track1", 0)])
     run, now = left.one("p")
     jobs = Jobs(tmp_path / "kept", [*FLY_AGAIN, "--drones", str(DRONES), "--threads", "1"])
 
     def over() -> bool:
-        return jobs.state("places", pilot_of(run), "track1")["state"] in ("made", "failed")
+        return jobs.state(pilot_of(run), "track1")["state"] in ("made", "failed")
 
     try:
-        jobs.ask("places", pilot_of(run), "track1")
+        jobs.ask(pilot_of(run), "track1")
         until(over, "the flight", within_s=A_FLIGHT_S)
-        told = Flights(jobs, [], now).of(run)["track1"]["places"]
+        told = Flights(jobs, now).of(run)["track1"]
     finally:
         jobs.close()
     assert told["state"] == "made", told
@@ -129,7 +119,7 @@ def test_a_pilot_that_cannot_be_flown_says_why_in_one_line(left, tmp_path):
     alone.with_suffix(".progress").unlink()
     out = tmp_path / "places.json"
     ended = subprocess.run(
-        [*FLY_AGAIN, "places", str(alone), "track1", str(out)],
+        [*FLY_AGAIN, str(alone), "track1", str(out)],
         capture_output=True,
         text=True,
         check=False,

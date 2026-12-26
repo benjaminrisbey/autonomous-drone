@@ -85,7 +85,7 @@ def test_another_device_can_practise_and_only_that(ask, station, until):
         for kind in ("drone", "", "balloon", "drone&kind=stand-in", "--setup"):
             address = f"/station/run?kind={kind}"
             assert ask(address, "POST", headers=handed_on).status == 403, kind
-        assert ask("/make?kind=replay", "POST", headers=handed_on).status == 403
+        assert ask("/make?run=p&circuit=track1", "POST", headers=handed_on).status == 403
     assert not station.up()
     assert not station.told()["starting"]
     handed_on = {"X-Forwarded-For": "100.64.0.2"}

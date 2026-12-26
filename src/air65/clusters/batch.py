@@ -22,7 +22,7 @@ from .site import RefusedError, read_toml
 
 PROGRAMS = ("train", "train-circuit", "train-detector", "train-joints")
 # Of their options, those that the cluster's side gives itself, or that make no sense there.
-OURS = ("keep-history", "out", "resume", "test")
+OURS = ("out", "resume", "test")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 

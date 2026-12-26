@@ -11,7 +11,6 @@ import sys
 import time
 from pathlib import Path
 
-TRACK = "RaceGOW 6, Track 1"  # the title of the track its replays are flown on
 PLACES = {
     "drones": 400,
     "laps": 10,
@@ -25,9 +24,9 @@ PLACES = {
 
 
 def main() -> None:
-    notes, kind, pilot, circuit, out = sys.argv[1:]
+    notes, pilot, circuit, out = sys.argv[1:]
     with (Path(notes) / "asked").open("a", encoding="utf-8") as asked:
-        asked.write(f"{kind} {Path(pilot).stem} {circuit}\n")
+        asked.write(f"{Path(pilot).stem} {circuit}\n")
     to_do = (Path(notes) / "to_do").read_text(encoding="utf-8")
     print("0.250", flush=True)
     while to_do == "wait" and not (Path(notes) / "go").exists():
@@ -35,10 +34,7 @@ def main() -> None:
     if to_do == "crash":
         print("the pilot would not fly", flush=True)
         sys.exit(1)
-    if kind == "replay":
-        made = {"title": TRACK, "teams": [{"name": Path(pilot).stem, "poses": ""}]}
-    else:
-        made = PLACES | {"circuit": circuit, "card": os.environ["CUDA_VISIBLE_DEVICES"]}
+    made = PLACES | {"circuit": circuit, "card": os.environ["CUDA_VISIBLE_DEVICES"]}
     Path(out).write_text(json.dumps(made, separators=(",", ":")), encoding="utf-8")
 
 

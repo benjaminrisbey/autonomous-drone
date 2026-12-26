@@ -23,7 +23,6 @@ export const shown = (v, digits) => !real(v) ? "–" : digits == null ? v.toExpo
 
 export const TICK = `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7.5L5.5 11L12 3.5" stroke="${WHITE}" stroke-width="2.6" fill="none"/></svg>`;
 export const CROSS = `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3L11 11M11 3L3 11" stroke="${WHITE}" stroke-width="2.6" fill="none"/></svg>`;
-export const PLAY = `<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 1L11 6L2.5 11Z" fill="${PANEL}"/></svg>`;
 export const box = ok => `<div class="box ${ok ? "g" : "r"}">${ok ? TICK : CROSS}</div>`;
 export const dot = look => `<div class="dot" style="background:${MARK[look] || GREY}"></div>`;
 // A small block that names a state, in the colour of its look. `more` is what else the element
@@ -32,21 +31,15 @@ export const flag = (look, says, more = "") => `<div class="flag ${look}"${more}
 // Rows of a name and its value. A row that is `tried` is marked: its run was told otherwise
 // there than its sister runs.
 export const kv = rows => rows.map(r => `<div class="kv"><span>${r.tried ? `<i class="tried"></i>` : ""}${esc(r.name)}</span><b>${esc(r.value)}</b></div>`).join("");
-// A link that opens a replay in a tab of its own: a black square, with `says` beside it if given.
-export function play(replay, says = "") {
-  const to = `href="/replay?page=${encodeURIComponent(replay.page)}" target="_blank" rel="noopener" title="Replay on ${esc(replay.track)}"`;
-  return says ? `<a class="pl" ${to}><span class="play">${PLAY}</span>${esc(says)}</a>` : `<a class="play" ${to}>${PLAY}</a>`;
-}
-// A flight that is not made yet: a button that asks for it, or how far it is. `kind` is "replay"
-// or "places", `told` what the server says of it, and `says` what the button is to say. `here`
-// is whether the page is open on the dashboard's own computer: only there is a flight asked for,
-// so another device is shown no button.
-export function asking(kind, circuit, told, says, here) {
-  if (told.state === "making") return `<div class="asked">${flag("y", "Being flown")}<span>${real(told.share) && kind === "places" ? Math.floor(100 * told.share) + " % of its laps, " : ""}for ${esc(told.for || "a moment")}</span></div>`;
+// A flight that is not made yet: a button that asks for it, or how far it is. `told` is what the
+// server says of it. `here` is whether the page is open on the dashboard's own computer: only there
+// is a flight asked for, so another device is shown no button.
+export function asking(circuit, told, here) {
+  if (told.state === "making") return `<div class="asked">${flag("y", "Being flown")}<span>${real(told.share) ? Math.floor(100 * told.share) + " % of its laps, " : ""}for ${esc(told.for || "a moment")}</span></div>`;
   if (told.state === "waiting") return flag("n", "Waiting its turn");
   const failed = told.state === "failed" ? flag("r", "Failed", ` title="${esc(told.error)}"`) : "";
   if (!here) return failed || `<span class="k">Not made yet</span>`;
-  return `<div class="asked">${failed}<button class="mk" data-make="${kind}" data-circuit="${esc(circuit)}">${esc(failed ? "Try again" : says)}</button></div>`;
+  return `<div class="asked">${failed}<button class="mk" data-make="${esc(circuit)}">${failed ? "Try again" : "Find where they crash"}</button></div>`;
 }
 // What tells a run from the others in a list: the machine it is on, if that is not this one, and
 // what it tries that its sister runs do not.

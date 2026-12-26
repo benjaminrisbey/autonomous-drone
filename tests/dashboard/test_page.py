@@ -19,7 +19,7 @@ from air65.dashboard.dashboard import FRESH_S, PAGE, Dashboard
 from air65.dashboard.gauges import WHY
 from air65.dashboard.machine import Card, Machine, Seen, Training
 from air65.dashboard.past import Went
-from air65.dashboard.pilots import VERDICTS, race_window, records
+from air65.dashboard.pilots import VERDICTS, records, standard_pilot
 from air65.dashboard.publish import gathered
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
@@ -50,7 +50,7 @@ console.log(JSON.stringify(Object.fromEntries(screens)));
 PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one screen into another
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice,
 # and measures the room that a drawing has.
-MARKS = {"tab", "watch", "run", "across", "slot", "make", "circuit", "fit"}
+MARKS = {"tab", "watch", "run", "across", "slot", "make", "fit"}
 MARKS |= {"menu"}  # of the machine's numbers
 MARKS |= {"show", "sort"}  # of the list of runs
 MARKS |= {"more", "read"}  # of a number that has details, and of curves that are read
@@ -212,7 +212,7 @@ def draw(tmp_path) -> Callable[[dict[str, dict[str, Any]]], dict[str, str]]:
 
 
 @pytest.fixture
-def evening(board, left, stand_in, replay_page, until) -> float:
+def evening(board, left, stand_in, until) -> float:
     """Leaves an evening's trainings, in every state a run can be in, with flights of their
     pilots in every state a flight can be in. Two of them kept a journal: sure10, which is over,
     and wild, which is learning. The time it is."""
@@ -226,8 +226,7 @@ def evening(board, left, stand_in, replay_page, until) -> float:
     left.log("broke", [left.line(5), left.line(10), "Traceback (most recent call last):", *error])
     left.saved("broke", LESSON, updates=10)
     left.log("checks", ["by hand: " + left.test("track2", 700)])  # tests that ended no training
-    left.race_window(sure10)
-    replay_page(left.folder / "show" / "race.html", TRACK1, ["sure10", "sure3"])
+    left.standard_pilot(sure10)
 
     left.run("wild", replace(LESSON, hard=True), upto=60, noted={})
     left.run("flat", replace(LESSON, carry_on=sure0, updates=2000), upto=700)
@@ -244,17 +243,17 @@ def evening(board, left, stand_in, replay_page, until) -> float:
         ]
     )
 
-    def flown(kind: str, name: str, circuit: str, state: str) -> None:
+    def flown(name: str, circuit: str, state: str) -> None:
         pilot = left.folder / f"{name}.pt"
-        assert board.make(kind, name, circuit, then)
-        until(lambda: board.jobs.state(kind, pilot, circuit)["state"] == state, f"it to be {state}")
+        assert board.make(name, circuit, then)
+        until(lambda: board.jobs.state(pilot, circuit)["state"] == state, f"it to be {state}")
 
-    flown("places", "sure10", "track1", "made")
+    flown("sure10", "track1", "made")
     stand_in.will("crash")
-    flown("replay", "sure3", "track2", "failed")
+    flown("sure0", "track2", "failed")
     stand_in.will("wait")
-    flown("places", "sure3", "track1", "making")
-    flown("places", "sure3", "track2", "waiting")
+    flown("sure3", "track1", "making")
+    flown("sure3", "track2", "waiting")
     until(lambda: board.jobs.making().share == 0.25, "its first word")
     return time.time()
 
@@ -428,16 +427,15 @@ def test_another_device_is_shown_every_flight_and_offered_none(board, evening, d
         own, other = drawn[f"{key} True"], drawn[f"{key} False"]
         # What is made, being made or failed is shown to both alike: only the buttons are not.
         assert "data-make" not in other, key
-        for says in ('href="/replay?page=', "Being flown</div>", "Waiting its turn</div>"):
+        for says in ("Being flown</div>", "Waiting its turn</div>"):
             assert other.count(says) == own.count(says), (key, says)
         assert other.count(">Failed</div>") == own.count(">Failed</div>"), key
-    # sure0 has no flight yet: its own machine offers both kinds, another device is told why not.
-    assert drawn["sure0 True"].count('data-make="replay"') == 2
-    assert drawn["sure0 True"].count('data-make="places"') == 2
-    assert drawn["sure0 False"].count("Not made yet") == 4
+    # sure0 has none yet: its own machine offers both, another device is told why not.
+    assert drawn["sure0 True"].count("data-make=") == 2
+    assert drawn["sure0 False"].count("Not made yet") == 1  # and the other one failed
     asked_there = "Only on the dashboard's own computer."
     assert asked_there in drawn["sure0 False"] and asked_there not in drawn["sure0 True"]
-    assert ">Try again</button>" in drawn["sure3 True"]
+    assert ">Try again</button>" in drawn["sure0 True"]
     assert "Try again" not in drawn["sure3 False"]
 
 
@@ -475,18 +473,17 @@ def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
     finished = screens["now sure10"]
     assert "How its pilot did" in finished
     assert "Is it better?" in finished
-    assert re.search(r'<a class="pl" href="/replay\?page=[0-9a-f]{16}" target="_blank"', finished)
-    assert "In the race window</span><b>cam9</b>" in finished
+    assert "Standard pilot</span><b>cam9</b>" in finished
 
 
 def test_the_runs_screen_offers_follows_and_shows_a_pilots_flights(screens):
     made, others = screens["runs sure10"], screens["runs sure3"]
+    failed = screens["runs sure0"]
     assert "53 of 400 crashed, most on the way to gate 2." in made
     assert "344 flew clean, 86 in 100. Its test: 87 in 100. 3 gave up." in made
-    assert 'data-make="places" data-circuit="track2">Find where they crash</button>' in made
-    assert 'data-make="replay" data-circuit="track2">Make one</button>' in made
-    assert 'title="the pilot would not fly">Failed</div>' in others
-    assert 'data-make="replay" data-circuit="track2">Try again</button>' in others
+    assert 'data-make="track2">Find where they crash</button>' in made
+    assert 'title="the pilot would not fly">Failed</div>' in failed
+    assert 'data-make="track2">Try again</button>' in failed
     assert "Being flown</div><span>25 % of its laps, for " in others
     assert "Waiting its turn" in others
     assert "Tested once its training is over." in screens["runs wild"]
@@ -499,7 +496,7 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     pilots = screens["pilots"]
     assert '<div class="big">cam9</div>' in pilots
     assert "the pilot that the training sure10 made" in pilots
-    assert ">Race window</div>" in pilots
+    assert ">Standard</div>" in pilots
     for record in records("track1"):  # an upright line in the chart, with its time beside it
         who = record["who"].split(" (")[0]
         assert f">{who} {record['s']:.2f}</div>" in pilots
@@ -1030,13 +1027,13 @@ def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screen
     assert patched["typed"] == {"left": "cra", "rest": True, "cleared": ""}
 
 
-def test_the_mark_of_the_race_windows_pilot_shows_where_the_top_bar_has_no_room_for_it(screens):
+def test_the_mark_of_the_standard_pilot_shows_where_the_top_bar_has_no_room_for_it(screens):
     sheet = (PAGE / "style.css").read_text(encoding="utf-8")
     hidden = re.findall(r"([^{}]+)\{display:none\}", sheet)
     # What the bar says of that pilot gives way at two widths. Both are of the class "race".
     assert [head.strip() for head in hidden if ".race" in head] == [".meta.race"] * 2
     assert '<div class="meta race">' in screens["pilots"]
-    assert '<div class="flag race">Race window</div>' in screens["pilots"]
+    assert '<div class="flag race">Standard</div>' in screens["pilots"]
 
 
 def test_the_style_sheets_have_rules_only_for_what_the_page_has():
@@ -1073,7 +1070,7 @@ def test_the_readings_are_those_of_the_machine_that_the_run_is_on(board, machine
 def test_a_site_on_the_internet_tells_what_the_computer_at_home_would(
     board, left, evening, draw, tmp_path
 ):
-    left.race_window(left.folder / "sure10.pt")
+    left.standard_pilot(left.folder / "sure10.pt")
     seen = replace(board.machine.seen, at=evening, card=CARD, memory_gb=(9.0, 48.0))
     gathered([left.folder], tmp_path / "out", tmp_path / "notes", seen)
     there = Dashboard([tmp_path / "out/runs"], Machine(tmp_path), board.jobs, board.station)
@@ -1137,11 +1134,11 @@ def test_behind_each_number_of_a_test_stands_more_of_it(left, tmp_path):
         12.31,
         False,
     )
-    left.race_window(left.run("usual", LESSON, then=[left.test("track1", 980, run_s=9.4)]))
+    left.standard_pilot(left.run("usual", LESSON, then=[left.test("track1", 980, run_s=9.4)]))
     then = [left.test("track1", 970, run_s=9.5), str(more), left.test("track2", 0, run_s=np.inf)]
     left.run("mine", LESSON, then=then)
     runs, _ = left.look()
-    race = there(race_window([left.folder], runs))
+    race = there(standard_pilot([left.folder], runs))
     by = {run.name: run for run in runs}
     tracks = there(shown.result(by["mine"], runs, race))["tracks"]
     (flew, middle, fastest, best), nobody = behind(tmp_path, tracks)

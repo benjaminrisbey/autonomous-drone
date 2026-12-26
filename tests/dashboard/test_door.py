@@ -150,7 +150,7 @@ def test_whoever_has_the_password_sees_the_site(ask, door):
     assert ask("/station/state", Cookie=given)[0] == 404
     assert ask("/station/run?kind=stand-in", {}, Cookie=given)[0] == 404
     assert ask("/", Cookie=given)[0] == 200
-    assert ask("/make?kind=replay", {}, Cookie=given)[0] == 403
+    assert ask("/make?run=p&circuit=track1", {}, Cookie=given)[0] == 403
     assert json.loads(ask("/door", {"password": "a wrong one"})[2]) == {
         "why": "That is not the password."
     }

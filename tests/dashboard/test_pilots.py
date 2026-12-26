@@ -11,7 +11,6 @@ import pytest
 import torch
 
 from air65.dashboard import lessons, pilots
-from air65.dashboard.flights import Flights
 from air65.dashboard.fly_again import places
 from air65.dashboard.runs import Runs
 from air65.pilots.real import Conditions
@@ -241,12 +240,12 @@ def test_it_cannot_be_told_of_pilots_whose_trainings_saved_no_condition_in_commo
     assert there(pilots.held_against(runs["late"], runs["sure10"]))["verdict"] == "worse"
 
 
-def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there(left):
+def test_the_standard_pilot_is_known_by_its_file_whatever_it_is_called_there(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
     left.run("sure3", BY_CAMERA, then=[left.test("track1", 800)])
-    left.race_window(pilot)
+    left.standard_pilot(pilot)
     runs, _ = left.look()
-    race = there(pilots.race_window([left.folder], runs))
+    race = there(pilots.standard_pilot([left.folder], runs))
     assert (race.name, there(race.run).name) == ("cam9", "sure10")
     assert (race.tests["track1"].finished, race.tests["track1"].run_s) == (872, 9.26)
     assert race.written == pytest.approx(1798067609.0)
@@ -255,29 +254,29 @@ def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there
     assert all(race.comparable(other) for other in pilots.tested_pilots(runs))
 
 
-def test_a_test_that_the_race_windows_file_cuts_short_is_read_from_its_trainings_log(left):
+def test_a_test_that_the_standard_pilots_file_cuts_short_is_read_from_its_trainings_log(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
-    left.race_window(pilot, tested={"track1": "3975 of 4000 flew 10 clean laps"})
-    race = there(pilots.race_window([left.folder], left.look()[0]))
+    left.standard_pilot(pilot, tested={"track1": "3975 of 4000 flew 10 clean laps"})
+    race = there(pilots.standard_pilot([left.folder], left.look()[0]))
     assert (race.tests["track1"].finished, race.tests["track1"].run_s) == (872, 9.26)
 
 
-def test_a_pilot_for_the_race_window_that_no_training_here_made_stands_alone(left):
+def test_a_standard_pilot_that_no_training_here_made_stands_alone(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872)])
-    left.race_window(pilot, policy_sha256="0" * 64)
-    race = there(pilots.race_window([left.folder], left.look()[0]))
+    left.standard_pilot(pilot, policy_sha256="0" * 64)
+    race = there(pilots.standard_pilot([left.folder], left.look()[0]))
     assert (race.name, race.run) == ("cam9", None)
     assert pilots.told_of(race)["made_by"] is None
 
 
-def test_without_a_pilot_for_the_race_window_there_is_none(left):
-    assert pilots.race_window([left.folder], []) is None
+def test_without_a_standard_pilot_there_is_none(left):
+    assert pilots.standard_pilot([left.folder], []) is None
     (left.folder / "latest").mkdir()
     (left.folder / "latest" / "pipes.json").write_text('{"name": "cam9"}', encoding="utf-8")
-    assert pilots.race_window([left.folder], []) is None
+    assert pilots.standard_pilot([left.folder], []) is None
 
 
-def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_first(left, jobs):
+def test_pilots_are_grouped_by_how_they_were_tested_the_standard_pilots_group_first(left):
     raced = [left.test("track1", 872, run_s=9.26), left.test("track2", 853, run_s=10.62)]
     aside = "stand-in: " + left.test("track1", 650)
     pilot = left.run("sure10", BY_CAMERA, then=raced)
@@ -287,12 +286,12 @@ def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_
     for age, name in enumerate(("told1", "sure3", "sure10"), start=1):
         then = time.time() - 100 * age
         os.utime(left.folder / f"{name}.log", (then, then))
-    left.race_window(pilot)
+    left.standard_pilot(pilot)
 
     book, now = Runs([left.folder]), time.time()
     runs = book.look(now)
-    race = pilots.race_window(book.folders, runs)
-    table = pilots.table(runs, book.elsewhere, race, now, Flights(jobs, [], now))
+    race = pilots.standard_pilot(book.folders, runs)
+    table = pilots.table(runs, book.elsewhere, race, now)
 
     by_camera, told = table["groups"]  # the newest test is in the other group
     late = "video 40 to 80 ms late, sticks 10 to 30 ms late, simulator settings"
@@ -303,7 +302,7 @@ def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_
     assert [row["racing"] for row in rows.values()] == [False, True, False]
     assert [row["against"] and row["against"]["verdict"] for row in rows.values()] == [
         "worse",
-        None,  # it is the pilot in the race window itself
+        None,  # it is the standard pilot itself
         None,  # and this one was tested in other conditions
     ]
     assert rows["sure10"]["tracks"]["track2"]["finished"] == 853
@@ -317,13 +316,13 @@ def test_the_table_groups_pilots_by_how_they_were_tested_the_race_windows_group_
     assert table["rule"] == pilots.RULE
 
 
-def test_a_pilots_line_says_once_which_pilot_it_went_on_from(left, jobs):
+def test_a_pilots_line_says_once_which_pilot_it_went_on_from(left):
     for name, start, seed in (("a", "sure3.pt", 1), ("b", "sure4.pt", 0), ("fresh", None, 0)):
         lesson = replace(BY_CAMERA, carry_on=start, seed=seed)
         left.run(name, lesson, then=[left.test("track1", 800)])
     now = time.time()
     runs = Runs([left.folder]).look(now)
-    (group,) = pilots.table(runs, {}, None, now, Flights(jobs, [], now))["groups"]
+    (group,) = pilots.table(runs, {}, None, now)["groups"]
     assert {row["name"]: (row["parent"], row["tries"]) for row in group["rows"]} == {
         "a": ("sure3", ["seed 1"]),
         "b": ("sure4", ["seed 0"]),
@@ -331,16 +330,16 @@ def test_a_pilots_line_says_once_which_pilot_it_went_on_from(left, jobs):
     }
 
 
-def test_the_table_sets_apart_a_pilot_that_was_tested_with_a_camera_known_less_well(left, jobs):
+def test_the_table_sets_apart_a_pilot_that_was_tested_with_a_camera_known_less_well(left):
     harder = replace(BY_CAMERA, conditions=replace(RADIO, camera_off_deg=2.0))
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
     left.run("wide1", harder, then=[left.test("track1", 900, run_s=9.0)])
-    left.race_window(pilot)
+    left.standard_pilot(pilot)
 
     book, now = Runs([left.folder]), time.time()
     runs = book.look(now)
-    race = pilots.race_window(book.folders, runs)
-    table = pilots.table(runs, book.elsewhere, race, now, Flights(jobs, [], now))
+    race = pilots.standard_pilot(book.folders, runs)
+    table = pilots.table(runs, book.elsewhere, race, now)
 
     like_the_race, other = table["groups"]
     known = f"camera angle known to {RADIO.camera_off_deg:g}°"

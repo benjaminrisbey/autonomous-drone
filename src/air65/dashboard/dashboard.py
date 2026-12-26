@@ -6,15 +6,14 @@
 
 The site has three parts. In Training, Now is what is running and how far it is, Runs every run with
 its settings, Pilots the pilots they made with their tests, and Compare some runs side by side.
-Flights plays what was flown: logged flights, and runs that
-`air65 best-run` kept. Fly is the page of the ground station, which is a program of its own
-(flying.py).
+Flights plays what was flown: logged flights, and runs that `air65 best-run` kept. Fly is the page
+of the ground station, which is a program of its own (flying.py).
 
 It only reads what trainings write and never uses the graphics card, so it can be opened and
 closed while they run. A training that is running is found by itself, wherever it writes. Those of
 another machine are shown as `air65 cluster fetch` last brought them here. Asked to, it flies a
-finished pilot again on the processor, for a replay or to find where its drones crash, and keeps
-that in a folder of its own.
+finished pilot again on the processor to find where its drones crash, and keeps that in a folder
+of its own.
 
 It listens on this machine only. Another device sees it where a program on this machine hands the
 page on under a name of its own, as Tailscale Serve does, and the dashboard was told that name:
@@ -66,10 +65,8 @@ from .flying import (
 )
 from .flying import PORT as STATION_PORT
 from .flying import SITE as PORT
-from .jobs import KINDS as FLIGHTS
 from .jobs import Jobs
 from .machine import Machine, at_work, rows
-from .replays import keyed, replays
 from .runs import Run, Runs, in_order
 from .words import as_json, clock
 
@@ -172,15 +169,15 @@ class Dashboard:
         return max(runs, key=lambda run: run.written, default=None)
 
     def flights(self, now: float) -> Flights:
-        """The replays there are and the flights being made, as they are now."""
-        return Flights(self.jobs, replays(self.book.folders, self.jobs.kept), now)
+        """The flights that were asked for, as they are now."""
+        return Flights(self.jobs, now)
 
     def state(self, now: float, here: bool = True) -> dict[str, Any]:
         """What every screen shows: the machine, and each run in a line. `here` is whether the
         page that asks is open on this machine itself, where a flight can be asked for. `page`
         is for that page alone: which one the program would serve now."""
         runs, seen = self.runs(now), self.machine.seen
-        lead, race = self.lead(runs, now), pilots.race_window(self.book.folders, runs)
+        lead, race = self.lead(runs, now), pilots.standard_pilot(self.book.folders, runs)
         machine, mine = rows(seen), [run.name for run in runs if run.alive and not run.far]
         if flying := self.jobs.making():
             where = f"{flying.pilot.stem} on {lessons.track(flying.circuit)}"
@@ -214,27 +211,23 @@ class Dashboard:
         if run is None:
             return None
         card = run.far.card(run.name) if run.far else self.machine.seen.card
-        full, race = card.full if card else None, pilots.race_window(self.book.folders, runs)
+        full, race = card.full if card else None, pilots.standard_pilot(self.book.folders, runs)
         return shown.detail(run, runs, now, self.flights(now), full, race)
 
     def pilots(self, now: float) -> dict[str, Any]:
         """The table of tested pilots."""
         runs = self.runs(now)
-        race = pilots.race_window(self.book.folders, runs)
-        return pilots.table(runs, self.book.elsewhere, race, now, self.flights(now))
+        race = pilots.standard_pilot(self.book.folders, runs)
+        return pilots.table(runs, self.book.elsewhere, race, now)
 
-    def replay(self, key: str) -> Path | None:
-        """The replay page that a screen links to by that key, if there is one."""
-        return keyed(key, replays(self.book.folders, self.jobs.kept))
-
-    def make(self, kind: str, key: str, circuit: str, now: float) -> bool:
-        """Has a flight made of a run's pilot on a track, unless there is one. False if there is
-        no such kind of flight or run, or if its screen offers no flight on that track: its pilot
-        is gone, or was not tested there."""
+    def make(self, key: str, circuit: str, now: float) -> bool:
+        """Has a run's pilot flown on a track to find where it crashes, unless it was. False if
+        there is no such run, or if its screen offers no flight on that track: its pilot is gone,
+        or was not tested there."""
         run, _ = self.find(key, now)
-        if run is None or kind not in FLIGHTS or circuit not in self.flights(now).of(run):
+        if run is None or circuit not in self.flights(now).of(run):
             return False
-        return self.jobs.ask(kind, pilot_of(run), circuit)
+        return self.jobs.ask(pilot_of(run), circuit)
 
     def compare(self, keys: list[str], now: float) -> dict[str, Any]:
         """Up to three runs side by side: their curves, the settings they do not share, and how
@@ -311,12 +304,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(board.pilots(now))
             case "/compare":
                 self._json(board.compare(asked.get("runs", "").split(","), now))
-            case "/replay":
-                page = board.replay(asked.get("page", ""))
-                if page:
-                    self._send(page.read_bytes(), KINDS[".html"])
-                else:
-                    self.send_error(HTTPStatus.NOT_FOUND)
             case "/flights":
                 self._file(PAGE / "flights.html")
             case "/flights/list":
@@ -368,14 +355,14 @@ class Handler(BaseHTTPRequestHandler):
                 explain="Only a page that is open on the dashboard's own machine can ask for that",
             )
             return
-        wanted = [asked.get(name, "") for name in ("kind", "run", "circuit")]
+        wanted = [asked.get(name, "") for name in ("run", "circuit")]
         if url.path == "/flights/open":
             self._open(asked.get("name", ""))
             return
         board = self.serving.dashboard
         match url.path:
             case "/station/run":
-                done = board.station.start(wanted[0])
+                done = board.station.start(asked.get("kind", ""))
             case "/make":
                 done = board.make(*wanted, time.time())
             case _:

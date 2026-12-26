@@ -7,7 +7,7 @@ little likelier, and go again.
 import math
 import time
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,6 @@ from .figures import (
     TRACE,
     Crashes,
 )
-from .history import KEEP_AFTER, History
 from .journal import NUMBERS, Journal, where_from
 from .logs import Log
 from .rival import Rival
@@ -224,15 +223,12 @@ class Learner:
         self,
         budget: Budget,
         crashes: Crashes,
-        watch: Callable[[], None] | None = None,
     ) -> None:
-        """Trains until the budget is used up, saving every ten seconds. `watch` is called before
-        each update. Raises FellBehind if it is given up before that, with everything saved."""
+        """Trains until the budget is used up, saving every ten seconds. Raises FellBehind if it is
+        given up before that, with everything saved."""
         self.journal.begin(self.updates, **where_from(), torch=torch.__version__)
         shown, since = time.perf_counter(), 0
         while (spent := budget.spent(self.elapsed_s, self.updates)) < 1.0:
-            if watch:
-                watch()
             fade = 1.0 - max(0.0, (spent - FADES_FROM) / (1.0 - FADES_FROM))
             self.env.crash.fill_(crashes.at(spent))
             self.fly()
@@ -247,19 +243,6 @@ class Learner:
                     self.rival.check(self.log.steps, budget.updates)
                 shown, since = time.perf_counter(), 0
         self.save()
-
-    def learn_and_keep(self, budget: Budget, crashes: Crashes, path: Path) -> None:
-        """As learn(), and keeps copies of the policy along the way in this file, for live.py."""
-        history = History(self.env.race.sim.n, FRAMES)
-        if self.resumed and path.exists():
-            history = History.load(path)
-
-        def keep() -> None:
-            history.keep(self.policy, self.updates, self.elapsed_s)
-            history.save(path)
-
-        self.learn(budget, crashes, lambda: keep() if self.updates in KEEP_AFTER else None)
-        keep()
 
     def save(self) -> None:
         if not all(weights.isfinite().all() for weights in self.policy.parameters()):

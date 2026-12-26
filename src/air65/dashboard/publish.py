@@ -42,9 +42,8 @@ from air65.trials.ready import READY, ROOM
 from . import gauges
 from .dashboard import kept
 from .machine import Machine, Seen
-from .pilots import RACE_WINDOW
+from .pilots import STANDARD
 from .played import MARKS, Played
-from .replays import SHOWN
 from .saved import Progress, progress
 from .words import clean
 
@@ -87,8 +86,7 @@ def _of_runs(folder: Path) -> Iterator[Path]:
     """What the site shows of a folder of runs."""
     for log in folder.glob("*.log"):
         yield from (path for ending in BESIDE if (path := log.with_suffix(ending)).is_file())
-    yield from folder.glob(f"{SHOWN}/*.html")
-    yield from (folder / RACE_WINDOW).parent.glob("*")
+    yield from (folder / STANDARD).parent.glob("*")
 
 
 def _write_state(folder: Path, seen: Seen, name: str, to: Path) -> None:

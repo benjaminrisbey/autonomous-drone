@@ -18,12 +18,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-      # The windows' library is in the group `live`. The type checker reads it.
-      - run: uv sync --locked --group live
+      - run: uv sync --locked
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run lint-imports
-      - run: uv run --group live ty check
+      - run: uv run ty check
 
   tests:
     runs-on: ubuntu-latest
@@ -41,8 +40,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       # The tests of video need ffmpeg.
       - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends ffmpeg
-      # The tests of the single-drone window import the windows' library, in the group `live`.
-      - run: uv sync --locked --group live
+      - run: uv sync --locked
       # The GPU tests and the comparison with C++ skip themselves here.
       - name: pytest, ${{ matrix.part }}
         run: |
@@ -51,4 +49,4 @@ jobs:
             flying) which=$FLYING ;;
             rest) which=$(printf -- '--ignore=%s ' $NAVIGATION $FLYING) ;;
           esac
-          uv run --group live pytest -n auto $which
+          uv run pytest -n auto $which

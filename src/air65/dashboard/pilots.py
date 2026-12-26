@@ -18,14 +18,13 @@ from air65.tracks.layouts import about, names
 from air65.training.logs import Tested, tested
 
 from . import lessons
-from .flights import Flights
 from .runs import Run, parent, tried
 from .saved import fingerprint
 from .words import percent, when
 
 CHANCE = 2.0  # standard errors: a difference in finishers smaller than this may be chance
 SLOWER = 0.02  # three laps may take this share longer and still count as as fast
-RACE_WINDOW = "latest/pipes.json"  # in a folder of runs: what the race window flies
+STANDARD = "latest/pipes.json"  # in a folder of runs: the standard pilot
 # The settings that a test is given besides the pilot: two pilots were tested alike if these
 # were the same. These are said of every pilot,
 SAID_OF_ALL = ("by_camera", "conditions.video_frames", "conditions.stick_frames", "tune")
@@ -141,13 +140,13 @@ def by_circuit(tests: list[Tested]) -> dict[str, Tested]:
     return {test.circuit: test for test in tests}
 
 
-def race_window(folders: list[Path], runs: list[Run]) -> Pilot | None:
-    """The pilot that the race window flies, from the newest file written beside one. Its run is
+def standard_pilot(folders: list[Path], runs: list[Run]) -> Pilot | None:
+    """The standard pilot, from the newest file written beside one. Its run is
     the training whose saved pilot is the same file, if there is one."""
     found = []
     for folder in folders:
         try:
-            told = json.loads((folder / RACE_WINDOW).read_text(encoding="utf-8"))
+            told = json.loads((folder / STANDARD).read_text(encoding="utf-8"))
             written = datetime.fromisoformat(told["written"]).timestamp()
             lines = [f"{circuit}: {text}" for circuit, text in told["tested"].items()]
             settings = {key: told[key] for key in ("by_camera",) if key in told}
@@ -167,14 +166,14 @@ def race_window(folders: list[Path], runs: list[Run]) -> Pilot | None:
 
 
 def _racing(pilot: Pilot, race: Pilot | None) -> bool:
-    """Whether a pilot is the one in the race window, under whatever name it flies there."""
+    """Whether a pilot is the standard one, under whatever name it flies there."""
     if race is None:
         return False
     return race.name == pilot.name or (race.run is not None and race.run is pilot.run)
 
 
 def beside(run: Run, race: Pilot | None) -> dict[str, dict[str, Any]]:
-    """The tests of the race window's pilot by circuit, for those of a training's to be held
+    """The tests of the standard pilot by circuit, for those of a training's to be held
     against, each with that pilot's name. Nothing if they were not tested alike, or if the
     training made that pilot."""
     mine = Pilot(run.name, {}, conditions(run.settings), run)
@@ -328,8 +327,8 @@ def held_against(run: Run, other: Run) -> dict[str, Any] | None:
     return {"verdict": kind, "word": word, "look": look, "than": than, "tracks": [], "why": lines}
 
 
-def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[str, Any]:
-    """One pilot's line of the table. With the race window's pilot given, it says whether this
+def row(pilot: Pilot, now: float, race: Pilot | None) -> dict[str, Any]:
+    """One pilot's line of the table. With the standard pilot given, it says whether this
     one is that pilot, and how it did against it if the two were tested alike. Which pilot it
     went on from stands beside its name, so that is not said again with what it tries."""
     run, racing = pilot.run, _racing(pilot, race)
@@ -338,7 +337,6 @@ def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[
     tries = [key for key in tried(run) if key != "carry_on" or not start] if run else []
     return {
         "name": pilot.name,
-        "replays": flights.replays(run) if run else [],
         "key": run.key if run else None,
         "when": when(pilot.written, now) if pilot.written else None,
         "parent": start,
@@ -351,7 +349,7 @@ def row(pilot: Pilot, now: float, race: Pilot | None, flights: Flights) -> dict[
 
 
 def told_of(race: Pilot, how: str | None = None) -> dict[str, Any]:
-    """What is said of the race window's pilot wherever it is named: how it was tested, in the
+    """What is said of the standard pilot wherever it is named: how it was tested, in the
     words of hows() where there are tested pilots to tell it from, and which training made it,
     if one did."""
     made_by = race.run.name if race.run else None
@@ -363,10 +361,9 @@ def table(
     elsewhere: dict[str, list[Tested]],
     race: Pilot | None,
     now: float,
-    flights: Flights,
 ) -> dict[str, Any]:
     """Everything the Pilots screen shows: the pilots grouped by how they were tested, the group
-    of the race window's pilot first, then the groups by their newest test."""
+    of the standard pilot first, then the groups by their newest test."""
     tested = tested_pilots(runs)
     said = hows([*tested, race] if race else tested)
     groups: dict[str, list[Pilot]] = {}
@@ -381,9 +378,9 @@ def table(
     circuits = dict.fromkeys(circuit for pilot in flown for circuit in pilot.tests)
     return {
         "tracks": [track(circuit) for circuit in circuits],
-        "race": race and row(race, now, None, flights) | told_of(race, said[-1]),
+        "race": race and row(race, now, None) | told_of(race, said[-1]),
         "groups": [
-            {"how": told, "rows": [row(pilot, now, race, flights) for pilot in groups[told]]}
+            {"how": told, "rows": [row(pilot, now, race) for pilot in groups[told]]}
             for told in sorted(groups, key=place)
         ],
         "others": other_tests(runs, elsewhere),

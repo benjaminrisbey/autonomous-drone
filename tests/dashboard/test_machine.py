@@ -138,7 +138,7 @@ def test_a_training_is_known_however_it_was_started(command):
     "command",
     [
         ["python", "-m", "air65", "dashboard", "--runs", "runs"],
-        ["python", "-m", "air65", "fly-again", "places", "runs/train1.pt", "track1", "out.json"],
+        ["python", "-m", "air65", "fly-again", "runs/train1.pt", "track1", "out.json"],
         ["python", "-m", "air65.trials.racers", "runs/train1.pt"],
         ["/home/me/air65.train/.venv/bin/python", "train.py", "--out", "a.pt"],
         ["python", "-m", "air65"],

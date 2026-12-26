@@ -1,7 +1,7 @@
 // The Runs screen: every training there is a log of, in a table, and all that is known of the
 // chosen one, with the others in a list beside it.
 
-import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, real, shown, apart, kv, part, pick, spark, play, asking, strip} from "./draw.js";
+import {INK, MAG, GRN_TEXT, BLU_TEXT, esc, fix, count, real, shown, apart, kv, part, pick, spark, asking, strip} from "./draw.js";
 import {clock} from "./airtime.js";
 import {percent} from "./now.js";
 
@@ -117,21 +117,16 @@ function learnt(run) {
 const in100 = (some, all) => Math.round(100 * some / all);
 
 // Its tests, a row for each track. Where a row has no room it is a block, in which each number
-// shows what it is. `here` is whether a flight can be asked for: on the dashboard's own computer.
-function tests(run, here) {
+// shows what it is.
+function tests(run) {
   if (!run.result) return `<div class="h">Tested</div><div class="note">${run.alive ? "Tested once its training is over." : "Its log has no tests."}</div>`;
-  const flights = run.flights || {};
-  const columns = ["Track", "Flew clean", "Best 3, middle", "Best 3, fastest", "Best lap", "Top speed", "Replay"];
+  const columns = ["Track", "Flew clean", "Best 3, middle", "Best 3, fastest", "Best lap", "Top speed"];
   const rows = run.result.tracks.map(t => {
-    const told = flights[t.circuit] && flights[t.circuit].replay;
-    const replay = !told ? "" : told.state === "made" ? play({page: told.page, track: t.full}, "Play") : asking("replay", t.circuit, told, "Make one", here);
-    const cells = [`<b>${count(t.finished)}</b> of ${count(t.drones)}`, `<b${t.beats.length ? ` class="good"` : ""}>${fix(t.run_s, 2)} s</b>`, `${fix(t.best_run_s, 2)} s`, `${fix(t.best_lap_s, 2)} s`, `${fix(t.fastest_mps, 1)} m/s`, replay];
+    const cells = [`<b>${count(t.finished)}</b> of ${count(t.drones)}`, `<b${t.beats.length ? ` class="good"` : ""}>${fix(t.run_s, 2)} s</b>`, `${fix(t.best_run_s, 2)} s`, `${fix(t.best_lap_s, 2)} s`, `${fix(t.fastest_mps, 1)} m/s`];
     return `<div class="tr"><div><b>${esc(t.full)}</b></div>${cells.map((cell, i) => `<div><i>${columns[i + 1]}</i>${cell}</div>`).join("")}</div>`;
   }).join("");
   const beaten = run.result.tracks.filter(t => t.records.length).map(t => `${esc(t.title)} ` + t.records.map(r => `${fix(r.s, 2)} s${t.beats.includes(r.who) ? ", beaten" : ""}`).join("; ")).join(" &nbsp;·&nbsp; ");
-  const tested = run.result.tracks.map(t => t.full), more = (run.replays || []).filter(r => !tested.includes(r.track));
-  const others = more.length ? `<div class="more"><span class="k">Replays on other tracks</span>${more.map(r => play(r, r.track)).join("")}</div>` : "";
-  return `<div class="h">Tested<span>green: faster than the best human</span></div><div class="tests"><div class="tr hd">${columns.map(name => `<div>${name}</div>`).join("")}</div>${rows}${beaten ? `<div class="k">Best human: ${beaten}</div>` : ""}${others}</div>`;
+  return `<div class="h">Tested<span>green: faster than the best human</span></div><div class="tests"><div class="tr hd">${columns.map(name => `<div>${name}</div>`).join("")}</div>${rows}${beaten ? `<div class="k">Best human: ${beaten}</div>` : ""}</div>`;
 }
 
 // Where its drones crashed in its test, flown again: a bar for each gate they were on the way to.
@@ -140,8 +135,8 @@ function crashes(run, here) {
   if (!tracks.length) return "";
   const how = here ? "" : "Only on the dashboard's own computer.";
   const blocks = tracks.map(t => {
-    const p = flights[t.circuit].places, name = `<b class="nm">${esc(t.title)}</b>`;
-    if (p.state !== "made") return `<div>${name}${asking("places", t.circuit, p, "Find where they crash", here)}<div class="k">${p.state === "failed" ? "" : how}</div></div>`;
+    const p = flights[t.circuit], name = `<b class="nm">${esc(t.title)}</b>`;
+    if (p.state !== "made") return `<div>${name}${asking(t.circuit, p, here)}<div class="k">${p.state === "failed" ? "" : how}</div></div>`;
     const most = Math.max(...p.gates), worst = p.gates.indexOf(most);
     const says = p.crashed ? `${count(p.crashed)} of ${count(p.drones)} crashed${most ? `, most on the way to gate ${worst + 1}` : ""}.` : `None of ${count(p.drones)} crashed.`;
     // Beside its own test's count: the two agree if the pilot is flown here as it was there.

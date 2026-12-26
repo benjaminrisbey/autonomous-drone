@@ -60,9 +60,7 @@ i{font-style:normal}
 .kv{display:grid;grid-template-columns:minmax(min-content,max-content) minmax(30%,1fr);gap:0 16px;padding:4px 0 3px;border-top:1px solid var(--line-faint)} .kv span{color:var(--quiet)} .kv b{text-align:right;overflow-wrap:anywhere}  /* a long value takes a second line before its name does */
 .tried{display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--yellow)}
 .bar{position:relative;height:14px;background:var(--off)} .bar i{position:absolute;left:0;top:0;height:100%;background:var(--ink)} .bar s{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--quiet)}
-.play{flex:none;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;background:var(--ink)}
-.pl{flex:none;display:inline-flex;align-items:center;gap:8px;font-weight:800;font-size:14px;line-height:16px;white-space:nowrap}
-.asked,.more{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.asked{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .mk,.seg button{border:2px solid var(--ink);background:var(--panel);font-size:14px;line-height:18px;white-space:nowrap}
 .mk{padding:3px 10px;font-weight:800}
 .seg{display:flex;flex-wrap:wrap;min-width:0;padding:0 0 2px 2px} .seg button{flex:none;height:30px;padding:0 12px;margin:0 0 -2px -2px;font-weight:700}
@@ -141,23 +139,23 @@ i{font-style:normal}
 .sift{flex:none;display:flex;flex-wrap:wrap;gap:8px 16px;padding:0 16px 12px} 
 #find{flex:1 1 160px;min-width:0;max-width:420px;height:30px;padding:0 10px;font:inherit;font-size:14px;color:inherit;background:var(--panel);border:2px solid var(--ink);border-radius:0} #find::placeholder{color:var(--quiet)}
 .fig{text-align:right;font-variant-numeric:tabular-nums} .heads>button{align-self:end;font-size:13px;line-height:16px;text-align:left;color:var(--quiet)} .heads>.fig{text-align:right} .heads>.on{color:var(--ink);font-weight:700} .heads>.on::after{content:" ▾"}
-.tests .tr{grid-template-columns:minmax(0,172fr) minmax(0,112fr) minmax(0,84fr) minmax(0,102fr) minmax(0,72fr) minmax(0,84fr) minmax(0,196fr)}
-.tests>.k{margin-top:8px} .tests>.more{margin-top:10px;gap:8px 18px}
+.tests .tr{grid-template-columns:minmax(0,172fr) minmax(0,112fr) minmax(0,104fr) minmax(0,104fr) minmax(0,84fr) minmax(0,84fr)}
+.tests>.k{margin-top:8px}
 .crashes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px} .crashes>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px} .crashes .strip{align-self:stretch}
 .told .kv+.k{margin-top:0;padding-top:7px;border-top:1px solid var(--line-faint)}
 
 /* Pilots. As rows, a pilot is a row of a table; as blocks, it is a block with a line for each track
    it flew. pilots.js says which, by the room there is. */
 .beat{margin-bottom:8px} .beat b{color:var(--ink)}
-.rows .tr:not(.gr){grid-template-columns:minmax(180px,1fr) 112px repeat(var(--tracks),24px 104px 58px 50px) 104px;gap:0 6px}
-.rows .flown{display:contents} .rows .ttl{display:none} .title{grid-column:span 4;padding-left:30px;font-weight:800;font-size:15px;color:var(--ink)} .not{grid-column:span 3;color:var(--quiet)}
-.tight .tr:not(.gr){grid-template-columns:minmax(180px,1fr) repeat(var(--tracks),24px 104px 58px) 104px} .tight :is(.when,.best){display:none} .tight .title{grid-column:span 3} .tight .not{grid-column:span 2}
+.rows .tr:not(.gr){grid-template-columns:minmax(180px,1fr) 112px repeat(var(--tracks),104px 58px 50px) 104px;gap:0 6px}
+.rows .flown{display:contents} .rows .ttl{display:none} .title{grid-column:span 3;font-weight:800;font-size:15px;color:var(--ink)} .not{grid-column:span 3;color:var(--quiet)}
+.tight .tr:not(.gr){grid-template-columns:minmax(180px,1fr) repeat(var(--tracks),104px 58px) 104px} .tight :is(.when,.best){display:none} .tight .title{grid-column:span 2} .tight .not{grid-column:span 2}
 .blocks .row{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 0} .blocks .versus{grid-row:1;grid-column:2} .blocks :is(.when,.flown){grid-column:1/-1}
-.blocks .flown{display:grid;grid-template-columns:minmax(0,1fr) 24px 104px 58px 50px;gap:0 6px;align-items:center;min-height:28px} .blocks .never{display:none} .blocks .hd{min-height:32px;color:var(--quiet);font-size:13px;line-height:16px}
+.blocks .flown{display:grid;grid-template-columns:minmax(0,1fr) 104px 58px 50px;gap:0 6px;align-items:center;min-height:28px} .blocks .never{display:none} .blocks .hd{min-height:32px;color:var(--quiet);font-size:13px;line-height:16px}
 .heads{position:sticky;top:var(--head);z-index:1;background:var(--panel)}
 .clean{display:flex;align-items:center;gap:8px;white-space:nowrap} .clean s{flex:none;position:relative;width:44px;height:8px;background:var(--off)} .clean u{position:absolute;left:0;top:0;height:100%;background:var(--ink)}
 .others .tr{grid-template-columns:minmax(0,1fr) repeat(var(--tracks),92px);min-height:30px}
-.flies{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin-bottom:4px} .racing .k{margin-bottom:8px} .racing .more{padding:6px 0 0;gap:8px 18px;border-top:1px solid var(--line-faint)} .racing .more .k{margin:0}
+.flies{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin-bottom:4px} .racing .k{margin-bottom:8px}
 .rule{margin-top:auto;padding-top:8px;border-top:1px solid var(--line-faint)}
 
 /* Compare */
@@ -236,7 +234,6 @@ i{font-style:normal}
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:759px),(pointer:coarse){
-  .seg button,.mk,:is(.slot,.sift,.measures) select,#find{height:40px} .pl{min-height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
-  .play{width:40px;height:40px} .flown .play{height:38px} .blocks .flown{grid-template-columns:minmax(0,1fr) 40px 92px 58px 42px}
-  .rows .tr:not(.gr){grid-template-columns:minmax(164px,1fr) 112px repeat(var(--tracks),40px 104px 58px 50px) 104px} .rows.tight .tr:not(.gr){grid-template-columns:minmax(140px,1fr) repeat(var(--tracks),40px 104px 58px) 104px} .title{padding-left:46px}
+  .seg button,.mk,:is(.slot,.sift,.measures) select,#find{height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
+  .blocks .flown{grid-template-columns:minmax(0,1fr) 92px 58px 42px}
 }

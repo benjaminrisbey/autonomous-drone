@@ -30,7 +30,7 @@ HIGH_UP_M = 1000.0  # where the pieces are flown, so that no ground is in the wa
 FLYING = 0.15  # throttle: from the first time it is above this to the last, it counts as in the air
 STANDS_UNTIL_S = 0.5  # after the throttle went up, a drone may still stand on the floor
 WEIGHTS = [round(0.7 + 0.05 * i, 2) for i in range(15)]  # as many times as heavy as usual
-BESIDE_S = 1.0  # how long each simulated drone flies that the windows show beside the real one
+BESIDE_S = 1.0  # how long each simulated drone flies that is shown beside the real one
 LAGS_MS = range(-40, 41, 2)
 UNCERTAIN_DPS = 60.0  # in turns as slow as this all through, nobody can tell a lag
 

@@ -1,4 +1,4 @@
-"""The drone's 3D model, in full and as the windows draw it, against BETAFPV's published sizes."""
+"""The drone's 3D model, in full and as the page "Flights" draws it, against BETAFPV's sizes."""
 
 import json
 import struct
@@ -20,7 +20,7 @@ def test_the_full_model_has_its_motors_where_the_simulator_does():
     assert across == pytest.approx(np.full(4, AIR65.quad.arm_length_m), abs=1e-5)
 
 
-def test_the_swarms_model_is_as_big_as_the_real_one():
+def test_the_small_model_is_as_big_as_the_real_one():
     mesh = np.load(SMALL_MODEL)
     assert mesh.dtype == np.float32 and mesh.shape[1] == 9 and len(mesh) % 3 == 0
     corners, normals, paint = mesh[:, :3], mesh[:, 3:6], mesh[:, 6:]

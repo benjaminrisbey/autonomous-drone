@@ -48,14 +48,6 @@ def test_a_long_time_in_the_one_unit_that_suits_it(seconds, said):
     assert words.roughly(seconds) == said
 
 
-@pytest.mark.parametrize(
-    ("count", "said"),
-    [(131460, "131,460"), (48e6, "48 million"), (1.5e9, "1.5 billion"), (2.5e12, "2.5 trillion")],
-)
-def test_a_count_too_long_to_read_as_digits(count, said):
-    assert words.big(count) == said
-
-
 def test_counts_shares_and_lists():
     assert words.many(1, "day") == "1 day"
     assert words.many(1000, "drone") == "1,000 drones"

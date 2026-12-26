@@ -11,7 +11,7 @@
    --yellow --red --green --blue   blocks of a state. Text on them is --black on yellow, and
                  --white on the other three
    --red-text --green-text --blue-text   a state as text or as a thin line on a panel
-   --magenta     crashes, the race window, the joint of a gate. Nothing is written on it */
+   --magenta     crashes, the standard pilot, the joint of a gate. Nothing is written on it */
 @font-face{font-family:Archivo;font-weight:100 900;src:url(Archivo.woff2) format("woff2")}
 :root{color-scheme:dark;--ink:#F2F4F6;--panel:#181B20;--page:#0D0F12;--ground:#121519;--off:#2C3139;--line:#3B414A;--line-faint:#272B32;--quiet:#A0A8B2;--grey:#6B737D;--head:100px;
   --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;

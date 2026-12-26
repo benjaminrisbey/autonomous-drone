@@ -19,9 +19,6 @@ dev = [
     "ruff>=0.9",
     "ty>=1.5",
 ]
-live = [
-    "raylib>=6.2.0.0",
-]
 modal = [
     "modal>=1.7",
 ]
@@ -130,7 +127,6 @@ exhaustive = true
 layers = [
     "__main__",
     "cli",
-    "windows",
     "station",
     "dashboard",
     "clusters",
@@ -146,28 +142,6 @@ layers = [
     "physics",
     "paths",
 ]
-
-[[tool.importlinter.contracts]]
-name = "Only the windows need Raylib"
-type = "forbidden"
-source_modules = [
-    "air65.cli",
-    "air65.station",
-    "air65.clusters",
-    "air65.dashboard",
-    "air65.flight",
-    "air65.training",
-    "air65.trials",
-    "air65.records",
-    "air65.navigation",
-    "air65.pilots",
-    "air65.hardware",
-    "air65.vision",
-    "air65.tracks",
-    "air65.physics",
-    "air65.paths",
-]
-forbidden_modules = ["pyray", "raylib"]
 
 [[tool.importlinter.contracts]]
 name = "The process that sends the sticks starts without torch or numpy"

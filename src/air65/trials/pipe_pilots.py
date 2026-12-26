@@ -23,11 +23,7 @@ from air65.pilots.real import REAL, Conditions, MakesLink
 from air65.tracks.circuit_race import CircuitRace
 
 NEWEST = Path("runs/latest")
-# The same for the tracks to start with. It is in a folder of its own because the ground station
-# offers what is in the other one to a real drone, and this one races.
-NEWEST_STARTER = Path("runs/latest-starter")
 PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
-ANY_PIPE_PILOT = SAVED / "any-pipes.pt"  # and this one on made-up tracks as well
 
 
 @dataclass(frozen=True)
@@ -42,10 +38,6 @@ class PipePilot:
     def link(self) -> MakesLink[CircuitRace]:
         """What stands between it and the drones."""
         return JointSight if self.by_camera else CircuitLink
-
-    @classmethod
-    def saved(cls, path: Path) -> "PipePilot":
-        return cls(Policy.load(path, CIRCUIT_LOOK), path.name)
 
     @classmethod
     def newest(cls, circuits: Collection[str], folder: Path = NEWEST) -> "PipePilot":
