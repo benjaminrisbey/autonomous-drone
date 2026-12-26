@@ -8,8 +8,8 @@ flights.
 The numbers about the simulator come from flying the drone that the pilot reckoned with, simulated,
 from many moments of the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up
 elsewhere than the log says, the drone and the simulator differ. How strong the drone is has a line
-of its own, and is allowed for here. They mean the same for a simulated and a real flight, so a simulated one shows
-what is normal.
+of its own, and is allowed for here. They mean the same for a simulated and a real flight, so a
+simulated one shows what is normal.
 """
 
 import argparse
