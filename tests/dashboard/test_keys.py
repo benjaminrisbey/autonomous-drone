@@ -204,6 +204,29 @@ def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pre
     assert found["off"] == [[True] * 3, None]
 
 
+def test_the_arrow_and_the_list_belong_to_the_box_around_a_drop_down(pressed):
+    found = pressed("""
+      const box = document.createElement("label"), side = "background-position-x";
+      box.className = "meta";
+      box.style.width = "500px";
+      $("over").append(box);
+      const alone = getComputedStyle($("some"));
+      found.alone = [alone.backgroundImage !== "none", alone[side], alone.paddingLeft];
+      box.append($("some"));
+      const [around, inside] = [box, $("some")].map(node => getComputedStyle(node));
+      found.box = [around.backgroundImage !== "none", around[side], around.paddingLeft];
+      found.inside = inside.backgroundImage;
+      mouse(box, "mousedown");
+      const [open, its] = [list, box].map(node => node.getBoundingClientRect());
+      found.list = [open.left - its.left, open.width - its.width, open.top > its.bottom];
+    """)
+    # As far from the right edge as the words from the left one, but for the arrow's own margin.
+    assert found["alone"] == [True, "calc(100% - 10px)", "12px"]
+    assert found["box"] == [True, "calc(100% - 12px)", "14px"]
+    assert found["inside"] == "none"
+    assert found["list"] == [0, 0, True]
+
+
 def test_the_groups_of_a_drop_down_are_named_in_its_list_and_passed_over(pressed):
     found = pressed("""
       $("some").innerHTML = `<optgroup label="Flying"><option>Reward</option><option>Gates</option>
@@ -242,13 +265,13 @@ def test_every_key_is_told_of(pressed):
       found.air = help.hidden;
     """)
     assert found["open"] is False
-    assert found["names"] == ["Everywhere", "Training", "Flights", "Fly"]
+    assert found["names"] == ["Everywhere", "Training", "Flights", "Fly", "Wiki"]
     assert found["on"] == ["Training"]
     assert found["keys"] == [
         *("j k", "g g", "G", "Enter", "/", "Esc", "?", "1 to 4"),
         *("Space", "\u2190 \u2192", "Shift + \u2190 \u2192", "Alt + \u2190 \u2192"),
         *("Ctrl + \u2190 \u2192", "Home", "1 to 6", "o", "W A S D", "Q E", "t"),
-        *("Esc", "L", "Space", "R", "Enter", "1 2"),
+        *("Esc", "L", "Space", "R", "Enter", "1 2", "1 to 5"),
     ]
     assert found["shut"]
     assert found["left"] == [True, ["key Escape"]]
