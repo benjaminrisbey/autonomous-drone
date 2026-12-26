@@ -10,6 +10,16 @@ export function picked(chosen, track, all) {
   return now.length === all.length ? [] : now;
 }
 
+// The keys of the flight with the best score on each track, and of the one that was flown last there.
+// Of equal scores the later one counts, which also stands first in the list.
+export function standing(all) {
+  const top = (some, over) => new Set([...Map.groupBy(some, r => r.track).values()].map(those => those.reduce((a, b) => over(b, a) ? b : a).key));
+  return {
+    best: top(all.filter(r => r.most), (b, a) => b.points > a.points || b.points === a.points && b.at > a.at),
+    newest: top(all, (b, a) => b.at > a.at),
+  };
+}
+
 // Those that are asked for, in order. What has no score or no time comes last either way.
 export function ordered(all, {tracks, passed, pilot, by, turned, find = ""}) {
   const value = r => by === "date" ? r.at : by === "time" ? r.best_s ? -r.best_s : null : r.most ? r.points : null;
