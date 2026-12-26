@@ -1401,12 +1401,12 @@ the lap instead, and lands on the mark. Of about 965 simulated drones that had f
 
 | | `track1` | `track2` | `track3` | `track4` | `track5` |
 |---|---|---|---|---|---|
-| Straight back | 99.1 % | 100 % | 99.9 % | 98.9 % | 100 % |
-| Seconds from the last lap to the floor | 8.6 | 6.4 | 8.0 | 8.6 | 6.1 |
+| Straight back | 98.7 % | 100 % | 99.9 % | 98.9 % | 100 % |
+| Seconds from the last lap to the floor | 6.9 | 6.4 | 8.0 | 8.6 | 6.1 |
 | Round the lap | 99.1 % | 100 % | 98.8 % | 99.3 % | 99.3 % |
 | Seconds from the last lap to the floor | 10.7 | 8.6 | 10.6 | 10.4 | 11.3 |
 
-They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm. A real drone, with a worse camera,
+The first two figures for `track1` are of 1,930. They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm. A real drone, with a worse camera,
 will be further off. Asked to land at once, as with `L` at the ground station, it doesn't fly back, but
 lands where nothing is under it and it sees three joints or more all the way down.
 
@@ -1415,17 +1415,19 @@ is: 50 flights a row, ten on each of the five tracks, without the few that would
 
 | Put down | Landed | Stayed down, unsure | Lost or crashed |
 |---|---|---|---|
-| on the mark | 49 | 0 | 1 |
+| on the mark | 50 | 0 | 0 |
 | 10 cm off | 50 | 0 | 0 |
-| 25 cm off | 40 | 2 | 8 |
-| 25 cm off, turned by 20° | 43 | 1 | 6 |
-| 50 cm off | 23 of 48 | 5 | 20 |
-| 1 m off | 19 of 49 | 13 | 17 |
-| turned by 45° | 32 | 17 | 1 |
-| turned by 90° | 16 | 31 | 3 |
+| 25 cm off | 33 | 9 | 8 |
+| 25 cm off, turned by 20° | 30 | 11 | 9 |
+| 50 cm off | 19 of 48 | 11 | 18 |
+| 1 m off | 18 of 49 | 15 | 16 |
+| turned by 45° | 27 | 21 | 2 |
+| turned by 90° | 16 | 32 | 2 |
 
-3 of the 397 took off while more than 15 cm or 10° wrong about where they were; the rest of those lost knew
-it, but the policy had never started from there. So a real drone belongs within about 10 cm of its mark.
+None of the 397 took off while more than 15 cm or 10° wrong about where they were: those that got lost knew
+it, but the policy had never started from there. On `box`, `orbit` and `clover` one corner looks like the
+next. There all 60 on the mark or 10 cm off landed, 106 of the 120 that stood 25 cm or more off stayed down,
+and 2 of those, 50 cm off, took off wrong. So a real drone belongs within about 10 cm of its mark.
 
 It steers by where the drone will be once the sticks already on their way have taken effect
 (`foresee.py`). Without that, a video 60 ms late made it swing into the pipes.

@@ -333,7 +333,10 @@ def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
         assert ((lander.line.at(lander.along) - race.sim.position)[new].norm(dim=-1) < 0.6).all()
     else:
         assert (off[new].norm(dim=-1) < 0.8).all()
-        assert (left > 3.0).all()  # the straight way back
+        assert lander.straight[new].all()
+        home = lander.line.home
+        assert home
+        assert torch.equal(lander.goal[new], home.along[new])  # all of the way back
 
 
 def test_asked_to_land_at_once_it_does_not_fly_back():
