@@ -2,7 +2,6 @@
 // human's times, and each one against the pilot that the race window flies.
 
 import {INK, BLU_TEXT, MAG, esc, fix, count, real, apart, flag, kv, part, sized, scatter, play} from "./draw.js";
-import {switcher} from "./now.js";
 
 const SHORT = {better: "Better", worse: "Worse", mixed: "Mixed", same: "Same"};
 
@@ -55,7 +54,7 @@ function fast(told, picks, sizes) {
   // Whoever flew it is named in full over the table: here is room for the name and the time.
   const lines = track.records.map(r => ({x: r.s, says: `${r.who.replace(/ \(.+\)$/, "")} ${fix(r.s, 2)}`}));
   const names = [[`background:${INK}`, "tested like the race window's pilot"], [`background:${BLU_TEXT}`, "tested otherwise"], [`background:none;border:3px solid ${MAG}`, "in the race window"]];
-  return `<div class="p fast"><div class="h">Fast against sure<span>up and to the left is better</span></div><div class="measures alone">${switcher(tracks.map(t => ({key: t.circuit, name: t.title})), track.circuit, "track")}</div>
+  return `<div class="p fast"><div class="h">Fast against sure<span>up and to the left is better</span></div><div class="measures"><select id="track" aria-label="Track">${tracks.map(t => `<option value="${esc(t.circuit)}"${t === track ? " selected" : ""}>${esc(t.title)}</option>`).join("")}</select></div>
 <div class="fit" data-fit="scatter">${scatter({...sized(sizes, "scatter", 570, 350), dots, lines, xName: "the middle drone's best three laps, s", yName: "flew clean, of 100"})}</div>
 <div class="legend">${names.map(([look, says]) => `<div><i class="round" style="${look}"></i>${says}</div>`).join("")}</div></div>`;
 }

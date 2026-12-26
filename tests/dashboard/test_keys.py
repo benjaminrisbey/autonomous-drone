@@ -204,6 +204,26 @@ def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pre
     assert found["off"] == [[True] * 3, None]
 
 
+def test_the_groups_of_a_drop_down_are_named_in_its_list_and_passed_over(pressed):
+    found = pressed("""
+      $("some").innerHTML = `<optgroup label="Flying"><option>Reward</option><option>Gates</option>
+        </optgroup><optgroup label="Learning"><option>Change</option></optgroup>`;
+      mouse($("some"), "mousedown");
+      found.list = [...list.children].map(node => [node.className, node.textContent]);
+      press("j"); press("j");
+      found.at = at();
+      mouse(list.querySelector(".group"), "mousedown", "mouseup", "click");
+      found.name = [at(), taken()];
+      press("Enter");
+      found.chosen = taken();
+    """)
+    names = ["Flying", "Reward", "Gates", "Learning", "Change"]
+    assert [name for _, name in found["list"]] == names
+    assert [name for look, name in found["list"] if look == "group"] == ["Flying", "Learning"]
+    assert (found["at"], found["name"]) == ("Change", ["Change", []])
+    assert found["chosen"] == ["chose Change"]
+
+
 def test_every_key_is_told_of(pressed):
     found = pressed("""
       press("?");

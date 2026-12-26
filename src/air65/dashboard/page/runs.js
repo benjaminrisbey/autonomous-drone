@@ -70,9 +70,9 @@ function list(model, chosen) {
   const column = COLUMNS.find(c => c.key === sort);
   const runs = all.filter(r => shows(r) && there(r) && like(r, find || ""));
   if (column) runs.sort(column.order);
-  // Each button counts what a press on it would show, of what the other row of buttons leaves.
+  // Each choice says how many runs it would show, of those that the other drop-down leaves.
   const counted = (kinds, left) => kinds.map(([key, name, of]) => [key, name, all.filter(r => of(r) && left(r)).length]);
-  const buttons = (what, chosen, kinds) => `<div class="seg">${kinds.map(([key, name, n]) => `<button class="${key === chosen ? "on" : ""}" data-${what}="${esc(key)}">${esc(name)}<i> ${count(n)}</i></button>`).join("")}</div>`;
+  const choice = (id, says, chosen, kinds) => `<select id="${id}" aria-label="${says}">${kinds.map(([key, name, n]) => `<option value="${esc(key)}"${key === chosen ? " selected" : ""}>${esc(name)} (${count(n)})</option>`).join("")}</select>`;
   const some = counted(SHOWS, there).filter(([key, , n]) => n || key === kind || !key);
   const is = c => `c c-${c.key}${c.figure ? " fig" : ""}`;
   const heads = COLUMNS.map(c => `<button class="${is(c)}${c === column ? " on" : ""}" data-sort="${c.key}">${c.name}</button>`).join("");
@@ -83,7 +83,7 @@ function list(model, chosen) {
   const beside = chosen ? `<button class="mk" data-run="">All in a table</button>` : `<span>${found}</span>`;
   const flown = !chosen && model.state.flown ? clock(model.state.flown, model.flown) : "";
   return `<div class="p list"><div class="atop"><div><div class="h">Runs${beside}</div>
-<div class="sift${spots.length ? " both" : ""}">${buttons("show", kind, some)}${spots.length ? buttons("at", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div></div>${flown}</div>
+<div class="sift${spots.length ? " both" : ""}">${choice("show", "Which runs", kind, some)}${spots.length ? choice("at", "On which machine", spot, counted(spots, shows)) : ""}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></div></div>${flown}</div>
 <div class="scroll" data-keep="runs"><div class="pick heads">${heads}</div>${rows || none}</div></div>`;
 }
 

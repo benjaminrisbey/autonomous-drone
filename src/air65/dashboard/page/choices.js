@@ -26,13 +26,16 @@ export function choices(off) {
   box.setAttribute("role", "listbox");
   box.hidden = true;
   document.body.append(box);
+  const items = () => box.querySelectorAll("[data-i]");
   let field = null, on = -1;  // the drop-down whose list is open, and the option that is marked
 
   function mark(i) {
-    box.children[on]?.classList.remove("at");
-    on = Math.max(0, Math.min(box.children.length - 1, i));
-    box.children[on]?.classList.add("at");
-    box.children[on]?.scrollIntoView({block: "nearest"});
+    const all = items();
+    all[on]?.classList.remove("at");
+    on = Math.max(0, Math.min(all.length - 1, i));
+    all[on]?.classList.add("at");
+    // The first option brings the name of its group with it.
+    (on ? all[on] : box.firstChild)?.scrollIntoView({block: "nearest"});
   }
   function shut() {
     const was = field;
@@ -51,7 +54,8 @@ export function choices(off) {
     field.focus({preventScroll: true});
     const r = field.getBoundingClientRect(), larger = r.width / field.offsetWidth || 1;
     box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger}px;min-width:${r.width}px`;
-    box.innerHTML = [...field.options].map((option, i) => `<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
+    const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
+    box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
     box.hidden = false;
     const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight + GAP_PX) && r.top > under;
     box.style.maxHeight = `${(up ? r.top : under) - 2 * GAP_PX}px`;

@@ -6,6 +6,9 @@ import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {resizable} from "./boxes.js";
 import {detailed} from "./details.js";
+import {reading} from "./reading.js";
+import {plots as plotsNow} from "./now.js";
+import {plots as plotsCompared} from "./compare.js";
 import {moving} from "./keys.js";
 import {TABS, tabs} from "./top.js";
 import {heading, tell} from "./heading.js";
@@ -138,10 +141,12 @@ function show(html) {
   const now = document.createElement("template");
   now.innerHTML = html;
   patch(app, now.content);
+  readAgain();
 }
 
 // Notes the room that each drawing has in its box, and whether any has another than before. A box
 // that changes its size, as with the window, has its screen drawn again.
+let readAgain = () => {};  // reads the curves once more where the pointer is
 const boxes = new WeakSet(), sees = new ResizeObserver(() => { if (measured()) show(screen(model)); });
 function measured() {
   let other = false;
@@ -219,7 +224,7 @@ function seek() {
 // What the keys of keys.js do in Training: a number opens the screen in that place of the menu.
 const SCREENS = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
 // J and K go along the runs, the pilots, or what is compared, and from there up to what stands over them.
-const ROWS = ".pick[data-run],.pick[data-watch],#pilots [data-run],[data-slot]", ABOVE = "#watch,#runs [data-show]";
+const ROWS = ".pick[data-run],.pick[data-watch],#pilots [data-run],[data-slot]", ABOVE = "#watch,#measure,#track,#show,#at";
 const seen = some => [...app.querySelectorAll(some)].filter(node => node.offsetParent);
 
 // Draws at once what the list of runs is to show: nothing new has to be asked for that.
@@ -272,11 +277,9 @@ function press(event) {
   if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
   if (asks) { make(asks.dataset.make, asks.dataset.circuit); return; }
-  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-measure],[data-track],[data-across],[data-show],[data-at],[data-sort]");
+  const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-across],[data-tab][data-show],[data-sort]");
   if (!el) return;
   const d = el.dataset;
-  if (!d.tab && d.show != null) { sift({show: d.show}); return; }
-  if (d.at != null) { sift({at: d.at}); return; }
   if (d.sort != null) { sift({sort: d.sort === picks.sort ? "" : d.sort}); return; }  // a second press, and it is as it was
   if (d.tab) {
     if (d.tab === "runs" && (picks.tab === "runs" || d.show != null)) picks.run = "";  // back to all of them
@@ -284,8 +287,6 @@ function press(event) {
     picks.tab = d.tab;
   } else if (d.watch) picks.watch = d.watch;
   else if (d.run != null) Object.assign(picks, {run: d.run, tab: "runs"});  // with no name, back to the list
-  else if (d.measure) picks.measure = d.measure;
-  else if (d.track) picks.track = d.track;
   else if (d.across) picks.across = d.across;
   changed(d.tab != null || d.run != null);
 }
@@ -299,6 +300,8 @@ app.addEventListener("change", event => {
   const el = event.target;
   if (el.id === "find") return;  // it was followed letter by letter
   if (el.id === "watch") picks.watch = el.value;
+  else if (["show", "at"].includes(el.id)) { sift({[el.id]: el.value}); el.blur(); return; }
+  else if (["measure", "track"].includes(el.id)) picks[el.id] = el.value;
   else if (el.dataset.slot != null) {
     const keys = model.compare ? model.compare.runs.map(r => r.key) : [];
     if (el.value) keys[+el.dataset.slot] = el.value; else keys.splice(+el.dataset.slot, 1);
@@ -329,6 +332,7 @@ readAddress();
 remember();
 resizable();
 detailed();
+readAgain = reading(() => model.waits || !model.state ? {} : ({now: plotsNow, compare: plotsCompared}[model.tab] || (() => ({})))(model));
 moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => seen(ROWS), above: () => seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => model.tab === "fly" ? {} : SCREENS});
 enlarge();
 refresh();

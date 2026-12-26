@@ -131,15 +131,40 @@ const breadth = says => [...says].reduce((sum, c) => sum + (/[ fijlrtI.,:;'()|\/
 // beside it.
 const NAMED = 8, ROW = 17;  // how high a line of words is
 const NEAR = Array.from({length: 6 * ROW + 1}, (_, i) => Math.ceil(i / 2) * (i % 2 ? -1 : 1));  // 0, -1, 1, -2, 2 and on to three lines away
-export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
-  const narrow = w < 560, left = narrow ? 50 : 56, right = narrow ? 20 : 150, top = 12, bottom = 28;
-  const pw = w - left - right, ph = h - top - bottom;
-  const all = lines.flatMap(l => l.ys.filter(real));
-  if (!all.length) return `<div class="chart none" style="width:${w}px;height:${h}px">No numbers yet</div>`;
-  const least = Math.min(...all), ys = ticks(whole ? Math.min(least, 0) : least, Math.max(...all), ph < 150 ? 3 : 5);
+const all = lines => lines.flatMap(l => l.ys.filter(real));
+// How much is left free at the right of a chart, of `wide`: as much as the names at the ends of its
+// curves need, which is nothing while they end far from its edge, and always enough for what is
+// counted along the bottom.
+const LEAST_RIGHT = 90, MOST_RIGHT = 150;
+function beside(lines, xMax, wide) {
+  const needs = lines.slice(0, NAMED).map(l => {
+    const end = last(l.xs, l.ys), room = wide - 16 - breadth(l.name || "");
+    return end && end[0] ? wide - room * xMax / end[0] : 0;
+  });
+  return Math.min(MOST_RIGHT, Math.max(LEAST_RIGHT, ...needs));
+}
+// Where a chart of that size draws what: px and py lead from its numbers to its places, and back
+// from a place across to the number there. reading.js reads the curves by it.
+export function scales({w, h, lines, xMax, whole = false}) {
+  const narrow = w < 560, left = narrow ? 50 : 56, right = narrow ? 20 : beside(lines, xMax, w - left), top = 12, bottom = 28;
+  const pw = w - left - right, ph = h - top - bottom, values = all(lines), least = Math.min(...values);
+  const ys = ticks(whole ? Math.min(least, 0) : least, Math.max(...values), ph < 150 ? 3 : 5);
   const lo = ys[0], hi = ys[ys.length - 1] === lo ? lo + 1 : ys[ys.length - 1];
+  const back = x => x < left || x > left + pw ? null : (x - left) / pw * xMax;
+  return {narrow, left, right, top, bottom, pw, ph, ys, px: x => left + x / xMax * pw, py: y => top + ph - (y - lo) / (hi - lo) * ph, back};
+}
+// Which of a curve's points is nearest to a place along the bottom, or -1 if it isn't there yet or
+// has ended.
+export function nearest(xs, ys, at) {
+  let best = -1;
+  for (let i = 0; i < xs.length; i++) if (real(ys[i]) && (best < 0 || Math.abs(xs[i] - at) < Math.abs(xs[best] - at))) best = i;
+  const apart = xs.length > 1 ? (xs[xs.length - 1] - xs[0]) / (xs.length - 1) : 0;
+  return best >= 0 && Math.abs(xs[best] - at) <= 3 * apart ? best : -1;
+}
+export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
+  if (!all(lines).length) return `<div class="chart none" style="width:${w}px;height:${h}px">No numbers yet</div>`;
+  const {narrow, left, top, pw, ph, ys, px, py} = scales({w, h, lines, xMax, whole});
   const xs = ticks(0, xMax, narrow ? 3 : 4).filter(v => v <= xMax * 1.0001);
-  const px = x => left + x / xMax * pw, py = y => top + ph - (y - lo) / (hi - lo) * ph;
   let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="${left}" y="${top}" width="${pw}" height="${ph}" fill="${GROUND}"/>`;
   let words = "";
   for (const y of ys) {
@@ -205,6 +230,12 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
 // is drawn at, which the page stretches.
 const ground = (w, h) => `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px"><rect width="${w}" height="${h}" fill="${GROUND}"/>`;
 
+// Where a small curve draws the one at `i` of its values and how high a value is, and back from a
+// place across to the `i` there.
+export function small(values, w, h, share = 1, whole = false) {
+  const ok = values.filter(real), lo = whole ? Math.min(0, ...ok) : Math.min(...ok), span = Math.max(...ok) - lo || 1, across = w * share / (values.length - 1);
+  return {px: i => i * across, py: v => h - 4 - (v - lo) / span * (h - 8), back: x => x / across};
+}
 // A small curve of the whole of something, `h` high and as wide as the room it is given: `w` is
 // the width it is drawn at, which the page stretches. With `share`, the values reach only that
 // far across: the rest is still to come. `marks` are shares of the width where something
@@ -214,8 +245,7 @@ export function spark(values, w, h, colour, marks = [], share = 1, whole = false
   const lines = marks.map(m => `<path d="M${(m * w).toFixed(1)} 0V${h}" stroke="${GREY}" stroke-dasharray="3 3" fill="none" ${thin}/>`).join("");
   const open = `${ground(w, h)}${lines}`;
   if (ok.length < 2) return `${open}</svg>`;
-  const lo = whole ? Math.min(0, ...ok) : Math.min(...ok), span = Math.max(...ok) - lo || 1, across = w * share / (values.length - 1);
-  const d = line(values.map((_, i) => i), values, i => i * across, v => h - 4 - (v - lo) / span * (h - 8));
+  const {px, py} = small(values, w, h, share, whole), d = line(values.map((_, i) => i), values, px, py);
   return `${open}<path d="${d}" fill="none" stroke="${colour}" stroke-width="2" ${thin}/></svg>`;
 }
 

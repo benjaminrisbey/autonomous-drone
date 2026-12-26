@@ -480,7 +480,8 @@ function turnTo(name) {
 }
 
 function views() {
-  fill("views", VIEWS.map((name, i) => `<button data-view="${name}" class="${name === point.view ? "on" : ""}" aria-pressed="${name === point.view}" title="Key ${i + 1}"><i>${i + 1}</i>${name}</button>`).join(""));
+  fill("views", VIEWS.map(name => `<option>${name}</option>`).join(""));
+  $("views").value = point.view;
 }
 
 async function open(chosen, at = 0) {
@@ -595,7 +596,6 @@ document.addEventListener("click", event => {
   if (at("drive")) return bring(at("drive"), at("key"));
   if (at("run")) return open(at("run")).then(() => play(true)).catch(trouble);
   if (!run) return;
-  if (at("view")) choose(at("view"));
   if (at("line")) step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
 });
@@ -604,6 +604,7 @@ $("from-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) ** Number($("pace").value)));
 $("usual").addEventListener("click", () => pace(1));
+$("views").addEventListener("change", event => { event.target.blur(); if (run) choose(event.target.value); });
 for (const name of ["passed", "real", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
 $("f-by").addEventListener("change", event => { const [by, turned] = event.target.value.split(" "); Object.assign(SHOWN, {by, turned: Boolean(turned)}); event.target.blur(); list(); });
 for (const name of ["input", "search"]) $("f-find").addEventListener(name, event => { SHOWN.find = event.target.value.trim(); list(); });  // Esc empties it with only the second

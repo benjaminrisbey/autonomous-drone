@@ -2,7 +2,8 @@
 // beside those of its sister runs, its numbers of this moment, and whether it is healthy.
 
 import {INK, GRN_TEXT, MAG, GREY, esc, fix, count, real, shown, box, dot, flag, kv, pick, reasons, trend, sized, chart, spark, play} from "./draw.js";
-import {behind, details} from "./details.js";
+import {behind, details, lately} from "./details.js";
+import {big, little} from "./reading.js";
 
 export function banner(run) {
   const long = run.banner.length > 11 ? " m" : "";
@@ -29,21 +30,26 @@ function about(run) {
 export function switcher(measures, chosen, what = "measure") {
   return `<div class="seg">${measures.map(m => `<button class="${m.key === chosen ? "on" : ""}" data-${what}="${esc(m.key)}">${esc(m.name)}</button>`).join("")}</div>`;
 }
-// The numbers of a training as buttons. Those of the learning itself, which only a training that
-// keeps a journal has, stand in a second row, and then each row says what it is of.
-export function switchers(measures, chosen) {
+// The number of a training that a chart shows, as the drop-down that the chart's heading is. Those
+// of the learning itself, which only a training that keeps a journal has, are a group of their own.
+export function measured(measures, chosen) {
+  const some = list => list.map(m => `<option value="${esc(m.key)}"${m.key === chosen ? " selected" : ""}>${esc(m.name)}</option>`).join("");
   const flying = measures.filter(m => !m.inner), inner = measures.filter(m => m.inner);
-  if (!inner.length) return `<div class="measures alone">${switcher(flying, chosen)}</div>`;
-  return `<div class="measures"><div class="k">Flying</div>${switcher(flying, chosen)}<div class="k">Learning</div>${switcher(inner, chosen)}</div>`;
+  const options = inner.length ? `<optgroup label="Flying">${some(flying)}</optgroup><optgroup label="Learning">${some(inner)}</optgroup>` : some(flying);
+  return `<select id="measure" aria-label="What the chart shows">${options}</select>`;
 }
 export const better = m => [m.unit, m.better ? m.better + " is better" : ""].filter(Boolean).join(", ");
 
-function curve(run, picks, sizes) {
+// What the chart shows: a number of the watched run and, behind it, of its sister runs.
+function charted(run, picks) {
   const m = run.measures.find(x => x.key === picks.measure) || run.measures[0];
+  const lines = m ? [run, ...run.beside].map((r, i) => ({xs: r.series.update, ys: r.series[m.key] || [], colour: i ? GREY : INK, width: i ? 2 : 3, name: r.name})) : [];
+  return {m, lines, xMax: Math.max(run.of || 0, ...lines.map(l => l.xs[l.xs.length - 1] || 0), 1)};
+}
+
+function curve(run, picks, sizes) {
+  const {m, lines, xMax} = charted(run, picks);
   if (!m) return `<div class="p curve"><div class="h">Its curve</div><div class="note">No numbers yet.</div></div>`;
-  const lines = [{xs: run.series.update, ys: run.series[m.key] || [], colour: INK, width: 3, name: run.name}];
-  for (const other of run.beside) lines.push({xs: other.series.update, ys: other.series[m.key] || [], colour: GREY, width: 2, name: other.name});
-  const xMax = Math.max(run.of || 0, ...lines.map(l => l.xs[l.xs.length - 1] || 0), 1);
   const marks = run.of ? run.marks.map(k => ({x: k.share * run.of, says: k.says})) : [];
   // Under the curve stands each line's run, and what a sister run tries. Its name stays whole:
   // where there is too little room, what it tries gives way, and a pointer on it is told the rest.
@@ -51,22 +57,35 @@ function curve(run, picks, sizes) {
     const tries = o.tries.length ? ": " + esc(o.tries.join(", ")) : "";
     return `<div title="${esc(o.name)}${tries}"><i></i><b>${esc(o.name)}</b><span class="cut">${tries}</span></div>`;
   }).join("");
-  return `<div class="p curve"><div class="h" title="${esc(m.says)}">${esc(m.name)}<span>${esc(better(m))}</span></div>
-${switchers(run.measures, m.key)}<div class="fit" data-fit="curve">${chart({...sized(sizes, "curve", 786, 348), lines, xMax, marks, whole: m.whole})}</div>
+  return `<div class="p curve"><div class="h" title="${esc(m.says)}">${measured(run.measures, m.key)}<span>${esc(better(m))}</span></div>
+<div class="fit" data-fit="curve" data-read="curve">${chart({...sized(sizes, "curve", 786, 348), lines, xMax, marks, whole: m.whole})}</div>
 <div class="legend scroll" data-keep="legend"><div><i class="own"></i><b>${esc(run.name)}</b></div>${others}</div></div>`;
+}
+
+// The small curves under the numbers: which there are, and the colour of each.
+const SPARKS = {pilot: {gates: INK, crashes: MAG, spread: GRN_TEXT}, detector: {loss: INK, speed: GRN_TEXT}};
+const sparks = run => Object.entries(SPARKS[run.kind] || SPARKS.detector).flatMap(([key, colour]) => { const m = run.measures.find(x => x.key === key); return m ? [{m, colour}] : []; });
+
+// The curves of this screen for reading.js, by what their boxes are marked with.
+export function plots(model) {
+  const run = model.run;
+  if (!run) return {};
+  const {m, lines, xMax} = charted(run, model.picks);
+  const curves = m ? {curve: big(lines, xMax, m)} : {};
+  if (!run.result || run.checks.length) for (const one of sparks(run)) curves[one.m.key] = little(run, one.m, one.colour, "sparks");
+  return curves;
 }
 
 const GOING = {up: "rising", down: "falling", level: "level"};
 function numbers(run) {
   const live = run.alive && !["stalled", "testing", "out of touch"].includes(run.state);  // in its tests it prints no more of them
   const wanted = ["reward", "gates", "crashes", "loss", "speed"], cells = wanted.map(k => run.cells.find(c => c.key === k)).filter(Boolean).slice(0, 4);
-  const blocks = cells.map((c, i) => `<div class="cell${i ? "" : " y"}"><div class="k">${esc(c.name)}${c.unit ? ", " + esc(c.unit) : ""}</div><div class="big">${esc(c.value)}</div><div class="going">${trend(c.trend, i ? c.good : null)}${GOING[c.trend]}</div></div>`).join("");
+  const blocks = cells.map((c, i) => {
+    const {says, rows} = lately(run, c.key), told = behind(`now-${c.key}`, rows, says);
+    return `<div class="cell${i ? "" : " y"}"${told.marks}><div class="k">${esc(c.name)}${c.unit ? ", " + esc(c.unit) : ""}</div><div class="big">${esc(c.value)}</div><div class="going">${trend(c.trend, i ? c.good : null)}${GOING[c.trend]}</div>${told.more}</div>`;
+  }).join("");
   const marks = run.marks.map(m => m.share), share = run.share ?? 1;
-  const through = (key, colour) => {
-    const m = run.measures.find(x => x.key === key);
-    return m ? `<div class="sp"><div><b>${esc(m.name)}</b><div class="k">${live ? "now" : "at last"} ${shown(run.now[key], m.digits)}</div></div>${spark(run.series[key] || [], 600, 50, colour, marks, share, m.whole)}</div>` : "";
-  };
-  const curves = run.kind === "pilot" ? through("gates", INK) + through("crashes", MAG) + through("spread", GRN_TEXT) : through("loss", INK) + through("speed", GRN_TEXT);
+  const curves = sparks(run).map(({m, colour}) => `<div class="sp"><div><b>${esc(m.name)}</b><div class="k">${live ? "now" : "at last"} ${shown(run.now[m.key], m.digits)}</div></div><div data-read="${esc(m.key)}">${spark(run.series[m.key] || [], 600, 50, colour, marks, share, m.whole)}</div></div>`).join("");
   return `<div class="p nums"><div class="h">${live ? "Right now" : "Its last numbers"}</div>
 <div class="cells">${blocks}</div><div class="sparks">${curves}</div></div>`;
 }

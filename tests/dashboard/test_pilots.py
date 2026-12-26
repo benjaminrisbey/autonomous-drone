@@ -255,6 +255,13 @@ def test_the_race_windows_pilot_is_known_by_its_file_whatever_it_is_called_there
     assert all(race.comparable(other) for other in pilots.tested_pilots(runs))
 
 
+def test_a_test_that_the_race_windows_file_cuts_short_is_read_from_its_trainings_log(left):
+    pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872, run_s=9.26)])
+    left.race_window(pilot, tested={"track1": "3975 of 4000 flew 10 clean laps"})
+    race = there(pilots.race_window([left.folder], left.look()[0]))
+    assert (race.tests["track1"].finished, race.tests["track1"].run_s) == (872, 9.26)
+
+
 def test_a_pilot_for_the_race_window_that_no_training_here_made_stands_alone(left):
     pilot = left.run("sure10", BY_CAMERA, then=[left.test("track1", 872)])
     left.race_window(pilot, policy_sha256="0" * 64)

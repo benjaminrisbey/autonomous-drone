@@ -61,7 +61,7 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .bars{width:100%;margin-top:10px;flex:none}
 .vid{position:relative;background:#000;overflow:hidden} .vid>:is(svg,canvas){position:absolute;left:0;top:0;width:100%;height:100%} #ahead,#marks{pointer-events:none} #view{touch-action:none;cursor:grab} #view:active{cursor:grabbing}
 .vt{position:absolute;height:30px;padding:0 10px;display:flex;align-items:center;background:#15181C;color:#fff;font-weight:700;font-size:14px;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none} .tl{left:0;top:0} .tr{right:0;top:0} .br{right:0;bottom:0}
-.views{position:absolute;right:12px;bottom:12px} .views button{height:40px} .views i{font-style:normal;font-weight:800;margin-right:7px;opacity:.6}
+#views{position:absolute;right:12px;bottom:12px;height:40px;padding:0 30px 0 14px;border:2px solid var(--ink);background-color:var(--panel);font-weight:700;font-size:15px}
 .gatename{position:absolute;left:0;top:0;height:28px;padding:0 10px;display:flex;align-items:center;font-weight:800;font-size:15px;white-space:nowrap;pointer-events:none}
 .none{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:center;padding:28px;text-align:center;color:#fff;font-weight:700;font-size:18px;line-height:26px;pointer-events:none} .none.small{align-items:center;font-size:14px;line-height:20px;background:var(--ground);color:var(--quiet)}
 .dials{display:flex;justify-content:space-between;margin-top:12px} .dials svg{display:block;width:84px} .dials>svg{width:104px} .dials .k{text-align:center;margin-top:3px}
@@ -97,7 +97,7 @@ details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(
 .narrow .scr{position:static;width:auto;height:auto;overflow:visible;padding-bottom:150px}
 .narrow .readings{margin-bottom:8px} .narrow .readings :is(.meta,.chip){flex:1 1 30%} .narrow .readings .flown{flex-basis:40%} .narrow .says{position:fixed}
 .narrow .replay{padding:10px} .narrow :is(.upper,.lower,.lefts,.rights){display:contents} .narrow :is(.motion,.motorbox){order:0} .narrow .eye{position:sticky;top:0;z-index:5;height:auto;aspect-ratio:1.6;order:-3;margin:-10px -10px 0;flex:none} .narrow .ban{order:-2;height:104px;flex:none} .narrow .tabs{order:-2;flex:none} .narrow .tabs button{height:44px} .narrow :is(.list,.score){order:-1} .narrow .eye .tl{display:none} .narrow .gatename{font-size:13px;height:22px;padding:0 7px}
-.narrow .views{left:0;right:0;bottom:0} .narrow .views button{padding:0 2px;height:38px;font-size:12px;flex:1 1 auto;justify-content:center} .narrow .views i{display:none} .narrow #from-file{display:none}
+.narrow #views{right:8px;bottom:8px} .narrow #from-file{display:none}
 .narrow .p{flex:none;gap:4px} .narrow .foot,.narrow .two,.narrow .strip{margin-top:12px} .narrow .strip{flex-wrap:wrap} .narrow .motion .gate{flex:1 0 15%} .narrow #turning{height:200px;flex:none}
 .narrow .scroll{max-height:420px} .narrow #side-flights{overflow:visible} .narrow #flights{overflow:auto} .narrow .tracks button{height:72px} .narrow .run{padding:9px 16px} .narrow .asks :is(select,input),.narrow .flat{height:40px}
 .narrow .trio{flex-wrap:wrap} .narrow .seen{flex:none;width:100%;height:auto;aspect-ratio:4/3} .narrow .told{flex:1 0 170px}

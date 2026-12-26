@@ -161,7 +161,9 @@ def race_window(folders: list[Path], runs: list[Run]) -> Pilot | None:
     pilot, told = max(found, key=lambda one: one[0].written or 0.0)
     same = told.get("policy_sha256")
     makers = (run for run in runs if same and fingerprint(run.folder / f"{run.name}.pt") == same)
-    return replace(pilot, run=next(makers, None))
+    run = next(makers, None)
+    # Whoever wrote that file may have said less of the tests there than the training's log does.
+    return replace(pilot, run=run, tests=(by_circuit(run.tests()) if run else {}) | pilot.tests)
 
 
 def _racing(pilot: Pilot, race: Pilot | None) -> bool:

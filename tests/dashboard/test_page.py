@@ -50,10 +50,11 @@ console.log(JSON.stringify(Object.fromEntries(screens)));
 PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one screen into another
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice,
 # and measures the room that a drawing has.
-MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
+MARKS = {"tab", "watch", "run", "across", "slot", "make", "circuit", "fit"}
 MARKS |= {"menu"}  # of the machine's numbers
-MARKS |= {"show", "at", "sort"}  # of the list of runs
-MARKS |= {"more"}  # of a number that has details
+MARKS |= {"show", "sort"}  # of the list of runs
+MARKS |= {"more", "read"}  # of a number that has details, and of curves that are read
+CHOICE = r'<option value="([\w ]*)"( selected)?>([^<]+)</option>'  # of a drop-down
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
 LEADS = """
@@ -305,7 +306,7 @@ def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     marks = set().union(*(read(screen).marks for screen in screens.values()))
     assert marks == MARKS | {KEEPS}
     listens = "".join(
-        (PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "details", "fly")
+        (PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "details", "reading", "fly")
     )
     for mark in sorted(MARKS):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
@@ -514,11 +515,10 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
 
 def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
     learning, over = screens["now wild"], screens["runs sure10"]
-    # Its buttons stand in two rows: what it prints, and the numbers of its learning.
-    flying = '<div class="k">Flying</div><div class="seg">'
-    inner = '<div class="k">Learning</div><div class="seg">'
-    assert f'{flying}<button class="on" data-measure="reward">Reward</button>' in learning
-    assert f'{inner}<button class="" data-measure="change">Change</button>' in learning
+    # The curves to choose from are of two groups: what it prints, and the numbers of its learning.
+    flying, inner = '<optgroup label="Flying">', '<optgroup label="Learning">'
+    assert f'{flying}<option value="reward" selected>Reward</option>' in learning
+    assert f'{inner}<option value="change">Change</option>' in learning
     assert learning.count('<div class="chk') == 7
     for check in ("Updates are gentle", "The judge foresees"):
         assert f"<b>{check}</b>" in learning
@@ -587,11 +587,11 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     models["compare"]["picks"]["across"] = "hours"
     drawn = draw(models)
     assert '<option value="wild" selected>wild · running</option>' in drawn["now"]
-    assert '<button class="on" data-measure="crashes">' in drawn["now"]
-    assert '<button class="on" data-measure="foreseen">' in drawn["inner"]
-    assert '">Foreseen<span>higher is better</span></div>' in drawn["inner"]
+    assert '<option value="crashes" selected>' in drawn["now"]
+    assert '<option value="foreseen" selected>Foreseen</option>' in drawn["inner"]
+    assert "<span>higher is better</span></div>" in drawn["inner"]
     assert 'stroke="var(--ink)" stroke-width="3"' in drawn["inner"]  # its curve, in ink
-    assert '<button class="on" data-track="track2">' in drawn["pilots"]
+    assert '<option value="track2" selected>' in drawn["pilots"]
     assert '<button class="on" data-across="hours">' in drawn["compare"]
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
 
@@ -668,14 +668,12 @@ def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(bo
     assert rows["by what flew clean"] == ["sure3", "sure0", "sure10", "faster"]
     assert set(rows["by the time left"][:2]) == {"flat", "wild"}  # the two that are learning
     assert (rows["found"], rows["not found"]) == (["sure10"], [])
-    # Each button says how many runs it shows, and the heads which one the order is by.
-    button = r'<button class="(\w*)" data-show="(\w*)">([^<]+)<i> (\d+)<'
-    buttons = re.findall(button, drawn["running"])
-    assert buttons == [
-        ("", "", "All", "12"),
-        ("on", "running", "Running", "5"),
-        ("", "finished", "Finished", "4"),
-        ("", "cut", "Cut short", "3"),
+    # Each choice says how many runs it shows, and the heads which one the order is by.
+    assert re.findall(CHOICE, drawn["running"].split('id="show"')[1]) == [
+        ("", "", "All (12)"),
+        ("running", " selected", "Running (5)"),
+        ("finished", "", "Finished (4)"),
+        ("cut", "", "Cut short (3)"),
     ]
     assert "Runs<span>5 of 12</span>" in drawn["running"]
     assert "Runs<span>4 of 12</span>" in drawn["finished, by name"]
@@ -712,18 +710,16 @@ def test_the_list_of_runs_can_be_of_one_machine(board, machines, draw):
     assert (len(rows[""]), len(rows["here"])) == (16, 12)
     assert rows["cluster"] == ["far0", "far2", "far1"]
     assert (rows["both"], rows["typed"]) == (["far2"], ["lost"])
-    # Each button counts what it would show of what the other row of them leaves.
-    button = r'<button class="(\w*)" data-(?:show|at)="([\w ]*)">([^<]+)<i> (\d+)<'
-    buttons = re.findall(button, drawn["both"])
-    assert buttons == [
-        ("", "", "All", "3"),
-        ("", "running", "Running", "1"),
-        ("on", "waiting", "Waiting", "1"),
-        ("", "finished", "Finished", "1"),
-        ("", "", "Everywhere", "1"),
-        ("", "here", "This machine", "0"),
-        ("on", "on Cluster", "Cluster", "1"),
-        ("", "on Laptop", "Laptop", "0"),
+    # Each choice counts what it would show of what the other drop-down leaves.
+    assert re.findall(CHOICE, drawn["both"].split('id="show"')[1]) == [
+        ("", "", "All (3)"),
+        ("running", "", "Running (1)"),
+        ("waiting", " selected", "Waiting (1)"),
+        ("finished", "", "Finished (1)"),
+        ("", "", "Everywhere (1)"),
+        ("here", "", "This machine (0)"),
+        ("on Cluster", " selected", "Cluster (1)"),
+        ("on Laptop", "", "Laptop (0)"),
     ]
 
 
@@ -777,7 +773,7 @@ def test_without_other_machines_nothing_is_said_of_any(board, evening, draw):
     drawn = draw({"now": told, "older": older} | lists)
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
     assert (drawn["now"], drawn["list"]) == (drawn["older"], drawn["older list"])
-    assert "data-at" not in drawn["list"] and "Waiting" not in drawn["list"]
+    assert 'id="at"' not in drawn["list"] and "Waiting" not in drawn["list"]
 
 
 def test_more_trainings_at_once_than_a_few_have_a_line_each_and_the_bad_ones_first(

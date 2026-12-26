@@ -1,7 +1,7 @@
 // What stands behind the numbers of a test: more of each one, shown while a pointer rests on its
 // box or the keyboard is on it, and by a tap where there is no pointer.
 
-import {esc, fix, count, real, kv} from "./draw.js";
+import {esc, fix, count, nearest, real, kv, shown} from "./draw.js";
 
 const apart = (s, less, more) => `${fix(Math.abs(s), 2)} s ${s < 0 ? less : more}`;
 const laps = (s, n) => real(s) ? `${fix(s / n, 2)} s a lap` : "";
@@ -62,8 +62,36 @@ export function details(t) {
   ];
 }
 
-// What a box has to hold and to say of itself for the page to show its rows. `id` is its own.
-export const behind = (id, rows) => ({marks: ` id="${esc(id)}" tabindex="0" data-more aria-describedby="${esc(id)}-more"`, more: `<div id="${esc(id)}-more" hidden>${kv(rows)}</div>`});
+const BACK_H = 1 / 6;  // ten minutes of training
+const RIVALS = 3;  // other runs at most that a number is held against
+
+// What stands behind one of the numbers of this moment: what it means, how it was before, and how
+// the runs that are shown beside this one stood at the same update.
+export function lately(run, key) {
+  const m = run.measures.find(x => x.key === key), {update = [], hours = []} = run.series, values = run.series[key] || [];
+  const known = values.map((_, i) => i).filter(i => real(values[i]));
+  if (!m || !known.length) return {says: m ? m.says : "", rows: []};
+  const say = v => shown(v, m.digits), end = known[known.length - 1], now = real(run.now[key]) ? run.now[key] : values[end];
+  const best = known.reduce((a, b) => (m.better === "lower" ? values[b] < values[a] : values[b] > values[a]) ? b : a);
+  const before = known.filter(i => hours[i] <= hours[end] - BACK_H).pop();
+  const gates = run.now.gates, crashes = run.now.crashes;
+  const others = run.beside.flatMap(o => {
+    const its = o.series[key] || [], i = nearest(o.series.update, its, update[end]);
+    return i < 0 ? [] : [{name: `${o.name} at this update`, value: say(its[i])}];
+  });
+  return {says: m.says, rows: [
+    ...key === "gates" && gates > 0 ? row("One gate every", `${fix(1 / gates, 2)} s`) : [],
+    ...key === "crashes" && crashes > 0 ? [...row("One crash every", `${fix(1 / crashes, 0)} s`), ...row("Gates between two crashes", count(gates / crashes))] : [],
+    ...m.better ? row(m.better === "lower" ? "Lowest so far" : "Highest so far", `${say(values[best])}, at update ${count(update[best])}`) : [],
+    ...before != null && real(now) ? row("Ten minutes of training ago", say(values[before])) : [],
+    ...row("At its first line", say(values[known[0]])),
+    ...others.slice(0, RIVALS),
+  ]};
+}
+
+// What a box has to hold and to say of itself for the page to show its rows, and before them what
+// it means, if that is given. `id` is its own.
+export const behind = (id, rows, says = "") => ({marks: ` id="${esc(id)}" tabindex="0" data-more aria-describedby="${esc(id)}-more"`, more: `<div id="${esc(id)}-more" hidden>${says ? `<p>${esc(says)}</p>` : ""}${kv(rows)}</div>`});
 
 // ---- In the browser.
 

@@ -3,7 +3,8 @@
 // tests, by a rule that is written out.
 
 import {INK, BLU_TEXT, MAG, esc, fix, count, shown, apart, flag, reasons, sized, chart} from "./draw.js";
-import {switcher, switchers, better} from "./now.js";
+import {switcher, measured, better} from "./now.js";
+import {big} from "./reading.js";
 
 // Not green, yellow or red: on these screens those say how something is doing.
 export const COLOURS = [INK, BLU_TEXT, MAG];
@@ -25,21 +26,34 @@ function slots(model) {
   return `<div class="p chosen"><div class="h">Compared</div><div class="slots">${[0, 1, 2].map(slot).join("")}</div></div>`;
 }
 
-function curves(model) {
+// What the chart shows of the runs, over their updates or over the hours they trained.
+function charted(model) {
   const told = model.compare, first = told.runs[0];
   const m = first.measures.find(x => x.key === model.picks.measure) || first.measures[0];
   const across = ACROSS.find(a => a.key === model.picks.across) || ACROSS[0];
-  if (!m) return `<div class="p curves"><div class="h">Their curves</div><div class="note">${esc(first.name)} has printed no numbers.</div></div>`;
-  const lines = told.runs.map((run, i) => ({xs: run.series[across.key] || [], ys: run.series[m.key] || [], colour: COLOURS[i], width: i ? 2 : 3, name: run.name}));
+  const lines = !m ? [] : told.runs.map((run, i) => ({xs: run.series[across.key] || [], ys: run.series[m.key] || [], colour: COLOURS[i], width: i ? 2 : 3, name: run.name}));
   const xMax = Math.max(...lines.map(l => l.xs[l.xs.length - 1] || 0), across.key === "update" ? first.of || 0 : 0) || 1;
+  return {told, first, m, across, lines, xMax};
+}
+
+// Its curves for reading.js.
+export function plots(model) {
+  if (!model.compare?.runs.length) return {};
+  const {m, across, lines, xMax} = charted(model);
+  return m ? {curves: big(lines, xMax, m, across.key === "update" ? undefined : hours => `After ${fix(hours, 2)} hours`)} : {};
+}
+
+function curves(model) {
+  const {told, first, m, across, lines, xMax} = charted(model);
+  if (!m) return `<div class="p curves"><div class="h">Their curves</div><div class="note">${esc(first.name)} has printed no numbers.</div></div>`;
   // The table under the chart holds the numbers that a training prints. Those of its journal are
   // for the chart. Its cells come run by run: in a narrow panel each run is a column of it.
   const printed = first.measures.filter(x => !x.inner);
   const head = ["Run", "Where it stands", ...printed.map(x => x.name)].map(name => `<div class="hd">${esc(name)}</div>`).join("");
   const rows = told.runs.map((run, i) => `${named(run, i)}<div>${esc(run.tag)}</div>${printed.map(x => `<div><b>${shown(run.now[x.key], x.digits)}</b></div>`).join("")}`).join("");
-  return `<div class="p curves"><div class="h" title="${esc(m.says)}">${esc(m.name)}<span>${esc(better(m))}</span></div>
-<div class="ways">${switchers(first.measures, m.key)}${switcher(ACROSS, across.key, "across")}</div>
-<div class="fit" data-fit="curves">${chart({...sized(model.sizes, "curves", 1238, 484), lines, xMax, xName: across.key === "update" ? "updates" : "hours", equals: true, whole: m.whole})}</div>
+  return `<div class="p curves"><div class="h" title="${esc(m.says)}">${measured(first.measures, m.key)}<span>${esc(better(m))}</span></div>
+<div class="ways">${switcher(ACROSS, across.key, "across")}</div>
+<div class="fit" data-fit="curves" data-read="curves">${chart({...sized(model.sizes, "curves", 1238, 484), lines, xMax, xName: across.key === "update" ? "updates" : "hours", equals: true, whole: m.whole})}</div>
 <div class="stands" style="--numbers:${printed.length};--rows:${printed.length + 2};--runs:${told.runs.length}">${head}${rows}</div></div>`;
 }
 
