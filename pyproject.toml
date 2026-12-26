@@ -140,7 +140,9 @@ layers = [
     "vision",
     "tracks",
     "physics",
+    "leaving",
     "paths",
+    "version",
 ]
 
 [[tool.importlinter.contracts]]

@@ -157,7 +157,7 @@ def some_labels(n: int, joints: int) -> Labels:
     for i in range(n):  # a bright pixel where the first joint is
         x, y = spot[i, 0, 0].long().tolist()
         pictures[i, :, y, x] = 255
-    return Labels(pictures, corners, torch.arange(n) * 6)
+    return Labels(pictures, corners, torch.arange(n) * 6, 6 * n)
 
 
 def there[T](value: T | None) -> T:

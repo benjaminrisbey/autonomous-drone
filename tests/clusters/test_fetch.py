@@ -5,7 +5,16 @@ import os
 import pytest
 
 from air65.clusters.fetch import File, Seen, understood
-from air65.clusters.record import FINISHED, GONE, RUNNING, STATES, STOPPED, WAITING, Record
+from air65.clusters.record import (
+    FINISHED,
+    GONE,
+    RUNNING,
+    STATES,
+    STOPPED,
+    WAITING,
+    Record,
+    write_whole,
+)
 from air65.clusters.site import Site
 from air65.clusters.slurm import Queued
 
@@ -38,13 +47,21 @@ def test_what_the_queue_and_the_training_say_together(said, job, state):
     assert state in STATES
 
 
+def test_a_training_that_is_just_being_sent_is_not_gone():
+    sending = seen(WAITING)
+    sending.sending_s = 1000.0
+    assert sending.state("a")[0] == WAITING
+    sending.now += 200.0
+    assert sending.state("a")[0] == GONE
+
+
 def test_why_it_waits():
     assert seen(WAITING, WAITS).state("a")[1] == "no card is free"
     assert seen(WAITING, Queued("7_0", False)).state("a")[1] == "so it said"
 
 
 def test_what_the_dashboard_is_told():
-    site = Site("Cluster", "n", "/x", {"time": "1:00"})
+    site = Site("Cluster", "n", "/x", {"time": "1:00:00"})
     told = seen(RUNNING, RUNS, a_pt=File(NOW - 5, 10)).told(site.name, 60.0)
     assert (told["name"], told["at"], told["every_s"]) == ("Cluster", NOW, 60.0)
     assert told["runs"]["a"] == {
@@ -83,8 +100,10 @@ def test_small_files_come_every_time_and_large_ones_when_they_are_left_alone(tmp
 def test_a_job_is_matched_to_its_training_by_its_place_in_the_list():
     record = Record("b", ["train"], "c", "e", NOW)
     told = understood(
-        "queue 7_1|PENDING|1:00||Priority\nqueue 7_5|RUNNING|1:00|n|None\n"
-        "queue 88|RUNNING|1:00|n|None\nnow 1798000000\nsent 6 x y\nsent 7 a b \n"
+        "queue 7_1|PENDING|1:00||Priority|air65-later\nqueue 7_5|RUNNING|1:00|n|None|air65-later\n"
+        "queue 88|RUNNING|1:00|n|None|mine\nnow 1798000000\nsent ./first/list 0 x\n"
+        "sent ./first/list 1 y\nsent ./later/list 0 a\nsent ./later/list 1 b\n"
+        "said ./later/1.out half done\rfile not \xa3 found\n"
         "file 1797999999.25 12 b.log\n"
         'record {"name": "b", "command": ["train"], "code": "c", "env": "e", '
         '"asked": 1798000000.0, "from_a_newer_version": 1}\n'
@@ -93,3 +112,13 @@ def test_a_job_is_matched_to_its_training_by_its_place_in_the_list():
     assert list(told.queue) == ["b"]
     assert told.records == {"b": record}
     assert told.files == {"b.log": File(1797999999.25, 12)}
+    assert told.said == {"b": "half done\rfile not \xa3 found"}
+
+
+def test_who_reads_a_file_while_it_is_written_reads_the_old_one(tmp_path):
+    path = tmp_path / "try-a.job"
+    write_whole("the old one", path)
+    with path.open(encoding="utf-8") as reading:
+        write_whole("the new one", path)
+        assert reading.read() == "the old one"
+    assert path.read_text(encoding="utf-8") == "the new one"

@@ -19,8 +19,9 @@ from typing import Any
 
 from air65.hardware import crsf
 from air65.hardware.betaflight import CENTRED, COMPUTERS_PROFILE, HIGH_US, LOW_US, RATES, channels
+from air65.hardware.radio import Heard
 from air65.hardware.rates import COMPUTER, RATE_PROFILE_SELECT, Rates
-from air65.hardware.settings import MASTER, READ_WITH, TUNING, UNKNOWN, Settings
+from air65.hardware.settings import AXES, MASTER, READ_WITH, TUNING, UNKNOWN, Settings
 from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import STICK_HZ
 from air65.pilots.real import REAL, Conditions
@@ -31,12 +32,35 @@ from air65.tracks.layouts import names
 from .rehearsal import Plan, rehearse
 
 STICK_DT = 1 / STICK_HZ
+START_VOLTS = 4.0  # at rest, the least to start with
+FRESH_S = 1.5  # how old the drone's last word may be on the ground
+THINGS_TO_SEE = 2  # joints in a picture before it may start: what the guard asks for
+QUIET = (
+    "Nothing is heard from the drone. Is it switched on, bound to the module, and is telemetry on?"
+)
+SELDOM = (
+    "The link is up, but the drone says too little about itself. Set Telem Ratio in the "
+    "ExpressLRS menu to 1:16 or 1:8, and look whether telemetry is on."
+)
+LONGEST_FAILSAFE = 15  # tenths of a second without a signal until the motors go off: the usual
 REHEARSALS = 60  # flights
 GUESSED = 2  # frames that a delay which nobody measured may be out, either way
 MEASURED_TO = 1.0  # and one that somebody has
 ENOUGH = 0.8  # of them have to get round
 FIRST_SWITCH = 4  # the four sticks come before AUX1
 ARM, PREARM = 0, 36
+# General settings that change what a stick or a lost signal does, or how the motors are mixed.
+AS_USUAL = (
+    "min_check",
+    "max_check",
+    "failsafe_procedure",
+    "yaw_control_reversed",
+    "mid_rc",
+    "deadband",
+    "yaw_deadband",
+    "rate_6pos_switch",
+    "mixer_type",
+)
 # Modes that take the drone out of the pilot's hands, by Betaflight's permanent numbers.
 WRONG_MODES = {
     1: "Angle",
@@ -49,6 +73,26 @@ WRONG_MODES = {
     47: "Acro Trainer",
     49: "Launch Control",
 }
+
+
+def drone_trouble(heard: Heard, now: float) -> str:
+    """Why the drone that says this must not be started, or nothing."""
+    if now - heard.mode_at > FRESH_S:
+        return SELDOM if now - heard.link_at <= FRESH_S else QUIET
+    if heard.failsafe:
+        return "It is in failsafe: it doesn't get the sticks."
+    if heard.armed:
+        return "It says its motors are armed. Stop them at its own radio."
+    if not heard.acro:
+        return "It isn't in acro mode: a mode such as Angle is switched on."
+    return ""
+
+
+def battery_trouble(heard: Heard, now: float, least: float = START_VOLTS) -> str:
+    """Why nothing should fly with that battery, or nothing."""
+    if now - heard.volts_at > FRESH_S:
+        return "It hasn't said its voltage yet."
+    return "" if heard.volts >= least else f"Swap it: it needs {least:.1f} V to start."
 
 
 def _modes_on(settings: Settings, armed: bool) -> Iterator[int]:
@@ -72,7 +116,8 @@ def _chosen_rates(settings: Settings) -> str | None:
         return "it has no turn rates for the computer: paste what air65 rates prints"
     values = settings.rate_values(COMPUTERS_PROFILE)
     straight = values["thr_expo"] == "0" and values["throttle_limit_type"] == "OFF"
-    if Rates.of(settings, COMPUTERS_PROFILE) != COMPUTER or not straight:
+    capped = any(values[f"{axis}_rate_limit"] != "1998" for axis in AXES)
+    if Rates.of(settings, COMPUTERS_PROFILE) != COMPUTER or not straight or capped:
         return f"rate profile {COMPUTERS_PROFILE + 1} isn't what the pilot learned with"
     return None
 
@@ -88,6 +133,9 @@ def complaints(settings: Settings) -> list[str]:
     flying, waiting = (set(_modes_on(settings, armed)) for armed in (True, False))
     if ARM not in flying or ARM in waiting:
         wrong.append("the computer's arm switch, AUX1, doesn't start and stop its motors")
+    hung = [w for w in settings.commands if w[0] == "aux" and len(w) > 7 and w[7] != "0"]
+    if any(int(w[2]) in {ARM, *WRONG_MODES} for w in hung):
+        wrong.append("one of its modes is switched on by another one, which this can't follow")
     prearm = any(w[0] == "aux" and w[2] == str(PREARM) for w in settings.commands)
     if prearm:
         wrong.append("it wants a second switch before it arms (Prearm)")
@@ -100,6 +148,17 @@ def complaints(settings: Settings) -> list[str]:
     on = {w[1] for w in settings.commands if w[0] == "feature" and len(w) == 2}
     if "TELEMETRY" not in on:
         wrong.append("telemetry is off: type feature TELEMETRY, then save")
+    if "-AIRMODE" in on:
+        wrong.append("air mode is off: type feature AIRMODE, then save")
+    if "3D" in on:
+        wrong.append("its motors can turn backwards: type feature -3D, then save")
+    kinds = {w[0] for w in settings.commands}
+    if "rxrange" in kinds:
+        wrong.append("the ranges of its sticks were changed (rxrange)")
+    if any(w[0] == "rxfail" and w[1] in "0123" and w[2] != "a" for w in settings.commands):
+        wrong.append("without a signal it would go on with sticks of its own (rxfail)")
+    if int(settings.master.get("failsafe_delay", LONGEST_FAILSAFE)) > LONGEST_FAILSAFE:
+        wrong.append("without a signal its motors run on for too long (failsafe_delay)")
     wrong += [
         f"its channels are in the order {words[1]}, not AETR1234"
         for words in settings.commands
@@ -107,7 +166,7 @@ def complaints(settings: Settings) -> list[str]:
     ]
     wrong += [
         f"{name} is {settings.master[name]}, not {MASTER[name]}"
-        for name in ("min_check", "max_check", "failsafe_procedure", "yaw_control_reversed")
+        for name in AS_USUAL
         if settings.master[name] != MASTER[name]
     ]
     if settings.master.get("serialrx_provider", "CRSF") != "CRSF":

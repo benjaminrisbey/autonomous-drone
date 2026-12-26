@@ -79,6 +79,24 @@ def test_a_guess_that_is_right_is_likelier(hover):
     assert likely.argmax() == 0
 
 
+def test_it_tells_long_delays_apart(hover):
+    """Also those that the pilot's own filter would never have believed."""
+    told = loop_of(hover)
+    loops = Guess(DRONE, Lens(), torch.tensor([told + 0.05, told + 0.08]))
+    nearer, further = how_likely(hover, loops, 2).tolist()
+    assert nearer > further + 10
+
+
+def test_a_flight_that_can_tell_nothing_is_refused(hover):
+    guess = Guess(DRONE, Lens(), 0.05)
+    short = replace(hover, records=hover.records[: 2 * fit.SETTLED // 3])
+    with pytest.raises(ValueError, match="too soon"):
+        fit.fit([hover, short], guess)
+    unsaid = {k: v for k, v in hover.start.items() if k != "late_s"}
+    with pytest.raises(ValueError, match="over a radio"):
+        fit.fit([replace(hover, start=unsaid)], guess)
+
+
 def test_what_it_prints_can_go_into_the_setup_file(hover, tmp_path):
     guess = Guess(DRONE, Lens(), 0.05).moved(torch.full((len(NUMBERS),), 0.5))
     unsure = torch.full((len(NUMBERS),), 0.1)

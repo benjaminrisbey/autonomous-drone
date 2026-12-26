@@ -14,7 +14,8 @@ from typing import Any
 type Value = str | int | float | bool
 
 # Of sbatch's options, those that air65 cluster gives itself, because it depends on them.
-OURS = ("array", "chdir", "job-name", "open-mode", "output", "requeue", "signal")
+OURS = ("array", "chdir", "dependency", "error", "job-name", "open-mode", "output", "requeue")
+OURS += ("signal", "test-only", "wait")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _-]*")
 _TORCH = re.compile(r"(\d+(?:\.\d+)+)\+(cu\d+)")
 
@@ -54,11 +55,20 @@ class Site:
         for name, value in self.job.items():
             if name in OURS:
                 raise RefusedError(f"[job] {name}: air65 cluster gives that one itself")
-            if not re.fullmatch(r"[a-z][a-z-]*", name) or "\n" in str(value):
+            if not re.fullmatch(r"[a-z][a-z-]*", name) or not isinstance(value, str | int | float):
                 raise RefusedError(f"[job] {name} = {value!r} is no option of sbatch")
+            if "\n" in str(value):
+                raise RefusedError(f"[job] {name} = {value!r}: one line is needed")
         if "time" not in self.job:
             raise RefusedError(
                 '[job] has to say how long a job may take, such as time = "04:00:00"'
+            )
+        # Slurm may tell a job a minute early, and each start takes a minute or so to get going.
+        limit, least = minutes(str(self.job["time"])), self.warn_s / 60 + 2
+        if limit is not None and limit < least:
+            raise RefusedError(
+                f"[job] time = {self.job['time']!r}: with warn_s = {self.warn_s} it has to be "
+                f"{least:.0f} minutes or more, or a job ends before it has learned anything"
             )
 
     @property
@@ -86,6 +96,18 @@ class Site:
                 raise RefusedError(f"{path}: {name} = {value!r} should be a {kind.__name__}")
         told["before"] = tuple(map(str, told.get("before", ())))
         return cls(**told)
+
+
+def minutes(told: str) -> float | None:
+    """A time as sbatch reads it: "90", "90:00", "1:30:00", "2-0", "2-12:00" or "2-12:00:00"."""
+    found = re.fullmatch(r"(?:(\d+)-)?(\d+)(?::(\d+))?(?::(\d+))?", told)
+    if not found:
+        return None
+    days, *parts = found.groups()
+    first, second, third = (int(part or 0) for part in parts)
+    if days is None and parts[2] is None:
+        return first + second / 60  # without hours
+    return (int(days or 0) * 24 + first) * 60 + second + third / 60
 
 
 # What a settings file has to give for each that is not text.

@@ -46,6 +46,16 @@ def test_pictures_and_sticks_arrive_as_late_as_they_should(video, stick):
         race.step(sticks)
 
 
+def test_a_policy_that_looks_ahead_is_told_of_now():
+    race = flying(64)
+    link = CircuitLink(race, Wants(HISTORY, looks_ahead=True), replace(REAL, gate_off_m=0.0))
+    for _ in range(5):
+        told, now = link.see(), truth(race)
+        torch.testing.assert_close(told[:, :MOTION], now[:, :MOTION])
+        torch.testing.assert_close(told[:, MOTION + 4 * HISTORY :], now[:, MOTION:])
+        race.step(link.send(torch.zeros(64, 4)))
+
+
 def test_a_restarted_drone_sees_nothing_from_before():
     race = flying(4)
     link = CircuitLink(race, Wants(), Conditions((3, 3), 0.0, (1, 1), 0.0, 0.0))

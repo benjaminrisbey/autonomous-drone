@@ -31,7 +31,7 @@ from air65.physics.sim import cell_voltage
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import Found
 
-from .debrief import joints_of, newest_first, shown, takes_off
+from .debrief import between_frames, joints_of, newest_first, shown, takes_off
 from .flightlog import Flight, read
 
 # How likely an answer is that belongs to nothing: it can be anywhere in the picture.
@@ -184,9 +184,11 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     place, attitude = (torch.tensor(first[k]).expand(n, -1) for k in ("position", "attitude"))
     charge = torch.full((n,), _full(first["volts"]))
     judge.reset(everyone, place, torch.zeros_like(place), attitude, charge)
+    # The delay is told to the filter as what to expect: a delay of its own it would keep near that.
     late = (torch.as_tensor(guess.loop_s) - loop_of(flight)) / flight.start["stick_dt"]
-    judge.delay = late.expand(n).clone()
-    sent, picture, k = torch.zeros(n, start["sent"], 4), None, 0
+    expected = (start["expected"] + late.expand(n)).clamp(min=0.0)
+    longest = max(start["sent"], math.ceil(expected.max().item()) + 2)
+    sent, picture, k = torch.zeros(n, longest, 4), None, 0
     for record in flight.records:
         if record.get("t", 0.0) < began:
             if record["kind"] == "frame":  # the last of these are in force after it was let go
@@ -198,9 +200,11 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
             picture = record
         if record["kind"] != "frame":
             continue
-        judge.predict(sent, start["expected"], moving=everyone & (k > start["wait"]))
+        judge.predict(sent, expected, moving=everyone & (k > start["wait"]))
         if picture:
-            judge.correct_by_points(shown(picture, n), joints, everyone)
+            judge.correct_by_points(
+                shown(picture, n), joints, everyone, between_frames(picture, flight, n)
+            )
             picture = None
         if k % VOLTS_EVERY == 0 and judge.model.battery is not None:
             off = (judge.model.voltage - record["volts"]) / VOLTS_OFF
@@ -255,11 +259,15 @@ def best(
         order = height.argsort(descending=True)[:KEPT]
         if height[order[0]] > highest:
             top, highest = points[order[0]], height[order[0]].item()
-        middle, apart = points[order].mean(0), points[order].std(0).clamp(min=NARROWEST)
+        before, middle = middle, points[order].mean(0)
+        # For as long as it is on its way somewhere, it goes on looking at least so far ahead.
+        apart = points[order].std(0).maximum((middle - before).abs()).clamp(min=NARROWEST)
         say(f"{turn + 1} of {THROWS + PARABOLAS}: {highest:.1f}")
 
     enough = max(COPIES, 3 * (size + 1) * (size + 2) // 2)  # three for each term of a parabola
+    was = top
     for turn in range(PARABOLAS):
+        was = top
         points = top + ROUND_TOP * torch.randn(enough, size, generator=random)
         points[0] = top
         height = score(points)
@@ -271,7 +279,8 @@ def best(
         if heights.max() > height[0]:
             top, highest = tries[heights.argmax()], heights.max().item()
         say(f"{THROWS + turn + 1} of {THROWS + PARABOLAS}: {highest:.1f}")
-    return top, cov.diagonal().sqrt()
+    # Where it still moves, it can't be surer than that.
+    return top, cov.diagonal().sqrt().maximum((top - was).abs())
 
 
 def first_guess(flights: Sequence[Flight], guess: Guess) -> Tensor:
@@ -287,12 +296,23 @@ def first_guess(flights: Sequence[Flight], guess: Guess) -> Tensor:
     return start
 
 
+def _tells_enough(flight: Flight) -> None:
+    """Raises a ValueError for one that nothing can be learned from."""
+    if "late_s" not in flight.start:
+        raise ValueError(f"{flight.path.name} wasn't flown over a radio: it doesn't say how late")
+    if len(flight.frames) <= SETTLED:
+        raise ValueError(f"{flight.path.name} is over too soon to learn anything from")
+
+
 def fit(
     flights: Sequence[Flight],
     guess: Guess,
     which: Sequence[Number] = NUMBERS,
     say: Callable[[str], None] = print,
 ) -> Answer:
+    for flight in flights:
+        _tells_enough(flight)
+
     def score(points: Tensor) -> Tensor:
         copies = guess.moved(points)
         likely = sum(how_likely(flight, copies, len(points)) for flight in flights)
@@ -350,7 +370,10 @@ def main() -> None:
         "--delay", action="store_true", help="only how late it obeys, for which a hover is enough"
     )
     args = parser.parse_args()
-    setup, flights = Setup.read(args.setup), [read(path) for path in args.logs]
+    try:
+        setup, flights = Setup.read(args.setup), [read(path) for path in args.logs]
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))
     if not setup.settings:
         sys.exit("Say in the setup file where the drone's settings are. See real.example.toml.")
     try:

@@ -23,6 +23,7 @@ import numpy as np
 from air65.hardware.radio import enter_pressed
 from air65.hardware.receiver import PICTURE_BYTES, Picture, Receiver, exactly, piped
 from air65.hardware.setup import Setup
+from air65.leaving import leave_when_killed
 from air65.vision.camera import HEIGHT, WIDTH
 
 from .flightlog import FILM_ENDING, Flight, FlightLog
@@ -35,7 +36,7 @@ RAW = ("-f", "rawvideo", "-pix_fmt", "rgb24")
 def ffmpeg_with(*arguments: str) -> list[str]:
     if not (ffmpeg := shutil.which("ffmpeg")):
         raise FileNotFoundError("ffmpeg isn't installed, and video needs it")
-    return [ffmpeg, "-hide_banner", "-loglevel", "error", *arguments]
+    return [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", *arguments]
 
 
 class Footage:
@@ -143,6 +144,7 @@ def main() -> None:
     parser.add_argument("--setup", type=Path, required=True, help="see real.example.toml")
     parser.add_argument("--log", type=Path, required=True, metavar="FOLDER")
     args = parser.parse_args()
+    leave_when_killed()
     with Receiver(Setup.read(args.setup).source) as receiver:
         print("Recording. Enter ends it.")
         by_hand(receiver, args.log, enter_pressed())

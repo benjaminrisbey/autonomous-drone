@@ -19,7 +19,7 @@ from air65.pilots.policy import Policy, Wants, to_sticks
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
-from air65.training.ppo import save_policy
+from air65.training.saving import save_weights
 from air65.vision.camera import Lens
 
 PIPES = SAVED / "pipes.pt"
@@ -144,7 +144,7 @@ def test_the_saved_policy_says_whether_it_looks_ahead(tmp_path):
     policy = Policy()
     assert not policy.looks_ahead
     policy.looks_ahead |= True
-    save_policy(policy, tmp_path / "p.pt")
+    save_weights(policy, tmp_path / "p.pt")
     assert Policy.load(tmp_path / "p.pt").looks_ahead
     assert Policy.load(tmp_path / "p.pt").remembering(12).looks_ahead
     assert not Policy.load(PIPES).looks_ahead  # saved before there was a choice

@@ -31,9 +31,9 @@ def test_time_left(told, seconds):
 
 
 def test_lines_of_the_queue():
-    assert slurm.queued("12_3|RUNNING|1:00:00|gpu03|None") == Queued("12_3", True, 3600.0, "gpu03")
-    waits = slurm.queued("12_4|PENDING|4:00:00||Resources")
-    assert waits == Queued("12_4", False, why="no graphics card is free")
-    assert slurm.queued("12_4|PENDING|4:00:00||(ReqNodeNotAvail)").why == "(ReqNodeNotAvail)"
-    assert waits.place == ("12", 4)
-    assert slurm.queued("99|RUNNING|1:00|gpu03|None").place is None  # some other job of ours
+    runs = slurm.queued("12_3|RUNNING|1:00:00|gpu03|None|air65-b-1")
+    assert runs == Queued("12_3", True, 3600.0, "gpu03", place="b-1/3")
+    waits = slurm.queued("12_4|PENDING|4:00:00||Resources|air65-b-1")
+    assert waits == Queued("12_4", False, why="no graphics card is free", place="b-1/4")
+    assert slurm.queued("12_4|PENDING|4:00||(ReqNodeNotAvail)|air65-b").why == "(ReqNodeNotAvail)"
+    assert slurm.queued("99_1|RUNNING|1:00|gpu03|None|a job | of another program").place is None

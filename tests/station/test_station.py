@@ -29,7 +29,7 @@ from air65.records.flightlog import Flight, FlightLog, read
 from air65.station import station as st
 from air65.station.station import HOVER, RACE, SLOW, Choice, LapClock, Station
 from air65.vision.camera import HEIGHT, WIDTH
-from shared import EXAMPLE_SETUP, READY, recording
+from shared import EXAMPLE_SETUP, READY, recording, there
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 
@@ -100,6 +100,11 @@ def test_a_choice_that_cant_be_flown_is_refused():
         {"laps": 0},
         {"limits": {"video_s": 0}},
         {"laps": "many"},
+        {"limits": {"volts": None}},
+        {"limits": {"volts": math.nan}},
+        {"limits": {"tilt_deg": math.inf}},
+        {"start_volts": 0},
+        {"start_volts": 9},
     ):
         with pytest.raises((ValueError, TypeError)):
             choice.changed(told)
@@ -148,6 +153,12 @@ def test_the_measured_delay_goes_into_the_setup_file():
     assert "\nloop_s = 0.0600" in twice
     bare = st.with_loop('[video]\ninput = "x"\n\n[radio]\n', 0.05)
     assert bare.startswith("[video]\nloop_s = 0.0500")
+    # Only a line of that part counts, and one in force before one in a comment.
+    elsewhere = "# loop_s = 1 is a note\n[radio]\n# loop_s = 2\n[video]\n# loop_s = 3\nloop_s = 4\n"
+    put = st.with_loop(elsewhere, 0.05)
+    assert "# loop_s = 1 is" in put
+    assert "# loop_s = 2\n" in put
+    assert "# loop_s = 3\nloop_s = 0.0500" in put
     with pytest.raises(ValueError, match=r"no \[video\] part"):
         st.with_loop("[radio]\n", 0.05)
 
@@ -200,10 +211,15 @@ def happened(view: dict[str, Any]) -> list[str]:
     return [event["what"] for event in view["events"]]
 
 
-def fly_one(station: Station, ends: str = st.LANDED) -> dict[str, Any]:
-    wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
+def check_room(station: Station, seconds: float = 120.0) -> dict[str, Any]:
+    """Says that nobody is near the track once nothing else is missing, as it only counts then."""
+    wait_for(station, st.NOT_READY, seconds, lambda v: missing(v) == ["Room"])
     station.order("room")
-    wait_for(station, st.READY)
+    return wait_for(station, st.READY)
+
+
+def fly_one(station: Station, ends: str = st.LANDED) -> dict[str, Any]:
+    check_room(station)
     station.order("start")
     return wait_for(station, ends, and_also=lambda v: v.get("ended"))
 
@@ -229,9 +245,6 @@ def test_a_hover_from_the_checks_to_the_log_and_then_another(tmp_path):
         assert station.flights()[0]["good"]
         assert station.flight(log.name)["diagnosis"]["why"] == "landed"
         # Everything it noticed is kept beside the logs, and in the report.
-        journal = (tmp_path / st.JOURNAL).read_text(encoding="utf-8")
-        assert "Motors on" in journal
-        assert "landed" in journal
         assert "Last flight" in station.report()
 
         station.order("clear")
@@ -240,16 +253,79 @@ def test_a_hover_from_the_checks_to_the_log_and_then_another(tmp_path):
         assert len(list(tmp_path.glob("*.jsonl"))) == 2
     finally:
         station.close()
+    journal = (tmp_path / st.JOURNAL).read_text(encoding="utf-8")
+    assert "Motors on" in journal
+    assert "landed" in journal
+
+
+def test_what_was_asked_or_said_long_ago_starts_no_motors(tmp_path, monkeypatch):
+    station = station_for(tmp_path)
+    station.start()
+    try:
+        check_room(station)
+        station.orders.put(("start", {}, time.monotonic() - st.START_GOOD_S))
+        wait_for(station, st.READY, and_also=lambda v: "too late" in happened(v)[0])
+        # Somebody swaps the battery, or stops it on the ground, or it is a while ago.
+        volts, changed = station.choice.start_volts, {"start_volts": 4.4}
+        with monkeypatch.context() as swapped:
+            swapped.setattr(st, "battery_trouble", lambda *_: "there is none")
+            wait_for(station, st.NOT_READY, and_also=lambda v: missing(v) == ["Battery", "Room"])
+            station.order("room")
+            wait_for(station, st.NOT_READY, and_also=lambda v: "last" in happened(v)[0])
+        check_room(station)
+        station.order("stop")
+        wait_for(station, st.STOPPED)
+        station.order("clear")
+        check_room(station)
+        monkeypatch.setattr(st, "ROOM_S", 0.0)
+        wait_for(station, st.NOT_READY, and_also=lambda v: missing(v) == ["Room"])
+        # What is chosen is what the page shows, without a new track being loaded.
+        version = station.version
+        station.order("choose", changed)
+        wait_for(station, st.NOT_READY, and_also=lambda _: station.version > version)
+        assert volts != station.scene["choice"]["start_volts"] == 4.4
+    finally:
+        station.close()
+
+
+def test_a_pilot_that_hangs_in_flight_is_told_to_the_page(tmp_path):
+    station = Station(Choice(), tmp_path, None)
+    station.show(state=st.SLOW_LAP, motors=True, can=["stop", "land"])
+    station.frame_at = time.monotonic()
+    assert station.look()["motors"]
+    station.frame_at -= st.HANGS_S
+    assert station.look()["state"] == st.LINK_LOST
+    assert not station.look()["motors"]
+
+
+def test_a_journal_that_cant_be_written_is_said_once(tmp_path):
+    (tmp_path / st.JOURNAL).mkdir()
+    station = station_for(tmp_path)
+    station.journal.start()
+    station.note("one")
+    station.note("two")
+    station.journal.stop()
+    said = [e["what"] for e in station.events if "written down" in e["what"]]
+    assert len(said) == 1
+
+
+def test_a_log_with_numbers_that_were_none_can_be_looked_at(tmp_path):
+    with FlightLog(tmp_path / "a.jsonl", source="real") as log:
+        for i in range(300):
+            at = [math.nan if i > 200 else 0.0, 0.0, -1.0]
+            log.frame(i / 100, "race", i // 50, position=at, velocity=at, doubt=at[0], volts=at[0])
+        log.event(3.0, "lost: its position makes no sense")
+    station = station_for(tmp_path)
+    assert station.flights()[0]["name"] == "a.jsonl"
+    assert "reckoning broke down" in station.flight("a.jsonl")["diagnosis"]["happened"]
 
 
 def test_a_slow_lap_can_be_told_to_land_early(tmp_path):
     station = station_for(tmp_path, plan=SLOW, laps=3)
     station.start()
     try:
-        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
-        station.order("room")
+        check_room(station)
         station.order("land")  # on the ground, which the flight must not take for its own
-        wait_for(station, st.READY)
         station.order("start")
         flying = wait_for(station, st.SLOW_LAP, and_also=lambda v: v.get("passed", 0) >= 1)
         assert "land" in flying["can"]
@@ -271,9 +347,7 @@ def flown_back(tmp_path, plan, told_to_land):
         station = station_for(folder, track="track1", plan=plan, number=number)
         station.start()
         try:
-            wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
-            station.order("room")
-            wait_for(station, st.READY)
+            check_room(station)
             station.order("start")
             back = wait_for(station, st.FLYING_BACK, seconds=60.0)
             if told_to_land:
@@ -322,9 +396,7 @@ def test_stop_ends_a_flight_even_while_the_motors_are_starting(tmp_path, monkeyp
     station = station_for(tmp_path)
     station.start()
     try:
-        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
-        station.order("room")
-        wait_for(station, st.READY)
+        check_room(station)
         station.order("start")
         wait_for(station, st.TAKING_OFF)
         station.order("stop")
@@ -341,9 +413,7 @@ def test_a_flight_ends_when_the_page_stops_asking(tmp_path):
     station.needs_page, station.real_time = True, True
     station.start()
     try:
-        wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
-        station.order("room")
-        wait_for(station, st.READY)
+        check_room(station)
         station.order("start")
         time.sleep(st.PAGE_GONE_S + 3.0)  # nobody looks
         over = wait_for(station, st.STOPPED, and_also=lambda v: v.get("ended"))
@@ -520,6 +590,14 @@ def test_the_page_and_what_it_may_ask(tmp_path):
         finally:
             asking.close()
 
+    def order(what: str, body: bytes) -> int:
+        asking = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            asking.request("POST", f"/{what}", body, {st.OURS: "page"})
+            return asking.getresponse().status
+        finally:
+            asking.close()
+
     def post(what: str, headers: dict[str, str]) -> int:
         return ask("POST", what, headers)[0]
 
@@ -533,6 +611,14 @@ def test_the_page_and_what_it_may_ask(tmp_path):
         assert station.stop_now.is_set()
         assert post("start", {st.OURS: "page"}) == 200
         assert post("fly-away", {st.OURS: "page"}) == 404
+        # An order that makes no sense is refused here, and never reaches the crew.
+        waiting = station.orders.qsize()
+        assert order("choose", b"[1, 2]") == order("choose", b"{") == 400
+        assert order("choose", b" " * (st.BODY_BYTES + 1)) == 400
+        assert station.orders.qsize() == waiting
+        station.stop_now.clear()
+        assert order("stop?now", b"{") == 200  # but a stop is one, whatever comes with it
+        assert station.stop_now.is_set()
         # A page from elsewhere that has a name of its own point at this computer is told nothing,
         # and may start nothing. It may still stop the motors.
         other = {"Host": "evil.example:8770"}
@@ -613,6 +699,7 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(
     own, is told what to say."""
     monkeypatch.setattr(st, "THINGS_TO_SEE", 0)
     monkeypatch.setattr(st, "RETRY_S", 0.3)
+    monkeypatch.setattr(st.RemotePilot, "too_slow", lambda _: "")
     flown = Rehearsal(st.Plan(None, 0), 60, 60, 60)
     monkeypatch.setattr(st, "rehearse", lambda *_, **__: flown)
     logs, missing = tmp_path / "logs", tmp_path / "my-drone.toml"
@@ -652,8 +739,7 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(
         # The module is plugged in, and the drone behind it answers.
         line = module()
         a_setup(tmp_path, line.port)
-        station.order("room")
-        view = wait_for(station, st.READY, 60)
+        view = check_room(station)
         assert all(r["ok"] for r in view["checks"])
         assert "4.2 V" in row(view, "Battery")["says"]
         assert "60 simulated drones hovered and landed" in row(view, "Rehearsal")["says"]
@@ -679,8 +765,7 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(
         assert last["film"].endswith(".mkv")
         assert (logs / last["film"]).exists()
         station.order("clear")
-        station.order("room")
-        wait_for(station, st.READY, 60)
+        check_room(station)
     finally:
         station.close()
 
@@ -710,7 +795,7 @@ def test_the_rehearsal_is_flown_once_and_says_what_it_found(tmp_path, monkeypatc
         rehearsal = row(view, "Rehearsal")
         assert not rehearsal["ok"]
         assert rehearsal["says"].startswith("30 of 60 simulated drones hovered and landed")
-        assert "fly a hover first" in rehearsal["fix"]
+        assert "well enough" in rehearsal["fix"]  # a hover is what would come first
         time.sleep(0.5)
         assert calls == [
             (st.Plan(None, 0, st.HOVER_S), preflight.REHEARSALS, None, (0.0, -2.0, 0.0))
@@ -735,6 +820,9 @@ def test_a_hover_among_pipes_tells_the_delay(tmp_path, monkeypatch, asides):
     station.start()
     try:
         fly_one(station)
+        assert station.delay is None  # a stand-in's is no business of the real drone's file
+        [log] = tmp_path.glob("*.jsonl")
+        station.measure_delay(there(station.setup), log)
         measured = wait_for(
             station,
             st.LANDED,
@@ -752,7 +840,7 @@ def test_a_delay_is_only_written_if_the_hover_told_it(tmp_path):
     setup = tmp_path / "my-drone.toml"
     before = EXAMPLE_SETUP.read_text(encoding="utf-8")
     setup.write_text(before, encoding="utf-8")
-    station = Station(Choice(), tmp_path, setup, simulate=True)
+    station = Station(Choice(), tmp_path, setup)
     station.delay = {"state": "vague", "loop_s": 0.0512}
     station.save_delay()
     assert setup.read_text(encoding="utf-8") == before
@@ -761,3 +849,18 @@ def test_a_delay_is_only_written_if_the_hover_told_it(tmp_path):
     assert "\nloop_s = 0.0512" in setup.read_text(encoding="utf-8")
     assert (tmp_path / "my-drone.toml.before").read_text(encoding="utf-8") == before
     assert station.delay["state"] == "saved"
+    station.delay = {"state": "done", "loop_s": 0.06}
+    station.save_delay()
+    assert "\nloop_s = 0.0600" in setup.read_text(encoding="utf-8")
+    assert (tmp_path / "my-drone.toml.before").read_text(encoding="utf-8") == before
+    station.simulate, station.delay = True, {"state": "done", "loop_s": 0.07}
+    station.save_delay()  # it was simulated, so it says nothing about the real one
+    assert "0.0700" not in setup.read_text(encoding="utf-8")
+
+
+def test_a_log_that_just_stops_does_not_say_that_a_gate_ended_the_flight(tmp_path):
+    with FlightLog(tmp_path / "2026-12-26_120000_race.jsonl") as log:
+        log.event(1.0, "gate")
+    flight = read(log.path)
+    assert st.summary(flight)["ended"] == "cut short"
+    assert "just stops" in st.diagnosis(flight)["happened"]

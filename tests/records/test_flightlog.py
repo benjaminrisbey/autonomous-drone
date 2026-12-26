@@ -14,13 +14,16 @@ from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
+from air65.pilots.options import tuned
 from air65.pilots.real import REAL, assorted
 from air65.records import flightlog
-from air65.records.debrief import again, column, in_force, numbers, times
+from air65.records.debrief import again, column, in_force, left, numbers, times
 from air65.records.flightlog import FlightLog, read
+from air65.records.known import drone_in, lens_in, told_of_drone, told_of_lens
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.tracks.ground import stand
+from air65.vision.camera import Lens
 
 CORNER = [1.0, 2.0, 3.0, 4.0, 0.9]
 
@@ -37,7 +40,7 @@ def test_what_is_written_can_be_read(tmp_path):
     flight = read(log.path)
     assert flight.start["source"] == "real"
     assert flight.frames[0]["position"] == [0.33333, 0.0, -1.0]
-    assert flight.frames[0]["volts"] is None
+    assert math.isnan(flight.frames[0]["volts"])
     assert flight.pictures[0]["corners"] == [CORNER]
     assert whats(flight) == ["gate"]
 
@@ -46,6 +49,37 @@ def test_an_older_flight_is_never_overwritten(tmp_path):
     FlightLog(tmp_path / "a.jsonl").close()
     with pytest.raises(FileExistsError):
         FlightLog(tmp_path / "a.jsonl")
+
+
+def test_a_folder_that_is_a_file_is_refused_at_once(tmp_path):
+    (tmp_path / "logs").touch()
+    with pytest.raises(FileExistsError):
+        FlightLog.new(tmp_path / "logs", "real")
+
+
+def test_a_log_knows_the_drone_and_the_lens_its_pilot_reckoned_with(tmp_path):
+    """To the last digit that matters: a drone's inertia is a few millionths."""
+    drone = replace(tuned("air65-ii-racing"), quad=replace(AIR65.quad, inertia_x=1.234567e-6))
+    lens = Lens(tilt_deg=33.3)
+    told = {"drone_is": told_of_drone(drone, 0), "lens": told_of_lens(lens, 0)}
+    with FlightLog(tmp_path / "a.jsonl", **told) as log:
+        log.frame(0.0, "race", 0)
+    flight = read(log.path)
+    assert lens_in(flight) == lens
+    assert drone_in(flight).quad == drone.quad
+    assert drone_in(flight).battery == drone.battery
+    assert drone_in(flight).controller.kp == pytest.approx(drone.controller.kp)
+    with FlightLog(tmp_path / "old.jsonl") as log:
+        log.frame(0.0, "race", 0)
+    assert (drone_in(read(log.path)), lens_in(read(log.path))) == (AIR65, Lens())
+
+
+def test_of_many_drones_each_log_knows_its_own():
+    lens = Lens(tilt_deg=torch.tensor([30.0, 35.0]))
+    assert told_of_lens(lens, 1) == {**vars(Lens()), "tilt_deg": 35.0}
+    drones = assorted(AIR65, 2, 0)
+    masses = [told_of_drone(drones, row)["quad"]["mass_kg"] for row in (0, 1)]
+    assert masses == pytest.approx(torch.as_tensor(drones.quad.mass_kg).tolist())
 
 
 def test_it_notices_lost_video_and_lost_gates(tmp_path):
@@ -208,6 +242,19 @@ def test_the_debrief_uses_the_sticks_the_filter_did(flown):
     assert ((in_force(flight)[k] >= low) & (in_force(flight)[k] <= high)).all()
 
 
+@one_worker
+def test_a_flight_that_ends_at_once_can_be_looked_at_too(flown):
+    whole = flown[1][0]
+    short = replace(whole, records=[r for r in whole.records if r.get("t", 0.0) < 0.3])
+    assert math.isnan(float(numbers(short)["Simulator after 0.3 s, off by, cm"]))
+
+
+def test_sticks_that_leave_late_show_in_the_debrief():
+    frames = [{"t": i / 100, "late": 0.05 if i == 3 else 0.0} for i in range(6)]
+    assert left(frames).diff().max().item() == pytest.approx(0.06)
+    assert left([{"t": 1.0}]).tolist() == [1.0]  # an older log
+
+
 def test_the_debrief_shows_how_a_drone_differs(tmp_path):
     """Flown by drones that are 12 % stronger, and by some with twice the drag."""
     q = AIR65.quad
@@ -221,6 +268,6 @@ def test_the_debrief_shows_how_a_drone_differs(tmp_path):
         drone = replace(AIR65, quad=replace(q, **change))
         said[kind] = numbers(fly(tmp_path / kind, 400, n=1, drone=drone)[1][0])
     slower = "Slows down more than it, m/s²"
-    assert said["strong"]["Stronger than a typical Air65, %"] == pytest.approx(12, abs=4)
+    assert said["strong"]["Stronger than its pilot reckoned, %"] == pytest.approx(12, abs=4)
     # In a slow lap, at little more than 1 m/s.
     assert abs(float(said["strong"][slower])) < 0.2 < float(said["draggy"][slower])

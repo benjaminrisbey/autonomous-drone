@@ -17,6 +17,7 @@ from typing import override
 
 import numpy as np
 
+from air65.leaving import leave_when_killed
 from air65.vision.camera import HEIGHT, WIDTH
 
 from .receiver import Receiver
@@ -86,12 +87,13 @@ def main() -> None:
     parser.add_argument("--setup", type=Path, required=True, help="see real.example.toml")
     parser.add_argument("--seconds", type=float, default=20.0)
     args = parser.parse_args()
-    source = replace(Setup.read(args.setup).source, late_s=0.0)
-    print(f"Waiting for the test picture on {source.input}")
+    leave_when_killed()
     try:
+        source = replace(Setup.read(args.setup).source, late_s=0.0)
+        print(f"Waiting for the test picture on {source.input}")
         with Receiver(source) as receiver:
             print(measured(receiver, args.seconds))
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         sys.exit(str(error))
 
 

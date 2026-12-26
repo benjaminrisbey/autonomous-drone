@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -113,7 +114,7 @@ class Training:
     pid: int
     began: float  # seconds since 1970
     log: Path | None  # where what it prints goes
-    pilot: Path | None  # what it was told to write with --out
+    pilot: Path | None  # what it was told to write with --out, if it was told
 
 
 def is_training(command: list[str]) -> bool:
@@ -128,6 +129,16 @@ def is_training(command: list[str]) -> bool:
     package, _, file = words[at].rpartition(".")
     asked = file if package else "".join(words[at + 1 : at + 2])  # the file, or the command's name
     return asked.replace("_", "-").startswith("train")
+
+
+def _told(command: list[str], option: str) -> str | None:
+    """What a command line gives an option, as `--out X` or as `--out=X`, or None."""
+    for word, after in zip(command, [*command[1:], ""], strict=True):
+        if word == option:
+            return after or None
+        if word.startswith(f"{option}="):
+            return word.removeprefix(f"{option}=")
+    return None
 
 
 def _boot(proc: Path) -> float:
@@ -146,11 +157,12 @@ def trainings(proc: Path = PROC) -> list[Training]:
             continue
         try:
             command = (folder / "cmdline").read_bytes().decode(errors="replace").split("\0")[:-1]
-            if "--out" not in command[:-1] or not is_training(command):
+            if not is_training(command) or {"--help", "-h", "--test"} & set(command):
                 continue
             ticks = float((folder / "stat").read_text().rpartition(")")[2].split()[19])
             began = _boot(proc) + ticks / os.sysconf("SC_CLK_TCK")
-            pilot = (folder / "cwd").readlink() / command[command.index("--out") + 1]
+            out = _told(command, "--out")
+            pilot = (folder / "cwd").readlink() / out if out else None
             printed = (folder / "fd" / "1").readlink()
         except (OSError, ValueError, IndexError):
             continue
@@ -245,7 +257,11 @@ class Machine:
 
     def _keep_looking(self) -> None:
         while not self._stop.wait(self.every_s):
-            self.look()
+            try:
+                self.look()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                # A disk or a log may be away for a moment, and the next look is soon.
+                traceback.print_exc()
 
     def stop(self) -> None:
         self._stop.set()

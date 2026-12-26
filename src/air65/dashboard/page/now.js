@@ -94,7 +94,7 @@ function numbers(run) {
 // the best human.
 export function tested(run) {
   const tracks = run.result.tracks.map(t => {
-    const records = t.records.length ? t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)} s</b>, ${t.beats.includes(r.who) ? `beaten by ${fix(r.s - t.run_s, 2)} s` : `${fix(t.run_s - r.s, 2)} s faster`}`).join(" &nbsp;·&nbsp; ") : "";
+    const records = t.records.length ? t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)} s</b>, ${!real(t.run_s) ? "not beaten" : t.beats.includes(r.who) ? `beaten by ${fix(r.s - t.run_s, 2)} s` : `${fix(t.run_s - r.s, 2)} s faster`}`).join(" &nbsp;·&nbsp; ") : "";
     const more = details(t);
     const cell = (i, k, v, look = "") => {
       const told = behind(`${t.circuit}-${i}`, more[i]);

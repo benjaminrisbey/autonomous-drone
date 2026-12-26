@@ -5,22 +5,23 @@ Sending the same batch again starts whatever is not through, not running and not
 also how to go on with what was stopped, and how to add runs to a batch.
 """
 
+import contextlib
 import hashlib
 import io
+import re
 import secrets
-import shutil
 import subprocess
 import tarfile
 import tempfile
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .batch import Wanted
-from .far import Far, found
+from .batch import GIVEN, Wanted
+from .far import Far, UnreachableError, found
 from .fetch import Seen, look
-from .record import FINISHED, RUNNING, RUNS, WAITING, Record
+from .record import FINISHED, RUNNING, RUNS, STOPPED, WAITING, Record
 from .site import RefusedError, Site
 from .slurm import LIST, SCRIPT, SENT, script, submit
 
@@ -36,6 +37,7 @@ class Code:
     """The commit that trainings run, and the list of packages that belongs to it."""
 
     commit: str
+    python: bytes  # its .python-version
     lock: bytes
     root: Path = ROOT
 
@@ -46,17 +48,19 @@ class Code:
         top = _git(root, "rev-parse", "--show-toplevel").decode().strip()
         if Path(top).resolve() != root.resolve():
             raise RefusedError(f"{root} is not a checkout of its own, so its commit can't be told")
-        if changed := _git(root, "status", "--porcelain", "--", *CODE).decode().rstrip():
+        status = ("status", "--porcelain", "--untracked-files=all")  # whatever is set for git here
+        if changed := _git(root, *status, "--", *CODE).decode().rstrip():
             raise RefusedError(
                 f"commit these first, since only what is in a commit is sent:\n{changed}"
             )
         commit = _git(root, "rev-parse", "HEAD").decode().strip()
-        return cls(commit[:MARK], _git(root, "show", f"{commit}:uv.lock"), root)
+        python = _git(root, "show", f"{commit}:.python-version")
+        return cls(commit[:MARK], python, _git(root, "show", f"{commit}:uv.lock"), root)
 
     def environment(self, torch: str = "") -> str:
         """A name for the packages it needs there. Commits that need the same share them. `torch`
         is a site's own version of it."""
-        return hashlib.sha256(self.lock + torch.encode()).hexdigest()[:MARK]
+        return hashlib.sha256(self.python + self.lock + torch.encode()).hexdigest()[:MARK]
 
     def unpack(self, folder: Path) -> None:
         packed = _git(self.root, "archive", "--format=tar", self.commit, "--", *CODE)
@@ -65,13 +69,13 @@ class Code:
 
     def installing(self, site: Site) -> str:
         """Lines of bash that install its packages in the cluster's folder, with a Python of their
-        own. That needs no administrator, and it is done once for each list of packages."""
+        own. That needs no administrator, and it is done once for each list of packages. What was
+        broken off begins anew, since uv takes a package for installed whatever became of it."""
         env = f"envs/{self.environment(site.torch)}"
         project = f"{VERSIONS}/{self.commit}"
         if own := site.own_torch:
             version, cuda = own
-            install = f"""bin/uv venv --clear --python "$(cat {project}/.python-version)" {env}
-    bin/uv pip install --python {env}/bin/python --torch-backend {cuda} \\
+            install = f"""bin/uv pip install --python {env}/bin/python --torch-backend {cuda} \\
         "torch=={version}" --requirements {project}/pyproject.toml"""
         else:
             install = f"""UV_PROJECT_ENVIRONMENT="$PWD/{env}" bin/uv sync --project {project} \\
@@ -79,14 +83,20 @@ class Code:
         return f"""
 export UV_CACHE_DIR="$PWD/cache/uv" UV_PYTHON_INSTALL_DIR="$PWD/python"
 export UV_PYTHON_PREFERENCE=only-managed
-if ! [ -x bin/uv ]; then
+if [[ "$(bin/uv --version 2>&1 || true)" != "uv {UV}"* ]]; then
     curl -LsSf https://astral.sh/uv/{UV}/install.sh > uv-install.sh
     UV_UNMANAGED_INSTALL="$PWD/bin" sh uv-install.sh >&2
     rm uv-install.sh
 fi
+files() {{ find {env} -type f ! -name '*.pyc' ! -path {env}/ready | wc -l; }}
 if ! [ -e {env}/ready ]; then
+    bin/uv venv --clear --python "$(cat {project}/.python-version)" {env}
     {install}
-    touch {env}/ready
+    files > {env}/ready
+elif [ "$(cat {env}/ready)" != "$(files)" ]; then
+    echo "The disk there has deleted some of the packages. Once none of your trainings runs," >&2
+    echo "delete {env} and cache/uv in $PWD, and send the batch again." >&2
+    exit 1
 fi
 """
 
@@ -106,13 +116,23 @@ class Plan:
     leave: dict[str, str]  # and these don't, with the state that each is in
 
 
-def plan(wanted: Sequence[Wanted], seen: Seen, commit: str, env: str) -> Plan:
+def _settings(command: Sequence[str]) -> list[str]:
+    """A command without what was in its files, which may have changed here since."""
+    return [re.sub(rf"\b{GIVEN}/[0-9a-f]+/", f"{GIVEN}/", word) for word in command]
+
+
+def plan(
+    wanted: Sequence[Wanted], seen: Seen, commit: str, env: str, new_code: bool = False
+) -> Plan:
+    """What is to be done for these. One that has learned something goes on as it began, with the
+    files and the code that it was sent with, or with today's code if `new_code`."""
     start: list[Record] = []
     leave: dict[str, str] = {}
     for each in wanted:
         command, code = list(each.command), (commit, env)
         if before := seen.records.get(each.name):
-            if before.command != command:
+            begun = before.tries or each.name in seen.queue or f"{each.name}.progress" in seen.files
+            if begun and _settings(before.command) != _settings(command):
                 raise RefusedError(
                     f"{each.name} was sent before with other settings. Give the batch or the run "
                     f"another name.\n  then: {' '.join(before.command)}\n"
@@ -123,23 +143,33 @@ def plan(wanted: Sequence[Wanted], seen: Seen, commit: str, env: str) -> Plan:
                 leave[each.name] = state
                 continue
             if f"{each.name}.progress" in seen.files:
-                # It has learned something, so it goes on with the code that it learned with.
-                code = before.code, before.env
+                command = before.command
+                code = code if new_code else (before.code, before.env)
         start.append(Record(each.name, command, *code, asked=seen.now))
     return Plan(start, leave)
 
 
-def send(far: Far, folder: str, name: str, wanted: Sequence[Wanted], code: Code) -> Plan:
+def send(
+    far: Far,
+    folder: str,
+    name: str,
+    wanted: Sequence[Wanted],
+    code: Code,
+    new_code: bool = False,
+) -> Plan:
     """Puts what is not through yet of these trainings in the queue. `name` is the batch's, and
     `folder` the site's in full."""
-    doing = plan(wanted, look(far), code.commit, code.environment(far.site.torch))
-    if not doing.start:
+    today = code.commit, code.environment(far.site.torch), new_code
+    if not (doing := plan(wanted, look(far), *today)).start:
         return doing
     with tempfile.TemporaryDirectory(prefix="air65-") as made:
         code.unpack(Path(made) / VERSIONS / code.commit)
         far.send(Path(made), folder)
     far.run(code.installing(far.site), heard=True)
-    # Only now, so that nothing speaks of trainings that could not have started.
+    # Again, since installing may have taken minutes in which another send started some of them.
+    seen = look(far)
+    if not (doing := plan(wanted, seen, *today)).start:
+        return doing
     sent = f"{name}-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(2)}"
     with tempfile.TemporaryDirectory(prefix="air65-") as made:
         pack(Path(made), doing.start, wanted)
@@ -147,11 +177,25 @@ def send(far: Far, folder: str, name: str, wanted: Sequence[Wanted], code: Code)
         place.mkdir(parents=True)
         lines = (f"{record.name} {record.code} {record.env}\n" for record in doing.start)
         (place / LIST).write_text("".join(lines), encoding="utf-8")
-        job = script(far.site, folder, sent, len(doing.start))
+        job = script(far.site, folder, sent, len(doing.start), list(seen.queue.values()))
         (place / SCRIPT).write_text(job, encoding="utf-8")
         far.send(Path(made), folder)
-    far.run(submit(sent))
+    try:
+        far.run(submit(sent))
+    except UnreachableError as error:
+        with contextlib.suppress(UnreachableError):
+            _take_back(far, doing.start, str(error))
+        raise
     return doing
+
+
+def _take_back(far: Far, start: Sequence[Record], why: str) -> None:
+    """Writes down there that these are not in the queue. Some may be, if it was the connection
+    that failed and not the queue."""
+    queue = look(far).queue
+    told = f"it was not put in the queue: {why}"
+    out = [replace(each, state=STOPPED, why=told) for each in start if each.name not in queue]
+    far.run("\n".join(each.saving() for each in out))
 
 
 def pack(to: Path, start: list[Record], wanted: Sequence[Wanted]) -> None:
@@ -160,7 +204,7 @@ def pack(to: Path, start: list[Record], wanted: Sequence[Wanted]) -> None:
     for given in {given for each in wanted if each.name in names for given in each.given}:
         place = to / given.folder
         place.mkdir(parents=True, exist_ok=True)
-        for file in given.files:
-            shutil.copy2(file, place / file.name)
+        for name, inside in given.files:
+            (place / name).write_bytes(inside)
     for record in start:
         record.save(to / RUNS)

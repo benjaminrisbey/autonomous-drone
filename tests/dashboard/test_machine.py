@@ -158,13 +158,17 @@ def test_the_trainings_running_are_found_with_where_they_write(tmp_path):
     running(proc, 4243, [*TRAIN[:-1], "runs/wild2.pt"], 250.5, checkout, Path("/dev/null"))
     running(proc, 77, ["python", "-m", "air65", "dashboard"], 300.0, checkout, log)
     running(proc, 78, ["python", "-m", "air65.train_circuit", "--help"], 300.0, checkout, log)
-    running(proc, 79, [*TRAIN[:-1]], 300.0, checkout, log)  # --out, and nothing after it
+    running(proc, 79, [*TRAIN, "--test", "a.pt"], 300.0, checkout, log)
+    running(proc, 4244, [*TRAIN[:-2], "--out=runs/wild3.pt"], 251.0, checkout, log)
+    running(proc, 4245, TRAIN[:-2], 251.5, checkout, log)  # to where it saves by itself
     (proc / "80").mkdir()  # a program that ended while this looked
 
     found = sorted(machine.trainings(proc), key=lambda training: training.pid)
     assert found == [
         Training(4242, BOOT + 250.0, log, checkout / "runs" / "wild1.pt"),
         Training(4243, BOOT + 250.5, None, checkout / "runs" / "wild2.pt"),  # into no file
+        Training(4244, BOOT + 251.0, log, checkout / "runs" / "wild3.pt"),
+        Training(4245, BOOT + 251.5, log, None),
     ]
 
 
@@ -261,3 +265,23 @@ def test_it_keeps_looking_until_it_is_stopped(tmp_path, monkeypatch, until):
         lambda: all(thread.name != "machine" for thread in threading.enumerate()),
         "its looking to end",
     )
+
+
+def test_a_look_that_fails_isnt_the_last(tmp_path, monkeypatch, capsys):
+    looked = threading.Event()
+    looking, looks = Machine(tmp_path, every_s=0.01), []
+
+    def look() -> None:
+        looks.append(len(looks))
+        if len(looks) == 2:
+            raise FileNotFoundError("the folder is away")
+        if len(looks) == 3:
+            looked.set()
+
+    monkeypatch.setattr(looking, "look", look)
+    looking.start()
+    try:
+        assert looked.wait(5.0)
+    finally:
+        looking.stop()
+    assert "the folder is away" in capsys.readouterr().err

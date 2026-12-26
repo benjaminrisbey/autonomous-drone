@@ -26,7 +26,10 @@ CENTRED: Sticks = (0.0, 0.0, 0.0, 0.0)
 
 
 def channels(sticks: Sticks, armed: bool) -> list[int]:
-    """The sixteen channels for these sticks. They always ask for acro and the computer's rates."""
+    """The sixteen channels for these sticks. They always ask for acro and the computer's rates.
+    Raises ValueError for sticks that aren't numbers, which would come out as full throttle."""
+    if not fit_to_send(sticks):
+        raise ValueError(f"these are no sticks: {sticks}")
     us = [LOW_US] * crsf.CHANNEL_COUNT
     roll, pitch, yaw, throttle = sticks
     for place, value in ((ROLL, roll), (PITCH, pitch), (YAW, yaw)):

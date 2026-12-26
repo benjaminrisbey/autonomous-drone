@@ -26,13 +26,15 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from air65.paths import write_whole
+
 from . import batch
 from .batch import Wanted
 from .far import UnreachableError
 from .fetch import MACHINES, STATE, Seen
 from .modal_far import ModalFar
 from .modal_site import CARDS, ModalSite
-from .record import RUNNING, STATES, write_whole
+from .record import RUNNING, STATES
 from .send import VERSIONS, Code, Plan, pack, plan
 from .site import RefusedError
 
@@ -44,7 +46,7 @@ def show(site: ModalSite, wanted: Sequence[Wanted]) -> None:
     for each in wanted:
         print(f"{each.name}\n  air65 {shlex.join(each.command)}")
         for given in each.given:
-            print(f"  with {', '.join(map(str, given.files))}")
+            print(f"  with {', '.join(name for name, _ in given.files)}")
     print(f"\n{len(wanted)} trainings, {site.at_once} at a time, on {site.card}.")
     print(f"They can cost ${site.check(len(wanted)):.2f} at most.")
 

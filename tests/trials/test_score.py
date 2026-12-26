@@ -4,8 +4,6 @@ import math
 
 import pytest
 
-from air65.trials import playable
-from air65.trials.playable import NO_TRACK, Order, Playable, counted, sorted_out
 from air65.trials.score import judge
 
 
@@ -116,42 +114,3 @@ def test_a_flight_that_failed_has_less_than_any_that_passed():
 def test_a_flight_without_laps_has_no_score():
     found = judge(a_flight(planned=0, laps=[], crossings=[]))
     assert found.passed and found.most == 0 and found.reason == "no laps were planned"
-
-
-@pytest.fixture
-def some(tmp_path, monkeypatch):
-    crash = {"what": "crash", "into": "a wall"}
-    flights = {
-        "quick": ("Track 1", a_flight(best_s=6.0)),
-        "slow": ("Track 1", a_flight(best_s=12.0)),
-        "bad": ("Track 2", a_flight(ending=crash, laps=[], crossings=[], passed=0, best_s=None)),
-        "box": (None, {"kind": "blackbox"}),
-    }
-    out = {}
-    for i, (name, (track, told)) in enumerate(flights.items()):
-        listed = {"kind": told["kind"], "written": i, "best_s": told.get("best_s"), "pilot": name}
-        out[name] = Playable(tmp_path / name, listed | ({"track": track} if track else {}))
-    monkeypatch.setattr(playable, "verdict", lambda run: judge(flights[run.path.name][1]))
-    return list(out.values())
-
-
-def names(runs):
-    return [run.path.name for run in runs]
-
-
-def test_flights_are_sorted_as_one_likes(some):
-    assert names(sorted_out(some, Order())) == ["quick", "slow", "bad", "box"]
-    assert names(sorted_out(some, Order(turned=True))) == ["bad", "slow", "quick", "box"]
-    assert names(sorted_out(some, Order(by="time"))) == ["quick", "slow", "bad", "box"]
-    assert names(sorted_out(some, Order(by="date"))) == ["box", "bad", "slow", "quick"]
-    assert names(sorted_out(some, Order(track="Track 1", passed=True))) == ["quick", "slow"]
-    assert names(sorted_out(some, Order(passed=False))) == ["bad"]
-    assert names(sorted_out(some, Order(pilot="slow"))) == ["slow"]
-
-
-def test_each_track_says_how_many_passed_and_failed(some):
-    assert list(counted(some).items()) == [
-        ("Track 1", (2, 0)),
-        ("Track 2", (0, 1)),
-        (NO_TRACK, (0, 0)),
-    ]

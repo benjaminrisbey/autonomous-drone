@@ -328,7 +328,8 @@ class Runs:
         self.folders = list(dict.fromkeys(folder.resolve() for folder in folders))  # each once
         self._readers: dict[Path, Reader[Log]] = {}
         self._journals: dict[Path, Reader[journals.Told]] = {}
-        self._progress: dict[Path, tuple[int, saved.Progress | None]] = {}
+        # What each progress file said, when it was written then, and when its program had begun.
+        self._progress: dict[Path, tuple[int, float | None, saved.Progress | None]] = {}
         self._fetched: dict[Path, tuple[int, Fetched | None]] = {}
         self.elsewhere: dict[str, list[Tested]] = {}  # tests in logs that are no training's
         self.machines: list[Fetched] = []  # the others whose trainings are fetched
@@ -439,11 +440,12 @@ class Runs:
             changed = path.stat().st_mtime_ns
         except FileNotFoundError:
             return None
-        at, kept = self._progress.get(path, (None, None))
-        learning = run.alive and run.quiet_s(now) < SETTLED_S
+        at, began, kept = self._progress.get(path, (None, None, None))
+        # Another program may be another training, under the name of an earlier one.
+        learning = run.alive and run.quiet_s(now) < SETTLED_S and run.began == began
         if at is None or (changed != at and not (learning and kept)):
             kept = saved.progress(path)
-            self._progress[path] = (changed, kept)
+            self._progress[path] = (changed, run.began, kept)
         return kept
 
 

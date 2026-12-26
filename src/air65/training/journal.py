@@ -11,12 +11,13 @@ torch.
 
 import json
 import math
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeGuard
+
+from air65.version import version
 
 ENDING = ".journal"
 # The numbers of a step, each the average over the updates since the step before. Of an update
@@ -27,7 +28,6 @@ HELD = "held"  # the share of actions whose chance an update moved by more than 
 MISS = "miss"  # the judge's error, squared
 PULL = "pull"  # the size of the gradient, before it is cut
 NUMBERS = (CHANGE, FORESEEN, HELD, MISS, PULL)
-_PACKAGE = Path(__file__).resolve().parents[1]
 
 
 def beside(out: Path) -> Path:
@@ -35,29 +35,9 @@ def beside(out: Path) -> Path:
     return out.with_suffix(ENDING)
 
 
-def _git(*asked: str) -> str | None:
-    """What git says of this code, or None where there is no git or no repository."""
-    try:
-        said = subprocess.run(
-            ["git", *asked], cwd=_PACKAGE, capture_output=True, text=True, check=False, timeout=10
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return said.stdout.strip() if said.returncode == 0 else None
-
-
 def where_from() -> dict[str, Any]:
-    """What this program was started with, and the version of its code: the commit, and whether
-    the code differs from it. None for what cannot be told."""
-    code = _git("rev-parse", "--short", "HEAD")
-    # Asked without the locks it can do without: for as long as git held one to write down what
-    # it found, nobody who commits there at that moment could.
-    differs = _git("--no-optional-locks", "status", "--porcelain", "--", ".") if code else None
-    return {
-        "command": list(sys.argv),
-        "code": code,
-        "changed": None if differs is None else bool(differs),
-    }
+    """What this program was started with, and the version of its code."""
+    return {"command": list(sys.argv), **version()}
 
 
 class Journal:
@@ -69,8 +49,8 @@ class Journal:
     def begin(self, update: int, **told: Any) -> None:
         """Says where the training starts from. One that starts from its first update starts its
         journal anew; one that goes on after a stop adds to what it had."""
-        if update == 0:
-            self._write("", "w")
+        # What it was writing when it was stopped may have been cut short: that line ends here.
+        self._write(*(("", "w") if update == 0 else ("\n", "a")))
         self.add("start", at=time.time(), update=update, **told)
 
     def add(self, kind: str, **told: Any) -> None:
@@ -82,6 +62,7 @@ class Journal:
         if self.path is None:
             return
         try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open(how, encoding="utf-8") as file:
                 file.write(text)
         except OSError as error:

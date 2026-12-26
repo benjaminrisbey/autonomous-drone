@@ -102,7 +102,7 @@ const cards = told.pictures.map(([number, at, picture, things, strange]) => {
 function count() {
   const all = [...out].sort((a, b) => a - b);
   $("count").textContent = `${cards.length} pictures, ${out.size} left out`;
-  $("command").textContent = all.length ? `uv run python -m air65.marking --drop "${told.file}" ${all.join(" ")}` : "";
+  $("command").textContent = all.length ? `${told.command} ${all.join(" ")}` : "";
   $("copy").hidden = !all.length;
 }
 $("which").onchange = event => {

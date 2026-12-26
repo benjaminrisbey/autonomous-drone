@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import torch
 
+from air65 import version
 from air65.physics.sim import Sim
 from air65.training import journal, ppo, train_circuit
 from air65.training.journal import Journal, Told
@@ -117,12 +118,19 @@ def test_what_is_no_line_of_a_journal_is_passed_over(line):
 
 
 def test_a_journal_that_cannot_be_written_is_given_up_and_nothing_else(tmp_path, capsys):
-    kept = Journal(tmp_path / "no-such-folder" / "p.pt")
+    (tmp_path / "taken").touch()
+    kept = Journal(tmp_path / "taken" / "p.pt")
     kept.begin(0)
     kept.add("step", update=5, change=0.1)
     assert kept.path is None
     [said] = capsys.readouterr().err.splitlines()
     assert said.startswith("going on without ")
+
+
+def test_a_journal_makes_the_folder_it_goes_into(tmp_path):
+    out = tmp_path / "new" / "p.pt"
+    Journal(out).begin(0)
+    assert len(read(out).starts) == 1
 
 
 def test_where_a_training_came_from_is_its_command_and_the_commit_of_its_code(
@@ -134,7 +142,7 @@ def test_where_a_training_came_from_is_its_command_and_the_commit_of_its_code(
     git(tmp_path, "init", "--quiet")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "--quiet", "--message", "first")
-    monkeypatch.setattr(journal, "_PACKAGE", code)
+    monkeypatch.setattr(version, "_PACKAGE", code)
     monkeypatch.setattr(sys, "argv", command)
     commit = git(tmp_path, "rev-parse", "--short", "HEAD")
     assert journal.where_from() == {"command": command, "code": commit, "changed": False}
@@ -154,7 +162,7 @@ def test_where_a_training_came_from_is_asked_without_writing_to_its_repository(
     git(tmp_path, "init", "--quiet")
     git(tmp_path, "add", ".")
     git(tmp_path, "commit", "--quiet", "--message", "first")
-    monkeypatch.setattr(journal, "_PACKAGE", code)
+    monkeypatch.setattr(version, "_PACKAGE", code)
     # A file with a new time and what it held before: git would write that time into its index
     # for whoever asks next, and while it writes, nobody who commits there can.
     earlier = time.time() - 60
@@ -165,8 +173,21 @@ def test_where_a_training_came_from_is_asked_without_writing_to_its_repository(
     assert index.read_bytes() == before
 
 
+def test_a_copy_in_somebody_elses_repository_is_not_known_by_its_commits(tmp_path, monkeypatch):
+    code = tmp_path / "versions" / "0abc123" / "src" / "air65"
+    code.mkdir(parents=True)
+    (tmp_path / "notes.txt").write_text("mine\n", encoding="utf-8")
+    git(tmp_path, "init", "--quiet")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "--quiet", "--message", "first")
+    monkeypatch.setattr(version, "_PACKAGE", code)
+    assert version.version() == {"code": None, "changed": None}
+    monkeypatch.setenv(version.SENT_CODE, "0abc123")  # as whoever sent it there says
+    assert version.version() == {"code": "0abc123", "changed": False}
+
+
 def test_where_there_is_no_repository_or_no_git_the_code_is_not_known(tmp_path, monkeypatch):
-    monkeypatch.setattr(journal, "_PACKAGE", tmp_path)
+    monkeypatch.setattr(version, "_PACKAGE", tmp_path)
     monkeypatch.setattr(sys, "argv", ["air65"])
     unknown = {"command": ["air65"], "code": None, "changed": None}
     assert journal.where_from() == unknown

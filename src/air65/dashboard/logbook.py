@@ -19,7 +19,6 @@ deleted it there. Without a network the copies wait.
 import argparse
 import contextlib
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -30,6 +29,7 @@ from pathlib import Path
 
 import torch
 
+from air65.leaving import leave_when_killed
 from air65.records import blackbox
 from air65.records.drive import Drive, DriveError, client_of, sign_in
 from air65.records.flightlog import logs_in
@@ -281,10 +281,6 @@ def _connect(path: Path) -> None:
     print("Google Drive is connected.")
 
 
-def _asked_to_go(_signal: int, _frame: object) -> None:
-    raise KeyboardInterrupt
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--runs", type=Path, nargs="+", metavar="FOLDER")
@@ -309,7 +305,7 @@ def main() -> None:
     with contextlib.suppress(AttributeError):  # Windows has no nice()
         os.nice(NICE)
     torch.set_num_threads(1)  # the trainings come first
-    signal.signal(signal.SIGTERM, _asked_to_go)  # so that kill ends it as Ctrl-C does
+    leave_when_killed()
     logs = args.logs.resolve()
     flying = None if args.no_flights else Flying(logs, args.kept)
     copying = Copying(logs, args.kept, Drive())

@@ -18,16 +18,18 @@ import argparse
 import shlex
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from . import batch, slurm
 from .far import Far, UnreachableError
 from .fetch import MACHINES, Seen, fetch, look
-from .record import RUNNING, STATES
+from .record import RUNNING, STATES, STOPPED
 from .send import Code, send
 from .site import RefusedError, Site
 
-LEAST_EVERY_S = 30.0  # a login node is shared, and nothing changes faster than that
+LEAST_EVERY_S = 30.0  # a login node is shared
+MOST_WAIT_S = 1800.0  # where the wait stops growing while a cluster doesn't answer or let us in
 
 
 def about(far: Far) -> None:
@@ -42,18 +44,22 @@ def show(site: Site, path: Path) -> None:
     for each in wanted:
         print(f"{each.name}\n  air65 {shlex.join(each.command)}")
         for given in each.given:
-            print(f"  with {', '.join(map(str, given.files))}")
+            print(f"  with {', '.join(name for name, _ in given.files)}")
     job = slurm.script(site, site.folder, f"{path.stem}-TIME", len(wanted))
     print(f"\nThe job that would run them:\n\n{job}")
 
 
-def start(far: Far, path: Path) -> None:
+def start(far: Far, path: Path, new_code: bool = False) -> None:
     wanted, code = batch.read(path), Code.here()
     print(f"Sending {len(wanted)} trainings to {far.site.name}, with the code of {code.commit}.")
     print("The first time that also installs Python and torch there, which takes some minutes.")
-    done = send(far, far.folder(), path.stem, wanted, code)
+    done = send(far, far.folder(), path.stem, wanted, code, new_code)
+    asked = {each.name: list(each.command) for each in wanted}
     for name, state in done.leave.items():
         print(f"  {name} is {state} already")
+    for record in done.start:
+        if (record.code, record.command) != (code.commit, asked[record.name]):
+            print(f"  {record.name} goes on as it began, with its files and {record.code}")
     if done.start:
         print(f"{len(done.start)} are in the queue: {', '.join(r.name for r in done.start)}")
     else:
@@ -69,7 +75,13 @@ def stop(far: Far, names: list[str]) -> None:
     if not jobs:
         print("None of them is running or waiting.")
         return
-    far.run(f"{slurm.STOP} {' '.join(job.job for job in jobs.values())}")
+    waited = (
+        replace(seen.records[name], state=STOPPED, why="it was ended while it waited")
+        for name, job in jobs.items()
+        if not job.going  # what runs writes that itself
+    )
+    ending = f"{slurm.STOP} {' '.join(job.job for job in jobs.values())}"
+    far.run("\n".join([ending, *(each.saving() for each in waited)]))
     print(f"Ended: {', '.join(jobs)}. Sending their batch again goes on with them.")
 
 
@@ -89,31 +101,33 @@ def line(seen: Seen, name: str) -> str:
 
 def keep_fetching(far: Far, machines: Path, every_s: float | None) -> None:
     """Fetches once, or for as long as it is left running. Then it says only what has changed."""
-    folder, states = far.folder(), {}
+    folder, states, first, wait_s = far.folder(), dict[str, str](), True, every_s
     while True:
         try:
             seen = fetch(far, folder, machines, every_s)
         except UnreachableError as error:
-            if every_s is None or not states:
+            if first:
                 raise
+            if wait_s is not None and wait_s < MOST_WAIT_S:
+                wait_s = min(2 * wait_s, MOST_WAIT_S)
             print(f"{time.strftime('%H:%M')} {error}", file=sys.stderr, flush=True)
         else:
             now = {name: seen.state(name)[0] for name in seen.records}
             for name in sorted(now):
                 if states.get(name) != now[name]:
                     print(f"{time.strftime('%H:%M')} {line(seen, name)}", flush=True)
-            if not states:
+            if first:
                 counts = [f"{n} {s}" for s in STATES if (n := list(now.values()).count(s))]
                 print(
                     f"{', '.join(counts) or 'No trainings'}. They are in "
                     f"{machines / far.site.slug}",
                     flush=True,
                 )
-            states = now
-        if every_s is None:
+            states, first, wait_s = now, False, every_s
+        if wait_s is None:
             return
         far.unattended = True
-        time.sleep(every_s)
+        time.sleep(wait_s)
 
 
 def main() -> None:
@@ -130,6 +144,11 @@ def main() -> None:
         action.add_argument("site", type=Path, help="the settings file of the cluster")
     taking["send"].add_argument("batch", type=Path, help="the file with the trainings")
     taking["send"].add_argument("--show", action="store_true", help="only show what would start")
+    taking["send"].add_argument(
+        "--new-code",
+        action="store_true",
+        help="with this commit's code also for those that have learned with an earlier one",
+    )
     taking["fetch"].add_argument(
         "--every", type=float, metavar="SECONDS", help="go on fetching; Ctrl-C ends it"
     )
@@ -143,7 +162,7 @@ def main() -> None:
         elif args.action == "send" and args.show:
             show(far.site, args.batch)
         elif args.action == "send":
-            start(far, args.batch)
+            start(far, args.batch, args.new_code)
         elif args.action == "stop":
             stop(far, args.names)
         else:
@@ -154,6 +173,8 @@ def main() -> None:
         sys.exit(f"air65 cluster: {error}")
     except KeyboardInterrupt:
         print()
+        if args.action != "fetch" or args.every is None:
+            sys.exit(130)
 
 
 if __name__ == "__main__":

@@ -13,6 +13,7 @@ import contextlib
 import io
 import math
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -27,6 +28,7 @@ from air65.vision.camera import HEIGHT, WIDTH
 from air65.vision.detector import Found
 
 PICTURE_BYTES = WIDTH * HEIGHT * 3
+ADDRESS = re.compile(r" @ 0x[0-9a-f]+")  # in what ffmpeg says, and new at each start
 KEPT = 8  # pictures waiting for the pilot; more only means that it isn't looking
 IN_STEP = (0.75, 1.25)  # beats from one frame to the next, when nothing holds them up
 HOLD_UP_S = 1.0  # what is out of step for longer isn't held up: it comes like that
@@ -188,7 +190,10 @@ class Receiver:
 
     def _listen(self) -> None:
         for line in self._complaints:
-            self._errors = [*self._errors[-4:], line.decode(errors="replace").strip()]
+            self._errors = [
+                *self._errors[-4:],
+                ADDRESS.sub("", line.decode(errors="replace").strip()),
+            ]
 
     @property
     def over(self) -> bool:

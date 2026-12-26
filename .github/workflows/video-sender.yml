@@ -19,10 +19,21 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+      # The adapter runs Realtek's own firmware, of just this version, as fpv-snowcatcher needs it.
+      # It may be passed on as it is, with its licence.
+      - name: What is handed out
+        shell: bash
+        env:
+          FROM: https://gitlab.com/kernel-firmware/linux-firmware/-/raw/a50c068b4977be0845596e8294b47199ed2c5e2b
+          SUM: a72da690597bfa99d8eb6fc2ab090d18d8ad92ac2befd35db1c9e3662d8d8418
+        run: |
+          mkdir -p out/firmware
+          cp target/release/video-sender.exe LICENSE README.md out/
+          cd out/firmware
+          curl -fsSLO --retry 5 "$FROM/rtw88/rtw8822b_fw.bin"
+          curl -fsSLO --retry 5 "$FROM/LICENCE.rtlwifi_firmware.txt"
+          echo "$SUM *rtw8822b_fw.bin" | sha256sum --check
       - uses: actions/upload-artifact@v7
         with:
           name: video-sender-windows
-          path: |
-            video-sender/target/release/video-sender.exe
-            video-sender/LICENSE
-            video-sender/README.md
+          path: video-sender/out

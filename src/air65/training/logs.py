@@ -28,7 +28,7 @@ GAVE_UP = "gave up after"  # what rival.py ends a training with starts with this
 _ERROR_STARTS = "Traceback (most recent call last)"
 SAID_KEPT = 30  # of the lines that are neither of those
 ERROR_KEPT = 60
-HEAD = 64  # bytes: the start of a file, by which one that was written anew is told apart
+LAST = 512  # bytes read last, by which a file that was written anew is told apart
 
 
 @dataclass(frozen=True)
@@ -149,28 +149,24 @@ class Reader[T: Takes]:
         self._start()
 
     def _start(self) -> None:
-        self.told, self._at, self._rest, self._head = self._fresh(), 0, b"", b""
+        self.told, self._at, self._rest, self._last = self._fresh(), 0, b"", b""
 
     def read(self) -> T:
-        """What the file says now. Only what was added since the last call is read."""
+        """What the file says now, or nothing if it can't be read. Only what was added since the
+        last call is read."""
         try:
-            size = self.path.stat().st_size
-        except FileNotFoundError:
+            with self.path.open("rb") as file:
+                file.seek(self._at - len(self._last))
+                if file.read(len(self._last)) != self._last:  # it was written anew
+                    self._start()
+                    file.seek(0)
+                new = file.read()
+        except OSError:
             self._start()
             return self.told
-        if size < self._at:  # it was written anew
-            self._start()
-        if size > self._at:
-            with self.path.open("rb") as file:
-                if file.read(len(self._head)) != self._head:  # anew, and longer than it was
-                    self._start()
-                file.seek(self._at)
-                new = file.read(size - self._at)
-            if not self._at:
-                self._head = new[:HEAD]
-            self._at += len(new)
-            # The last line may still be half written.
-            *lines, self._rest = (self._rest + new).split(b"\n")
-            for line in lines:
-                self.told.take(line.decode("utf-8", errors="replace"))
+        self._at += len(new)
+        self._last = (self._last + new)[-LAST:]
+        *lines, self._rest = (self._rest + new).split(b"\n")  # the last may be half written
+        for line in lines:
+            self.told.take(line.decode("utf-8", errors="replace"))
         return self.told

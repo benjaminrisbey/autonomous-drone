@@ -347,6 +347,7 @@ class Careful:
         self.off = zeros(dtype=torch.bool)  # has landed and stopped its motors
         self.fallen = zeros(dtype=torch.bool)  # or has stopped them as it lies on the floor
         self.low_s = zeros()  # for how long it has been too low
+        self.behind = zeros()  # how far it is from where it should be by now, m
         self.straight = zeros(dtype=torch.bool)  # whether it flies the straight way back
         self._line: Line | None = None  # the one it flies along
         self._guide: Line | None = None  # and the two that this can be
@@ -555,6 +556,7 @@ class Careful:
         self.facing = self.facing + yaw_rate * dt
         ahead = torch.stack((self.facing.cos(), self.facing.sin(), zero), -1)
         then = foresee(f, sent, expected)
+        self.behind = (position - then.position).norm(dim=-1)
         share = torch.where(flying, eased, 1.0)[:, None] * accel.new_tensor([1.0, 1.0, 0.0])
         share = share + accel.new_tensor([0.0, 0.0, 1.0])  # its height matters from the start
         aim = then.position + (position - then.position) * share

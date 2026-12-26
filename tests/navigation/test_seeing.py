@@ -72,6 +72,28 @@ def test_pictures_pull_it_to_the_right_place():
     assert off[enough].median() < 0.04
 
 
+def test_a_picture_from_between_two_frames_is_used_as_one():
+    """A camera has a clock of its own. Told how long before the moment of its beliefs a picture was
+    taken, the filter sees that nothing is wrong with those. Else it takes the few pixels that a
+    turning drone has moved on since for an error."""
+    n, off_s = 60, -0.006
+    joints, position, attitude, *_, f = perfect_pictures(n)
+    speed, rate = torch.tensor([4.0, 1.0, 0.5]).expand(n, 3), torch.tensor([2.0, 4.0, 1.0])
+    rate = rate.expand(n, 3)
+    was = position + off_s * speed, quat.integrate(attitude, rate, off_s)
+    spot, inside, _ = View(*was, speed, rate, torch.full((n,), READOUT_S)).find(joints, Lens())
+    found, everyone = Found(spot, spot, inside.float()), torch.ones(n, dtype=torch.bool)
+    enough = inside.sum(1) >= 4
+    off = {}
+    for told in (None, torch.full((n,), off_s)):
+        f.reset(everyone, position, speed, attitude, torch.ones(n))
+        f.model.rate = rate.clone()
+        f.correct_by_points(found, joints, everyone, told)
+        off[told is None] = quat.degrees_between(f.attitude, attitude)[enough].median().item()
+    assert off[False] < 0.05
+    assert off[True] > 0.3
+
+
 def test_no_picture_changes_nothing_and_leaves_it_as_doubtful():
     n = 10
     joints, position, attitude, still, found, f = perfect_pictures(n)

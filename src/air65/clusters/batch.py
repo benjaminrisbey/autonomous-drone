@@ -6,14 +6,16 @@ itself, and it is the program that says whether they are right, before anything 
 """
 
 import argparse
+import contextlib
 import hashlib
 import importlib
+import io
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
-from typing import Any, NoReturn
-from unittest.mock import patch
+from typing import Any
 
 from air65.physics.params import TUNES
 
@@ -22,29 +24,34 @@ from .site import RefusedError, read_toml
 
 PROGRAMS = ("train-circuit", "train-joints")
 # Of their options, those that the cluster's side gives itself, or that make no sense there.
-OURS = ("out", "resume", "test")
+OURS = ("help", "out", "resume", "test")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 
 @dataclass(frozen=True)
 class Given:
-    """A file that a training starts from or is told with, and after it any that it names itself.
+    """A file that a training starts from or is told with, and after it any that it names itself,
+    as they were when the batch was read: a pilot that still learns here is saved every ten seconds.
 
     It goes to a folder called after what is in it. So a file that changed here since is another
     file there, and a training that goes on still finds the one it began with."""
 
-    files: tuple[Path, ...]
+    files: tuple[tuple[str, bytes], ...]  # each by its name, with what is in it
 
-    @property
+    @classmethod
+    def of(cls, *paths: Path) -> "Given":
+        return cls(tuple((path.name, path.read_bytes()) for path in paths))
+
+    @cached_property
     def folder(self) -> str:
         told = hashlib.sha256()
-        for file in self.files:
-            told.update(f"{file.name}\0{file.stat().st_size}\0".encode() + file.read_bytes())
+        for name, inside in self.files:
+            told.update(f"{name}\0{len(inside)}\0".encode() + inside)
         return f"{GIVEN}/{told.hexdigest()[:12]}"
 
     @property
     def there(self) -> str:
-        return f"{self.folder}/{self.files[0].name}"
+        return f"{self.folder}/{self.files[0][0]}"
 
 
 @dataclass(frozen=True)
@@ -115,7 +122,7 @@ def words(options: Mapping[str, Any], there: Mapping[str, str] | None = None) ->
         return (there or {}).get(str(Path(value)), value) if isinstance(value, str) else str(value)
 
     line = []
-    for name, value in options.items():
+    for name, value in sorted(options.items()):  # so that one order is as good as another
         if value is True:
             line.append(f"--{name}")
         elif isinstance(value, list):
@@ -125,32 +132,17 @@ def words(options: Mapping[str, Any], there: Mapping[str, str] | None = None) ->
     return line
 
 
-class _Read(BaseException):
-    """Thrown out of a program once it has read its options."""
-
-    def __init__(self, told: argparse.Namespace) -> None:
-        super().__init__()
-        self.told = told
-
-
 def read_by(program: str, line: Sequence[str]) -> argparse.Namespace:
-    """What a training program makes of these options. It is stopped as soon as it has read them,
-    so a misspelt option is found here, and not after a night in a queue."""
-    usual = argparse.ArgumentParser.parse_args
-
-    def only_read(parser: argparse.ArgumentParser, *_: object) -> NoReturn:
-        raise _Read(usual(parser, line))
-
-    def refuse(_: argparse.ArgumentParser, message: str) -> NoReturn:
-        raise RefusedError(f"air65 {program}: {message}")
-
+    """What a training program makes of these options, by its own rules: so a mistake is found
+    here, and not after a night in a queue."""
     module = importlib.import_module(f"air65.training.{program.replace('-', '_')}")
-    with patch.multiple(argparse.ArgumentParser, parse_args=only_read, error=refuse):
-        try:
-            module.main()
-        except _Read as done:
-            return done.told
-    raise RuntimeError(f"air65 {program} did not read its options")
+    said = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(said):
+            return module.options(line)
+    except SystemExit as ended:
+        why = said.getvalue().strip().rpartition("error: ")[2]
+        raise RefusedError(f"air65 {program}: {why}") from ended
 
 
 def files_in(program: str, line: Sequence[str]) -> dict[Path, Given]:
@@ -172,7 +164,7 @@ def files_in(program: str, line: Sequence[str]) -> dict[Path, Given]:
         for file in (path, *beside):
             if not file.is_file():
                 raise RefusedError(f"there is no file {file}")
-        files[path] = Given((path, *beside))
+        files[path] = Given.of(path, *beside)
     return files
 
 

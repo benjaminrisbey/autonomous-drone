@@ -5,11 +5,11 @@ flights.
     air65 debrief logs/stand-in.jsonl logs/real.jsonl     two flights side by side
     air65 debrief logs/a.jsonl --again                    what today's filter makes of it
 
-The numbers about the simulator come from flying the simulated Air65 from many moments of
-the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the
-log says, the drone and the simulator differ. How strong the drone is has a line of its own, and is
-allowed for here. They mean the same for a simulated and a real flight, so a simulated one shows
-what is normal.
+The numbers about the simulator come from flying the drone that the pilot reckoned with, simulated,
+from many moments of the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up
+elsewhere than the log says, the drone and the simulator differ. How strong the drone is has a line
+of its own, and is allowed for here. They mean the same for a simulated and a real flight, so a
+simulated one shows what is normal.
 """
 
 import argparse
@@ -25,31 +25,18 @@ from torch import Tensor
 from air65.navigation.estimator import Filter
 from air65.navigation.sight import JOINT_OFF_M
 from air65.physics import quat
-from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_sticks
 from air65.tracks.circuit import load
-from air65.vision.camera import Lens
 from air65.vision.detector import Found
 
 from .flightlog import Flight, Record, read
+from .known import drone_in, lens_in
 
 WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, and between them
 FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_ANSWERS = 32  # in a picture
 SENT = 12  # actions the filter was shown, in logs that don't say
-# Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
-GOING_ON = (
-    "phase",
-    "gate",
-    "video lost",
-    "video back",
-    "no gates seen",
-    "gates seen",
-    "gates seen again",
-    "home",
-    "end of recording",
-)
 
 
 def column(rows: list[Record], name: str) -> Tensor:
@@ -60,6 +47,12 @@ def times(rows: list[Record]) -> Tensor:
     """In float64, because a real flight's clock may have run for days, and float32 would then lose
     the 10 ms from one frame to the next."""
     return torch.tensor([r["t"] for r in rows], dtype=torch.float64)
+
+
+def left(frames: list[Record]) -> Tensor:
+    """When the sticks of each frame really left, which older logs don't say."""
+    late = [r.get("late", 0.0) for r in frames]
+    return times(frames) + torch.tensor(late, dtype=torch.float64)
 
 
 def _middle(values: Tensor) -> float:
@@ -90,10 +83,10 @@ def against_simulator(flight: Flight) -> dict[str, float]:
         for name in ("position", "velocity", "attitude", "rate", "strength", "charge")
     )
     dt = flight.start["stick_dt"]
-    start = torch.arange(WARM_UP, len(frames) - AHEAD, EVERY)
+    start = torch.arange(WARM_UP, max(WARM_UP, len(frames) - AHEAD), EVERY)
     up = -place[:, 2] > FLYING_M
     # A gap in the log would look like a slow drone.
-    steady = times(frames).diff() < 1.5 * dt
+    steady = left(frames).diff() < 1.5 * dt
     steady = torch.cat((steady, steady[-1:])) if len(frames) > 1 else up
     fine = torch.tensor(
         [bool((up & steady)[i - WARM_UP : i + AHEAD + 1].all()) for i in start.tolist()],
@@ -105,7 +98,7 @@ def against_simulator(flight: Flight) -> dict[str, float]:
         return dict.fromkeys(names, math.nan)
 
     sticks = in_force(flight)
-    sim = Sim(AIR65, len(start), stick_hz=1 / dt)
+    sim = Sim(drone_in(flight), len(start), stick_hz=1 / dt)
     sim.set_mass(sim.quad.mass_kg * torch.exp(-strength[start]))
     before = start - WARM_UP
     everyone = torch.ones(len(start), dtype=torch.bool)
@@ -136,8 +129,8 @@ def against_simulator(flight: Flight) -> dict[str, float]:
 
 
 def _ended(flight: Flight) -> str:
-    last = flight.events[-1] if flight.events else {"what": "end of recording"}
-    if last["what"] in GOING_ON:
+    last = flight.ended
+    if last is None:
         return "still flying"
     return f"hit {last['into']}" if "into" in last else last["what"]
 
@@ -180,7 +173,9 @@ def numbers(flight: Flight) -> dict[str, float | str]:
         "Typical lap, s": _middle(torch.tensor(laps)),
         "Top speed, m/s": speed.max().item(),
         "Battery at the end, V": frames[-1]["volts"],
-        "Longest gap between sticks, ms": t.diff().max().item() * 1000 if len(t) > 1 else math.nan,
+        "Longest gap between sticks, ms": (
+            left(frames).diff().max().item() * 1000 if len(t) > 1 else math.nan
+        ),
         "Pictures a second": len(pictures) / seconds if seconds else math.nan,
         "Longest gap between pictures, ms": flight.longest_wait * 1000,
         "Times the video was lost": events.count("video lost"),
@@ -192,7 +187,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
         "Delay, camera to drone obeying, ms": (
             (flight.start["filter"]["expected"] + delay) * dt * 1000
         ),
-        "Stronger than a typical Air65, %": 100 * math.expm1(_middle(column(late, "strength"))),
+        "Stronger than its pilot reckoned, %": 100 * math.expm1(_middle(column(late, "strength"))),
     }
     apart = against_simulator(flight)
     out |= {
@@ -225,6 +220,15 @@ def shown(picture: Record, n: int) -> Found:
     return Found(rows[..., :2], rows[..., 2:4], rows[..., 4])
 
 
+def between_frames(picture: Record, flight: Flight, n: int) -> Tensor | None:
+    """How long after the moment that the filter then thought about a logged picture was taken, s,
+    for n filters. None if the log doesn't say when that was."""
+    if (taken := picture.get("taken")) is None or not math.isfinite(taken):
+        return None
+    moment = picture["t"] - flight.start["filter"]["wait"] * flight.start["stick_dt"]
+    return torch.full((n,), taken - moment)
+
+
 def joints_of(flight: Flight) -> tuple[Tensor, float]:
     """Where the pilot took the joints to be (1, joints, 3), and how exact it took that to be."""
     if not (circuit := flight.start.get("circuit")):
@@ -236,18 +240,18 @@ def joints_of(flight: Flight) -> tuple[Tensor, float]:
 
 
 @torch.no_grad()
-def again(flight: Flight, drone: Drone[Value] = AIR65, lens: Lens | None = None) -> list[Record]:
-    """Shows the logged pictures and sticks to today's filter, from just before it took off. Returns
-    what it believes in each frame from then on, so that a change to the filter can be tried on
-    flights that have already been flown."""
+def again(flight: Flight) -> list[Record]:
+    """Shows the logged pictures and sticks to today's filter, from just before it took off, with
+    the lens and the drone that the pilot reckoned with. Returns what it believes in each frame from
+    then on, so that a change to the filter can be tried on flights that have already been flown."""
     start, began = flight.start["filter"], takes_off(flight)
     joints, map_m = joints_of(flight)
     f = Filter(
         1,
         "cpu",
-        lens or Lens(),
+        lens_in(flight),
         start["readout_s"],
-        drone,
+        drone_in(flight),
         map_m=map_m,
         points=joints.shape[1],
     )
@@ -269,7 +273,9 @@ def again(flight: Flight, drone: Drone[Value] = AIR65, lens: Lens | None = None)
         else:
             f.predict(sent, start["expected"], moving=one)
             if picture:
-                f.correct_by_points(shown(picture, 1), joints, one)
+                f.correct_by_points(
+                    shown(picture, 1), joints, one, between_frames(picture, flight, 1)
+                )
             out.append(
                 {
                     "position": f.position[0].tolist(),
@@ -279,7 +285,7 @@ def again(flight: Flight, drone: Drone[Value] = AIR65, lens: Lens | None = None)
                     "delay": f.delay[0].item(),
                 }
             )
-        if record["volts"] is not None:
+        if math.isfinite(record["volts"]):
             f.read_voltage(torch.tensor([record["volts"]]))
         picture = None
         sent = newest_first(record["action"], sent)

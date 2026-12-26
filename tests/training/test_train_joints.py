@@ -34,7 +34,7 @@ class Blind(Detector):
 def test_a_detector_that_finds_nothing_is_scored_as_that(tmp_path):
     """A training of a few seconds used to end with an error of torch's here, after it had saved
     what it had: nothing found is nothing to take the distances of."""
-    some_labels(20, 3).save(tmp_path / "a.pt")
+    some_labels(100, 3).save(tmp_path / "a.pt")
     marked = RealPictures([tmp_path / "a.pt"], 4, 0, "cpu", testing=True)
     score = train_joints.test(Blind(), marked, batches=2)
     assert score.pictures == 8

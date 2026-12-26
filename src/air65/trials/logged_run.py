@@ -15,8 +15,8 @@ import numpy as np
 import torch
 
 from air65.navigation.eyes import READOUT_S
-from air65.records.debrief import GOING_ON, describe, of_laps
-from air65.records.flightlog import Flight, read
+from air65.records.debrief import describe, of_laps
+from air65.records.flightlog import GOING_ON, Flight, read
 from air65.records.side import Side
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import LAPS_TIMED

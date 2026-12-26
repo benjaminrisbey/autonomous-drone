@@ -85,7 +85,9 @@ class CircuitLink:
         if wants.knows_itself:
             raise ValueError("this policy wants to know its own drone, so it only flies by camera")
         if wants.looks_ahead:
-            conditions = replace(conditions, video_frames=(0, 0), stick_frames=(0, 0))
+            conditions = replace(
+                conditions, video_frames=(0, 0), video_jitter=0.0, stick_frames=(0, 0)
+            )
         self.race, self.history, self.conditions = race, wants.history, conditions
         n, sim = race.sim.n, race.sim
         self.random = torch.Generator(device=sim.device).manual_seed(seed)

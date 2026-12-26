@@ -14,6 +14,7 @@ It also finds out what the lens is like, and prints that for the setup file.
 
 import argparse
 import base64
+import shlex
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -139,7 +140,7 @@ def marked(
     ]
     near_any = gap.masked_fill(~seen[:, None], torch.inf).amin(-1) < SAME_PX
     strange = [found.spot[n][sure[i] & ~near_any[i]] for i, n in enumerate(numbers.tolist())]
-    return Marked(Labels(shown, corners, numbers), state, strange)
+    return Marked(Labels(shown, corners, numbers, len(times)), state, strange)
 
 
 def jpegs(shown: Tensor) -> Iterator[bytes]:
@@ -167,7 +168,8 @@ def page(flight: Flight, times: Tensor, marks: Marked, file: Path) -> str:
         strange = [[round(v, 1) for v in spot] for spot in marks.strange[i].tolist()]
         picture = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
         shown.append([number, round(times[number].item(), 2), picture, things, strange])
-    told = {"name": flight.path.stem, "file": file.as_posix(), "size": [WIDTH, HEIGHT]}
+    command = f"uv run air65 marking --drop {shlex.quote(file.as_posix())}"
+    told = {"name": flight.path.stem, "command": command, "size": [WIDTH, HEIGHT]}
     return filled(PAGE, LABELS=told | {"pictures": shown})
 
 
@@ -196,9 +198,10 @@ def mark(
 
 def drop(told: list[str]) -> None:
     path = Path(told[0])
-    left = Labels.load(path).without([int(n) for n in told[1:]])
+    labels = Labels.load(path)
+    left = labels.without([int(n) for n in told[1:]])
     left.save(path)
-    print(f"{len(left)} pictures left in {path}")
+    print(f"{len(labels) - len(left)} pictures left out, {len(left)} left in {path}")
 
 
 def main() -> None:
@@ -212,38 +215,52 @@ def main() -> None:
     )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--drop", nargs="+", metavar=("FILE", "NUMBER"), help="leave these out")
+    parser.add_argument("--again", action="store_true", help="mark also those marked before")
     args = parser.parse_args()
-    try:
-        if args.drop:
+    if args.drop:
+        try:
             drop(args.drop)
-            return
-        if not (args.logs and args.setup):
-            parser.error("it needs a flight's log and --setup")
+        except (OSError, ValueError) as error:
+            sys.exit(str(error))
+        return
+    if not (args.logs and args.setup):
+        parser.error("it needs a flight's log and --setup")
+    try:
         setup = Setup.read(args.setup)
-        scenery, detector = Scenery.of(load([args.circuit])), Detector.load(args.detector)
-        for path in args.logs:
-            flight = read(path)
-            how = setup, scenery, detector, args.device
-            times, tracer, traces, marks = mark(flight, *how)
-            file = args.out / f"{path.stem}.pt"
-            args.out.mkdir(parents=True, exist_ok=True)
-            marks.labels.save(file)
-            html = file.with_suffix(".html")
-            html.write_text(page(flight, times, marks, file), encoding="utf-8")
-            known = sum(len(t.pictures) for t in traces)
-            states = [s for row in marks.state for s in row]
-            print(
-                f"{path.name}: it is clear where the camera was in {known} of {len(times)} "
-                f"pictures. {len(marks.labels)} of them are in {file}, with "
-                f"{states.count(FOUND)} things that the detector found and "
-                f"{states.count(MISSED)} that it missed. Look through them: {html}"
-            )
-            print(
-                f"For the setup file, though the tilt is only what it was:\n"
-                f"{lens_to_paste(tracer.lens)}"
-            )
-    except ValueError as error:
+    except (OSError, ValueError) as error:
         sys.exit(str(error))
+    how = setup, Scenery.of(load([args.circuit])), Detector.load(args.detector), args.device
+    failed = False
+    for log in args.logs:
+        file = args.out / f"{log.stem}.pt"
+        if file.exists() and not args.again:  # some of its pictures may have been left out since
+            print(f"{log.name}: marked before, in {file}. --again marks it anew")
+            continue
+        try:
+            print(f"{log.name}: {marked_into(file, read(log), *how)}")
+        except (OSError, ValueError) as error:
+            print(f"{log.name}: {error}", file=sys.stderr)
+            failed = True
+    sys.exit(int(failed))
+
+
+def marked_into(
+    file: Path, flight: Flight, setup: Setup, scenery: Scenery, detector: Detector, device: str
+) -> str:
+    """Marks a flight's pictures, saves them with a page to look through them, and says how that
+    went."""
+    times, tracer, traces, marks = mark(flight, setup, scenery, detector, device)
+    marks.labels.save(file)
+    html = file.with_suffix(".html")
+    html.write_text(page(flight, times, marks, file), encoding="utf-8")
+    known = sum(len(t.pictures) for t in traces)
+    states = [s for row in marks.state for s in row]
+    return (
+        f"it is clear where the camera was in {known} of {len(times)} pictures. "
+        f"{len(marks.labels)} of them are in {file}, with {states.count(FOUND)} things that the "
+        f"detector found and {states.count(MISSED)} that it missed. Look through them: {html}\n"
+        f"For the setup file, though the tilt is only what it was:\n{lens_to_paste(tracer.lens)}"
+    )
 
 
 if __name__ == "__main__":
