@@ -21,7 +21,7 @@ import torch
 from torch import Tensor
 
 from air65.flight import remote
-from air65.flight.remote import FALLEN, Limits, RealAir65, RemotePilot, fly, put_down, watch
+from air65.flight.remote import FALLEN, Limits, RealAir65, RemotePilot, fly, news, put_down, watch
 from air65.flight.stand_in import SimulatedAir65
 from air65.hardware.pipes import Measured
 from air65.hardware.radio import STALE_S, Heard, Phase, Radio, never
@@ -818,6 +818,33 @@ def test_the_real_thing_as_far_as_that_goes(policy, tmp_path, module, pilots_wor
     kept = list(footage.pictures(flight))
     # 60 pictures a second come, and the last ones are still on their way when the flight ends.
     assert len(kept) == len(flight.films) >= 30 * Limits.look_s
+
+
+def test_a_computer_that_is_too_slow_starts_no_motors():
+    pilot = RemotePilot(put_down(load(["track1"]), "cpu"), None, 0, late_s=0.03)
+    pilot.frame_s = 0.004
+    assert not pilot.too_slow()
+    pilot.frame_s = 0.012
+    assert "12 ms" in pilot.too_slow()
+
+
+def test_what_the_drone_says_is_logged_once():
+    quiet = Heard()
+    assert not news(quiet, quiet)
+    first = replace(quiet, volts=4.1, volts_at=1.0)
+    assert news(first, quiet) == {"volts": 4.1}
+    then = replace(first, volts_at=1.2, armed=True, acro=True, mode_at=1.2)
+    assert news(then, first) == {"volts": 4.1, "armed": True, "acro": True, "failsafe": False}
+
+
+def test_the_stand_ins_camera_has_a_clock_of_its_own():
+    """Real pictures don't come on the radio's frames either, so a rehearsal has that too."""
+    aircraft, pictures = SimulatedAir65(put_down(load(["track1"]), "cpu")), []
+    while aircraft.now() < 0.5:
+        aircraft.wait_until(aircraft.now() + 0.01)
+        pictures += aircraft.pictures()
+    taken = [p.taken for p in pictures]
+    assert np.diff(taken) == pytest.approx(1 / 60)
 
 
 def test_a_picture_that_is_repeated_is_left_out():

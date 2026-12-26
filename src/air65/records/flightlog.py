@@ -6,11 +6,13 @@ needed to make sense of the rest. After that come, in the order they happened:
 
     picture  a camera picture has arrived: the joints found in it, which are called corners there
     frame    100 times a second: what the computer believed, and the sticks it sent
+    said     what the drone has said about itself since: its voltage, link, tilt or mode
     map      where it thinks the gates are, whenever that changes
     event    a gate, a lap, lost video, a crash, ...
     film     a picture is in the video next to the log: which one, and when it was taken
 
-Times are seconds on the caller's clock. Nothing here needs torch, or knows whether the drone is
+Times are seconds on the caller's clock. The time of a frame is when its sticks were due, and `late`
+says how much later they left. Nothing here needs torch, or knows whether the drone is
 real.
 """
 
@@ -43,12 +45,22 @@ type Record = dict[str, Any]  # one line of a log
 
 def _tidy(value: Any) -> Any:
     """Rounded, and without the infinities and nans that JSON can't hold."""
+    return _with(value, lambda v: round(v, DIGITS) if math.isfinite(v) else None)
+
+
+def _exact(value: Any) -> Any:
+    """The same for the first line, where some numbers are smaller than what the rest are rounded
+    to, such as a drone's inertia."""
+    return _with(value, lambda v: float(f"{v:.7g}") if math.isfinite(v) else None)
+
+
+def _with(value: Any, number: Callable[[float], float | None]) -> Any:
     if isinstance(value, float):
-        return round(value, DIGITS) if math.isfinite(value) else None
+        return number(value)
     if isinstance(value, dict):
-        return {k: _tidy(v) for k, v in value.items()}
+        return {k: _with(v, number) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
-        return [_tidy(v) for v in value]
+        return [_with(v, number) for v in value]
     return value
 
 
@@ -90,6 +102,7 @@ class FlightLog:
         """One with a name of its own, even if several flights start at the same moment. If it is
         to have a video, the log says what that is called."""
         written = datetime.now().astimezone().strftime("%Y-%m-%d_%H%M%S_%f")[:-3]
+        folder.mkdir(parents=True, exist_ok=True)  # if that is a file, no other name helps
         for i in count(1):
             path = folder / f"{written}_{label}{f'_{i}' if i > 1 else ''}.jsonl"
             film = {"film": path.with_suffix(FILM_ENDING).name} if filmed else {}
@@ -120,7 +133,8 @@ class FlightLog:
             self._try(self._write_line, record)
 
     def _write_line(self, record: Record) -> None:
-        self._file.write(json.dumps(_tidy(record), separators=(",", ":")) + "\n")
+        tidy = _exact if record["kind"] == "start" else _tidy
+        self._file.write(json.dumps(tidy(record), separators=(",", ":")) + "\n")
 
     def _try[**P](self, do: Callable[P, object], *args: P.args, **more: P.kwargs) -> None:
         if self._failed:
@@ -165,6 +179,10 @@ class FlightLog:
         if seeing and t - fit > LOST_GATES_S:
             self._no_gates_since = fit
             self.event(t, "no gates seen")
+
+    def said(self, t: float, **values: Any) -> None:
+        """What the drone has said about itself, as it was known at `t`."""
+        self._put("said", t=t, **values)
 
     def map(self, t: float, gates: list[list[float]]) -> None:
         """Where it thinks the gates are: x, y, z and heading of each."""

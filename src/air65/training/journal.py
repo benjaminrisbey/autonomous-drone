@@ -11,6 +11,7 @@ torch.
 
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -27,6 +28,9 @@ HELD = "held"  # the share of actions whose chance an update moved by more than 
 MISS = "miss"  # the judge's error, squared
 PULL = "pull"  # the size of the gradient, before it is cut
 NUMBERS = (CHANGE, FORESEEN, HELD, MISS, PULL)
+# Where code runs that was sent there without its repository, whoever sent it says here which commit
+# that was.
+SENT_CODE = "AIR65_CODE"
 _PACKAGE = Path(__file__).resolve().parents[1]
 
 
@@ -46,18 +50,24 @@ def _git(*asked: str) -> str | None:
     return said.stdout.strip() if said.returncode == 0 else None
 
 
-def where_from() -> dict[str, Any]:
-    """What this program was started with, and the version of its code: the commit, and whether
-    the code differs from it. None for what cannot be told."""
-    code = _git("rev-parse", "--short", "HEAD")
+def version() -> dict[str, Any]:
+    """The version of this code: the commit, and whether the code differs from it. None for what
+    cannot be told."""
+    if code := os.environ.get(SENT_CODE):
+        return {"code": code, "changed": False}
+    # A copy without a repository may lie in somebody else's, whose commits say nothing of it.
+    ours = _git("rev-parse", "--show-toplevel")
+    here = ours is not None and Path(ours).resolve() == _PACKAGE.parents[1]
+    code = _git("rev-parse", "--short", "HEAD") if here else None
     # Asked without the locks it can do without: for as long as git held one to write down what
     # it found, nobody who commits there at that moment could.
     differs = _git("--no-optional-locks", "status", "--porcelain", "--", ".") if code else None
-    return {
-        "command": list(sys.argv),
-        "code": code,
-        "changed": None if differs is None else bool(differs),
-    }
+    return {"code": code, "changed": None if differs is None else bool(differs)}
+
+
+def where_from() -> dict[str, Any]:
+    """What this program was started with, and the version of its code."""
+    return {"command": list(sys.argv), **version()}
 
 
 class Journal:
@@ -82,6 +92,7 @@ class Journal:
         if self.path is None:
             return
         try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open(how, encoding="utf-8") as file:
                 file.write(text)
         except OSError as error:

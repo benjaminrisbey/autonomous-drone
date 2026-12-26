@@ -176,9 +176,10 @@ class Filter:
         self.voltage = voltage
 
     @torch.no_grad()
-    def predict(self, sent: Tensor, expected: float, moving: Tensor | None = None) -> None:
+    def predict(self, sent: Tensor, expected: float | Tensor, moving: Tensor | None = None) -> None:
         """One radio frame on. `sent` (n, k, 4) are the actions sent lately, newest first, and
-        `expected` which of them we expect to have been in force: 5.5 is between 5 and 6. Drones
+        `expected` which of them we expect to have been in force: 5.5 is between 5 and 6. It may be
+        another (n,) for each. Drones
         outside `moving` stay as they are, because nothing they were sent has had any effect yet."""
         m = self.model
         sticks, change = self._in_force(sent, expected)
@@ -188,7 +189,7 @@ class Filter:
             moving = torch.ones_like(m.crashed)
         self._drift_on(before, change, moving)
 
-    def _in_force(self, sent: Tensor, expected: float) -> tuple[Tensor, Tensor]:
+    def _in_force(self, sent: Tensor, expected: float | Tensor) -> tuple[Tensor, Tensor]:
         """The sticks that the drones should be obeying now, and how much the rate they ask for
         would change if they were a frame older. It also gives the model each drone's strength
         and drag."""
@@ -264,18 +265,25 @@ class Filter:
         below = torch.cat((shared.transpose(1, 2), self.cov[:, SIZE:, SIZE:]), 2)
         return torch.cat((above, below), 1), flown
 
-    def _in_picture(self, places: Tensor) -> tuple[Tensor, Tensor]:
-        """Where these should be in the picture, and whether inside it."""
+    def _view(self, off_s: Tensor | None) -> View:
+        """From where, by what it believes, a picture was taken this long (n,) after the moment that
+        its beliefs are about."""
         m = self.model
-        view = View(m.position, m.attitude, m.velocity, m.rate, self.readout)
-        spot, inside, _ = view.find(places, self.lens)
-        return spot, inside
+        place, attitude = m.position, m.attitude
+        if off_s is not None:
+            place = place + m.velocity * off_s[:, None]
+            attitude = _turn(attitude, m.rate * off_s[:, None])
+        return View(place, attitude, m.velocity, m.rate, self.readout)
 
     @torch.no_grad()
-    def correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> None:
+    def correct_by_points(
+        self, found: Found, points: Tensor, mask: Tensor, off_s: Tensor | None = None
+    ) -> None:
         """Takes in a picture. `points` (n, k, 3), such as the joints of pipes, are roughly where it
-        is told. Drones outside `mask` have no new picture."""
-        beliefs, self.astray = self._correct_by_points(found, points, mask)
+        is told. Drones outside `mask` have no new picture. `off_s` (n,) is how long after the
+        moment of the last predict() it was taken, or before that if it is less than nothing: a
+        camera doesn't keep to the radio's frames."""
+        beliefs, self.astray = self._correct_by_points(found, points, mask, off_s)
         self._believe(beliefs)
 
     def _believe(self, b: _Beliefs) -> None:
@@ -284,12 +292,11 @@ class Filter:
         self.strength, self.delay, self.drag, self.cov = b.strength, b.delay, b.drag, b.cov
         self.unfit, self.used = b.unfit, b.used
 
-    def _slopes(self, points: Tensor) -> tuple[Slopes, Tensor, Tensor]:
-        """How points (n, k, 3) would move in the picture if what the filter believes of the drone
-        were a little different, how far off they are, and how much being elsewhere blurs them,
-        (pixels per metre)^2."""
-        m = self.model
-        body = quat.rotate_inverse(m.attitude[:, None], points - m.position[:, None])
+    def _slopes(self, points: Tensor, view: View) -> tuple[Slopes, Tensor, Tensor]:
+        """How points (n, k, 3) would move in the picture taken from there if what the filter
+        believes of the drone were a little different, how far off they are, and how much being
+        elsewhere blurs them, (pixels per metre)^2."""
+        body = quat.rotate_inverse(view.attitude[:, None], points - view.position[:, None])
         far = body.norm(dim=-1).clamp(min=0.15)
         step = 0.01 * far[..., None]
         base, _ = self.lens.pixels(body)
@@ -297,7 +304,7 @@ class Filter:
         by_body = torch.stack(
             [(self.lens.pixels(body + step * axes[i])[0] - base) / step for i in range(3)], -1
         )  # (n, k, 2, 3)
-        by_world = small(by_body, _rotation(m.attitude).transpose(1, 2)[:, None])
+        by_world = small(by_body, _rotation(view.attitude).transpose(1, 2)[:, None])
         slopes = Slopes(place=-by_world, tilt=small(by_body, _cross_matrix(body)))
         return slopes, far, by_body.square().sum((-1, -2)) / 2
 
@@ -331,12 +338,13 @@ class Filter:
         return torch.where(fine, move, 0.0), torch.where(fine[..., None], new, self.cov)
 
     def _correct_by_points(
-        self, found: Found, points: Tensor, mask: Tensor
+        self, found: Found, points: Tensor, mask: Tensor, off_s: Tensor | None
     ) -> tuple[_Beliefs, Tensor]:
         if self.points:
             points = points + self.astray
-        spot, _ = self._in_picture(points)
-        slopes, far, blur = self._slopes(points)
+        view = self._view(off_s)
+        spot, _, _ = view.find(points, self.lens)
+        slopes, far, blur = self._slopes(points, view)
         noise = ANSWER_PX**2 + self.map_m**2 * blur
         if self.points:  # to move one is the same as to move the drone the other way
             slopes = slopes._replace(own=-slopes.place)

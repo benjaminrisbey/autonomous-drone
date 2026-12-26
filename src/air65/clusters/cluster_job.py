@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 
+from air65.training.journal import SENT_CODE
+
 from .record import ENDING, FAILED, FINISHED, RUNNING, RUNS, STOPPED, WAITING, Record
 from .telling import telling
 
@@ -90,7 +92,8 @@ class Job:
         out = self.runs / f"{self.name}.pt"
         line = (*self.program, *record.command, f"--out={out}", "--resume")
         with out.with_suffix(".log").open("ab") as log, self._watched_card():
-            training = subprocess.Popen(line, stdout=log, stderr=subprocess.STDOUT)
+            knows = os.environ | ({SENT_CODE: record.code} if record.code else {})
+            training = subprocess.Popen(line, stdout=log, stderr=subprocess.STDOUT, env=knows)
             if told is not None:  # it came before there was anything to end
                 training.terminate()
             before, start = record.trained_s, time.monotonic()

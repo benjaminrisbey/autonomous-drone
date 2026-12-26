@@ -1112,6 +1112,8 @@ class Station:
             pilot.warm_up()
             if stand_in:
                 stand_in.warm_up()
+            elif slow := pilot.too_slow():
+                raise ValueError(slow)
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
             if not isinstance(error, (OSError, ValueError)):
                 traceback.print_exc()

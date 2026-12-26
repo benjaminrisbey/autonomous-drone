@@ -21,6 +21,7 @@ from air65.pilots.policy import to_sticks
 
 from .flightlog import FILM_ENDING, FlightLog
 from .footage import Footage
+from .known import told_of_drone, told_of_lens
 
 PHASES = ("look", "slow lap", "race", "landing", "motors off", "take-off", "hover", "flying back")
 LOOK, SLOW, RACE, LANDING, OFF, TAKE_OFF, HOVER, BACK = range(len(PHASES))
@@ -68,6 +69,7 @@ class _Copied:
     gates: int  # places on the map
     taken_at: float | None  # when the picture was taken, if the pilot knows
     homes: bool  # whether where each is to land is among them
+    late: float  # how much later than they were due the sticks left, s
 
 
 class Recorder[S: Sight]:
@@ -130,6 +132,8 @@ class Recorder[S: Sight]:
                     "joints": joints[i],
                 },
                 home=self.homes[drone],
+                lens=told_of_lens(sight.lens, drone),
+                drone_is=told_of_drone(sight.typical(), drone),
             )
             self.paths.append(log.path)
             if self.film_hz:
@@ -142,18 +146,24 @@ class Recorder[S: Sight]:
             if self.film and isinstance(picture, Picture) and picture.taken >= began:
                 self.film.add(picture, picture.taken - began)
 
+    def said(self, **heard: Any) -> None:
+        """What the drone has just said about itself."""
+        for log in self.logs.values():
+            log.said(self.time, **heard)
+
     @torch.no_grad()
-    def frame(self) -> None:
-        """Writes down what the pilot has just seen, thought and sent. Waiting for the GPU would
-        hold up the drone, so it only starts copying here and does the writing one frame later."""
+    def frame(self, late: float = 0.0) -> None:
+        """Writes down what the pilot has just seen, thought and sent, `late` seconds after that was
+        due. Waiting for the GPU would hold up the drone, so it only starts copying here and does
+        the writing one frame later."""
         if not self.frames:
             self._begin()
         self._catch_up()
         if self.logs:
-            self._copy()
+            self._copy(late)
         self.frames += 1
 
-    def _copy(self) -> None:
+    def _copy(self, late: float) -> None:
         """Starts bringing everything there is to write about this frame over from the GPU."""
         sight, careful = self.pilot.sight, self.pilot.careful
         f = sight.filter
@@ -188,6 +198,7 @@ class Recorder[S: Sight]:
             gates.shape[1],
             sight.taken_at,
             home is not None,
+            late,
         )
 
     def _catch_up(self) -> None:
@@ -218,7 +229,7 @@ class Recorder[S: Sight]:
                     if certain[i] > FAINT
                 ]
                 log.picture(t, corners, used, taken=copied.taken_at)
-            log.frame(t, PHASES[now], passed, **belief)
+            log.frame(t, PHASES[now], passed, **belief, late=copied.late)
             self._note_map(drone, log, t, places, marks)
             if home and math.dist(home["at"], self.homes[drone]["at"]) > MOVED_M:
                 self.homes[drone] = home

@@ -20,14 +20,15 @@ radio, and stand_in.py has a simulated one. Everything else here is the same for
 import argparse
 import gc
 import math
+import statistics
 import sys
 import time
 from collections import deque
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Protocol, override
+from typing import Any, Protocol, override
 
 import numpy as np
 import torch
@@ -62,6 +63,7 @@ from air65.tracks.circuit import Circuits, load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.ground import Place, stand
 from air65.tracks.layouts import names
+from air65.training.journal import version
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Detector, Found, corners_in
 
@@ -73,6 +75,8 @@ DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
 TOO_OLD = 2.5  # frames: a picture that comes later than this after its turn is left out
 WARM_UP = 30  # frames
+SHAPE = (HEIGHT, WIDTH, 3)
+ROOM = 0.8  # the most of a frame's time that a pilot may need for it, to fly a real drone
 # A station warms up one pilot after the other, and drones with other settings need versions of
 # their own of what is compiled. After eight, torch would leave the rest ten times slower.
 VERSIONS = 100
@@ -267,7 +271,8 @@ class LiveSight(Sight):
                 continue
             all_of_it = torch.ones(1, dtype=torch.bool, device=before.device)
             self.found, self.taken_at = (self._find(picture), all_of_it), picture.taken - self.start
-            self._take_in(self.found[0], all_of_it)
+            off_s = torch.full_like(f.voltage, picture.taken - moment)
+            self._take_in(self.found[0], all_of_it, off_s)
         self._search_on()
         self._count(before)
         if math.isfinite(self.volts):
@@ -311,6 +316,7 @@ class RemotePilot(SeeingPilot[LiveSight]):
         how = wanted_by(flies), look_on or sim.device, lens or Lens(), wait, sticks_late_s
         sight = LiveSight(race, *how, drone=its, joint_off_m=joint_off_m)
         super().__init__(sight, flies, laps, hover_s)
+        self.frame_s = math.nan  # what it needs for one, once it has warmed up
 
     @property
     def everyone(self) -> Tensor:
@@ -319,26 +325,38 @@ class RemotePilot(SeeingPilot[LiveSight]):
     @override
     @torch.no_grad()
     def warm_up(self) -> None:
-        """Flies a moment in its imagination, on black pictures, so that everything is compiled."""
+        """Flies a moment in its imagination, on dark pictures, so that everything is compiled, and
+        sees how long it takes for a frame."""
         sight = self.sight
         torch.compiler.config.recompile_limit = VERSIONS
         if not sight.age.is_cuda and sight.filter.model.compile() and sight.ahead:
             sight.ahead.compile()
         super().warm_up()
         self.looking = torch.zeros_like(self.looking)  # or it would wait on the floor
+        took: list[float] = []
         for frame in range(WARM_UP):
-            now = frame * DT
-            black = Picture(now - self.sight.wait * DT, _black())
-            self.tell(now, [black] if frame % 2 else [], 4.0)
-            self.sticks()
+            began, now = time.perf_counter(), frame * DT
+            # Each a little unlike the last one, or it would be left out as a repeat.
+            picture = Picture(now - self.sight.wait * DT, np.full(SHAPE, frame % 4, np.uint8))
+            self.tell(now, [picture] if frame % 2 else [], 4.0)
+            self.sticks().tolist()  # as a flight waits for them
+            took.append(time.perf_counter() - began)
+        self.frame_s = statistics.fmean(sorted(took[WARM_UP // 2 :])[:-2])  # but for hiccups
         self.forget(self.everyone)
+
+    def too_slow(self) -> str:
+        """Why this computer can't fly a real drone, by its warm-up, or nothing. It would else find
+        that out in the air."""
+        if self.frame_s <= ROOM * DT:
+            return ""
+        return (
+            f"This computer needs {1000 * self.frame_s:.0f} ms to work out what to send, and has "
+            f"{1000 * DT:.0f} ms. Close what else runs. It takes a C++ compiler, and a graphics "
+            "card to find the joints in real pictures."
+        )
 
     def tell(self, now: float, pictures: Sequence[Picture | Sighting], volts: float) -> None:
         self.sight.tell(now, pictures, volts)
-
-
-def _black() -> np.ndarray:
-    return np.zeros((HEIGHT, WIDTH, 3), np.uint8)
 
 
 @dataclass(frozen=True)
@@ -513,6 +531,20 @@ def keep_joints(sight: Sight, circuit: str, path: Path) -> None:
     Measured(circuit, (sight.joints + f.astray)[0].cpu(), off_m).save(path)
 
 
+def news(heard: Heard, before: Heard) -> dict[str, Any]:
+    """What the drone has said about itself since, for the log."""
+    out: dict[str, Any] = {}
+    if heard.volts_at > before.volts_at:
+        out["volts"] = heard.volts
+    if heard.link_at > before.link_at:
+        out["link"] = heard.link
+    if heard.tilt_at > before.tilt_at:
+        out["tilt"] = heard.tilt
+    if heard.mode_at > before.mode_at:
+        out |= {"armed": heard.armed, "acro": heard.acro, "failsafe": heard.failsafe}
+    return out
+
+
 def fly(
     aircraft: Aircraft,
     pilot: RemotePilot,
@@ -531,7 +563,10 @@ def fly(
             f"{LONGEST_WAIT * DT * 1000:.0f} ms.",
             file=sys.stderr,
         )
-    recorder = None
+    recorder, code, known = None, {}, Heard()  # and what is in the log of what the drone said
+    if logs:
+        logs.mkdir(parents=True, exist_ok=True)  # raises if it can't be, while nothing runs yet
+        code = version()
     with tidied():  # before the motors start: from then on the sticks can't wait
         try:
             aircraft.start(asked_to_stop)
@@ -539,7 +574,7 @@ def fly(
             began = pilot.sight.start = aircraft.now()
             guard, frame, why = Guard(limits or Limits(), began), 0, None
             if logs:
-                source, late = aircraft.kind, aircraft.stamped_late_s
+                source = aircraft.kind
                 recorder = Recorder(
                     pilot,
                     logs,
@@ -548,7 +583,9 @@ def fly(
                     aircraft.pictures_hz,
                     circuit=circuit,
                     **about,
-                    late_s=late,
+                    late_s=aircraft.stamped_late_s,
+                    limits=asdict(guard.limits),
+                    **code,
                 )
             while not why:
                 due = began + frame * DT
@@ -560,8 +597,12 @@ def fly(
                 with torch.compiler.set_stance("eager_on_recompile"):
                     sticks = tuple(pilot.sticks()[0].tolist())
                 aircraft.send(sticks)
+                late = aircraft.now() - due
                 if recorder:
-                    recorder.frame()
+                    recorder.frame(late)
+                    if new := news(heard, known):
+                        recorder.said(**new)
+                    known = heard
                     recorder.show(pictures, began)
                 frame += 1
                 why = guard.why_stop(due, aircraft.now() - due, pilot, heard)
@@ -721,6 +762,7 @@ def main() -> None:
                 joint_off_m=JOINT_OFF_M if off_m is None else off_m,
             )
             pilot.warm_up()
+            keep_off(pilot.too_slow())
             radio.open()
             video = watch(receiver, pilot.sight.detector, pilot.sight.looks_on)
             print(f"Battery: {radio.heard().volts:.1f} V. {video}")

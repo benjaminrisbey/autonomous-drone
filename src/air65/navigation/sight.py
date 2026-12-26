@@ -154,11 +154,12 @@ class Sight(ABC):
         self.pictures = self.pictures * ~mask
         self.searches = [(rows, still & ~mask[rows], on) for rows, still, on in self.searches]
 
-    def _take_in(self, found: Found, taken: Tensor) -> None:
-        """Corrects what the filter believes by the pictures of the drones in `taken`."""
+    def _take_in(self, found: Found, taken: Tensor, off_s: Tensor | None = None) -> None:
+        """Corrects what the filter believes by the pictures of the drones in `taken`. See
+        Filter.correct_by_points() for `off_s`."""
         if self.look_first:
             self._place(found, self.joints, taken)
-        self.filter.correct_by_points(found, self.joints, taken)
+        self.filter.correct_by_points(found, self.joints, taken, off_s)
 
     def _place(self, found: Found, marks: Tensor, taken: Tensor) -> None:
         """Puts a drone that hasn't left the floor yet where its first pictures say it is, once

@@ -5,6 +5,8 @@ the rules by which the sending process starts and stops motors, sticks squeezed 
 channels, Betaflight's switches and BETAFPV's tune, and a battery voltage in steps of 0.1 V. Its
 clock only moves when the pilot waits, so a slow computer flies it just as well.
 
+Its camera has a clock of its own, so a picture is taken somewhere between two radio frames.
+
 It is kinder than a real one in this: every picture comes, and always after the same time; the drone
 says everything about itself five times a second; and its link and its battery never fail.
 """
@@ -29,7 +31,7 @@ from air65.hardware.radio import (
 )
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture, Sighting
-from air65.navigation.eyes import PICTURES_HZ, Draw, JointEyes, filmed
+from air65.navigation.eyes import PICTURES_HZ, Draw, JointEyes, filmed, taken_before
 from air65.physics import quat
 from air65.physics.params import AIR65, FACTORY_TUNE, Drone
 from air65.physics.sim import Sim
@@ -156,14 +158,17 @@ class SimulatedAir65:
             self._say()
 
     def _picture(self) -> Picture | Sighting:
-        sim = self.race.sim
-        state = sim.position.clone(), sim.attitude.clone(), sim.velocity.clone(), sim.rate.clone()
+        sim, before_s = self.race.sim, taken_before(self.frames) * self.race.sim.stick_dt
+        taken = self.now() - before_s
+        place = sim.position - sim.velocity * before_s
+        attitude = quat.integrate(sim.attitude, -sim.rate, before_s)
+        state = place, attitude, sim.velocity.clone(), sim.rate.clone()
         found = self.eyes.picture(state, self.everyone)
         if self.draw and self.eyes.latest:
             pixels = self.eyes.latest[0]  # (3, HEIGHT, WIDTH), 0 to 1
             whole = (pixels * 255).round().byte().permute(1, 2, 0)
-            return Picture(self.now(), whole.cpu().numpy())
-        return Sighting(self.now(), found)
+            return Picture(taken, whole.cpu().numpy())
+        return Sighting(taken, found)
 
     def _say(self) -> None:
         """Its telemetry, by way of the same bytes a real one would send."""

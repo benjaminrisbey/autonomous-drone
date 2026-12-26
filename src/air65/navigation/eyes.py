@@ -61,6 +61,13 @@ def filmed(frame: int | Tensor) -> bool | Tensor:
     return pictures * frame % frames < pictures
 
 
+def taken_before(frame: int) -> float:
+    """And how many of the radio's frames before this one, which is filmed(), it really does so:
+    less than one, as its pictures come evenly."""
+    pictures, frames = _OF_FRAMES.as_integer_ratio()
+    return pictures * frame % frames / pictures
+
+
 def between(x: Tensor, xs: tuple[float, ...], ys: tuple[float, ...]) -> Tensor:
     """Straight lines between the points of a table."""
     a, b = (torch.tensor(v, device=x.device, dtype=x.dtype) for v in (xs, ys))
