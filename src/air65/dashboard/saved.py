@@ -43,6 +43,11 @@ class Table(NamedTuple):
     shape: tuple[int, ...]
 
 
+class _Named(dict[str, Any]):
+    """What was saved as an OrderedDict. torch hangs a note about its versions on a policy's, and
+    a plain dict can't have anything hung on it."""
+
+
 def _table(_numbers: Any, _offset: int, size: tuple[int, ...], *_: Any) -> Table:
     return Table(tuple(size))
 
@@ -56,7 +61,7 @@ class _Words(pickle.Unpickler):
     no file can have any other code run."""
 
     KNOWN = {  # noqa: RUF012
-        ("collections", "OrderedDict"): dict,
+        ("collections", "OrderedDict"): _Named,
         ("torch._utils", "_rebuild_tensor_v2"): _table,
         ("torch._utils", "_rebuild_parameter"): _parameter,
         ("torch", "Size"): tuple,
