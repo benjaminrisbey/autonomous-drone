@@ -406,6 +406,8 @@ class Runs:
         run.progress = self._saved(run, now)
         if run.copied and now - run.written < COPIED_S:  # it goes on, unless its files say it ended
             run.alive = run.over() in ("stopped", "ended") and not run.log.gave_up
+            if run.alive and run.journal.starts:
+                run.began = run.journal.starts[-1].at
         return run
 
     def _journal(self, pilot: Path, run: Run) -> journals.Told:

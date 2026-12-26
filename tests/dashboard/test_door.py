@@ -9,6 +9,7 @@ import pytest
 from air65.dashboard.dashboard import Server
 from air65.dashboard.door import COOKIE, FREE_TRIES, LINK_S, STAYS_S, Door, RefusedError
 from air65.dashboard.runs import COPIED_S, Runs
+from air65.dashboard.shown import events
 from air65.training.train_circuit import Lesson
 
 SITE, PASSWORD = "drone.example.com", "a long password"
@@ -180,3 +181,15 @@ def test_a_copy_of_a_training_that_was_just_written_is_not_called_stopped(left):
     assert own.look(now)[0].state(now) == "stopped"
     assert copies.look(now)[0].state(now) == "elsewhere"
     assert copies.look(now + COPIED_S)[0].state(now + COPIED_S) == "stopped"
+
+
+def test_a_copy_says_when_its_training_began_and_that_it_finished(left):
+    lesson = Lesson(("track1",), updates=100)
+    left.run("new", lesson, upto=60, noted={})
+    left.run("through", lesson, then=[left.test("track1", 982)])
+    now = left.look()[1]
+    runs = Runs([left.folder], copies=True).look(now)
+    assert {run.name: run.state(now) for run in runs} == {"new": "elsewhere", "through": "finished"}
+    said = [event["says"] for event in events(runs, now)]
+    assert any(words.startswith("new began") for words in said)
+    assert "through finished: 982 of 1,000 flew clean" in said
