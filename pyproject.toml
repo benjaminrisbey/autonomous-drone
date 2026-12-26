@@ -142,6 +142,7 @@ layers = [
     "physics",
     "leaving",
     "paths",
+    "version",
 ]
 
 [[tool.importlinter.contracts]]

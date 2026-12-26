@@ -11,13 +11,13 @@ torch.
 
 import json
 import math
-import os
-import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeGuard
+
+from air65.version import version
 
 ENDING = ".journal"
 # The numbers of a step, each the average over the updates since the step before. Of an update
@@ -28,41 +28,11 @@ HELD = "held"  # the share of actions whose chance an update moved by more than 
 MISS = "miss"  # the judge's error, squared
 PULL = "pull"  # the size of the gradient, before it is cut
 NUMBERS = (CHANGE, FORESEEN, HELD, MISS, PULL)
-# Where code runs that was sent there without its repository, whoever sent it says here which commit
-# that was.
-SENT_CODE = "AIR65_CODE"
-_PACKAGE = Path(__file__).resolve().parents[1]
 
 
 def beside(out: Path) -> Path:
     """The journal of the training that saves its policy to `out`."""
     return out.with_suffix(ENDING)
-
-
-def _git(*asked: str) -> str | None:
-    """What git says of this code, or None where there is no git or no repository."""
-    try:
-        said = subprocess.run(
-            ["git", *asked], cwd=_PACKAGE, capture_output=True, text=True, check=False, timeout=10
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return said.stdout.strip() if said.returncode == 0 else None
-
-
-def version() -> dict[str, Any]:
-    """The version of this code: the commit, and whether the code differs from it. None for what
-    cannot be told."""
-    if code := os.environ.get(SENT_CODE):
-        return {"code": code, "changed": False}
-    # A copy without a repository may lie in somebody else's, whose commits say nothing of it.
-    ours = _git("rev-parse", "--show-toplevel")
-    here = ours is not None and Path(ours).resolve() == _PACKAGE.parents[1]
-    code = _git("rev-parse", "--short", "HEAD") if here else None
-    # Asked without the locks it can do without: for as long as git held one to write down what
-    # it found, nobody who commits there at that moment could.
-    differs = _git("--no-optional-locks", "status", "--porcelain", "--", ".") if code else None
-    return {"code": code, "changed": None if differs is None else bool(differs)}
 
 
 def where_from() -> dict[str, Any]:

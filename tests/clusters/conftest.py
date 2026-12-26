@@ -26,7 +26,14 @@ exec bash -c "$*"
 """
 # Says once how busy a card is, and then waits, as the real one does with -l.
 CARD = "#!/bin/bash\necho 97, 14000, 40960, 61, 250.3, A Card\nexec sleep 60\n"
-SENT = ("__init__.py", "__main__.py", "cli.py", "clusters")  # of the package, to that cluster
+SENT = (
+    "__init__.py",
+    "__main__.py",
+    "cli.py",
+    "paths.py",
+    "version.py",
+    "clusters",
+)  # of the package, to that cluster
 
 
 def program(path: Path, text: str) -> None:

@@ -63,7 +63,7 @@ from air65.tracks.circuit import Circuits, load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.ground import Place, stand
 from air65.tracks.layouts import names
-from air65.training.journal import version
+from air65.version import version
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Detector, Found, corners_in
 

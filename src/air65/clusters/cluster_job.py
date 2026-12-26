@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
 
-from air65.training.journal import SENT_CODE
+from air65.version import SENT_CODE
 
 from .record import ENDING, FAILED, FINISHED, RUNNING, RUNS, STOPPED, WAITING, Record
 from .telling import telling
