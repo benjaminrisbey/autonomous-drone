@@ -1238,11 +1238,15 @@ uv run air65 publish
 ```
 
 From then on the logbook sends what is new every two minutes: trainings, pilots, replays, and flights with
-their scores as the page shows them, but no videos, no rooms and nothing over 50 MB. `air65 publish --list`
-names it all. With them goes which trainings run and how that computer is doing, so the site shows the time
-left, the health checks and the machine's numbers as the site at home does. It calls the computer "Desktop",
-or what `name` in `site.toml` says. Once nothing has come for six minutes, it says so and counts nothing on. The key only lets files into one folder, so whoever breaks into the server finds copies there
-and no way back.
+their scores as the page shows them, but no videos, no rooms and nothing over 50 MB. What the camera saw
+goes along for the best flight of each track and the newest. A flight that is gone here goes there too, and
+nothing else is deleted there. `air65 publish --list` names it all. With them goes which trainings run and
+how that computer is doing, so the site shows the time left, the health checks and the machine's numbers as
+the site at home does. It calls the computer "Desktop", or what `name` in `site.toml` says. Once nothing has
+come for six minutes, it says so and counts nothing on. The key only lets files into one folder, so whoever
+breaks into the server finds copies there and no way back. Another computer that sends its trainings itself
+gets a key of its own, which only lets files into one folder and deletes nothing:
+`sudo /opt/air65/hosting/key.sh runs/machines/NAME "ssh-ed25519 AAAA..."`.
 
 The server looks every ten minutes for a newer commit of `main` whose checks have passed on GitHub, and shows
 that from then on. If it doesn't come up, the one before is put back. A forgotten password is replaced with

@@ -153,7 +153,8 @@ class Played:
     def make_ready(self, to: Path) -> int:
         """Writes all that the page of flights can ask for into this folder, where Ready reads it,
         and says how many flights that are. A flight is worked out again only if it, or the code
-        that does so, has changed. One that can't be read is left out."""
+        that does so, has changed. One that can't be read is left out. Pictures are large, so only
+        the best flight of each track and the newest have theirs there."""
         to.mkdir(parents=True, exist_ok=True)
         marks = to / MARKS
         try:
@@ -161,25 +162,30 @@ class Played:
         except (FileNotFoundError, ValueError):
             known = {}
         now, there = {}, []
-        for run in self.playable():
+        runs = self.playable()
+        seen = {run.key for run in standing(runs) if self._sheets.layout(run, 1, may_make=False)}
+        for run in runs:
             try:
                 changed = run.file.stat().st_mtime_ns
-                video = bool(self._sheets.layout(run, 1, may_make=False))
-                now[run.key] = f"{noted.version()} {changed} {video}"
+                now[run.key] = f"{noted.version()} {changed} {run.key in seen}"
                 if known.get(run.key) != now[run.key]:
-                    self._write(run, to)
+                    self._write(run, to, seen=run.key in seen)
                 there.append(run.told() | verdict(run).summary())
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 now.pop(run.key, None)
         for path in to.iterdir():
-            if path != marks and path.name != LIST and path.name[:KEY] not in now:
+            if path in (marks, to / LIST):
+                continue
+            if (key := path.name[:KEY]) not in now or (path.suffix == ".jpg" and key not in seen):
                 path.unlink()
         _put(to / LIST, as_json({"flights": there, "latest": self.latest()}))
         _put(marks, as_json(now))
         return len(there)
 
-    def _write(self, run: Playable, to: Path) -> None:
+    def _write(self, run: Playable, to: Path, *, seen: bool) -> None:
         told = self.told(run, may_make=False)
+        if not seen:
+            told["sheets"] = None
         if sheets := told["sheets"]:
             for number in range(-(-sheets["count"] // EACH)):
                 _put(to / sheet_of(run.key, number), self._sheets.one(run, number))

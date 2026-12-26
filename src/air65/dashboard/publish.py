@@ -12,7 +12,7 @@ it up.
 The site stands on a small server, so what takes torch or time is worked out here: all that the page
 of flights shows, and the room round them (ready.py). What only this computer needs stays here: the
 logs of flights and their videos, the saved states, but for the settings in them, and the rooms that
-detectors are trained in. Nothing is ever deleted there.
+detectors are trained in. Flights that are no longer shown are deleted there, and nothing else is.
 """
 
 import argparse
@@ -49,6 +49,7 @@ from .saved import Progress, progress
 from .words import clean
 
 LARGE = 50 << 20  # bytes: a larger file isn't one that the site needs
+KB_A_SECOND = 4000
 PATIENCE_S = 1800.0
 SITE_EVERY_S = 120.0  # between two times that the logbook sends what is new
 CHANGED_MEANWHILE = (23, 24)  # rsync's codes for files that were moved or cut while it read them
@@ -200,6 +201,11 @@ def command(there: Site, folder: Path) -> list[str]:
     )
     # Whole files under their own names once they arrived, readable there, older ones left alone.
     how = ["-rtLz", "--update", "--omit-dir-times", "--chmod=D755,F644", "--stats"]
+    # Not at full speed, as that server has other programs to run.
+    how += [f"--bwlimit={KB_A_SECOND}"]
+    # Of what is only there, the flights go, once the new list is there, and the rest is protected.
+    flights = f"/{RUNS}/{READY}"
+    how += ["--delete-after", f"--filter=risk {flights}/*", "--filter=protect *"]
     return ["rsync", *how, "-e", " ".join(ssh), f"{folder}/", there.to]
 
 
