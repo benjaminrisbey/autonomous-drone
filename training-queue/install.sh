@@ -37,7 +37,7 @@ if [ -e /etc/slurm/slurm.conf ] && ! grep -qF "$ours" /etc/slurm/slurm.conf; the
     exit 1
 fi
 
-# Before the ssh server is installed, as that starts it.
+# All settings come before the programs, as installing those starts them.
 install -d /etc/ssh/sshd_config.d
 cat > /etc/ssh/sshd_config.d/10-air65-queue.conf <<CONF
 $ours
@@ -48,9 +48,39 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 AllowUsers $user
 CONF
+# Slurm for one waits a minute and a half for settings that aren't there.
+name=$(hostname -s)
+install -d /etc/slurm
+cat > /etc/slurm/slurm.conf <<CONF
+$ours
+ClusterName=air65
+SlurmctldHost=$name(127.0.0.1)
+SlurmUser=slurm
+StateSaveLocation=/var/lib/slurm/slurmctld
+SlurmdSpoolDir=/var/lib/slurm/slurmd
+SlurmctldLogFile=/var/log/slurm/slurmctld.log
+SlurmdLogFile=/var/log/slurm/slurmd.log
+MailProg=/bin/true
+ProctrackType=proctrack/linuxproc
+TaskPlugin=task/none
+SelectType=select/cons_tres
+SelectTypeParameters=CR_CPU
+# After a restart the computer is taken back, and the training that ran goes on.
+ReturnToService=2
+JobRequeue=1
+SlurmdTimeout=60
+KillWait=30
+GresTypes=gpu
+NodeName=$name NodeAddr=127.0.0.1 CPUs=$(nproc) Gres=gpu:1 State=UNKNOWN
+PartitionName=main Nodes=ALL Default=YES MaxTime=UNLIMITED State=UP
+CONF
+echo "Name=gpu File=$card" > /etc/slurm/gres.conf
+echo "CgroupPlugin=disabled" > /etc/slurm/cgroup.conf
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -qq -y --no-install-recommends openssh-server rsync munge slurm-wlm >/dev/null
+echo "Installing Slurm and the ssh server, which takes a few minutes. Leave this window open."
+waiting=(-o DPkg::Lock::Timeout=600)  # Ubuntu may be installing updates by itself
+apt-get "${waiting[@]}" update -qq
+apt-get "${waiting[@]}" install -qq -y --no-install-recommends openssh-server rsync munge slurm-wlm >/dev/null
 sshd -t
 # A socket would listen in its place, on every address.
 systemctl disable --now --quiet ssh.socket 2>/dev/null || true
@@ -81,33 +111,6 @@ Host air65-queue
 CONF
 fi
 
-name=$(hostname -s)
-install -d /etc/slurm
-cat > /etc/slurm/slurm.conf <<CONF
-$ours
-ClusterName=air65
-SlurmctldHost=$name(127.0.0.1)
-SlurmUser=slurm
-StateSaveLocation=/var/lib/slurm/slurmctld
-SlurmdSpoolDir=/var/lib/slurm/slurmd
-SlurmctldLogFile=/var/log/slurm/slurmctld.log
-SlurmdLogFile=/var/log/slurm/slurmd.log
-MailProg=/bin/true
-ProctrackType=proctrack/linuxproc
-TaskPlugin=task/none
-SelectType=select/cons_tres
-SelectTypeParameters=CR_CPU
-# After a restart the computer is taken back, and the training that ran goes on.
-ReturnToService=2
-JobRequeue=1
-SlurmdTimeout=60
-KillWait=30
-GresTypes=gpu
-NodeName=$name NodeAddr=127.0.0.1 CPUs=$(nproc) Gres=gpu:1 State=UNKNOWN
-PartitionName=main Nodes=ALL Default=YES MaxTime=UNLIMITED State=UP
-CONF
-echo "Name=gpu File=$card" > /etc/slurm/gres.conf
-echo "CgroupPlugin=disabled" > /etc/slurm/cgroup.conf
 install -d -o slurm -g slurm /var/lib/slurm/slurmctld /var/log/slurm
 install -d /var/lib/slurm/slurmd
 systemctl enable --quiet munge slurmctld slurmd
