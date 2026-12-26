@@ -14,19 +14,16 @@ import {TABS, tabs} from "./top.js";
 import {heading, tell} from "./heading.js";
 import {remember} from "./parts.js";
 import {airborne, attend} from "./fly.js";
-import {PAGES} from "./wiki-text.js";
-import {pages} from "./wiki.js";
 
 const app = document.getElementById("app");
 const EVERY_MS = 2000;  // between two looks at the state
 const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
 const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
-const COPIED_MS = 2000;  // so long the wiki says that a command was copied
 const TICK_MS = 50;  // between two steps of the clock on Runs
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: "", page: "", place: "", seek: ""};
+const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
 const picks = {...SAID, compare: []};
 // `menu` is what is open under the row of readings: one of the machine's numbers by its name, or "" for
 // nothing. `sizes` is the room that each drawing has.
@@ -37,7 +34,7 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is s
 
 const kept = new Map();  // answers by address, each with when it came
 const places = new Map();  // how far down each screen was, for when it is come back to
-let drawn = "", shown = "", opened = "", reached = "", busy = false, again = false, seeks = false;
+let drawn = "", shown = "", opened = "", busy = false, again = false, seeks = false;
 let made = "", touched = 0;  // the mark of the files this page is made of, and when it was last touched
 
 function readAddress() {
@@ -83,16 +80,14 @@ function renew(mark) {
 const flying = run => Object.values(run.flights || {}).some(told => told.state === "making" || told.state === "waiting");
 
 // The screen that is asked for.
-const ALONE = ["fly", "wiki"];  // the parts that need no answer to be shown
-const wanted = () => ALONE.includes(picks.tab) || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+const wanted = () => picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
 // What a screen can't be drawn without, by the name it has in `model`.
 const NEEDS = {now: "run", pilots: "pilots", compare: "compare"};
 
 async function look() {
   // Fly asks for itself, so it is shown at once, and also when the dashboard's program is gone.
-  // The way out of it is as quick: nobody is left on Fly because an answer is slow or fails. The
-  // wiki needs no answer either, whichever of its pages is asked for.
-  if (model.state && (picks.tab === "wiki" || model.tab !== picks.tab && [model.tab, picks.tab].some(tab => ALONE.includes(tab)))) {
+  // The way out of it is as quick: nobody is left on Fly because an answer is slow or fails.
+  if (model.state && (model.tab === "fly") !== (picks.tab === "fly")) {
     model.tab = wanted();
     model.waits = !!NEEDS[model.tab] && !model[NEEDS[model.tab]];
     draw();
@@ -190,12 +185,9 @@ function goOn() {
   }));
 }
 
-// The part of the site that is open, by its name in parts.js.
-const part = () => ALONE.includes(model.tab) ? model.tab : "training";
-
 function draw() {
-  const on = part();
-  tell({on, state: model.state, ...(on !== "fly" && {inside: on === "wiki" ? pages(picks.page) : tabs(model.tab)})});
+  const fly = model.tab === "fly";
+  tell(fly ? {on: "fly", state: model.state} : {on: "training", state: model.state, inside: tabs(model.tab)});
   if (!model.state) {
     show(`<div class="main"><div class="p"><div class="h">The dashboard's program is not answering</div><div class="note">Start it with <b>air65 dashboard</b>.</div></div></div>`);
     return;
@@ -206,37 +198,21 @@ function draw() {
     return;
   }
   tick();
-  const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : "") + (model.tab === "wiki" ? picks.page : ""), down = scrollY;
+  const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));
   if (measured()) show(screen(model));
   if (seeks && field()) { seeks = false; field().focus(); }
-  const other = now !== shown;
-  if (other) {
-    places.set(shown, down);
-    shown = now;
-    scrollTo(0, open ? 0 : places.get(now) || 0);  // a run that is opened from the list starts at its top
-  } else if (model.tab !== "wiki") return;
-  if (model.tab === "wiki") { arrive(other); return; }
+  if (now === shown) return;
+  places.set(shown, down);
+  shown = now;
+  scrollTo(0, open ? 0 : places.get(now) || 0);  // a run that is opened from the list starts at its top
   // The list of runs is another one than it was: it shows the run that is chosen, or was.
   if (open) opened = model.chosen.key;
   if (model.tab === "runs" && opened) reveal(app.querySelector(`.list [data-run="${CSS.escape(opened)}"]`));
 }
 
-// Brings the place of the wiki that the address names into sight, once, and marks it. A page
-// that is only come back to stays where it was left.
-function arrive(other) {
-  const to = `${picks.page} ${picks.place}`;
-  if (to === reached) return;
-  reached = to;
-  app.querySelector(".aim")?.classList.remove("aim");
-  const at = picks.place && document.getElementById(`w-${picks.place}`);
-  if (!at) { if (!other) scrollTo(0, 0); return; }
-  at.scrollIntoView();
-  at.classList.add("aim");
-}
-
-// The field to search in, where it is in sight, and the way to that of Runs where there is none.
-const field = () => { const at = app.querySelector("#find,#seek"); return at?.offsetParent ? at : null; };
+// The field to find a run in, where it is in sight, and the way there where it isn't.
+const field = () => { const at = app.querySelector("#find"); return at?.offsetParent ? at : null; };
 function seek() {
   if (field()) return field();
   seeks = true;
@@ -245,12 +221,10 @@ function seek() {
   return null;
 }
 
-// What the keys of keys.js do in Training and in the wiki: a number opens the screen in that place of the menu.
+// What the keys of keys.js do in Training: a number opens the screen in that place of the menu.
 const SCREENS = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
-const LEAVES = Object.fromEntries(PAGES.map((_, i) => [i + 1, () => heading.querySelectorAll("a.tab")[i]?.click()]));
-const OWN = {training: SCREENS, wiki: LEAVES, fly: {}};
-// J and K go along the runs, the pilots, what is compared, or the list of the wiki, and from there up to what stands over them.
-const ROWS = ".pick[data-run],.pick[data-watch],#pilots [data-run],[data-slot],.wiki-list a", ABOVE = "#watch,#measure,#track,#show,#at";
+// J and K go along the runs, the pilots, or what is compared, and from there up to what stands over them.
+const ROWS = ".pick[data-run],.pick[data-watch],#pilots [data-run],[data-slot]", ABOVE = "#watch,#measure,#track,#show,#at";
 const seen = some => [...app.querySelectorAll(some)].filter(node => node.offsetParent);
 
 // Draws at once what the list of runs is to show: nothing new has to be asked for that.
@@ -299,28 +273,8 @@ document.addEventListener("click", event => {
   } else menu(model.menu === sets.dataset.menu ? "" : sets.dataset.menu);
 });
 
-// Puts a command of the wiki into the clipboard. A browser lets a page do that only at a safe
-// address: elsewhere the command is marked, and copied the old way.
-async function copy(button) {
-  const from = button.parentElement.querySelector("pre");
-  try {
-    await navigator.clipboard.writeText(from.textContent);
-  } catch {
-    getSelection().selectAllChildren(from);
-    if (!document.execCommand("copy")) return;
-  }
-  model.copied = button.dataset.copy;
-  draw();
-  setTimeout(() => { model.copied = ""; draw(); }, COPIED_MS);
-}
-
 function press(event) {
-  const link = event.target.closest("a"), copies = event.target.closest("[data-copy]");
-  if (link) {  // it opens by itself, but for one to where the wiki already is
-    if (link.hash && link.hash === location.hash) { reached = ""; draw(); }
-    return;
-  }
-  if (copies) { copy(copies); return; }
+  if (event.target.closest("a")) return;  // a link opens by itself
   const asks = event.target.closest("[data-make]");
   if (asks) { make(asks.dataset.make); return; }
   const el = event.target.closest("[data-tab],[data-watch],[data-run],[data-across],[data-tab][data-show],[data-sort]");
@@ -340,12 +294,11 @@ for (const part of [app, heading]) part.addEventListener("click", press);
 
 app.addEventListener("input", event => {
   if (event.target.id === "find") sift({find: event.target.value.trim()});
-  if (event.target.id === "seek") sift({seek: event.target.value.trim()});
 });
 
 app.addEventListener("change", event => {
   const el = event.target;
-  if (el.type === "search") return;  // it was followed letter by letter
+  if (el.id === "find") return;  // it was followed letter by letter
   if (el.id === "watch") picks.watch = el.value;
   else if (["show", "at"].includes(el.id)) { sift({[el.id]: el.value}); el.blur(); return; }
   else if (["measure", "track"].includes(el.id)) picks[el.id] = el.value;
@@ -380,6 +333,6 @@ remember();
 resizable();
 detailed();
 readAgain = reading(() => model.waits || !model.state ? {} : ({now: plotsNow, compare: plotsCompared}[model.tab] || (() => ({})))(model));
-moving({off: airborne, on: part, rows: () => seen(ROWS), above: () => seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => OWN[part()]});
+moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => seen(ROWS), above: () => seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => model.tab === "fly" ? {} : SCREENS});
 enlarge();
 refresh();
