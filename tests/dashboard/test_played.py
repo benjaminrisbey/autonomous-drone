@@ -86,7 +86,10 @@ const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
   point.inside = within(room, near);
   const [first, later] = [0, 1].map(t =>
     point.from(run.state(t), told.lens, run.back(t), shape, .1));
-  return {eye: first.eye, stays: String(first.eye) === String(later.eye), edge: edge(first)};
+  const stays = String(first.eye) === String(later.eye);
+  point.nearer(.25);
+  const out = point.from(run.state(0), told.lens, run.back(0), shape, .1);
+  return {eye: first.eye, stays, edge: edge(first), out: out.eye, small: edge(out)};
 }));
 console.log(JSON.stringify({views, known: told.pictures.map((_, i) => run.known(i))}));
 """
@@ -253,7 +256,7 @@ def test_the_page_knows_how_the_laps_stand(work_out):
 
 
 @needs_node
-def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path):
+def test_the_views_that_stay_show_the_whole_track_and_go_out_of_the_room_when_asked_to(tmp_path):
     script, given = tmp_path / "stays.mjs", tmp_path / "given.json"
     script.write_text(STAYS, encoding="utf-8")
     # A room whose walls are all 3 m from its middle, 1 m above the floor.
@@ -279,6 +282,9 @@ def test_the_views_that_stay_show_the_whole_track_from_within_the_room(tmp_path)
         assert view["stays"]
         assert 0.4 < view["edge"] < 1
         assert math.dist(view["eye"], (0, 1, 0)) < 3
+        # Further off, one looks from outside of the room, and sees more round the track.
+        assert math.dist(view["out"], (0, 1, 0)) > 4
+        assert view["small"] < 0.6 * view["edge"]
     ((*found,),) = answer["known"]
     assert joints[first].tolist() in found and len(found) < inside.sum()
 

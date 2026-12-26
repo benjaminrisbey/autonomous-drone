@@ -75,7 +75,7 @@ export class Viewpoint {
   constructor(view = VIEWS[0]) {
     this.view = view;
     this.spots = [[-1, 0, -1], [1, 1, 1]];  // what the views that stay have to show
-    this.stays = {Above: {turn: 0, times: 1}, Trackside: {turn: -.6, times: 1}};  // rad, and how much nearer
+    this.stays = {Above: {turn: 0, times: 1}, Trackside: {turn: -.6, times: 1}};  // rad, and how much larger, or under 1 how much further off
     this.inside = eye => eye;  // the same place, or one on this side of the wall
     [this.turn, this.lift] = [.6, .35];  // rad: round the drone, or where the free one looks
     this.away = {Chase: .55, Around: 1.6};  // m
@@ -112,8 +112,8 @@ export class Viewpoint {
 
   nearer(times) {
     const stays = this.stays[this.view];
-    if (stays) stays.times = between(stays.times * times, .5, 6);
-    else if (this.away[this.view]) this.away[this.view] = between(this.away[this.view] / times, .2, 15);
+    if (stays) stays.times = between(stays.times * times, .15, 6);
+    else if (this.away[this.view]) this.away[this.view] = between(this.away[this.view] / times, .2, 30);
     else if (this.view === "Free") this.eye = add(this.eye, this.look(), 3 * Math.log(times));
   }
 
@@ -152,14 +152,16 @@ export class Viewpoint {
     return plain(this.eye, this.middle, shape);
   }
 
-  // From one place that doesn't follow the drone, as wide as the whole track needs.
+  // From one place that doesn't follow the drone, as wide as the whole track needs. That place is in
+  // the room, until one goes further off than that.
   stay(shape) {
     const {turn, times} = this.stays[this.view], [low, high] = this.ends(), middle = low.map((x, i) => (x + high[i]) / 2), way = [Math.cos(turn), 0, Math.sin(turn)];
     const over = this.view === "Above", reach = Math.hypot(high[0] - low[0], high[2] - low[2]) / 2;
     const wanted = over ? [middle[0], high[1] + HIGH_M, middle[2]] : add([middle[0], EYES_M, middle[2]], way, reach + BESIDE_M);
-    [this.eye, this.middle, this.jumps] = [this.inside(wanted), middle, false];
+    const near = this.inside(wanted), off = add(middle, less(near, middle), 1 / Math.min(times, 1));
+    [this.eye, this.middle, this.jumps] = [times < 1 ? [off[0], Math.max(off[1], .1), off[2]] : near, middle, false];
     const ahead = over ? [0, -1, 0] : unit(less(middle, this.eye)), right = over ? [-way[2], 0, way[0]] : unit(cross(ahead, [0, 1, 0]));
-    return towards(this.eye, ahead, right, around(this.eye, ahead, right, this.spots, shape).whole.map(x => x / times));
+    return towards(this.eye, ahead, right, around(near, ahead, right, this.spots, shape).whole.map(x => x / Math.max(times, 1)));
   }
 
   // How much larger than they are drones are drawn, or from afar they could not be seen.

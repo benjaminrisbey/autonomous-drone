@@ -93,6 +93,7 @@ in vec3 place;
 in float angle;
 uniform sampler2D light, soft, pipes;  // both ends of each pipe, one below the other
 uniform vec3 eye;
+uniform vec4 scanned;  // from where the room was, and 1 for an eye that is outside of it
 uniform int many;
 uniform vec4 lamp;  // the way to it, and its share of the light on the floor
 out vec4 colour;
@@ -117,6 +118,8 @@ float left_by_pipes(vec3 facing) {
 void main() {
   if (angle > 2.4) discard;  // behind the lens
   vec3 facing = normalize(cross(dFdx(place), dFdy(place)) + 1e-12);
+  // From outside, the walls and the ceiling that are in the way show their backs, and are left out.
+  if (scanned.w > 0.0 && dot(facing, eye - place) * dot(facing, scanned.xyz - place) < 0.0) discard;
   if (dot(facing, eye - place) < 0.0) facing = -facing;
   vec3 shown = light_of(texture(light, at).rgb);
   float paint = abs(place.y) < 0.15 && facing.y > 0.0 ? painted(place.xz) : 0.0;
@@ -284,13 +287,14 @@ export function skin(told, near, coarse = 1) {
 }
 
 // Keeps an eye in the room: it gives the same place, or one before the wall that it is behind.
-export function within(told, near) {
+// `before` is how much of the way to the wall it may go.
+export function within(told, near, before = BEFORE) {
   const [high, wide] = told.pieces, spot = up(told.spot);
   return eye => {
     const way = eye.map((x, i) => x - spot[i]), far = Math.hypot(...way);
     if (far < 1e-6) return eye;
     const row = Math.round((Math.asin(-way[1] / far) / Math.PI + .5) * high), column = Math.round(((Math.atan2(way[2], way[0]) - told.turn) / (2 * Math.PI) + 1.5) * wide) % wide;
-    const most = BEFORE * told.size / Math.max(near[row * wide + column] / 65535 * told.most, 1e-6);
+    const most = before * told.size / Math.max(near[row * wide + column] / 65535 * told.most, 1e-6);
     return far <= most ? eye : spot.map((x, i) => x + way[i] / far * most);
   };
 }
@@ -346,15 +350,18 @@ export class Scene {
     this.shine = {turn: told.turn ?? 0, lamp: [...up(told.lamp), told.lamp[3]], soft: this.texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, soft, told.soft), gloss: this.texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gloss, told.gloss)};
     this.room = null;
     this.inside = eye => eye;
+    this.outside = () => false;
     if (!told.name || !picture) return;
     const near = new Uint16Array(numbers, soft.byteLength + gloss.byteLength), {corners, where, faces} = skin(told, near, this.coarse ? 2 : 1);
     this.inside = within(told, near);
+    const upto = within(told, near, 1);
+    this.outside = eye => upto(eye) !== eye;
     const mesh = this.mesh([[0, 3, gl.FLOAT, 12, 0, 0], [1, 2, gl.UNSIGNED_SHORT, 4, 0, 1]], corners, where), index = gl.createBuffer();
     gl.bindVertexArray(mesh.array);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    this.room = {array: mesh.array, count: faces.length, light: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)};
+    this.room = {spot: up(told.spot), array: mesh.array, count: faces.length, light: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)};
   }
 
   model(corners) {
@@ -380,10 +387,11 @@ export class Scene {
     gl.viewport(0, 0, wide, high);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!room) {
+    const outside = room && !bends && this.outside(look.eye);
+    if (!room || outside) {
       gl.disable(gl.DEPTH_TEST);
       this.programs.ground.use(look);
-      this.programs.ground.set({pad});
+      this.programs.ground.set({pad: room ? [0, 0, 0, 0] : pad});
       gl.bindVertexArray(this.nothing);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.enable(gl.DEPTH_TEST);
@@ -391,7 +399,7 @@ export class Scene {
     if (room) {
       const program = this.programs.room;
       program.use(look, {light: room.light, soft: this.shine.soft, ...(this.pipes ? {pipes: this.pipes.ends} : {pipes: room.light})});
-      program.set({dim: bends ? 1 : DIM[0], lamp: this.shine.lamp, pad});
+      program.set({dim: bends ? 1 : DIM[0], lamp: this.shine.lamp, pad, scanned: [...room.spot, outside ? 1 : 0]});
       gl.uniform1i(program.at("many"), this.pipes?.many ?? 0);
       gl.bindVertexArray(room.array);
       gl.drawElements(gl.TRIANGLES, room.count, gl.UNSIGNED_INT, 0);
