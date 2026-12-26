@@ -149,6 +149,12 @@ def test_only_what_is_new_is_sent(home, tmp_path):
     (home[0] / "show/a.html").unlink()
     assert publish(there, home, tmp_path / "notes", SEEN) == 0
     assert "runs/show/a.html" in files(tmp_path / "server")
+    # But a flight goes when it is no longer among those that are shown.
+    (tmp_path / "server/runs/flights/0123456789abcdef-0.jpg").write_bytes(b"x")
+    (tmp_path / "server/other.txt").write_bytes(b"x")
+    assert publish(there, home, tmp_path / "notes", SEEN) == 0
+    assert files(tmp_path / "server") >= {"runs/flights/flights.json", "other.txt"}
+    assert not any(name.endswith("-0.jpg") for name in files(tmp_path / "server"))
 
 
 @pytest.mark.skipif(not shutil.which("rsync"), reason="rsync isn't installed")

@@ -4,7 +4,7 @@
 #     sudo hosting/install.sh drone.example.com "ssh-ed25519 AAAA... "
 #
 # The key is that of the computer that sends the trainings and flights. It lets files into /srv/air65
-# and does nothing else: no shell, and nothing can be read or deleted with it.
+# and does nothing else there: no shell, and nothing can be read with it.
 # Run it from a clone of this repository in /opt/air65. It touches no other program there.
 set -euo pipefail
 usage="usage: sudo hosting/install.sh NAME-ON-THE-INTERNET PUBLIC-SSH-KEY"

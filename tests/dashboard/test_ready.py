@@ -1,5 +1,6 @@
 """The site on the internet: a server without torch shows what another computer worked out."""
 
+import gzip
 import http.client
 import json
 import os
@@ -18,7 +19,7 @@ from air65.dashboard.machine import Seen
 from air65.dashboard.played import MARKS, Played
 from air65.records.drive import Drive
 from air65.training.train_circuit import Lesson
-from air65.trials.ready import ONLY_SHOWS, READY, Ready
+from air65.trials.ready import ONLY_SHOWS, READY, Ready, sheet_of
 from air65.vision.camera import HEIGHT, WIDTH
 
 SITE = "drone.example.com"
@@ -51,6 +52,31 @@ def test_a_flight_is_worked_out_once_and_goes_when_it_is_gone(played, keep, tmp_
     assert (played.make_ready(out), len(told)) == (2, 3)
     (first / "run.json").unlink()
     assert (played.make_ready(out), len(list(out.iterdir()))) == (1, 3)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg for the pictures")
+def test_only_the_best_and_the_newest_flight_of_a_track_have_their_pictures(played, keep, tmp_path):
+    seen, out = np.zeros((2, HEIGHT, WIDTH, 3), np.uint8), tmp_path / READY
+
+    def flown(name, best_s, written):
+        keep(name, a_run(best_s, written=written), seen=seen)
+
+    def pictured():
+        assert played.make_ready(out) == len(ready.listed())
+        shown = set()
+        for run in ready.listed():
+            told = json.loads(gzip.decompress(ready.flight(run["key"])))
+            assert bool(told["sheets"]) == (out / sheet_of(run["key"], 0)).is_file()
+            if told["sheets"]:
+                shown.add(run["best_s"])
+        return shown
+
+    ready = Ready(tmp_path)
+    flown("best", 7.0, 100.0)
+    flown("older", 9.0, 200.0)
+    assert pictured() == {7.0, 9.0}
+    flown("newer", 8.0, 300.0)
+    assert pictured() == {7.0, 8.0}
 
 
 def test_what_was_not_sent_is_not_there(tmp_path):
