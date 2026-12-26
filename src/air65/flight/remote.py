@@ -80,6 +80,7 @@ WARM_UP = 30  # frames
 VERSIONS = 100
 ENOUGH_HZ = 20  # pictures a second, at the least
 LANDED = "landed"  # why a flight is over that went as it should
+FALLEN = "crashed: it lies on the floor"
 JOINTS = ".joints.toml"  # what the file is called that says where they stand
 
 
@@ -445,7 +446,7 @@ class Guard:
         racing = ~pilot.lander.down
         if sight.explorer:  # it first flies a loop, or stands, and counts no gates
             racing = racing & sight.explorer.done
-        north, east, down, cosine, used, seen, slowly, off, races, passed = torch.cat(
+        north, east, down, cosine, used, seen, slowly, off, fallen, races, passed = torch.cat(
             (
                 f.position[0],
                 tilt,
@@ -453,6 +454,7 @@ class Guard:
                 seen.float(),
                 pilot.lander.down.float(),
                 pilot.lander.off.float(),
+                pilot.lander.fallen.float(),
                 racing.float(),
                 sight.passed.float(),
             )
@@ -471,6 +473,8 @@ class Guard:
             return "lost: its position makes no sense"
         self.tilts.append(math.degrees(math.acos(max(-1.0, min(1.0, cosine)))))
 
+        if fallen:
+            return FALLEN
         if off:
             self.off_at = self.off_at or now
             return LANDED if now - self.off_at > 0.3 else None

@@ -1362,7 +1362,8 @@ The motors don't start with less than 20 pictures a second. They stop, and don't
   typically, and 4.2 s at worst.
 - the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
-- the pilot believes it is outside the room, falls behind, or has flown for two minutes.
+- the pilot believes it is outside the room, falls behind, or has flown for two minutes; or that it lies
+  on the floor on its way back, for 0.3 s.
 - it still stands on the floor after 2 s, because its pictures don't agree with where it was put down. It
   takes off once 20 things in them were where they should be, and 70 % of all it saw, less those that its
   detector usually makes up. It waits up to a second for a picture of four things or more, to place itself
@@ -1418,8 +1419,8 @@ round and flies straight back, at the height of the line and bent round pipes th
 flies 1.7 m on first: braking at once there, 95 % landed. Lap times end at the first gate as before.
 Where it slows down (`slow_from_m`) and leaves the line (`leave_at_m`) was found for each track by flights.
 Some places that look as good are not: it needs three joints in view, and room to turn beside the next
-gate. A race can also end 0.2 m above the floor and on the way down, so it first stops sinking and brakes
-hard a fifth of a second later. Flying up and back over the pipes was worse, because a camera that is
+gate. A race can also end 0.2 m above the floor and on the way down, and tilted by up to 80°, so it
+first levels out and stops sinking, and brakes hard a fifth of a second later. Flying up and back over the pipes was worse, because a camera that is
 tilted up sees no joints from there. Without a policy it flies on round the lap and lands on the mark.
 
 Of 950 to 985 simulated drones a track that had flown three laps, with joints 1 cm off, weak motors and a
@@ -1427,8 +1428,8 @@ video that freezes now and then, so many landed. The three small tracks had a po
 
 | | `track1` | `track2` | `track3` | `track4` | `track5` | `box` | `orbit` | `clover` |
 |---|---|---|---|---|---|---|---|---|
-| Straight back | 99.1 % | 100 % | 99.8 % | 99.9 % | 100 % | 99.6 % | 99.6 % | 99.7 % |
-| Seconds from the last lap to the floor | 6.0 | 5.7 | 6.8 | 4.5 | 5.7 | 5.7 | 7.0 | 5.7 |
+| Straight back | 99.1 % | 100 % | 99.6 % | 99.8 % | 100 % | 99.7 % | 99.7 % | 99.7 % |
+| Seconds from the last lap to the floor | 5.9 | 5.5 | 6.8 | 4.5 | 5.7 | 5.7 | 7.0 | 5.7 |
 | Round the lap | 99.1 % | 100 % | 98.8 % | 99.3 % | 99.3 % | 99.8 % | 97.8 % | 99.7 % |
 | Seconds from the last lap to the floor | 10.7 | 8.6 | 10.6 | 10.4 | 11.3 | 5.0 | 6.5 | 6.5 |
 

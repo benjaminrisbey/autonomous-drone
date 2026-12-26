@@ -32,7 +32,9 @@ SLOW_MPS = 1.3
 SPEED_UP_MPS2, STOP_MPS2 = 0.8, 1.2
 ASIDE_MPS2 = 5.0  # in a bend
 BRAKE_MPS2 = 8.0  # from racing speed
-EASE_S = 0.2  # until it brakes that hard: it first has to stop sinking, and to tilt back
+# Until it brakes that hard and steers for its line. It first has to stop sinking: racing pilots
+# come out of their last gate tilted by up to 80 degrees.
+EASE_S = 0.2
 SINK_MPS = 0.3
 RISE_S, SETTLE_S = 1.5, 0.6
 HOME_S = 1.5  # to settle over the spot where it started, and to turn there
@@ -59,6 +61,10 @@ ON_MARK_M, ON_MARK_DEG = 0.15, 15.0
 WAYS, STOPS = 24, 128  # to look, and places in a lap to choose at
 SEES_M = (0.25, 3.0)  # how near and how far away those can be
 TURNING = 0.3  # what turning by one of the WAYS costs, in things seen
+
+# It lies on the floor if it believes for this long that it is lower than the first of these
+# heights, where it should be higher than the second.
+FALLEN_S, LIES_LOW_M, UP_M = 0.3, 0.05, 0.15
 
 # What it is doing.
 WAITING, RISING, HOVERING, FLYING, SETTLING, SINKING, OFF = range(7)
@@ -355,6 +361,8 @@ class Careful:
         self.facing = zeros()
         self.down = zeros(dtype=torch.bool)  # whether this flies the drone, and no policy
         self.off = zeros(dtype=torch.bool)  # has landed and stopped its motors
+        self.fallen = zeros(dtype=torch.bool)  # or has stopped them as it lies on the floor
+        self.low_s = zeros()  # for how long it has been too low
         self.straight = zeros(dtype=torch.bool)  # whether it flies the straight way back
         self._line: Line | None = None  # the one it flies along
         self._guide: Line | None = None  # and the two that this can be
@@ -427,6 +435,7 @@ class Careful:
 
     def forget(self, mask: Tensor) -> None:
         self.down, self.off = self.down & ~mask, self.off & ~mask
+        self.fallen, self.low_s = self.fallen & ~mask, self.low_s.masked_fill(mask, 0.0)
         self.phase = self.phase.masked_fill(mask, WAITING)
 
     def _put(self, new: Tensor, **values: Tensor | float) -> None:
@@ -519,7 +528,8 @@ class Careful:
         # Along the line: slower if it is too fast, and to a stop at the goal.
         left = (self.goal - self.along).clamp(min=0.0)
         most = torch.minimum(self.pace + SPEED_UP_MPS2 * dt, (2 * STOP_MPS2 * left).sqrt())
-        brake = BRAKE_MPS2 * (self.time / EASE_S).clamp(max=1.0)
+        eased = (self.time / EASE_S).clamp(max=1.0)
+        brake = BRAKE_MPS2 * eased
         slower = torch.where(self.pace > SLOW_MPS, self.pace - brake * dt, 0.0)
         pace = torch.maximum(torch.minimum(most, self.line.pace_at(self.along)), slower)
         speeding = (pace - self.pace) / dt
@@ -568,10 +578,18 @@ class Careful:
         self.facing = self.facing + yaw_rate * dt
         ahead = torch.stack((self.facing.cos(), self.facing.sin(), zero), -1)
         then = foresee(f, sent, expected)
-        sticks = steer(f.model, then, position, velocity, accel, ahead, yaw_rate, GAINS)
+        share = torch.where(flying, eased, 1.0)[:, None] * accel.new_tensor([1.0, 1.0, 0.0])
+        share = share + accel.new_tensor([0.0, 0.0, 1.0])  # its height matters from the start
+        aim = then.position + (position - then.position) * share
+        velocity = then.velocity + (velocity - then.velocity) * share
+        sticks = steer(f.model, then, aim, velocity, accel * share, ahead, yaw_rate, GAINS)
+        low = (f.position[:, 2] > -LIES_LOW_M) & (position[:, 2] < -UP_M)
+        low = low & (flying | (self.phase == SETTLING))
+        self.low_s = torch.where(low, self.low_s + dt, 0.0)
+        self.fallen = self.fallen | (self.low_s > FALLEN_S)
         self._go_on(position, height)
         cut = torch.zeros_like(sticks)
-        return to_action(torch.where(self.off[:, None], cut, sticks))
+        return to_action(torch.where((self.off | self.fallen)[:, None], cut, sticks))
 
     def _go_on(self, position: Tensor, height: Tensor) -> None:
         """To the next phase, once this one is over."""
