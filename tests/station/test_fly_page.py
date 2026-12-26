@@ -49,7 +49,9 @@ def flown(folder, choice: Choice) -> dict[str, dict[str, Any]]:
             assert time.monotonic() < end, list(models)
             view = station.look()
             name = "over" if view.get("ended") else view["state"]
-            models[name] = model(view, station.scene | {"version": station.version})
+            # Until the track is loaded nobody knows what flies: see "nothing loaded yet".
+            if station.version:
+                models[name] = model(view, station.scene | {"version": station.version})
             if view["state"] == st.NOT_READY:
                 station.order("room")
             elif view["state"] == st.READY:
@@ -81,6 +83,8 @@ def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
     # The station answers a moment before it has loaded the track and the pilot.
     early = flying["state"] | {"state": st.GETTING_READY}
     models["nothing loaded yet"] = model(early, {"version": 0})
+    # It might be the real drone, so another device can order nothing then.
+    models["nothing loaded yet, from afar"] = model(early, {"version": 0}, here=False)
     models["seen from above"] = flying | {"view": "track"}
     models["gone"] = flying | {"gone": True}
     models["starting"] = model(None, {})
