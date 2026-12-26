@@ -225,7 +225,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `fetched.py` | The trainings of other machines, as `air65 cluster fetch` brings them here |
 | `lessons.py`, `words.py` | What a training was told, and times and numbers, in plain words |
 | `airtime.py` | How long the simulated drones have flown in training |
-| `shown.py`, `pilots.py`, `guide.py` | What the screens show of a training, of the tested pilots, and of how the learning works |
+| `shown.py`, `pilots.py` | What the screens show of a training, and of the tested pilots |
 | `machine.py`, `past.py` | The graphics card, processor, memory and disk, now and through the last day, and which trainings are running |
 | `gauges.py` | What there is to say of each of those numbers, in plain words |
 | `jobs.py`, `flights.py`, `replays.py` | The flights that the screens ask for, and the replays there are |
@@ -790,28 +790,21 @@ under each other and can't be dragged.
 
 ### Keys
 
-The site can be used without the mouse, with keys as in Vim. `?` lists those of the page that is open.
+`?` lists every key of the site. Those of Vim are only the ones for lists:
 
 | Key | What it does |
 | --- | --- |
-| `j` `k`, `gg` `G` | Down and up, first and last: in the runs, the pilots and the flights, and elsewhere the page scrolls |
-| `Ctrl-d` `Ctrl-u` | Half a page down and up |
-| `5j`, `5G` | A number first: five down, and to the fifth. On Flights `5l` is five frames and `2L` two laps |
-| `/`, then `n` `N` | Search the runs or the flights, then along what was found |
-| `Enter` | Open the one that is marked. In Training `l` does too, and `h` goes back to all runs |
+| `j` `k` | Down and up the runs, the pilots or the flights, and from the first of them up to the buttons and drop-downs over the list. Also along an open drop-down. Where there is no list, the page scrolls |
+| `gg` `G` | To the first and the last |
+| `/` | Search the runs or the flights |
+| `Enter` | Open what is marked, or choose it |
 | `1` to `6` | The screens of Training, the views of Flights, the two tabs of Fly |
-| `gt` `gf` `gy` | To Training, Flights and Fly |
-| `f` | A label on everything that can be pressed. Typing the label presses it |
-| `m` | A pointer, moved with `h` `j` `k` `l`, and quicker the longer they are held. `Enter` presses, `v` takes hold and lets go, as to turn a view, and `m` or `Esc` ends it |
-| `:` | A command: the name of a part, of a screen or of a view, such as `:fly`, `:runs` or `:chase`, the number of a line, or `:help`. `Tab` fills it in |
-| On Flights | `h` `l` a frame back and on, `H` `L` a lap, `0` `$` start and end, `,` `.` slower and faster, `o` the whole track |
+| On Flights | `Space` plays, the arrows go a frame, with `Shift` a lap and with `Alt` a millisecond, `Ctrl` and an arrow change the speed, `Home` goes to the start, `o` shows the whole track, `t` turns from motors to movement, and `W` `A` `S` `D` `Q` `E` fly the camera |
+| On Fly | `Space` starts, `L` lands, `Esc` stops, `R` says that nobody is near the track, `Enter` clears a flight that is over |
 
-**None of them flies the drone.** While the motors run they are all off, in Training too, but for `1` and
-`2` on Fly: `L` lands and `Esc` stops, whatever is open. No label is put on what starts, lands or stops a
-drone, and none has a letter that Fly uses. The pointer and the numbers are not on Fly, because `L` and
-`Space` fly the drone there, and no command does. A digit alone opens a screen after 0.4 seconds, in
-which a `j` may follow. A browser extension that takes keys itself, such as Vimium,
-has to be switched off for the site, or `L` and `R` may never reach it.
+**None of those for lists flies the drone.** While the motors run they are all off, in Training too, but
+for `1` and `2` on Fly: `L` lands and `Esc` stops, whatever is open. A browser extension that takes keys
+itself, such as Vimium, has to be switched off for the site, or `L` and `R` may never reach it.
 
 There is room for a batch of fifty trainings and more. On Now each has a line, the ones in trouble
 first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
@@ -854,8 +847,8 @@ can't be told from here. The boxes at the top stay with this machine.
 A training also keeps a journal beside its pilot, `runs/both.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which
 its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
-more things for its health, and Runs says where the run came from. The Guide says what the five
-numbers mean. A run from before there was a journal is shown as it always was.
+more things for its health, and Runs says where the run came from. What a number means is said when the
+mouse rests on the name of its chart. A run from before there was a journal is shown as it always was.
 
 | Screen | What it shows |
 | --- | --- |
@@ -863,7 +856,6 @@ numbers mean. A run from before there was a journal is shown as it always was.
 | Runs | Every run in a table, to search and to put in order, and how long all their drones have flown. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
 | Pilots | The tested pilots side by side, each held against the pilot in the race window and the best human |
 | Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
-| Guide | For someone new to all this: the pilot's network with its real sizes, what one update does, what earns points, and the words the other screens use |
 
 **It only reads.** Nothing is asked of a training and nothing is written into a folder of runs, so the
 page can be opened and closed while trainings run. It never uses the graphics card: the card is asked
@@ -907,10 +899,12 @@ motors or how fast it turns, and the joints that were found, missed or made up i
 
 **The list**, under "Flights" beside "Score", has every flight there is, the best score first, with a small
 drawing of its track. The same drawings above the list choose the tracks: press one to see only that, and others to add
-them. It can be searched, filtered by result and pilot, and put in order by score, time or date. It is read
-again whenever it is opened. On every track the flight with the best score stands on yellow, and the newest on blue.
-One that is both has half of each. It shows the logs in the folder `logs`
-beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's blackbox files.
+them. It can be searched, filtered by result, by pilot and to only the real flights or the simulated ones, and
+put in order by score, time or date. It is read again whenever it is opened. On every track the flight with the
+best score is marked "Best", and the newest "Newest". One that is both has both words. If only the real flights
+are shown, they are the best and the newest of those, and it is the same with the simulated ones. The list shows
+the logs in the folder `logs` beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's
+blackbox files.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot
 tell is not counted. A crash, also one while landing, is a failed flight, and so is one
@@ -920,14 +914,14 @@ turned from how it faced there. A yellow X, painted on the floor, marks that spo
 have it, and those were not flown back to it.
 
 **A flight repeats** until it is paused. The slider sets the speed, from a tenth to four times. The
-left and right arrow keys, and the two buttons "Frame", go exactly one picture of the drone's camera
-back or on. With Shift they go a whole lap, and with Alt a single millisecond, as the buttons "ms" do.
-While a key or a button is held they run on, and ever quicker. Things were written down only every 10 ms, so the page says whether the moment shown was
+left and right arrow keys go exactly one picture of the drone's camera back or on. With Shift they go a
+whole lap, with Alt a single millisecond, and with Ctrl the flight is played slower or faster. While a
+key is held it runs on, and ever quicker. Things were written down only every 10 ms, so the page says whether the moment shown was
 recorded or filled in between.
 **Motors and movement** share a box, with the gates of the lap under both. A log has the sticks but not
 the motors, so the simulator's drone is flown with the same sticks to work them out.
 
-"As text" shows what the log says, in step. [Keys](#keys) do the same as the buttons.
+"As text" shows what the log says, in step. All [keys](#keys) are listed on `?`.
 
 **Six views**, on the picture's lower edge and on the keys 1 to 6, look from on board, from behind the
 drone, from beside it, from above the track, from a fixed place beside the track, or from anywhere.

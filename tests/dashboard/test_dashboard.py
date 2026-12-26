@@ -70,7 +70,6 @@ now = time.time()
 state = board.state(now)
 for run in state["runs"]:
     board.run(run["key"], now)
-    board.guide(run["key"], now)
 board.pilots(now)
 board.compare([], now)
 print(len(state["runs"]), torch.cuda.is_initialized())
@@ -313,7 +312,7 @@ def test_another_device_is_shown_everything_and_can_start_nothing(
     pilot = run_with_a_test(left)
     page = replay_page(left.folder / "show" / "race.html", TRACK1, ["p"])
     ask = functools.partial(asked, lent.server_port)
-    for address in ("/", "/run?name=p", "/pilots", "/compare", "/guide", "/page/main.js"):
+    for address in ("/", "/run?name=p", "/pilots", "/compare", "/page/main.js"):
         assert ask(address, **headers).status == 200, address
     assert ask("/state", **headers).json()["here"] is False  # so its screens offer no flight
     (linked,) = ask("/run?name=p", **headers).json()["replays"]
@@ -389,7 +388,6 @@ def test_with_no_runs_yet_every_question_still_has_an_answer(ask):
     assert (state["runs"], state["lead"], state["events"]) == ([], None, [])
     assert ask("/pilots").json()["groups"] == []
     assert ask("/compare").json()["runs"] == []
-    assert ask("/guide").json()["name"] is None
     assert ask("/run?name=").status == 404
 
 
@@ -474,18 +472,6 @@ def test_a_run_that_saved_its_settings_without_names_is_compared_like_any_other(
         differs = {row["name"]: row["values"] for row in answer.json()["differs"]}
         assert differs["Saved without names"] == (unnamed if old_first else unnamed[::-1])
         assert differs["Drones flying at once"] == (drones if old_first else drones[::-1])
-
-
-def test_the_guide_is_about_the_run_that_is_named_or_else_the_one_to_watch(ask, left):
-    left.run("p", LESSON, upto=20)
-    left.run("q", replace(LESSON, by_camera=True, unsure=-3.0), upto=20)
-    lead = ask("/state").json()["lead"]
-    plain, unsure = ask("/guide?name=p").json(), ask("/guide?name=q").json()
-    assert (plain["name"], unsure["name"]) == ("p", "q")
-    assert len(unsure["earns"]) == len(plain["earns"]) + 1  # doubt costs q points
-    assert plain["network"]["layers"]  # read from the pilot it saved
-    assert ask("/guide").json()["name"] == lead
-    assert ask("/guide?name=nobody").json()["name"] == lead
 
 
 def test_a_replay_is_served_by_the_key_that_the_screens_link_it_by(ask, left, replay_page):

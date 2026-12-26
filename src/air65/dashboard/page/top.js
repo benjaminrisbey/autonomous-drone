@@ -3,7 +3,7 @@
 
 import {dot, esc, fix, kv, past} from "./draw.js";
 
-export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"], ["guide", "Guide"]];
+export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"]];
 
 // Which run is watched. A list to choose from, or only its name where the screen is a picture.
 function watching(model) {

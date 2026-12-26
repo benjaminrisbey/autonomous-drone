@@ -5,8 +5,6 @@ import hashlib
 import torch
 
 from air65.dashboard import lessons, saved
-from air65.pilots.circuit_link import CIRCUIT_LOOK
-from air65.pilots.policy import HISTORY
 from air65.training.train_circuit import Lesson
 from shared import there
 
@@ -43,7 +41,6 @@ def test_a_file_that_is_missing_cut_short_or_not_a_trainings_says_nothing(left, 
     torch.save([1, 2, 3], other)
     for path in (cut, words, other, tmp_path / "missing"):
         assert saved.progress(path) is None
-        assert saved.shapes(path) is None
 
 
 def test_a_file_is_known_again_by_its_fingerprint(tmp_path):
@@ -54,10 +51,3 @@ def test_a_file_is_known_again_by_its_fingerprint(tmp_path):
     assert saved.fingerprint(file) == hashlib.sha256(b"another").hexdigest()
     file.unlink()
     assert saved.fingerprint(file) is None
-
-
-def test_the_tables_of_a_saved_pilot_are_listed_by_name(left):
-    shapes = there(saved.shapes(left.saved("p", Lesson(("track1",)), updates=5)))
-    assert shapes["act.0.weight"][1] == CIRCUIT_LOOK + 4 * HISTORY
-    assert shapes["log_std"] == (4,)
-    assert all(isinstance(size, int) for shape in shapes.values() for size in shape)

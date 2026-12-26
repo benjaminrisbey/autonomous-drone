@@ -29,7 +29,7 @@ from shared import there
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
-TABS = ("now", "runs", "pilots", "compare", "guide")
+TABS = ("now", "runs", "pilots", "compare")
 RADIO = Conditions(video_frames=(4, 8), stick_frames=(1, 3))
 LESSON = Lesson(("track1", "track2"), made_up=500, updates=100, conditions=RADIO, by_camera=True)
 TRACK1 = "RaceGOW 6, Track 1"
@@ -181,7 +181,7 @@ def model(
         picks["run"] = more["chosen"]["key"]
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "still": False}
     held |= {"picks": picks, "menu": ""}
-    held |= dict.fromkeys(("run", "chosen", "pilots", "compare", "guide")) | more
+    held |= dict.fromkeys(("run", "chosen", "pilots", "compare")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
 
 
@@ -272,8 +272,8 @@ def machines(left, evening) -> float:
 
 @pytest.fixture
 def screens(board, machines, draw) -> dict[str, str]:
-    """Every screen of that evening: Now, Runs and Guide of each run by "now NAME" and so on,
-    and Pilots, Compare and all the runs."""
+    """Every screen of that evening: Now and Runs of each run by "now NAME" and so on, and
+    Pilots, Compare and all the runs."""
     now = machines
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == STATES.keys()
@@ -288,12 +288,11 @@ def screens(board, machines, draw) -> dict[str, str]:
         detail = board.run(key, now)
         models[f"now {key}"] = model(board, now, "now", key, run=detail)
         models[f"runs {key}"] = model(board, now, "runs", key, chosen=detail)
-        models[f"guide {key}"] = model(board, now, "guide", key, guide=board.guide(key, now))
     return draw(models)
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 4 + 3 * 16
+    assert len(screens) == 4 + 2 * 16
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         assert screen.startswith('<header class="readings"><label class="meta watch">'), name
@@ -507,11 +506,6 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "Is it better?" in three
     assert "than sure10" in three
 
-    assert "as sure3 saved it" in screens["guide sure3"]
-    assert "a second for each metre of doubt" in screens["guide sure3"]
-    assert "a second for each metre of doubt" not in screens["guide sure0"]
-    assert "The network of fresh cannot be drawn." in screens["guide fresh"]
-
 
 def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
     learning, over = screens["now wild"], screens["runs sure10"]
@@ -540,8 +534,6 @@ def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
         for said in ("Flying</div>", "How it learnt", "Where it came from"):
             assert said not in screens[name], (name, said)
     assert screens["now flat"].count('<div class="chk') == 5
-    assert "Held back" in screens["guide wild"]
-    assert "Held back" not in screens["guide flat"]
 
 
 def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, draw):
@@ -837,11 +829,6 @@ def test_every_list_that_scrolls_keeps_its_place_when_its_screen_is_drawn_again(
         kept = re.findall(r'<div class="scroll[^"]*"[^>]* data-keep="([a-z]+)"', screen)
         assert len(kept) == len(lists), name
         assert len(set(kept)) == len(kept), (name, kept)
-    assert re.findall(r'data-keep="([a-z]+)"', screens["guide wild"]) == [
-        "prices",
-        "otherwise",
-        "words",
-    ]
 
 
 def test_with_no_runs_every_screen_says_so(board, left, draw):
@@ -849,7 +836,6 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     answers = {
         "pilots": board.pilots(now),
         "compare": board.compare([], now),
-        "guide": board.guide(None, now),
     }
     drawn = draw({tab: model(board, now, tab, **answers) for tab in TABS})
     assert {tab: faults(screen) for tab, screen in drawn.items() if faults(screen)} == {}
@@ -859,7 +845,6 @@ def test_with_no_runs_every_screen_says_so(board, left, draw):
     assert "There are no runs yet." in drawn["runs"]
     assert "No pilot has been tested yet." in drawn["pilots"]
     assert "There are no runs to compare yet." in drawn["compare"]
-    assert "No run has saved a pilot yet." in drawn["guide"]
     assert all("<span>Graphics card</span><b>Free</b>" in screen for screen in drawn.values())
 
 
@@ -885,7 +870,6 @@ def test_a_screen_says_when_its_answer_has_not_come_or_no_longer_comes(board, le
     assert 'data-run="p"' in drawn["runs"]  # all of them, until one is chosen
     assert "Reading the tests…" in drawn["pilots"]
     assert "Reading the runs…" in drawn["compare"]
-    assert "Reading…" in drawn["guide"]
     assert "No answer since</span>" in drawn["lost"]
     assert "No answer since</span>" not in drawn["now"]
     assert "<span>Time</span>" not in "".join(drawn.values())  # no clock is shown
@@ -944,19 +928,6 @@ def test_a_drawing_and_a_table_are_made_to_the_room_they_have(board, evening, dr
     # The pilots are rows of a table, rows without what matters least, or a block for each.
     for room, stand in (("1240", "rows"), ("1000", "rows tight"), ("340", "blocks")):
         assert f'<div class="scroll {stand}" data-keep="pilots"' in drawn[room]
-
-
-def test_the_drawing_of_a_network_ends_where_its_room_does(board, evening, draw):
-    guide = model(board, evening, "guide", "sure3", guide=board.guide("sure3", evening))
-    rooms = (318, 333, 348, 452, 479, 480, 900)  # the first three on phones 360 to 390 wide
-    drawn = draw({str(w): guide | {"sizes": {"network": {"w": w, "h": 356}}} for w in rooms})
-    block = r'<div class="(?:told n|sums|stick y)" style="left:(\d+)px;top:\d+px;width:(\d+)px;'
-    for w in rooms:
-        ends = [int(left) + int(wide) for left, wide in re.findall(block, drawn[str(w)])]
-        assert len(ends) == 5 + 3 + 4, w
-        assert w - 2 <= max(ends) <= w + 1, w
-        # Where the words over it would run into each other, the shorter ones stand there.
-        assert (">3 layers</div>" in drawn[str(w)]) == (w < 340), w
 
 
 def test_the_words_of_a_line_to_beat_stay_between_the_edges_of_its_chart(tmp_path):

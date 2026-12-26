@@ -9,7 +9,7 @@ import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ASKED, DRONE, SIMULATED, compared, curves, most, motors} from "./motion.js";
-import {ordered, picked, standing} from "./order.js";
+import {ofKind, ordered, picked, standing} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
 import {NO_3D, Scene} from "./scene.js";
@@ -17,6 +17,7 @@ import {length} from "./vectors.js";
 
 const $ = id => document.getElementById(id);
 const [SLOWEST, QUICKEST] = [.1, 4];  // times as fast as it was flown: the ends of the slider
+const QUICKER = 1.25;  // times as fast with one press of a key
 const BEHIND_S = 1.6;  // of the way it came
 const PAINTS = [[.93, .35, .67], [.97, .75, 0]];  // of the drone's way, and of the simulated one's
 const HOLD_S = .35;  // a step that is held goes on after so long, and then ever quicker
@@ -398,7 +399,7 @@ function text(i, {position, velocity}) {
 
 // ---- Which flight: all there are in one list, and what of them is shown.
 
-const SHOWN = {tracks: [], passed: "", pilot: "", by: "score", turned: false, find: ""};
+const SHOWN = {tracks: [], passed: "", real: "", pilot: "", by: "score", turned: false, find: ""};
 const LAST = "No track";  // what a blackbox file has instead of one
 let drawn = {};  // what the drawings of the tracks are made of, by their titles
 const shortly = track => track.split(", ").pop();
@@ -421,15 +422,15 @@ function lit() {
 }
 
 function entry(r, {best, newest}) {
-  const marks = [best.has(r.key) && "Best", newest.has(r.key) && "Newest"].filter(Boolean), stands = marks.map(word => ` ${word.toLowerCase()}`).join("");
+  const marks = [best.has(r.key) && "Best", newest.has(r.key) && "Newest"].filter(Boolean);
   const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], took = r.kind === "blackbox" ? "" : r.best_s ? `${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
   const about = [r.pilot, r.written, r.kind === "blackbox" && `${r.file}, flight ${r.number}`, r.kind === "run" && "laps only"].filter(Boolean).join(", ");
-  return `<button class="run${stands}${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}${marks.map(word => `<em>${word}</em>`).join("")}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
+  return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}${marks.map(word => `<em class="${word.toLowerCase()}">${word}</em>`).join("")}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
 }
 
 function list() {
   const marked = document.activeElement?.closest("#flights .run")?.dataset.run;  // by the keys, which go on from there
-  const marks = standing(runs.filter(r => r.track !== LAST));  // whatever is filtered out
+  const marks = standing(runs.filter(r => r.track !== LAST && ofKind(r, SHOWN.real)));  // whatever else is filtered out
   $("flights").innerHTML = ordered(runs, SHOWN).map(r => entry(r, marks)).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
   if (marked) [...document.querySelectorAll("#flights .run")].find(row => row.dataset.run === marked)?.focus({preventScroll: true});
 }
@@ -597,19 +598,13 @@ document.addEventListener("click", event => {
   if (at("view")) choose(at("view"));
   if (at("line")) step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
-  if (at("step") && !event.detail) step(run.step(time, Number(at("step")), at("fine") !== undefined));  // by a key, or by a program that reads the page out
 });
-for (const button of document.querySelectorAll("[data-step]")) {
-  button.addEventListener("pointerdown", event => { if (run && !event.button) { button.setPointerCapture(event.pointerId); hold(Number(button.dataset.step), "fine" in button.dataset); } });
-  for (const name of ["pointerup", "pointercancel"]) button.addEventListener(name, letGo);
-  button.addEventListener("contextmenu", event => event.preventDefault());  // which a finger that holds would open
-}
 $("open").addEventListener("click", () => { if (side === "drive") return turnTo("flights"); turnTo("drive"); drive(); });
 $("from-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) ** Number($("pace").value)));
 $("usual").addEventListener("click", () => pace(1));
-for (const name of ["passed", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
+for (const name of ["passed", "real", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
 $("f-by").addEventListener("change", event => { const [by, turned] = event.target.value.split(" "); Object.assign(SHOWN, {by, turned: Boolean(turned)}); event.target.blur(); list(); });
 for (const name of ["input", "search"]) $("f-find").addEventListener(name, event => { SHOWN.find = event.target.value.trim(); list(); });  // Esc empties it with only the second
 addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });
@@ -644,14 +639,19 @@ turned($("view"), {
 });
 
 document.addEventListener("keydown", event => {
-  if (!run || event.ctrlKey || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
+  if (!run || event.metaKey || event.target.closest("select,input:not([type=range])")) return;
+  if (event.ctrlKey) {
+    const times = {ArrowLeft: 1 / QUICKER, ArrowRight: QUICKER}[event.key];
+    if (times) { event.preventDefault(); pace(Math.max(SLOWEST, Math.min(QUICKEST, rate * times))); }
+    return;
+  }
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
   const one = way => event.repeat ? null : event.shiftKey ? lap(way) : hold(way, event.altKey);
   const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0)};
   if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
-document.addEventListener("keyup", event => { keys.delete(event.code); if (/^(Arrow.*|h|l)$/i.test(event.key)) letGo(); });
+document.addEventListener("keyup", event => { keys.delete(event.code); if (event.key.startsWith("Arrow")) letGo(); });
 
 // And what those of keys.js do here. A row is gone to in the list, so that is brought into sight.
 function listed() {
@@ -661,31 +661,14 @@ function listed() {
   return [...document.querySelectorAll("#flights .run,#drive .run")].filter(row => row.offsetParent);
 }
 const flying = does => () => { if (!run) return false; does(); };
-const held_on = way => (event, n) => {
-  if (!run) return false;
-  if (event.repeat) return;
-  if (!n) { hold(way, false); return; }
-  let to = time;
-  for (let i = 0; i < n; i++) to = run.step(to, way, false);
-  step(to);
+const OWN = {
+  ...Object.fromEntries(VIEWS.map((name, i) => [i + 1, flying(() => choose(name))])),
+  o: flying(() => { choose("Free"); point.all(); views(); }),
+  t: flying(() => showMotion(motion === "motors" ? "movement" : "motors")),
 };
-const laps = way => (_, n) => { if (!run) return false; for (let i = Math.min(n || 1, run.told.laps.length + 1); i > 0; i--) lap(way); };
-const QUICKER = 1.25;
-const paced = times => flying(() => pace(Math.max(SLOWEST, Math.min(QUICKEST, rate * times))));
-const OWN = [
-  ["Space", "Play and pause"],
-  ["h  l", "A frame back and on. Held, it runs on", {h: held_on(-1), l: held_on(1)}, true],
-  ["H  L", "A lap back and on", {H: laps(-1), L: laps(1)}, true],
-  ["0  $", "The start and the end of the flight", {0: flying(() => step(0)), $: flying(() => step(run.seconds))}],
-  [",  .", "Slower and faster", {",": paced(1 / QUICKER), ".": paced(QUICKER)}],
-  ["1 to 6", "From where to look", Object.fromEntries(VIEWS.map((name, i) => [i + 1, flying(() => choose(name))]))],
-  ["o", "The whole track in view", {o: flying(() => { choose("Free"); point.all(); views(); })}],
-  ["t", "Motors or movement", {t: flying(() => showMotion(motion === "motors" ? "movement" : "motors"))}],
-  ["W A S D Q E", "Fly the free camera"],
-];
 moving({
-  on: () => "flights", rows: listed, more: () => OWN,
-  named: () => run ? Object.fromEntries(VIEWS.map(name => [name.toLowerCase(), () => choose(name)])) : {},
+  on: () => "flights", rows: listed, own: () => OWN,
+  above: () => [...document.querySelectorAll("#f-tracks button,#side-flights select")].filter(node => node.offsetParent),
   find: () => { turnTo("flights"); show("list"); return $("f-find"); },
 });
 addEventListener("blur", () => { keys.clear(); letGo(); });
