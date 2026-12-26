@@ -7,6 +7,7 @@ import pytest
 import torch
 
 from air65.navigation.joint_sight import JointSight
+from air65.navigation.sight import UNSURE_S
 from air65.navigation.slopes import PLACE
 from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.physics.sim import Sim
@@ -16,6 +17,7 @@ from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import PIPE_RADIUS_M, load
 from air65.tracks.circuit_race import CircuitRace
+from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import ppo, train_circuit, train_detector
 from air65.training import train as train_gates
@@ -39,6 +41,7 @@ from air65.training.train_circuit import (
     train,
 )
 from air65.trials import racers
+from air65.vision.detector import Found
 
 
 def lesson_for(command: str) -> Lesson:
@@ -207,6 +210,26 @@ def test_flying_past_a_gate_costs_points_and_ends_the_flight_soon(monkeypatch):
     out = replace(out, gave_up=torch.tensor([False, True, False]))
     dear, free = (env.reward(before, still, still, out) for env in envs)
     torch.testing.assert_close(dear - free, torch.tensor([0.0, -15.0, 0.0]))
+
+
+def test_a_flight_that_is_lost_ends_where_a_real_one_would(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda function: function)
+    assert lesson_for("--guarded --by-camera --missed -15").guarded
+    race = CircuitRace(Sim(AIR65, 3), load(["track1"]))
+    sight = JointSight(race, Wants(), REAL)
+    env = CircuitEnv(race, sight, -5.0, missed=-15.0, guarded=True)
+    nothing = torch.zeros(3, dtype=torch.bool)
+    sure = torch.ones(3, 4)
+    sight.found = Found(torch.zeros(3, 4, 2), torch.zeros(3, 4, 2), sure), ~nothing
+    ended = []
+    for frame in range(80):
+        race.time = race.time + race.sim.stick_dt
+        # The first sees two joints that fit, the second only one, the third two until 0.2 s.
+        sight.filter.used = torch.tensor([2, 1, 2 if frame < 20 else 0])
+        ended.append(env.judged(Outcome(nothing, nothing, nothing)).gave_up)
+    first = torch.stack(ended).int().argmax(0).tolist()
+    assert not torch.stack(ended)[:, 0].any()
+    assert first[1:] == pytest.approx([100 * UNSURE_S, 20 + 100 * UNSURE_S], abs=2)
 
 
 def test_options_for_a_rougher_simulator():

@@ -23,8 +23,9 @@ const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "u
 const picks = {...SAID, compare: []};
 // `menu` is what is open under the row of readings: one of the machine's numbers by its name, or "" for
 // nothing. `sizes` is the room that each drawing has.
+// `waits` is whether the screen has nothing to show yet.
 // `flown` is what the clock on Runs shows, in seconds.
-const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, still: false, menu: "", sizes: {}};
+const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, waits: false, still: false, menu: "", sizes: {}};
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
 
 const kept = new Map();  // answers by address, each with when it came
@@ -74,9 +75,19 @@ function renew(mark) {
 // Whether a flight of this run is being made for the screens, or waits its turn.
 const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.places].some(told => told.state === "making" || told.state === "waiting"));
 
+// The screen that is asked for.
+const wanted = () => picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+// What a screen can't be drawn without, by the name it has in `model`.
+const NEEDS = {now: "run", pilots: "pilots", compare: "compare", guide: "guide"};
+
 async function look() {
   // Fly asks for itself, so it is shown at once, and also when the dashboard's program is gone.
-  if (model.state && picks.tab === "fly" && model.tab !== "fly") { model.tab = "fly"; draw(); }
+  // The way out of it is as quick: nobody is left on Fly because an answer is slow or fails.
+  if (model.state && (model.tab === "fly") !== (picks.tab === "fly")) {
+    model.tab = wanted();
+    model.waits = !!NEEDS[model.tab] && !model[NEEDS[model.tab]];
+    draw();
+  }
   // The page is read anew whenever it is opened, its program only when that starts. A program from
   // before it could say where the page is open answers to its own computer alone.
   const state = {here: true, ...await ask("/state", 0), came: Date.now()};
@@ -96,14 +107,14 @@ async function look() {
   // The computer that only flies has no trainings, so there the site opens on Fly.
   if (!model.state && !state.runs.length && state.here && !location.hash.slice(1)) { picks.tab = "fly"; writeAddress(); }
   if (state.only_shows && picks.tab === "fly") { picks.tab = "now"; writeAddress(); }
-  const tab = picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
+  const tab = wanted();
   const answers = {};
   if (tab === "now") answers.run = await detail(watch);
   if (tab === "runs") answers.chosen = await detail(chosen);
   if (tab === "pilots") answers.pilots = await ask("/pilots", FRESH_MS.pilots);
   if (tab === "compare") answers.compare = await ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare);
   if (tab === "guide") answers.guide = await ask("/guide?name=" + encodeURIComponent(watch), FRESH_MS.guide);
-  Object.assign(model, answers, {state, tab, watch});
+  Object.assign(model, answers, {state, tab, watch, waits: false});
 }
 
 // Asks and draws. One at a time: a click during a look has it looked again right after.
@@ -177,6 +188,10 @@ function draw() {
     return;
   }
   attend(model.tab, model.state);
+  if (model.waits) {
+    show(`<div class="main"><div class="p"><div class="h">${model.state.lost ? "The dashboard's program is not answering. Trying again" : "Loading"}</div></div></div>`);
+    return;
+  }
   tick();
   const open = model.tab === "runs" && picks.run !== "" && !!model.chosen, now = model.tab + (open ? " open" : ""), down = scrollY;
   show(screen(model));

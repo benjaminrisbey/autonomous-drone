@@ -108,6 +108,12 @@ def _hall(start: dict[str, Any]) -> str | None:
     return "none, simulated" if start.get("source") in SIMULATED else None
 
 
+def _home(side: Side) -> dict[str, Any] | None:
+    """Where it stood, and was to land: on its mark, unless it found itself beside it."""
+    found = [e for _, e in side.events if e["what"] == "home"]
+    return {k: found[-1][k] for k in ("at", "facing")} if found else side.flight.start.get("home")
+
+
 def _passed(side: Side) -> int:
     return max(side.passes, default=0)
 
@@ -184,7 +190,7 @@ def told(path: Path) -> dict[str, Any]:
         "planned": start.get("laps") or 0,
         "passed": _passed(side),
         "ending": _ended(side),
-        "home": start.get("home"),  # where it stood, and was to land
+        "home": _home(side),
         "events": _events(side),
         "hall": _hall(start),
         "blind_s": round(sum(until - since for since, until in side.without_video()), 2),

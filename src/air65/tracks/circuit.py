@@ -17,10 +17,13 @@ through the box from each of its four sides.
 A flight starts and ends on one spot on the floor. A layout can say where: "start" has the spot
 "at", and the way the nose is "facing" there. Without it, that is under the first point of the
 guide, facing along it. "slow_from_m" says how far along the guide a race best ends after its last
-lap, to fly slowly back to the start from there; without it, that is at gate 0.
+lap, to fly slowly back to the start from there; without it, that is at gate 0. "leave_at_m" says
+how far along it has slowed down and leaves the guide, straight for the start; without it, it flies
+round the guide to there.
 """
 
 import json
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
 from functools import cache
@@ -95,6 +98,7 @@ class Circuits:
     start: Tensor  # (c, 3), the spot on the floor where a flight starts and ends
     facing: Tensor  # (c,), the heading there, rad
     slow_from: Tensor  # (c,), how far along the guide a race may best end, m
+    leave_at: Tensor  # (c,), and where it then leaves it, straight for the start; inf: nowhere
     low: Tensor  # (c, 3), one corner of the room
     high: Tensor  # (c, 3), the opposite one
 
@@ -340,6 +344,7 @@ def build(name: str, layout: Layout) -> dict[str, Tensor]:
         "start": start,
         "facing": facing,
         "slow_from": torch.tensor(layout.get("slow_from_m", float(at[0]))),
+        "leave_at": torch.tensor(layout.get("leave_at_m", math.inf)),
         "low": low,
         "high": high,
     }
@@ -354,7 +359,7 @@ def together(built: list[dict[str, Tensor]]) -> Circuits:
         parts = [one[name] for one in built]
         if name == "gates":
             return torch.stack(parts)
-        if name in ("start", "facing", "slow_from"):
+        if name in ("start", "facing", "slow_from", "leave_at"):
             return torch.stack(parts).float()
         if name == "around":
             parts = [functional.pad(part, (0, most_joints - part.shape[1])) for part in parts]

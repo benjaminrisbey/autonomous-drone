@@ -26,16 +26,18 @@ from .eyes import INVENTED, READOUT_S, Draw, Eyes, GateEyes, State, filmed
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .slopes import PLACE, SPEED
-from .standing import NEEDS, find_place
+from .standing import PICTURES, SEEN, find_place, lens_of, put_together
 
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
-LOOK_S = 1.0  # a drone waits this long on the floor for a picture with enough in it to be placed by
 # It then takes off once this many of the things it saw from there were where they should be, and
 # this share of them all, less those that its detector usually makes up. Fewer are if it stands
 # somewhere else, or looks another way.
 ENOUGH, SHARE = 20, 0.7
 GIVES_UP_S = 2.0  # and a flight ends if they haven't been by then
+# A real flight that a policy flies is ended when for so long no picture agreed with where the drone
+# believes it is: one in which this share of what it sees, and no fewer than two, fits.
+UNSURE_S, FIT = 0.5, 0.35
 
 
 @dataclass
@@ -94,6 +96,8 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         self.explorer = Explorer(sim.n, sim.position, loop) if find_gates else None
         self.look_first = look_first
         self.placed = torch.zeros(sim.n, dtype=torch.bool, device=sim.device)
+        self.pictures = torch.zeros(sim.n, dtype=torch.long, device=sim.device)  # seen until then
+        self.first: tuple[Tensor, Tensor] | None = None  # the last PICTURES of those
         self._set_up()
         self.wait, self.expected = wait, expected
         self._keep_sent(latest)
@@ -187,19 +191,42 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         """Call for drones that have been put back."""
         self.fresh = self.fresh | mask
         self.placed = self.placed & ~mask
+        self.pictures = self.pictures * ~mask
 
     def _place(self, found: Found, marks: Tensor, taken: Tensor) -> None:
-        """Puts a drone that hasn't left the floor yet where its first picture says it is."""
+        """Puts a drone that hasn't left the floor yet where its first pictures say it is, once
+        there are enough of them. If they don't say so clearly, it waits for as many again."""
         f = self.filter
         self.placed = self.placed | ~f.model.on_ground
-        new = ~self.placed & taken & ((found.sure > SURE).sum(-1) >= NEEDS)
-        if new.any():
-            floor = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
-            place, attitude = find_place(found, marks, self.lens, floor, f.attitude)
-            known = f.delay
-            f.reset(new, place, torch.zeros_like(place), attitude, f.model.charge.clone())
-            f.delay = known
-            self.placed = self.placed | new
+        if self.first is None:
+            many = f.n, PICTURES, SEEN
+            self.first = found.spot.new_zeros(*many, 2), found.sure.new_zeros(many)
+        new = ~self.placed & taken
+        if not new.any():
+            return
+        (spots, sure), rows = self.first, new.nonzero()[:, 0]
+        slot = self.pictures[rows] % PICTURES
+        count = min(found.sure.shape[1], SEEN)  # not the same in every picture of a real drone
+        sure[rows, slot] = 0.0
+        spots[rows, slot, :count] = found.spot[rows, :count].to(spots)
+        sure[rows, slot, :count] = found.sure[rows, :count].to(sure)
+        self.pictures = self.pictures + new
+        rows = (new & (self.pictures % PICTURES == 0)).nonzero()[:, 0]
+        if not len(rows):
+            return
+        both = put_together(spots[rows], sure[rows])
+        lens = lens_of(self.lens, rows, f.n)
+        floor = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
+        there, way, clear = find_place(both, marks[rows], lens, floor[rows], f.attitude[rows])
+        place, attitude = floor.clone(), f.attitude.clone()
+        place[rows], attitude[rows] = there, way
+        sees = (both.sure > SURE).any(-1)
+        placed = torch.zeros_like(self.placed)
+        placed[rows] = clear & sees
+        known = f.delay
+        f.reset(placed, place, torch.zeros_like(place), attitude, f.model.charge.clone())
+        f.delay = known
+        self.placed = self.placed | placed
 
     def itself(self) -> Tensor:
         """What the filter has worked out about its drone (n, ITSELF): how much stronger than usual
@@ -500,17 +527,16 @@ class SeeingPilot[S: AnySight]:
         self.shown, self.agreed = self.shown * ~mask, self.agreed * ~mask
 
     def _look(self) -> None:
-        """Lets drones go that have found out where they stand: they were placed by a picture, or
-        LOOK_S have shown that there is no more to see, and their pictures agree with it."""
+        """Lets drones go that have found out where they stand, once their next pictures agree."""
         sight = self.sight
         if not sight.found:
             return
         found, taken = sight.found
+        taken = taken & sight.placed
         self.shown = self.shown + taken * ((found.sure > SURE).sum(-1) - sight.invented)
         self.agreed = self.agreed + taken * sight.filter.used
         agrees = (self.agreed >= ENOUGH) & (self.agreed >= SHARE * self.shown)
-        long = sight.age * sight.filter.model.stick_dt > LOOK_S
-        self.looking = self.looking & ~(agrees & (sight.placed | long))
+        self.looking = self.looking & ~agrees
 
     @property
     def late_s(self) -> float:
@@ -544,9 +570,14 @@ class SeeingPilot[S: AnySight]:
     @torch.no_grad()
     def sticks(self) -> Tensor:
         sight, lander, late = self.sight, self.lander, self.late_s
+        placed = sight.placed.clone()
         told = sight.see()
         idle = to_action(torch.zeros_like(sight.sent[:, 0]))
         if self._looks_first:
+            if self.policy and isinstance(lander, Careful):
+                new = sight.placed & ~placed & self.looking
+                if new.any():
+                    lander.stands(new, sight.filter, sight.map())
             self._look()
             if self.looking.all():
                 return sight.send(idle)

@@ -36,6 +36,7 @@ from air65.records import footage
 from air65.records.flightlog import read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
+from air65.trials import logged_run
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP, FRAMES, READY, recording, there
 
@@ -497,6 +498,21 @@ def test_without_a_policy_it_flies_slowly_and_lands(pipes, tmp_path):
         assert 0 < found.off_m < 0.01
 
 
+def test_put_down_beside_its_mark_it_says_where_it_will_land(tmp_path):
+    race = put_down(load(["track2"]), "cpu")
+    aircraft = SimulatedAir65(race, seed=4, off_m=0.15)
+    stood = aircraft.race.sim.position[0, :2].tolist()
+    aircraft.warm_up()
+    pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
+    pilot.warm_up()
+    fly(aircraft, pilot, tmp_path, circuit="track2", policy="pipes.pt")
+    [log] = tmp_path.glob("*.jsonl")
+    mark, flight = read(log).start["home"]["at"], logged_run.told(log)
+    assert math.dist(stood, mark) > 0.2
+    assert math.dist(stood, flight["home"]["at"]) < 0.06
+    assert sum("beside its mark" in words for _, words in flight["events"]) == 1
+
+
 @pytest.mark.parametrize(("pipes", "policy"), [(True, None), (True, "pipes.pt"), (False, None)])
 def test_the_careful_pilots_line_is_planned_before_the_flight(pipes, policy, monkeypatch):
     """Planning it takes a tenth of a second among pipes, and the sticks can't wait that long: not
@@ -575,7 +591,7 @@ def test_the_detector_reads_whole_pictures(tmp_path):
         if sight.found:
             off.append((sight.filter.position - aircraft.race.sim.position).norm().item())
             used += sight.filter.used.item()
-        return aircraft.now() > aircraft.began + 0.8
+        return aircraft.now() > aircraft.began + 1.2
 
     fly(aircraft, pilot, tmp_path, asked_to_stop=look)
     [log] = tmp_path.glob("*.jsonl")

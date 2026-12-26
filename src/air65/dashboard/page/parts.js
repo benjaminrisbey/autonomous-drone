@@ -11,7 +11,7 @@
 
 import {esc} from "./draw.js";
 
-export const PARTS = [["training", "Training", "/#"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
+export const PARTS = [["training", "Training", "/#tab=now"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
 
 const large = words => words ? words[0].toUpperCase() + words.slice(1) : "";
 

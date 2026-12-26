@@ -34,9 +34,14 @@ class Starts:
 
     standing: float = 0.1
     fastest_mps: float = 8.0
+    # Those that stand do so up to this far from the spot of the circuit, and turned by up to this
+    # much either way, as a hand puts them down. Where a pipe is in the way, they stand on the spot.
+    off_m: float = 0.0
+    off_deg: float = 0.0
 
 
-PATIENCE_S = 3.0  # the longest it may take to the next gate
+PATIENCE_S = 3.0  # the longest it may take to the next gate, and to its first one in any case
+FREE_AIR_M = 0.03  # between a drone that is put down and the nearest pipe
 
 
 class CircuitRace:
@@ -129,7 +134,11 @@ class CircuitRace:
         self.next_gate = (self.next_gate + passed) % mine.gates
         self.to_go = self.mine.left(after, self.next_gate)
         self.time = self.time + sim.stick_dt
-        bored = (self.time - self.last_pass > self.patience) | (sim.charge < 0.1)
+        # It may have been put down some way from its first gate.
+        patience = torch.where(
+            self.gates_passed == 0, max(PATIENCE_S, self.patience), self.patience
+        )
+        bored = (self.time - self.last_pass > patience) | (sim.charge < 0.1)
         return passed, crashed.clone(), bored & ~crashed
 
     @torch.no_grad()
@@ -137,7 +146,8 @@ class CircuitRace:
         """Puts each drone in `mask` back on its circuit: standing on the floor before gate 0, or
         somewhere on the guide, already flying along it."""
         sim = self.sim
-        chance = torch.rand(sim.n, 11, generator=self.random, device=sim.device, dtype=sim.dtype)
+        many = 14 if self.starts.off_m or self.starts.off_deg else 11
+        chance = torch.rand(sim.n, many, generator=self.random, device=sim.device, dtype=sim.dtype)
         self._restart(mask, chance)
 
     def _restart(self, mask: Tensor, chance: Tensor) -> None:
@@ -151,20 +161,35 @@ class CircuitRace:
         self.starts_of_laps = self.starts_of_laps.masked_fill(mask[:, None], math.nan)
         self.to_go = torch.where(mask, self.mine.left(position, gate), self.to_go)
 
+    def _put_down(self, chance: Tensor) -> tuple[Tensor, Tensor]:
+        """Where a hand puts each drone down near the spot of its circuit, anywhere within off_m
+        alike, and which way it faces there."""
+        mine, (away, way, turned) = self.mine, chance.unbind(-1)
+        away, way = self.starts.off_m * away.sqrt(), 2 * math.pi * way
+        off = torch.stack((away * way.cos(), away * way.sin(), torch.zeros_like(away)), -1)
+        edge = mine.low.new_tensor([1.0, 1.0, 0.0]) * (self.radius + FREE_AIR_M)
+        spot = (mine.start + off).clamp(mine.low + edge, mine.high - edge)
+        free = self.air(spot) > FREE_AIR_M
+        spot = torch.where(free[:, None], spot, mine.start)
+        return spot, mine.facing + math.radians(self.starts.off_deg) * (2 * turned - 1)
+
     def _place(self, chance: Tensor) -> tuple[Tensor, ...]:
         mine = self.mine
         where, stands, speed, yaw, charge = chance[:, :5].unbind(-1)
-        shift, drift = 2 * chance[:, 5:8] - 1, 2 * chance[:, 8:] - 1
+        shift, drift = 2 * chance[:, 5:8] - 1, 2 * chance[:, 8:11] - 1
         standing = stands < self.starts.standing
         along = torch.where(standing, 0.0, where * mine.lap_m)
         ends = mine.on_guide(torch.stack((along, along + 0.05), 1))
         way = ends[:, 1] - ends[:, 0]
         way = way / way.norm(dim=-1, keepdim=True)
         flying = ~standing[:, None]
-        position = torch.where(flying, ends[:, 0] + 0.04 * shift, mine.start)
+        spot, facing = mine.start, mine.facing
+        if chance.shape[1] > 11:
+            spot, facing = self._put_down(chance[:, 11:])
+        position = torch.where(flying, ends[:, 0] + 0.04 * shift, spot)
         velocity = way * (self.starts.fastest_mps * speed)[:, None] + 0.3 * drift
         velocity = torch.where(flying, velocity, 0.0)
-        heading = torch.where(standing, mine.facing, torch.atan2(way[:, 1], way[:, 0]))
+        heading = torch.where(standing, facing, torch.atan2(way[:, 1], way[:, 0]))
         half = (heading + 0.3 * (2 * yaw - 1)) / 2
         zero = torch.zeros_like(half)
         attitude = torch.stack((torch.cos(half), zero, zero, torch.sin(half)), -1)
