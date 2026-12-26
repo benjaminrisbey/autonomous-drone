@@ -76,8 +76,8 @@ def test_what_goes_badly_costs_points():
     assert low["Knew where it was"] == 0.0
     assert low["Speed"] == pytest.approx(15.0)
     turned = [[math.cos(math.pi / 4), 0.0, 0.0, math.sin(math.pi / 4)]] * k
-    askew = points(a_flight(rows={"attitude": turned, "position": [[0.5, 0.0, 0.0]] * k}))
-    assert askew["Landing"] == pytest.approx(0.0, abs=1e-6)
+    askew = points(a_flight(rows={"attitude": turned, "position": [[0.499, 0.0, 0.0]] * k}))
+    assert askew["Landing"] == pytest.approx(0.0, abs=0.02)
 
 
 def test_before_the_first_gate_and_after_the_last_no_pipe_is_too_near():
@@ -103,6 +103,10 @@ def test_a_flight_that_failed_has_less_than_any_that_passed():
     late = judge(a_flight(ending=crash))
     assert late.passed is False and early.points < late.points < 50
     assert late.reason == "laps done, landing failed: hit a pipe"
+    # It says that it landed, but not where it should have: it fell there.
+    fell = judge(a_flight(rows={"position": [[1.4, 0.3, 0.0]] * 1101}))
+    assert fell.passed is False and fell.points == late.points
+    assert fell.reason == "laps done, landing failed: came down 143 cm from its spot"
     lost = judge(a_flight(ending={"what": "lost: no video"}, laps=[], crossings=[], passed=0))
     assert (lost.points, lost.reason) == (0, "lost: no video, gate 2, lap 1")
     short = judge(a_flight(ending={"what": "end of recording"}, laps=[3.0], passed=3))

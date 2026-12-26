@@ -18,7 +18,7 @@ CLEAR_M = 0.08  # of air to the nearest pipe at its closest: as good as can be
 SURE_M = 0.2  # a drone that is further off than this doesn't know where it is
 LOST_S = 1.0  # without video, or without knowing where it is: no points for that are left
 QUICK = 0.5, 1.5  # times as quick as the best human: no points, and all of them
-NEAR_M, FAR_M = 0.05, 0.5  # from the landing spot: all points, and none
+NEAR_M, FAR_M = 0.05, 0.5  # from the landing spot: all points, and no landing at all
 STRAIGHT_DEG, ASKEW_DEG = 5.0, 90.0
 WELL = ("landed", "finished", "end of recording")  # endings after which nothing had gone wrong
 
@@ -107,14 +107,20 @@ def _speed(told: dict[str, Any]) -> Part:
     return Part("Speed", words, 15 * _share(human / best, *QUICK), 15)
 
 
+def _from_spot(told: dict[str, Any]) -> float | None:
+    """How far from its spot it came down, in metres. None if the log doesn't say where that was."""
+    if not (home := told.get("home")):
+        return None
+    place = told["rows"]["position"][-1]
+    return math.hypot(place[0] - home["at"][0], place[1] - home["at"][1])
+
+
 def _landing(told: dict[str, Any]) -> Part:
     if told["kind"] == "run":
         return Part("Landing", "none was flown", None, 10)
-    if not (home := told.get("home")):
+    if (far := _from_spot(told)) is None:
         return Part("Landing", "its log doesn't say where it was to land", None, 10)
-    (north, east), facing = home["at"], home["facing"]
-    place, (w, x, y, z) = (told["rows"][name][-1] for name in ("position", "attitude"))
-    far = math.hypot(place[0] - north, place[1] - east)
+    facing, (w, x, y, z) = told["home"]["facing"], told["rows"]["attitude"][-1]
     nose = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
     turned = abs(math.degrees(math.remainder(nose - math.atan2(facing[1], facing[0]), math.tau)))
     points = 6 * _share(far, FAR_M, NEAR_M) + 4 * _share(turned, ASKEW_DEG, STRAIGHT_DEG)
@@ -134,9 +140,12 @@ def judge(told: dict[str, Any]) -> Verdict:
     # A race ends at the first gate. Slow laps end with a landing, before that gate comes again.
     due = planned * len(told["track"]["middle"]) + (not told.get("slow"))
     if told["passed"] >= due:
-        if well:
+        # One that hits something after its laps still ends on the floor and says that it landed.
+        strayed = (far := _from_spot(told)) is not None and far > FAR_M
+        if well and not strayed:
             return Verdict(True, "", (_whole(), *_smooth(told), _speed(told), _landing(told)))
-        words = f"laps done, landing failed: {_ended(ending)}"
+        how = f"came down {100 * far:.0f} cm from its spot" if well and far else _ended(ending)
+        words = f"laps done, landing failed: {how}"
         return Verdict(False, words, (Part("Got through", "all laps", LAPS_DONE, 49),))
     gates = told["passed"]
     part = Part("Got through", f"{gates} of {due} gates", LAPS_DONE * gates / due, 49)
