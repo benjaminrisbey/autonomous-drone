@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+import clogged
 from air65.hardware import betaflight, crsf, radio
 from air65.hardware.betaflight import ARM, CENTRED, MODE, PITCH, ROLL, THROTTLE, YAW
 from air65.hardware.radio import (
@@ -100,6 +101,11 @@ def test_sticks_go_where_betaflight_expects_them():
     wanted = {ROLL: 1625, PITCH: 1250, YAW: 2000, THROTTLE: 1430, ARM: 2000, MODE: 2000}
     for place, pulse in wanted.items():
         assert us[place] == pytest.approx(pulse, abs=0.7)
+
+
+def test_sticks_that_are_no_numbers_are_never_sent():
+    with pytest.raises(ValueError, match="no sticks"):
+        betaflight.channels((0.0, 0.0, 0.0, math.nan), armed=True)
 
 
 def test_betaflight_arms_only_as_it_should():
@@ -349,6 +355,24 @@ def test_a_port_that_gets_stuck_still_hears_motors_off(module):
         assert line.off_after(time.monotonic()) < 0.2
 
 
+def test_a_port_that_passes_nothing_on_is_noticed_before_it_is_full(module, monkeypatch, tmp_path):
+    clogs = tmp_path / "clogs"
+    monkeypatch.setenv(clogged.CLOGS, str(clogs))
+    monkeypatch.setattr(radio, "_run", clogged.run)
+    line = module()
+    with Radio(line.port, 400000) as link:
+        link.open()
+        link.start()
+        clogs.touch()
+        began = time.monotonic()
+        while link.heard().phase is Phase.FLYING and time.monotonic() < began + 5:
+            link.send(STICKS)
+            time.sleep(0.01)
+        assert time.monotonic() - began < 0.5
+        clogs.unlink()
+        assert line.off_after(time.monotonic()) < 0.3
+
+
 def test_it_notices_an_unplugged_module(module):
     line = module()
     with Radio(line.port, 400000) as link:
@@ -363,8 +387,10 @@ def test_it_notices_an_unplugged_module(module):
 
 
 def test_a_port_that_isnt_there(module):  # noqa: ARG001
-    with Radio("/dev/no-such-port", 400000) as link, pytest.raises(ConnectionError):
-        link.open()
+    with Radio("/dev/no-such-port", 400000) as link:
+        with pytest.raises(ConnectionError, match="No such file"):
+            link.open()
+        assert "/dev/no-such-port" in link.trouble
 
 
 def test_what_the_drone_said_survives_the_trip_between_the_processes():
@@ -374,10 +400,10 @@ def test_what_the_drone_said_survives_the_trip_between_the_processes():
 
 
 def test_what_the_pilot_asks_survives_it_too():
-    for asked in (Order(), Order(12.5, True, False, (0.1, -0.2, 0.3, 0.6)), Order(13.0, stop=True)):
+    for asked in (Order(), Order(12.5, True, False, (0.1, -0.2, 0.3, 0.6))):
         assert radio._order(radio._asked(asked)) == asked  # noqa: SLF001
     # Before the pilot has asked anything, what the sending process reads is an order never given.
-    assert radio._asked(Order()) == [-math.inf, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]  # noqa: SLF001
+    assert radio._asked(Order()) == [-math.inf, 0.0, 0.0, 0.0, 0.0, 0.0]  # noqa: SLF001
 
 
 def test_each_thing_the_drone_says_is_heard_with_its_time():

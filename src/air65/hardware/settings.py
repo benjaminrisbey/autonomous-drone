@@ -34,6 +34,11 @@ MASTER = {
     "min_check": "1050",
     "max_check": "1900",
     "failsafe_procedure": "DROP",
+    "mid_rc": "1500",
+    "deadband": "0",
+    "yaw_deadband": "0",
+    "rate_6pos_switch": "OFF",
+    "mixer_type": "LEGACY",
 }
 TUNING = (
     _each("p", 45, 47, 45)
@@ -55,14 +60,27 @@ TUNING = (
         "use_integrated_yaw": "OFF",
     }
 )
-_RATES = (("rc_rate", "7"), ("srate", "67"), ("expo", "0"))
+_RATES = (("rc_rate", "7"), ("srate", "67"), ("expo", "0"), ("rate_limit", "1998"))
 RATE_PROFILE = {f"{axis}_{name}": v for axis in AXES for name, v in _RATES} | {
     "rates_type": "ACTUAL",
     "thr_mid": "50",
     "thr_expo": "0",
     "throttle_limit_type": "OFF",
-}  # What the simulator's flight controller can't do. It is only like the drone's without these.
+}
+# What the simulator's flight controller can't do. It is only like the drone's without these.
 UNKNOWN = ("tpa_mode", "use_integrated_yaw", "motor_output_limit", "thrust_linear")
+# How many words these lines have at the least. Other parts of the program count on them.
+WORDS = {"aux": 6, "adjrange": 8, "map": 2, "feature": 2, "rxfail": 3}
+
+
+def _whole(words: tuple[str, ...]) -> bool:
+    """Whether a line of the listing has all that belongs in it."""
+    kind, least = words[0], WORDS.get(words[0], 1)
+    if kind == "set":
+        known = words[1] in MASTER | TUNING | RATE_PROFILE if len(words) > 1 else True
+        return words[2:3] == ("=",) and (len(words) > 3 or not known)
+    numbers = words[1:least] if kind in ("aux", "adjrange") else ()
+    return len(words) >= least and all(w.isdigit() for w in numbers)
 
 
 @dataclass(frozen=True)
@@ -78,8 +96,13 @@ class Settings:
     def read(cls, text: str) -> "Settings":
         lines = [line.strip() for line in text.splitlines()]
         words = [tuple(line.split()) for line in lines if line and not line.startswith("#")]
-        if ("defaults", "nosave") not in words or not any(w[0] == "rateprofile" for w in words):
+        # What isn't in it counts as being at its default, so a listing that was cut off would
+        # pass for that of another drone. Its last line is always the same.
+        whole = ("defaults", "nosave") in words and words[-1] == ("save",)
+        if not whole or not any(w[0] == "rateprofile" for w in words):
             raise ValueError("this isn't all that `diff all` prints")
+        if cut := next((line for line in words if not _whole(line)), None):
+            raise ValueError(f"this line of `diff all` isn't whole: {' '.join(cut)}")
         commands, master = [], {}
         kept: dict[str, dict[int, dict[str, str]]] = {"profile": {}, "rateprofile": {}}
         in_use = {"profile": 0, "rateprofile": 0}
@@ -89,8 +112,8 @@ class Settings:
                 # The last line of each kind says which one is in use.
                 in_use[line[0]] = number = int(line[1])
                 values = kept[line[0]].setdefault(number, {})
-            elif line[0] == "set" and "=" in line:
-                values[line[1]] = " ".join(line[line.index("=") + 1 :])
+            elif line[0] == "set":
+                values[line[1]] = " ".join(line[3:])
             else:
                 commands.append(line)
         version = re.search(r"^# Betaflight / .*? (\d+\.\d+\.\d+)", text, re.MULTILINE)
@@ -164,7 +187,7 @@ def built(numbers: Mapping[str, float], settings: Settings | None) -> Drone[floa
         else:
             raise ValueError(f"a drone has no {name}")
     drone = replace(AIR65, quad=quad, battery=battery)
-    return replace(drone, controller=settings.controller()) if settings else drone
+    return replace(drone, controller=settings.controller(drone)) if settings else drone
 
 
 def described(path: Path) -> Drone[float]:

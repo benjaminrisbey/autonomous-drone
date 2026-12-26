@@ -61,6 +61,35 @@ def test_half_a_listing_is_refused(text):
         Settings.read(text)
 
 
+@pytest.mark.parametrize("upto", ["rateprofile 3", "# save configuration"])
+def test_a_listing_that_was_cut_off_is_refused(upto):
+    with pytest.raises(ValueError, match="diff all"):
+        Settings.read(READY[: READY.index(upto)])
+
+
+@pytest.mark.parametrize(
+    ("line", "cut"),
+    [
+        ("aux 0 0 0 1700 2100 0 0", "aux 0 0 0"),
+        ("aux 0 0 0 1700 2100 0 0", "aux 0 0 0 1700 21OO 0 0"),
+        ("adjrange 0 0 4 900 2100 12 4", "adjrange 0 0 4"),
+        ("set p_pitch = 49", "set p_pitch ="),
+        ("set p_pitch = 49", "set p_pitch"),
+    ],
+)
+def test_a_damaged_line_is_named(line, cut):
+    assert line in READY
+    with pytest.raises(ValueError, match=f"isn't whole: {cut}"):
+        Settings.read(READY.replace(line, cut))
+
+
+def test_the_idle_is_worked_out_for_the_very_drone():
+    settings = Settings.read(READY)
+    drone = built({"command_exponent": 0.9 * AIR65.quad.command_exponent}, settings)
+    assert drone.controller == settings.controller(drone)
+    assert drone.controller.motor_idle != settings.controller().motor_idle
+
+
 def test_training_can_take_a_drones_own_settings(tmp_path):
     path = tmp_path / "my-drone.txt"
     path.write_text(LISTED)
@@ -99,6 +128,16 @@ def test_a_new_one_is_told_what_is_missing():
         ("# master", "map TAER1234\n\n# master", "TAER1234"),
         ("# master", "# master\nset failsafe_procedure = GPS-RESCUE", "failsafe_procedure"),
         ("set tpa_rate = 60", "set tpa_mode = PD", "tpa_mode"),
+        ("aux 1 1 1 900 1300 0 0", "aux 1 1 1 900 1300 0 13", "another one"),
+        ("set roll_srate = 67", "set roll_srate = 67\nset roll_rate_limit = 500", "rate profile 3"),
+        ("# master", "feature -AIRMODE\n\n# master", "air mode"),
+        ("# master", "feature 3D\n\n# master", "backwards"),
+        ("# master", "rxrange 0 1100 1900\n\n# master", "rxrange"),
+        ("# master", "rxfail 3 h\n\n# master", "rxfail"),
+        ("# master", "# master\nset failsafe_delay = 200", "failsafe_delay"),
+        ("# master", "# master\nset rate_6pos_switch = ON", "rate_6pos_switch"),
+        ("# master", "# master\nset deadband = 5", "deadband"),
+        ("# master", "# master\nset mixer_type = EZLANDING", "mixer_type"),
     ],
 )
 def test_what_the_pilot_cant_fly_with_is_said(old, new, says):
