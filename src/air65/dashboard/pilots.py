@@ -194,7 +194,7 @@ def other_tests(runs: list[Run], elsewhere: dict[str, list[Tested]]) -> list[dic
 
 
 def records(circuit: str) -> list[dict[str, Any]]:
-    """The times to beat on a circuit for three laps in a row, the fastest first."""
+    """The best human's time on a circuit for three laps in a row, if anybody races there."""
     if circuit not in names():
         return []
     known = about(circuit)["records"].items()

@@ -1118,3 +1118,11 @@ def test_a_site_on_the_internet_tells_what_the_computer_at_home_would(
     for name in ("Time left", "Card", "Card heat", "Memory", "Disk", "Last news"):
         assert f"<span>{name}</span>" in runs.split("</header>")[0]
     assert "Is it healthy?" in runs and "Card has room" in runs
+
+
+def test_only_firefox_is_told_of_its_own_scroll_bar():
+    """The others draw ours, and would stop if they were told of the standard's slim one."""
+    for path in PAGE.glob("*.css"):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "scrollbar-color:" in line or "scrollbar-width:thin" in line:
+                assert line.startswith("@supports (-moz-appearance:none)"), path.name

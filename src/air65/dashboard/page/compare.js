@@ -67,8 +67,8 @@ function tests(told) {
   const head = `<div class="tr hd"><div>Run</div>${tracks.map(t => `<div>${esc(t.title)}</div>`).join("")}</div>`;
   const cell = f => f ? `<b>${count(f.finished)}</b> clean, ${fix(f.run_s, 2)} s` : `<span class="q">not flown</span>`;
   const rows = told.runs.map((run, i) => `<div class="tr">${named(run, i)}${tracks.map(t => `<div>${cell(run.tests.find(x => x.circuit === t.circuit))}</div>`).join("")}</div>`).join("");
-  const records = tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)}`).join(", ")).join(" &nbsp;·&nbsp; ");
-  return `<div class="p theirs" style="--tracks:${tracks.length}"><div class="h">Their tests</div>${tracks.length ? `${head}${rows}${records ? `<div class="k beat">Times to beat, s. ${records}</div>` : ""}` : `<div class="note">None of them has been tested.</div>`}</div>`;
+  const records = tracks.filter(t => t.records.length).map(t => `${esc(t.title)} ` + t.records.map(r => fix(r.s, 2)).join(", ")).join(" &nbsp;·&nbsp; ");
+  return `<div class="p theirs" style="--tracks:${tracks.length}"><div class="h">Their tests</div>${tracks.length ? `${head}${rows}${records ? `<div class="k beat">Best human, s: ${records}</div>` : ""}` : `<div class="note">None of them has been tested.</div>`}</div>`;
 }
 
 export function compare(model) {

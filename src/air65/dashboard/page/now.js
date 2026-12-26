@@ -70,18 +70,18 @@ function numbers(run) {
 <div class="cells">${blocks}</div><div class="sparks">${curves}</div></div>`;
 }
 
-// How its pilot did in the tests that ended its training, track by track. Green: faster than a
-// time to beat.
+// How its pilot did in the tests that ended its training, track by track. Green: faster than
+// the best human.
 export function tested(run) {
   const tracks = run.result.tracks.map(t => {
-    const records = t.records.length ? "Times to beat: " + t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)} s</b>, ${t.beats.includes(r.who) ? `beaten by ${fix(r.s - t.run_s, 2)} s` : `${fix(t.run_s - r.s, 2)} s ahead of it`}`).join(" &nbsp;·&nbsp; ") : "";
+    const records = t.records.length ? t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)} s</b>, ${t.beats.includes(r.who) ? `beaten by ${fix(r.s - t.run_s, 2)} s` : `${fix(t.run_s - r.s, 2)} s faster`}`).join(" &nbsp;·&nbsp; ") : "";
     const cell = (k, v, look = "") => `<div class="cell${look}"><div class="k">${k}</div><div class="big">${v}</div></div>`;
     const flight = (run.flights || {})[t.circuit], replay = flight && flight.replay.state === "made" ? play({page: flight.replay.page, track: t.full}, "Replay") : "";
     return `<div class="track"><div><b>${esc(t.full)}</b>${t.gates ? `<span class="k">${t.gates} gates a lap</span>` : ""}${replay}</div>
 <div class="cells">${cell(`Flew ${t.laps} clean laps`, `${count(t.finished)} <small>of ${count(t.drones)}</small>`)}${cell("Middle drone's best 3", `${fix(t.run_s, 2)} <small>s</small>`, t.beats.length ? " g" : "")}${cell("Fastest drone's best 3", `${fix(t.best_run_s, 2)} <small>s</small>`)}${cell("Best lap", `${fix(t.best_lap_s, 2)} <small>s</small>`)}</div>
 ${records ? `<div class="k">${records}</div>` : ""}</div>`;
   }).join("");
-  return `<div class="p tested"><div class="h">How its pilot did<span>green: faster than a time to beat</span></div><div class="scroll" data-keep="tested">${tracks}</div></div>`;
+  return `<div class="p tested"><div class="h">How its pilot did<span>green: faster than the best human</span></div><div class="scroll" data-keep="tested">${tracks}</div></div>`;
 }
 
 // How many of some runs are in each state, in words: "2 stalled, 41 learning". What is wrong is

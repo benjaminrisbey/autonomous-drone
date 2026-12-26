@@ -178,7 +178,7 @@ function laps(model) {
   const records = Object.entries(scene.records || {}).map(([who, t]) => `${esc(who)} <b>${(+t).toFixed(2)}</b>`).join(" &nbsp; ");
   // The careful pilot comes down on its start spot before it is back at gate 1.
   const untimed = scene.choice?.plan === "slow" ? "The last slow lap ends with the landing and gets no time." : "";
-  const notes = [records && `Three-lap times to beat: ${records}`, untimed].filter(Boolean);
+  const notes = [records && `Three laps: ${records}`, untimed].filter(Boolean);
   return `<div class="h">Laps<span>${says}</span></div><div class="cells">${cell(flying ? `This lap, lap ${rows.length + 1}` : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", fix(rows.at(-1), 2))}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(s.best_three, 2), real(s.best_three) ? "b" : "n")}</div>`
     + `<div class="f-bars">${bars}</div>${notes.map(says => `<div class="note">${says}</div>`).join("")}`;
 }

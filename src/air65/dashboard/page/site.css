@@ -17,6 +17,14 @@
   --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
   --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
 
+/* Whatever scrolls has a slim bar of our own, without a track or arrows, and lighter under the
+   mouse. Chromium and Safari let every part of it be drawn. Firefox has its own slim bar, whose
+   colours alone can be said. The standard's two properties would switch the drawn one off, so only
+   Firefox gets to see them. It says that it knows ::-webkit-scrollbar, and does nothing with it. */
+::-webkit-scrollbar{width:10px;height:10px;background:transparent} ::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{min-height:40px;min-width:40px;border:solid transparent;border-width:2px 0 2px 4px;background:var(--grey) padding-box} ::-webkit-scrollbar-thumb:horizontal{border-width:4px 2px 0} ::-webkit-scrollbar-thumb:is(:hover,:active){background-color:var(--quiet)}
+@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--grey) transparent}}
+
 /* The menu: a box for each part of the site, the open one white and wider than
    the others. The whole of a box leads to its part, but for the buttons in it. */
 #heading{position:sticky;top:0;z-index:12;flex:none;background:var(--page);zoom:var(--larger,1)}

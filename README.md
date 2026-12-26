@@ -386,7 +386,7 @@ them stands what has happened since the track was chosen:
 
 - How many get through three laps. Crashes come early in a flight and finishes late, so this
   multiplies the shares that get past each gate, rather than counting flights.
-- How long three laps take, beside the real records of tAInyPilot and the best human.
+- How long three laps take, beside the best human's.
 - For each gate, its share of the crashes, and how much longer a typical drone takes to get there
   than the fastest one. The places where they crash glow orange, and the worst two gates are named.
 - The last lap of the fastest run, in blue.
@@ -861,7 +861,7 @@ numbers mean. A run from before there was a journal is shown as it always was.
 | --- | --- |
 | Now | One run: its state, how far it is and when it will end, its curves with those of the runs most like it behind them, whether it is healthy, and what the machine is doing |
 | Runs | Every run in a table, to search and to put in order, and how long all their drones have flown. Of the one that is chosen in it: its tests, where its drones crash, a replay, everything it was told, and its files |
-| Pilots | The tested pilots side by side, each held against the pilot in the race window and the times to beat |
+| Pilots | The tested pilots side by side, each held against the pilot in the race window and the best human |
 | Compare | Up to three runs: their curves on one chart, the settings they don't share, and whether the later ones did better than the first |
 | Guide | For someone new to all this: the pilot's network with its real sizes, what one update does, what earns points, and the words the other screens use |
 

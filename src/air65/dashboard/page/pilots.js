@@ -1,5 +1,5 @@
-// The Pilots screen: every pilot that was tested, grouped by how it was tested, with the times
-// to beat, and each one against the pilot that the race window flies.
+// The Pilots screen: every pilot that was tested, grouped by how it was tested, with the best
+// human's times, and each one against the pilot that the race window flies.
 
 import {INK, BLU_TEXT, MAG, esc, fix, count, real, apart, flag, kv, part, sized, scatter, play} from "./draw.js";
 import {switcher} from "./now.js";
@@ -36,9 +36,9 @@ function table(told, sizes) {
   const names = stands === "blocks" ? `<div class="flown hd"><div>Track</div>${columns}</div>`
     : `${titles}<div class="tr hd"><div>Pilot</div><div class="when">Tested</div>${columns.repeat(tracks.length)}<div title="${esc(told.rule)}">Against it</div></div>`;
   const groups = told.groups.map(g => `<div class="tr gr">${esc(g.how)}</div>${g.rows.map(r => line(r, tracks)).join("")}`).join("");
-  const beat = tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)}</b>`).join(", ")).join(" &nbsp;·&nbsp; ");
-  return `<div class="p table"><div class="h">Pilots that were tested<span>green: faster than a time to beat</span></div>
-<div class="k beat">Times to beat, s. ${beat}</div>
+  const beat = tracks.filter(t => t.records.length).map(t => `${esc(t.title)} ` + t.records.map(r => `<b>${fix(r.s, 2)}</b>`).join(", ")).join(" &nbsp;·&nbsp; ");
+  return `<div class="p table"><div class="h">Pilots that were tested<span>green: faster than the best human</span></div>
+<div class="k beat">Best human, s: ${beat}</div>
 <div class="scroll ${stands}" data-keep="pilots" data-fit="table" style="--tracks:${tracks.length}"><div class="heads">${names}</div>${groups}</div></div>`;
 }
 

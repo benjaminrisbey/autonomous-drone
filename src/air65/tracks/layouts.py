@@ -27,8 +27,8 @@ def races() -> list[str]:
 
 
 def about(name: str) -> dict[str, Any]:
-    """Its title, how many gates a lap has, and its records: the best times known for three laps
-    in a row, s, by who flew them."""
+    """Its title, how many gates a lap has, and its records: the best human's time for three
+    laps in a row, s, by who flew it."""
     layout = layouts()[name]
     return {
         "title": layout["title"],

@@ -51,8 +51,6 @@ i{font-style:normal}
 .cut{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nm{font-weight:800} .q{color:var(--quiet)} .good{color:var(--green-text)} .bad{color:var(--red-text)}
 .code{font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}  /* the words of a file as they stand in it */
-.scroll::-webkit-scrollbar{width:8px} .scroll::-webkit-scrollbar-thumb{background:var(--line)} .scroll::-webkit-scrollbar-thumb:hover{background:var(--grey)}
-@supports not selector(::-webkit-scrollbar){.scroll{scrollbar-width:thin;scrollbar-color:var(--line) transparent}}
 
 /* Small pieces. */
 .dot{flex:none;width:10px;height:10px}

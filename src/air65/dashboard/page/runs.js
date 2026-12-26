@@ -128,10 +128,10 @@ function tests(run, here) {
     const cells = [`<b>${count(t.finished)}</b> of ${count(t.drones)}`, `<b${t.beats.length ? ` class="good"` : ""}>${fix(t.run_s, 2)} s</b>`, `${fix(t.best_run_s, 2)} s`, `${fix(t.best_lap_s, 2)} s`, `${fix(t.fastest_mps, 1)} m/s`, replay];
     return `<div class="tr"><div><b>${esc(t.full)}</b></div>${cells.map((cell, i) => `<div><i>${columns[i + 1]}</i>${cell}</div>`).join("")}</div>`;
   }).join("");
-  const beaten = run.result.tracks.filter(t => t.records.length).map(t => `${esc(t.title)}: ` + t.records.map(r => `${esc(r.who)} ${fix(r.s, 2)} s${t.beats.includes(r.who) ? ", beaten" : ""}`).join("; ")).join(" &nbsp;·&nbsp; ");
+  const beaten = run.result.tracks.filter(t => t.records.length).map(t => `${esc(t.title)} ` + t.records.map(r => `${fix(r.s, 2)} s${t.beats.includes(r.who) ? ", beaten" : ""}`).join("; ")).join(" &nbsp;·&nbsp; ");
   const tested = run.result.tracks.map(t => t.full), more = (run.replays || []).filter(r => !tested.includes(r.track));
   const others = more.length ? `<div class="more"><span class="k">Replays on other tracks</span>${more.map(r => play(r, r.track)).join("")}</div>` : "";
-  return `<div class="h">Tested<span>green: faster than a time to beat</span></div><div class="tests"><div class="tr hd">${columns.map(name => `<div>${name}</div>`).join("")}</div>${rows}${beaten ? `<div class="k">Times to beat: ${beaten}</div>` : ""}${others}</div>`;
+  return `<div class="h">Tested<span>green: faster than the best human</span></div><div class="tests"><div class="tr hd">${columns.map(name => `<div>${name}</div>`).join("")}</div>${rows}${beaten ? `<div class="k">Best human: ${beaten}</div>` : ""}${others}</div>`;
 }
 
 // Where its drones crashed in its test, flown again: a bar for each gate they were on the way to.
