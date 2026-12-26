@@ -223,6 +223,11 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
         "Check the ceiling's height in the setup file, and how strong it takes the drone to be.",
     ),
     "out of time": (STOPPED, "It flew for as long as a flight may last.", ""),
+    "crashed: it lies on the floor": (
+        STOPPED,
+        "It touched the floor on its way back, and switched its motors off.",
+        "Its last gate may be low, or its place was wrong. The map in Flights shows where it was.",
+    ),
     "crashed, by its tilt": (
         STOPPED,
         "The drone's own gyro said it was tilted very differently from what the pilot believed.",
