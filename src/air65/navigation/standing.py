@@ -42,7 +42,10 @@ APART_M, APART_DEG = 0.3, 15.0  # nearer places are the same one
 CLEAR = 5.5  # by how much the others must be less likely
 AS_TOLD = 5.0  # but by the mark is right if it is no less likely than this
 NEEDS = 4  # things in the picture, to be sure of any other place
-FITS, FITS_BY_MARK = 2.2, 2.5  # for each thing: what fits worse than this is no place at all
+FITS = 2.2  # for each thing: what fits worse than this is no place at all
+# By the mark it may fit worse, as pipes hide some things. But two things alone could be many
+# others, so they have to fit well there too.
+FITS_BY_MARK, LESS_BY_MARK = 3.5, 2.0
 LOW_M = 0.1  # a camera on the floor doesn't see things that lie on it
 OUTSIDE_M = 2.0  # how far beyond the pipes it may stand
 AT_ONCE = 128  # drones
@@ -122,8 +125,8 @@ def search(
     spot, way = spots[rows, best], ways[rows, best]
     others = good & ~_same(spots, ways, spot, way)
     seen = (found.sure > SURE).sum(-1)
-    fits = torch.where(told, FITS_BY_MARK, FITS)
-    clear = (costs[rows, best] < fits * seen) & (told | (~others.any(1) & (seen >= NEEDS)))
+    fits = torch.where(told, FITS_BY_MARK * seen - LESS_BY_MARK, FITS * seen)
+    clear = (costs[rows, best] < fits) & (told | (~others.any(1) & (seen >= NEEDS)))
     place = torch.where(clear[:, None], spot, position)
     half = way / 2
     zero = torch.zeros_like(half)

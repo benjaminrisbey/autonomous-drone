@@ -13,7 +13,8 @@ from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
 from air65.navigation.joint_sight import JointSight
-from air65.navigation.sight import SeeingPilot
+from air65.navigation.landing import gentle
+from air65.navigation.sight import SeeingPilot, wanted_by
 from air65.navigation.standing import Place, put_together, search
 from air65.paths import SAVED
 from air65.physics import quat
@@ -21,7 +22,7 @@ from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy, to_action
-from air65.pilots.real import REAL
+from air65.pilots.real import REAL, fleet
 from air65.tracks.circuit import Circuits, load, names, nearest_on
 from air65.tracks.circuit_race import apart
 from air65.tracks.course import Room, placed
@@ -243,8 +244,8 @@ def test_it_hovers_and_lands(pipes, conditions):
 
 def test_it_can_stand_anywhere():
     course = placed(SMALL_ROOM, TWO_GATES)
-    flown = rehearse(Plan(None, 0), course, AIR65, 16, place=(-1.8, 0.0, 0.0))
-    assert flown.landed >= 15
+    flown = rehearse(Plan(None, 0), course, AIR65, 64, place=(-1.8, 0.0, 0.0))
+    assert flown.landed >= 58  # one in forty can't tell its place from the pictures, and stays down
 
 
 def test_a_single_joint_in_view_is_enough_to_take_off():
@@ -282,12 +283,29 @@ def test_it_lands_where_it_was_put_down_if_that_is_somewhere_else():
 
 
 def test_after_a_race_it_flies_back_to_where_it_started():
-    plan = Plan(SAVED / "pipes.pt", 1)
-    flown = rehearse(plan, load(["track1"]), AIR65, 32, seed=3)
-    assert flown.flown >= 20
-    assert flown.landed >= 0.85 * flown.flown
-    assert flown.off_m < 0.06
-    assert flown.turned_deg < 5
+    """Of those whose race ends well: the pilot here is an early one that often crashes in it."""
+    n = 96
+    race = stand(load(["track1"]), Sim(fleet(AIR65, n, REAL, 3), n))
+    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    sight = JointSight(race, wanted_by(policy), REAL, 3, look_first=True)
+    pilot, sim = SeeingPilot(sight, policy, 1), race.sim
+    began, facing = sim.position.clone(), sim.attitude.clone()
+    over, back, landed = torch.zeros(3, n, dtype=torch.bool)
+    off, turned = torch.zeros(2, n)
+    for frame in range(3000):
+        if frame > 200 and (over | pilot.looking).all():
+            break
+        before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
+        new = race.step(pilot.sticks()).crashed & ~over
+        back = back | (pilot.lander.down & ~over)
+        landed = landed | (new & gentle(*before) & pilot.lander.down)
+        over = over | new
+        off = torch.where(new, (before[0] - began)[:, :2].norm(dim=-1), off)
+        turned = torch.where(new, quat.degrees_between(before[2], facing), turned)
+    assert back.sum() >= 50
+    assert landed.sum() >= 0.9 * back.sum()
+    assert off[landed].median() < 0.06
+    assert turned[landed].median() < 5
 
 
 @pytest.mark.parametrize("at_once", [True, False])

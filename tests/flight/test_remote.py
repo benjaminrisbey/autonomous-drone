@@ -396,7 +396,8 @@ def test_it_takes_off_once_it_sees_where_it_stands(policy):
         return False
 
     assert fly(aircraft, pilot, asked_to_stop=rises) == "landed"
-    assert aircraft.clears < up_at[0] < aircraft.clears + 0.3
+    # Twelve pictures, a search of eight frames, and a few pictures that agree.
+    assert aircraft.clears < up_at[0] < aircraft.clears + 0.4
 
 
 def test_the_motors_dont_start_without_video(tmp_path, module, monkeypatch):

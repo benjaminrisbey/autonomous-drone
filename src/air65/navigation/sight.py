@@ -202,7 +202,6 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         """Puts a drone that hasn't left the floor yet where its first pictures say it is, once
         there are enough of them. If they don't say so clearly, it waits for as many again."""
         self.placed = self.placed | ~self.filter.model.on_ground
-        self._search_on()
         if self.first is None:
             many = self.filter.n, PICTURES, SEEN
             self.first = found.spot.new_zeros(*many, 2), found.sure.new_zeros(many)
@@ -241,7 +240,8 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
             yield place, attitude, clear & (both.sure > SURE).any(-1)
 
     def _search_on(self) -> None:
-        """Does the next step of each search, and puts the drones there that one has ended for."""
+        """Does the next step of each search, and puts the drones there that one has ended for.
+        Call it in each frame, whether or not a picture has come."""
         f, going = self.filter, []
         for rows, still, steps in self.searches:
             if not (found := next(steps)):
@@ -482,6 +482,7 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         if taken.any():
             self.found = self.eyes.picture(truth, taken), taken
             self._take_in(self.found[0], gates, taken)
+        self._search_on()
         self._count(before, gates)
 
         noise = torch.randn(self.race.sim.n, generator=self.eyes.random, device=before.device)
