@@ -14,7 +14,7 @@ from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import SeeingPilot
-from air65.navigation.standing import find_place, put_together
+from air65.navigation.standing import Place, put_together, search
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65
@@ -99,6 +99,11 @@ def test_what_is_on_its_way_is_foreseen():
     assert (then.position - sim.position).norm() < 0.03
 
 
+def find_place(*how) -> Place:
+    """What a search finds, once all its steps are done."""
+    return next(place for place in search(*how) if place)
+
+
 def test_it_finds_out_where_it_was_put_down():
     course, lens = load(["track3"]), Lens()
     sim = Sim(AIR65, 1)
@@ -155,10 +160,27 @@ def test_it_trusts_the_mark_and_not_what_it_has_come_to_believe():
         sight.see()
         f = sight.filter
         f.reset(~sight.placed, truly + away, torch.zeros(n, 3), f.attitude, torch.ones(n))
-        sight.send(torch.zeros(n, 4))
+        sight.send(to_action(torch.zeros(n, 4)))  # motors idle
     assert sight.placed.float().mean() > 0.8
     off = (sight.filter.position - truly)[sight.placed].norm(dim=-1)
     assert off.max() < 0.15
+
+
+def test_a_drone_that_is_put_back_is_not_put_where_it_stood_before():
+    n = 2
+    race = stand(load(["box"]), Sim(AIR65, n))
+    sight = JointSight(race, Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK).wants, LATE, 3)
+    sight.look_first = True
+    while not sight.searches:
+        sight.see()
+        sight.send(to_action(torch.zeros(n, 4)))  # motors idle
+    again = torch.tensor([True, False])
+    sight.forget(again)
+    while sight.searches:
+        assert not sight.placed.any()
+        sight.see()
+        sight.send(to_action(torch.zeros(n, 4)))  # motors idle
+    assert sight.placed.tolist() == [False, True]
 
 
 def test_what_only_one_picture_shows_is_left_out():
