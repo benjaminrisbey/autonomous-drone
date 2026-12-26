@@ -3,8 +3,9 @@
     air65 publish          once, now
     air65 publish --list   only says what would be sent
 
-`air65 logbook` does it every few minutes by itself. ~/.config/air65/site.toml says where to, such
-as `to = "air65-files@drone.example.com:"`, which rsync reaches over SSH, and with `name = "Laptop"`
+`air65 logbook` does it by itself: every half minute what changes while trainings run, and every
+five minutes all that is new. ~/.config/air65/site.toml says where to, such as
+`to = "air65-files@drone.example.com:"`, which rsync reaches over SSH, and with `name = "Laptop"`
 what to call this computer there. That server never gets a
 way back: its key only lets files in, and only into one folder. "On the internet" in the README sets
 it up.
@@ -32,7 +33,7 @@ from typing import Any
 
 import torch
 
-from air65.clusters.fetch import MACHINES, STATE
+from air65.clusters.fetch import GROWING, MACHINES, STATE
 from air65.clusters.record import RUNNING, write_whole
 from air65.records.drive import Drive
 from air65.records.store import ELSEWHERE, RUNS, trainings
@@ -50,7 +51,9 @@ from .words import clean
 LARGE = 50 << 20  # bytes: a larger file isn't one that the site needs
 KB_A_SECOND = 4000
 PATIENCE_S = 1800.0
-SITE_EVERY_S = 120.0  # between two times that the logbook sends what is new
+SITE_EVERY_S = 30.0  # between two times that the logbook sends what changes while trainings run
+# And all that is new. The server then looks at every file it has, and what its disk does is paid.
+WHOLE_EVERY_S = 300.0
 CHANGED_MEANWHILE = (23, 24)  # rsync's codes for files that were moved or cut while it read them
 NAME = "Desktop"  # what the site calls this computer, unless site.toml has another name
 BESIDE = (".log", ".journal", ".card", ".pt")  # what the site reads of a training, as it is
@@ -97,6 +100,9 @@ def _write_state(folder: Path, seen: Seen, name: str, to: Path) -> None:
         path = training.log or training.pilot
         if path and path.resolve().parent == folder.resolve():
             trains[path.stem] = {"state": RUNNING, "began": training.began}
+            if training.pilot:
+                with contextlib.suppress(FileNotFoundError):  # it has saved none yet
+                    trains[path.stem]["saved"] = training.pilot.stat().st_mtime
     names = sorted(path.stem for one in seen.trainings if (path := one.log or one.pilot))
     told = {
         "name": name,
@@ -112,11 +118,28 @@ def _write_state(folder: Path, seen: Seen, name: str, to: Path) -> None:
     os.utime(to, (seen.at, seen.at))
 
 
-def gathered(folders: Sequence[Path], into: Path, notes: Path, seen: Seen, name: str = NAME) -> int:
+def _is_news(path: Path) -> bool:
+    """Whether a file is one that changes while trainings run, and did since all was last sent."""
+    if path.name == STATE:
+        return True
+    with contextlib.suppress(FileNotFoundError):
+        return path.suffix in GROWING and time.time() - path.stat().st_mtime < 2 * WHOLE_EVERY_S
+    return False
+
+
+def gathered(
+    folders: Sequence[Path],
+    into: Path,
+    notes: Path,
+    seen: Seen,
+    name: str = NAME,
+    *,
+    whole: bool = True,
+) -> int:
     """Lays out in `into` all that the site shows of these folders of runs, as it is to lie there:
     links to what goes as it is, and what is made for it. The flights are made ready in `notes`,
-    where each is worked out only once. `seen` is what this computer is doing. Says how many files
-    that are."""
+    where each is worked out only once. `seen` is what this computer is doing. Unless it is to be
+    the `whole`, only what changes while trainings run. Says how many files that are."""
     count = 0
 
     def add(path: Path, to: Path) -> bool:
@@ -143,10 +166,14 @@ def gathered(folders: Sequence[Path], into: Path, notes: Path, seen: Seen, name:
         for part in (folder, *sorted(clusters.glob("*"))):
             state = [part / STATE] if part != folder else []  # that of this one is written above
             for path in (*_of_runs(part), *state):
-                add(path, into / at / path.relative_to(folder))
+                if whole or _is_news(path):
+                    add(path, into / at / path.relative_to(folder))
             for log in part.glob("*.log"):
-                there = into / at / log.relative_to(folder).with_suffix(".progress")
-                count += _settings(log.with_suffix(".progress"), there)
+                if whole or _is_news(log):
+                    there = into / at / log.relative_to(folder).with_suffix(".progress")
+                    count += _settings(log.with_suffix(".progress"), there)
+    if not whole:
+        return count
     played, ready = Played(folders, notes, Drive()), notes / READY
     played.make_ready(ready)
     for path in ready.iterdir():
@@ -192,7 +219,7 @@ def _as_old_as(one: Path, other: Path) -> None:
     os.utime(other, ns=(changed, changed))
 
 
-def command(there: Site, folder: Path) -> list[str]:
+def command(there: Site, folder: Path, *, whole: bool = True) -> list[str]:
     ssh = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
     ssh += (
         ["-i", str(Path(there.key).expanduser()), "-o", "IdentitiesOnly=yes"] if there.key else []
@@ -202,18 +229,22 @@ def command(there: Site, folder: Path) -> list[str]:
     # Not at full speed, as that server has other programs to run.
     how += [f"--bwlimit={KB_A_SECOND}"]
     # Of what is only there, the flights go, once the new list is there, and the rest is protected.
-    flights = f"/{RUNS}/{READY}"
-    how += ["--delete-after", f"--filter=risk {flights}/*", "--filter=protect *"]
+    if whole:
+        flights = f"/{RUNS}/{READY}"
+        how += ["--delete-after", f"--filter=risk {flights}/*", "--filter=protect *"]
     return ["rsync", *how, "-e", " ".join(ssh), f"{folder}/", there.to]
 
 
-def publish(there: Site, folders: Sequence[Path], notes: Path, seen: Seen) -> int:
-    """Sends what is new, and says how many files that were."""
+def publish(
+    there: Site, folders: Sequence[Path], notes: Path, seen: Seen, *, whole: bool = True
+) -> int:
+    """Sends what is new, or of it only what changes while trainings run. Says how many files that
+    were."""
     with tempfile.TemporaryDirectory(prefix="air65-site-") as made:
-        gathered(folders, Path(made), notes, seen, there.name)
+        gathered(folders, Path(made), notes, seen, there.name, whole=whole)
         try:
             done = subprocess.run(
-                command(there, Path(made)),
+                command(there, Path(made), whole=whole),
                 env=os.environ | {"LC_ALL": "C"},
                 capture_output=True,
                 text=True,

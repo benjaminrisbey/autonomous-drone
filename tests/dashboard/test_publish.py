@@ -158,6 +158,37 @@ def test_only_what_is_new_is_sent(home, tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("rsync"), reason="rsync isn't installed")
+def test_between_two_times_only_what_the_trainings_do_is_sent(left, running, tmp_path):
+    """The site still shows all of it, and nothing that lies there goes."""
+    there, notes, old = Site(f"{tmp_path / 'server'}/"), tmp_path / "notes", left.folder / "old.log"
+    old.write_text("long ago\n", encoding="utf-8")
+    os.utime(old, (running.at - 1e5, running.at - 1e5))
+    publish(there, [left.folder], notes, running)
+    before = files(tmp_path / "server")
+    later = replace(running, at=running.at + 30.0)
+    laid = tmp_path / "laid"
+    gathered([left.folder], laid, notes, later, whole=False)
+    ours = {f"runs/{name}" for name in ("new.log", "new.progress", "machine.json")}
+    assert ours <= files(laid)
+    assert not any(name.startswith("runs/old") or name.endswith(".pt") for name in files(laid))
+    assert not any("flights" in name for name in files(laid))
+    assert publish(there, [left.folder], notes, later, whole=False) == 1  # machine.json
+    assert files(tmp_path / "server") == before
+    _, runs, states = on_the_site(tmp_path / "server", later.at)
+    assert states == {"new": "learning", "through": "finished"}
+    assert shown.summary(runs["new"], later.at)["left"]
+
+
+def test_the_site_knows_when_a_training_last_saved_before_the_pilot_is_there(
+    left, running, tmp_path
+):
+    gathered([left.folder], tmp_path / "out", tmp_path / "notes", running, whole=False)
+    _, runs, _ = on_the_site(tmp_path / "out", running.at)
+    assert not (tmp_path / "out/runs/new.pt").exists()
+    assert runs["new"].saved_at == (left.folder / "new.pt").stat().st_mtime
+
+
+@pytest.mark.skipif(not shutil.which("rsync"), reason="rsync isn't installed")
 def test_it_says_why_nothing_was_sent(home, tmp_path):
     (tmp_path / "file").write_text("no folder", encoding="utf-8")
     with pytest.raises(PublishError, match="can't be reached"):

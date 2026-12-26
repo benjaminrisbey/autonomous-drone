@@ -772,7 +772,7 @@ what was saved. What was ended goes on when its batch is sent again, with the co
 What comes back is in `runs/machines/modal`. Without this computer, the app's log on Modal's own page has
 the lines that the training prints. A training goes on there whether or not anything here is on.
 
-**A training can tell your site on the internet of itself**, every two minutes, so that it can be watched there
+**A training can tell your site on the internet of itself**, every half minute, so that it can be watched there
 with this computer off. It gets a key of its own, which lets files into the site's folder for Modal and does
 nothing else, and which Modal keeps as a secret:
 
@@ -901,13 +901,14 @@ sudo docker exec air65-site-1 python -m air65 door drone.example.com   # a link 
 uv run air65 publish
 ```
 
-From then on the logbook sends what is new every two minutes: trainings, pilots, and flights with
+From then on the logbook sends every half minute how the trainings go, and every five minutes all that is
+new: trainings, pilots, and flights with
 their scores as the page shows them, but no videos, no rooms and nothing over 50 MB. What the camera saw
 goes along for the best flight of each track and the newest. A flight that is gone here goes there too, and
 nothing else is deleted there. `air65 publish --list` names it all. With them goes which trainings run and
 how that computer is doing, so the site shows the time left, the health checks and the machine's numbers as
 the site at home does. It calls the computer "Desktop", or what `name` in `site.toml` says. Once nothing has
-come for six minutes, it says so and counts nothing on. The key only lets files into one folder, so whoever
+come for three minutes, it says so and counts nothing on. The key only lets files into one folder, so whoever
 breaks into the server finds copies there and no way back. Another computer that sends its trainings itself
 gets a key of its own, which only lets files into one folder and deletes nothing:
 `sudo /opt/air65/hosting/key.sh runs/machines/NAME "ssh-ed25519 AAAA..."`.

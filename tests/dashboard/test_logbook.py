@@ -10,10 +10,12 @@ import time
 import numpy as np
 import pytest
 
+from air65.dashboard import logbook
 from air65.dashboard.dashboard import Dashboard, Server
-from air65.dashboard.logbook import Copying, Drawing, Flying
+from air65.dashboard.logbook import Copying, Drawing, Flying, Publishing
 from air65.dashboard.machine import Machine
 from air65.dashboard.played import Played
+from air65.dashboard.publish import WHOLE_EVERY_S, PublishError, Site
 from air65.dashboard.runs import Runs
 from air65.pilots.real import REAL
 from air65.records.drive import Drive, DriveError
@@ -245,3 +247,25 @@ def test_a_log_from_drive_plays_and_the_copy_on_this_machine_comes_first(page, t
     assert "reached" in ask("GET", "/flights/drive")["why"]
     assert "reached" in ask("POST", f"/flights/fetch?id={told['id']}")["why"]
     assert len(ask("GET", "/flights/list")) == 1  # the page goes on without Drive
+
+
+def test_all_goes_to_the_site_at_first_and_then_every_few_minutes(tmp_path, monkeypatch):
+    clock, sent, down = [1000.0], [], [True]
+
+    def publish(*_, whole):
+        sent.append(whole)
+        if down[0]:
+            raise PublishError("no network")
+        return 1
+
+    monkeypatch.setattr(logbook, "publish", publish)
+    monkeypatch.setattr(logbook, "site", lambda: Site("there:"))
+    monkeypatch.setattr(logbook.time, "monotonic", lambda: clock[0])
+    publishing = Publishing(tmp_path)
+    publishing.look()
+    down[0] = False
+    for later in (30.0, 30.0, WHOLE_EVERY_S - 60.0, 30.0, 30.0):
+        clock[0] += later
+        publishing.look()
+    # What didn't get through is tried again at once.
+    assert sent == [True, True, False, False, True, False]

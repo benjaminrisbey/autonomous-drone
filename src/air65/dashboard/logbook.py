@@ -8,8 +8,9 @@ it was tested on once more, from the floor to the landing, on the processor and 
 logs of all flights that are over go into folders by track, passed and failed, and a copy of each
 goes to the same folders in Google Drive, once somebody has signed in there, with its video. So does
 what is new of the other files that git doesn't have, such as trainings: see store.py. A site on the
-internet is sent what it shows every two minutes: see publish.py. When there is nothing else to do,
-it draws what the network saw in the best and the newest simulated flight of each track.
+internet is sent what the trainings do every half minute, and all it shows every five: see
+publish.py. When there is nothing else to do, it draws what the network saw in the best and the
+newest simulated flight of each track.
 
 Nothing is ever deleted, here or in Drive. What was copied once isn't copied again, also if somebody
 deleted it there. Without a network the copies wait.
@@ -42,7 +43,7 @@ from .dashboard import kept
 from .flights import pilot_of
 from .machine import Machine
 from .played import Played
-from .publish import SITE_EVERY_S, PublishError, publish, site
+from .publish import SITE_EVERY_S, WHOLE_EVERY_S, PublishError, publish, site
 from .runs import Run, Runs
 from .saved import fingerprint
 
@@ -50,7 +51,7 @@ COPIED = (OURS, ".toml", ".mkv", *blackbox.ENDINGS)  # of what is in the folder 
 OTHERS = "Other flights"  # the folder in Drive for what isn't filed by track here
 REMOTE = (sys.executable, "-m", "air65", "remote")  # the program that flies one
 NICE = 15  # of 19: it gives way to everything else on the machine
-LOOKS_EVERY_S = 20.0  # at this computer, for that site
+LOOKS_EVERY_S = 10.0  # at this computer, for that site
 LONGEST_S = 900.0  # a flight takes under a minute
 
 
@@ -181,6 +182,7 @@ class Publishing:
 
     def __init__(self, kept: Path) -> None:
         self._kept, self._trouble = kept, ""
+        self._whole_due = 0.0  # by the monotonic clock
         self.machine = Machine(Path.cwd(), LOOKS_EVERY_S)
 
     def start(self) -> None:
@@ -197,13 +199,17 @@ class Publishing:
             time.sleep(max(SITE_EVERY_S - (time.monotonic() - began), 1.0))
 
     def look(self) -> None:
-        """Sends what is new, once."""
-        now = ""
+        """Sends what is new, once: all of it if that is due, or else what the trainings did."""
+        now, began = "", time.monotonic()
+        whole = began >= self._whole_due
         try:
-            if (there := site()) and (
-                count := publish(there, trainings(), self._kept, self.machine.seen)
-            ):
-                _say(f"sent {count} files to the site")
+            if there := site():
+                seen = self.machine.seen
+                count = publish(there, trainings(), self._kept, seen, whole=whole)
+                if whole:
+                    self._whole_due = began + WHOLE_EVERY_S
+                    if count:
+                        _say(f"sent {count} files to the site")
         except (PublishError, OSError) as error:
             now = str(error)
         if now != self._trouble:

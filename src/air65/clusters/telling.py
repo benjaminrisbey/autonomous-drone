@@ -22,7 +22,7 @@ from .fetch import GROWING, SAVED, STATE, File, Seen
 from .record import ENDING, OVER, RUNNING, Record, write_whole
 from .slurm import Queued
 
-EVERY_S = 120.0
+EVERY_S = 30.0
 PATIENCE_S = 100.0  # for one time of sending
 LAST_S = 20.0  # and for the last, as a machine that is taken away has only half a minute
 # Where the site lets files in, as rsync names it, the private key for that, and the line that
@@ -51,7 +51,7 @@ class Telling:
 
     @contextlib.contextmanager
     def going_on(self) -> Generator[None]:
-        """Sends what is new every two minutes, and once more at the end. A site that can't be
+        """Sends what is new every half minute, and once more at the end. A site that can't be
         reached never holds the training up."""
         over = threading.Event()
 
