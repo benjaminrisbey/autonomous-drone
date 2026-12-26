@@ -51,7 +51,7 @@ BEFORE: dict[str, Any] = {
     "guarded": False,
 }
 # Saved by every training, but nothing among pipes goes by them.
-_IDLE = ("conditions.gate_off_m", "conditions.gate_turned_deg")
+IDLE = ("conditions.gate_off_m", "conditions.gate_turned_deg")
 _UNKNOWN = object()
 
 
@@ -115,7 +115,7 @@ def _order(saved: list[Any]) -> tuple[str, ...]:
 def _fields(told: dict[str, Any], before: str) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for name, value in told.items():
-        if name == "is" or before + name in _IDLE or value == math.inf:  # no limit, say nothing
+        if name == "is" or before + name in IDLE or value == math.inf:  # no limit, say nothing
             continue
         if isinstance(value, dict):
             found |= _fields(value, f"{before}{name}.")

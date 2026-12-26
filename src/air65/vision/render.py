@@ -98,7 +98,6 @@ def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = F
         -1,
     )
 
-    rand(3), rand(1), colour(1), rand(1)  # GOLD
     lamp_xy = low[:, None, :2] + (high - low)[:, None, :2] * rand(2, 2)
     lamp_z = low[:, None, 2:] + 0.3 + (0.0 if not testing else 1.0) * rand(2, 1)
     tint = 0.6 if testing else 0.25  # testing has strongly coloured light, and mostly from the side
@@ -117,7 +116,6 @@ def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = F
         poster_place=poster,
         poster_colours=colour(6, POSTERS, 2, vivid=0.7),
         poster_frame=0.12 * rand(6, POSTERS),
-        **(colour(1, vivid=0.7), rand(), rand(), {})[-1],  # GOLD
         lamps=torch.cat((lamp_xy, lamp_z), -1),
         lamp_power=power,
         daylight=day * (1 - tint * rand(3)),

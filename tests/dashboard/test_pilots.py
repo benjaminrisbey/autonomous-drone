@@ -106,7 +106,7 @@ def test_pilots_compare_only_if_they_were_tested_alike():
 
 
 def test_every_condition_a_training_can_be_told_is_one_its_tests_are_held_to():
-    told = {f"conditions.{field.name}" for field in fields(Conditions)}
+    told = {f"conditions.{field.name}" for field in fields(Conditions)} - set(lessons.IDLE)
     assert told <= set(pilots.TESTED_WITH)
     assert len(set(pilots.TESTED_WITH)) == len(pilots.TESTED_WITH)
     assert set(pilots.TESTED_WITH) <= set(lessons.BRIEF)  # each has its words for a heading

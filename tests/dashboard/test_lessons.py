@@ -35,7 +35,9 @@ def test_what_a_training_saved_is_read_back_by_name():
     assert told["conditions.measured_to"] is None
     assert (told["made_up"], told["by_camera"], told["last_crash"]) == (500, True, -8.0)
     named = {field.name for field in fields(Lesson)} - {"conditions"}
-    assert set(told) == named | {f"conditions.{field.name}" for field in fields(Conditions)}
+    conditions = {f"conditions.{field.name}" for field in fields(Conditions)}
+    assert set(told) == named | conditions - set(lessons.IDLE)
+    assert set(lessons.IDLE) < conditions
 
 
 def test_every_setting_of_a_training_has_its_words_for_the_screen():
