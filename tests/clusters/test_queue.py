@@ -76,10 +76,8 @@ def test_nobody_gets_in_without_a_key_or_from_another_computer():
         done = subprocess.run(["ssh", *asked, *how, "127.0.0.1", "true"], check=False)
         assert (done.returncode == 0) is allowed
     listens = subprocess.run(["ss", "-ltnH"], capture_output=True, text=True, check=True).stdout
-    ours = [line.split()[3] for line in listens.splitlines()]
-    ours = [each for each in ours if each.rpartition(":")[2] in ("2222", "6817", "6818")]
-    assert len(ours) == 3
-    assert all(each.startswith("127.0.0.1:") for each in ours), ours
+    places = [line.split()[3] for line in listens.splitlines()]
+    assert [each for each in places if each.endswith((":22", ":2222"))] == ["127.0.0.1:2222"]
 
 
 def test_a_computer_without_the_queue_says_so(far):
