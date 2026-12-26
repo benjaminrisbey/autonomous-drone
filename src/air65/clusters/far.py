@@ -47,7 +47,9 @@ class Far:
         they print. They end at the first that fails. `heard` lets what they say on the side
         through to the terminal, for what takes long."""
         before = "\n".join(self.site.before)
-        # In one piece, so that bash has read it all before a command there can read any of it.
+        # In one piece, so that bash has read it all before a command there can read any of it. A
+        # login shell that exits runs ~/.bash_logout, and Ubuntu's fails where there is no screen.
+        # So the lines get a shell of their own, and this one becomes another program at the end.
         whole = f"""{{
 {{
 {before or ":"}
@@ -56,8 +58,10 @@ set -eu -o pipefail
 mkdir -p "{self.site.folder}"
 cd "{self.site.folder}"
 echo "{_BEGINS}"
+(
 {lines}
-exit
+)
+exec true
 }} < /dev/null
 """
         try:

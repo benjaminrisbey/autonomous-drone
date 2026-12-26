@@ -411,6 +411,13 @@ def test_what_a_login_prints_is_no_answer(far, tmp_path):
         far.run("echo yes")
 
 
+def test_what_a_logout_does_is_no_failure(far, tmp_path):
+    (tmp_path / "home" / ".bash_logout").write_text("false\n")  # Ubuntu's clears the screen
+    assert far.run("echo here\nexit 0\necho not here") == "here\n"
+    with pytest.raises(UnreachableError):
+        far.run("false\necho not here")
+
+
 def test_the_command_shows_what_it_would_send(tmp_path, monkeypatch, capsys):
     site, runs = tmp_path / "my-x.toml", tmp_path / "try.toml"
     site.write_text('name = "X"\nssh = "x"\nfolder = "$HOME/a"\njob = { time = "1:00:00" }')

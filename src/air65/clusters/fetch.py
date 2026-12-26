@@ -27,6 +27,7 @@ SETTLED_S = 60.0
 SENDING_S = 120.0  # its record is there a moment before its job is
 
 # Prints all there is to know. The queue first: a training that ends meanwhile has then written so.
+# Files may vanish while they are listed, as each is first written under another name.
 _LOOK = f"""
 {QUEUE}
 echo "now $(date +%s)"
@@ -39,7 +40,7 @@ find . -name '*.out' -size +0 -exec awk '
     END {{ tell() }}
     function tell() {{ if (file) print "said", file, last }}' {{}} +
 cd ../{RUNS}
-find . -maxdepth 1 -type f -printf 'file %T@ %s %f\\n'
+find . -ignore_readdir_race -maxdepth 1 -type f -printf 'file %T@ %s %f\\n'
 find . -maxdepth 1 -name '*{ENDING}' -exec awk '{{ print "record", $0 }}' {{}} +
 """
 

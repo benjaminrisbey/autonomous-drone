@@ -721,6 +721,46 @@ with; `--new-code` gives it this commit's.
 `machine.json` with what the cluster says of each. Logs come every time, and pilots at the start and
 once they stop changing, because they are large. Nothing is ever deleted, neither there nor here.
 
+### On a computer of your own
+
+A computer with a good graphics card can be such a cluster for your others, with one card and a queue: one
+training runs, and the rest wait. On that computer, which needs Ubuntu with systemd, also within WSL, and
+this repository with its packages:
+
+```bash
+sudo training-queue/install.sh "ssh-ed25519 AAAA... laptop"    # the public key of the other computer
+```
+
+That installs Slurm and an ssh server, which takes keys only and listens on that computer alone. So its
+dashboard shows the queue as well. To let your other computers in and nobody else, have
+[Tailscale](https://tailscale.com) pass the port on to them, on that computer, in Windows if it is there:
+
+```bash
+tailscale serve --bg --tcp 2222 tcp://localhost:2222
+```
+
+On the computer that sends, in `~/.ssh/config`:
+
+```
+Host air65-queue
+    HostName that-computer
+    Port 2222
+    User your-name-there
+    IdentityFile ~/.ssh/the-key
+    IdentitiesOnly yes
+```
+
+```bash
+cp training-queue/queue.example.toml my-queue.toml
+uv run air65 cluster send my-queue.toml first-batch.toml
+uv run air65 cluster fetch my-queue.toml --every 60
+```
+
+Nothing has to stay on there but the computer with the card: a training goes on without the one that sent
+it, and `fetch` brings the rest later. After a restart of the computer with the card, the training that ran
+begins again from its last save. Trainings that are started there by hand don't wait in the queue, so send
+those to it too.
+
 ## On Modal
 
 [Modal](https://modal.com) rents out graphics cards by the second, without a queue. `air65 modal` sends it
@@ -864,6 +904,9 @@ uv run air65 store --fetch                   # everything but files over 50 MB
 uv run air65 store --fetch 'runs/rooms/*'    # and those that are needed, by their names
 uv run air65 dashboard                       # shows the trainings, and Drive's flights in "Open a log"
 ```
+
+On Arch Linux, `laptop/set-up.sh` does it all, brings it up to date when it is run again, and starts the site
+at each sign-in, with "Air65" in the app menu.
 
 Programs work with the files on their own computer, since Drive is far too slow for a training.
 `air65 store` alone says how much is here and in Drive, and `--send` copies what is new to Drive, which
