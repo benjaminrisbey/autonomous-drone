@@ -1,0 +1,88 @@
+// The list of a drop-down as the site draws it, so that J and K go along it: in the browser's own
+// they are letters to look for. The drop-down itself stays the browser's, with its value and what
+// it tells the page. On a phone, and while motors run, so does its list.
+
+import {esc} from "./draw.js";
+
+const FINE = matchMedia("(hover:hover) and (pointer:fine)");
+const GAP_PX = 4, LEAST_PX = 160;  // from the drop-down, and as high as it is let be before it goes above it
+
+// The next option after `at` that begins with that letter, round to the first again, or `at`.
+export function lettered(names, at, letter) {
+  const found = names.map((_, i) => (at + 1 + i) % names.length).find(i => names[i].trim().toLowerCase().startsWith(letter.toLowerCase()));
+  return found ?? at;
+}
+
+// `off()` says when no list of the site's own may open.
+export function choices(off) {
+  const box = document.createElement("div");
+  box.className = "choices";
+  box.setAttribute("role", "listbox");
+  box.hidden = true;
+  document.body.append(box);
+  let field = null, on = -1;  // the drop-down whose list is open, and the option that is marked
+
+  function mark(i) {
+    box.children[on]?.classList.remove("at");
+    on = Math.max(0, Math.min(box.children.length - 1, i));
+    box.children[on]?.classList.add("at");
+    box.children[on]?.scrollIntoView({block: "nearest"});
+  }
+  function shut() {
+    const was = field;
+    field = null;
+    box.hidden = true;
+    was?.blur();  // so that the keys are the page's again
+  }
+  function choose(i) {
+    const select = field, other = select.selectedIndex !== i;
+    if (other) select.selectedIndex = i;
+    if (other) for (const type of ["input", "change"]) select.dispatchEvent(new Event(type, {bubbles: true}));
+    shut();
+  }
+  function open(select) {
+    field = select;
+    field.focus({preventScroll: true});
+    const r = field.getBoundingClientRect(), larger = r.width / field.offsetWidth || 1;
+    box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger}px;min-width:${r.width}px`;
+    box.innerHTML = [...field.options].map((option, i) => `<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
+    box.hidden = false;
+    const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight + GAP_PX) && r.top > under;
+    box.style.maxHeight = `${(up ? r.top : under) - 2 * GAP_PX}px`;
+    box.style.left = `${Math.max(0, Math.min(r.left, innerWidth - box.offsetWidth - GAP_PX))}px`;
+    box.style.top = `${up ? r.top - GAP_PX - box.offsetHeight : r.bottom + GAP_PX}px`;
+    mark(field.selectedIndex);
+  }
+
+  const at = event => event.target.closest?.(".choices [data-i]");
+  addEventListener("mousedown", event => {
+    if (box.contains(event.target)) { event.preventDefault(); return; }  // the keyboard stays where it is
+    const select = event.target.closest?.("select"), same = select && select === field;
+    if (field) shut();
+    if (!select || select.disabled || event.button || !FINE.matches || off()) return;
+    event.preventDefault();
+    if (!same) open(select);
+  }, true);
+  box.addEventListener("pointermove", event => { if (at(event)) mark(+at(event).dataset.i); });
+  // Before the page hears of it, to which that is a press beside what is open.
+  addEventListener("click", event => {
+    if (!box.contains(event.target)) return;
+    event.stopPropagation();
+    if (field && at(event)) choose(+at(event).dataset.i);
+  }, true);
+  addEventListener("focusout", event => { if (event.target === field) shut(); });
+  addEventListener("resize", () => { if (field) shut(); });
+  addEventListener("scroll", event => { if (field && event.target !== box) shut(); }, {capture: true, passive: true});
+
+  return {
+    open, shut,
+    get on() { return !!field?.isConnected; },
+    // What a key does in the open list. G twice is "gg".
+    press(key) {
+      const ways = {j: on + 1, ArrowDown: on + 1, k: on - 1, ArrowUp: on - 1, gg: 0, Home: 0, G: Infinity, End: Infinity};
+      if (Object.hasOwn(ways, key)) mark(ways[key]);
+      else if (key === "Enter" || key === " ") choose(on);
+      else if (key.length === 1) mark(lettered([...field.options].map(option => option.label), on, key));
+    },
+  };
+}

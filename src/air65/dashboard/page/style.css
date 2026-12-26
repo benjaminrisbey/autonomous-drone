@@ -167,16 +167,6 @@ i{font-style:normal}
 .differs .tr{grid-template-columns:minmax(0,200px) repeat(var(--runs),minmax(0,1fr));align-items:start;padding:8px 0} .differs .hd{align-items:center} .differs .named{gap:8px;color:var(--ink);font-size:15px;line-height:20px} .differs .swatch{width:10px;height:10px} .differs b{overflow-wrap:anywhere}
 .theirs .tr{grid-template-columns:minmax(0,150px) repeat(var(--tracks),minmax(0,1fr))} .theirs .beat{margin-top:10px}
 
-/* Guide */
-.net>*{position:absolute} .net>div{display:flex;flex-direction:column;justify-content:center;overflow:hidden;font-size:13px;line-height:16px} .net>.k{text-align:center;white-space:nowrap}
-.told.n{padding:0 10px} .told.n b{font-weight:800;font-size:14px;line-height:17px} .sums{align-items:center;background:var(--ink);color:var(--panel)} .sums b{font-weight:900;font-size:18px;line-height:20px} .small .told{padding:0 8px} .small .told b{font-size:13px} .small .sums b{font-size:14px} .small .sums{font-size:12px} .net>.stick{align-items:center;font-weight:800;font-size:15px}
-.network .fit{height:356px;margin-top:4px} .network .say{margin:14px 0 10px}
-.fact{display:grid;grid-template-columns:170px minmax(0,1fr);gap:0 12px;padding:8px 0;border-top:1px solid var(--line-faint)} .fact>div:last-child,.fact p,.step p,.stage p,.word p{color:var(--quiet)}
-.earn{grid-template-columns:84px minmax(0,1fr);gap:0 14px;padding:10px 0} .earn>div:last-child{color:inherit}
-.step{display:flex;gap:14px;padding:11px 0;border-top:1px solid var(--line-faint)} .step>i{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;background:var(--ink);color:var(--panel);font-weight:900;font-size:24px}
-.step>div>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px} .step .nm{font-size:20px;line-height:24px} .step p{margin-top:2px}
-.stage{padding:10px 0;border-top:1px solid var(--line-faint)} .stage p{margin-top:6px} .word{padding:9px 0;border-top:1px solid var(--line-faint)}
-
 /* What a panel does with the width it has. */
 @container panel (min-width:520px){.air{grid-template:"clock name" 1fr "clock says"/auto minmax(0,1fr);gap:0 14px} .clock>div{min-width:86px}}
 @container panel (min-width:890px){
@@ -201,7 +191,6 @@ i{font-style:normal}
 }
 @container panel (max-width:460px){
   .chk{grid-template-columns:22px minmax(0,1fr)} .chk div:last-child{grid-column:2}
-  .fact:not(.earn){grid-template-columns:minmax(0,1fr)}
   .differs .tr{grid-template-columns:repeat(var(--runs),minmax(0,1fr));gap:4px 10px} .differs .tr>:first-child{grid-column:1/-1}
   .ev{flex-wrap:wrap;gap:0 10px} .ev .dot{order:-1} .ev .t{width:auto} .ev .cut{flex:1 1 100%;padding-left:20px;white-space:normal}
 }
@@ -210,16 +199,15 @@ i{font-style:normal}
 @media (min-width:1600px){
   .main{flex-direction:row}
   /* A list, or a drawing, that takes what room its panel has over, and at least so much. */
-  :is(.what,.happened,.others,.earns,.otherwise,.network,.words,.table,.list,.through,.told)>.scroll{flex:1 1 0px;min-height:88px;overflow:hidden auto}
+  :is(.what,.happened,.others,.table,.list,.through,.told)>.scroll{flex:1 1 0px;min-height:88px;overflow:hidden auto}
   :is(.curve,.curves,.fast)>.fit{flex:1 1 0px;height:auto;min-height:240px}
-  :is(.what,.curve,.curves,.happened,.others,.theirs,.earns,.otherwise,.through,.told){flex:1 1 auto}
+  :is(.what,.curve,.curves,.happened,.others,.theirs,.through,.told){flex:1 1 auto}
   :is(.healthy,.tested,.differs,.verdicts)>.scroll{max-height:470px;overflow:hidden auto}
   .training>.scroll{max-height:228px;overflow:hidden auto} .healthy>.scroll{max-height:max(174px,var(--high) - 788px)} .tested>.scroll{max-height:max(334px,var(--high) - 746px)}
   .many{flex:3 1 auto} .many>.scroll{flex:1 1 0px;min-height:180px;max-height:none} .many~.healthy>.scroll{max-height:max(174px,var(--high) - 858px)}
   .now .one{flex:440 1 0;max-width:480px} .now .two{flex:820 1 0} .now .three{flex:604 1 0;max-width:680px}
   .runs .list{flex:1 1 0} .runs.open .list{flex:0 0 440px} .runs .rest{flex:1 1 0} .runs .all{flex:1 1 auto;flex-direction:row} .runs .through{flex:8 1 0} .runs .told{flex:5 1 0}
   .table,.wide{flex:1 1 0} .side{flex:0 1 604px;min-width:460px} .fast{flex:1 1 auto;max-height:520px}
-  .network{flex:572 1 0} .guide>.col{flex:455 1 0} .words{flex:370 1 0}
   .heads{top:0}
 }
 @media (min-width:900px) and (max-width:1599px){
@@ -230,7 +218,6 @@ i{font-style:normal}
   .curves>.fit{height:380px} .fast>.fit{height:350px}
   .pilots>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr} .fast{grid-row:span 2} .others>.scroll{flex:1 1 0px;min-height:210px;overflow:hidden auto} .others .heads{top:0}
   .compare>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .theirs{grid-column:1/-1}
-  .guide{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 }
 @media (min-width:900px) and (max-width:1199px){.meta.race{display:none}}
 @media (max-width:899px){

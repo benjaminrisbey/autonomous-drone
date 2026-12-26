@@ -123,15 +123,3 @@ def fingerprint(path: Path) -> str | None:
 
 # Of each file that was asked for: when it last changed and how long it was then, and its SHA-256.
 _fingerprints: dict[Path, tuple[tuple[int, int], str]] = {}
-
-
-def shapes(pilot: Path) -> dict[str, tuple[int, ...]] | None:
-    """The size of every table of numbers in a saved pilot, by its name, or None if it cannot be
-    read."""
-    try:
-        saved = _read(pilot)
-    except UNREADABLE:
-        return None
-    if not isinstance(saved, dict):
-        return None
-    return {name: table.shape for name, table in saved.items() if isinstance(table, Table)}

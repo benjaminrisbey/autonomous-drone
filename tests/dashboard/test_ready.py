@@ -131,8 +131,8 @@ def test_the_site_shows_the_same_without_torch(left, played, keep, tmp_path, unt
             assert state["latest"] == json.loads(json.dumps(played.latest()))
             assert {run["name"] for run in state["runs"]} == {"wild", "done"}
             keys = [run["key"] for run in state["runs"]]
-            pages = [f"/{page}?name={key}" for page in ("run", "guide") for key in keys]
-            pages += ["/", "/flights", "/pilots", "/guide", f"/compare?runs={','.join(keys)}"]
+            pages = [f"/run?name={key}" for key in keys]
+            pages += ["/", "/flights", "/pilots", f"/compare?runs={','.join(keys)}"]
             pages += [
                 f"/flights/{part}" for part in ("tracks", "room", "room.bin", "drone", "drive")
             ]

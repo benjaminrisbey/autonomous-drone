@@ -17,7 +17,7 @@ const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask befo
 const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
 const TICK_MS = 50;  // between two steps of the clock on Runs
 // How old an answer may be before it is asked for again.
-const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, guide: 60000};
+const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000};
 // What the address keeps, each with what it is where the address does not say.
 const SAID = {tab: "now", watch: "", run: "", measure: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
 const picks = {...SAID, compare: []};
@@ -25,7 +25,7 @@ const picks = {...SAID, compare: []};
 // nothing. `sizes` is the room that each drawing has.
 // `waits` is whether the screen has nothing to show yet.
 // `flown` is what the clock on Runs shows, in seconds.
-const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, guide: null, picks, waits: false, still: false, menu: "", sizes: {}};
+const model = {tab: "now", state: null, flown: 0, watch: "", run: null, chosen: null, pilots: null, compare: null, picks, waits: false, still: false, menu: "", sizes: {}};
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
 
 const kept = new Map();  // answers by address, each with when it came
@@ -78,7 +78,7 @@ const flying = run => Object.values(run.flights || {}).some(f => [f.replay, f.pl
 // The screen that is asked for.
 const wanted = () => picks.tab === "fly" || TABS.some(([id]) => id === picks.tab) ? picks.tab : "now";
 // What a screen can't be drawn without, by the name it has in `model`.
-const NEEDS = {now: "run", pilots: "pilots", compare: "compare", guide: "guide"};
+const NEEDS = {now: "run", pilots: "pilots", compare: "compare"};
 
 async function look() {
   // Fly asks for itself, so it is shown at once, and also when the dashboard's program is gone.
@@ -113,7 +113,6 @@ async function look() {
   if (tab === "runs") answers.chosen = await detail(chosen);
   if (tab === "pilots") answers.pilots = await ask("/pilots", FRESH_MS.pilots);
   if (tab === "compare") answers.compare = await ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare);
-  if (tab === "guide") answers.guide = await ask("/guide?name=" + encodeURIComponent(watch), FRESH_MS.guide);
   Object.assign(model, answers, {state, tab, watch, waits: false});
 }
 
@@ -216,16 +215,11 @@ function seek() {
   return null;
 }
 
-const tab = id => () => heading.querySelector(`[data-tab="${id}"]`)?.click();
 // What the keys of keys.js do in Training: a number opens the screen in that place of the menu.
-function own() {
-  const screens = Object.fromEntries(TABS.map(([id], i) => [i + 1, tab(id)]));
-  const back = () => { if (!picks.run || picks.tab !== "runs") return false; Object.assign(picks, {run: ""}); changed(true); };
-  const enter = () => { const row = document.activeElement; if (!app.contains(row) || !row.matches(ROWS)) return false; row.click(); row.blur(); };
-  return [[`1 to ${TABS.length}`, TABS.map(([, name]) => name).join(", "), screens], ["l", "Open the run that is marked", {l: enter}], ["h", "Back to all runs", {h: back}]];
-}
-const ROWS = "#runs .pick[data-run],#pilots [data-run]";
-const FLY = [["1  2", "The camera's picture, the track from above"], ["Space", "Held for a second: start"], ["L", "Land"], ["R", "Nobody is near the track"], ["Enter", "Clear a flight that is over"], ["Esc", "Stop the motors, always"], ["", "In the air only 1, 2, L and Esc do anything."]];
+const SCREENS = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
+// J and K go along the runs, the pilots, or what is compared, and from there up to what stands over them.
+const ROWS = ".pick[data-run],.pick[data-watch],#pilots [data-run],[data-slot]", ABOVE = "#watch,#runs [data-show]";
+const seen = some => [...app.querySelectorAll(some)].filter(node => node.offsetParent);
 
 // Draws at once what the list of runs is to show: nothing new has to be asked for that.
 function sift(changes) {
@@ -333,6 +327,6 @@ history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
 resizable();
-moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => [...app.querySelectorAll(ROWS)].filter(row => row.offsetParent), find: seek, more: () => model.tab === "fly" ? FLY : own(), named: () => model.tab === "fly" ? {} : Object.fromEntries(TABS.map(([id]) => [id, tab(id)]))});
+moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => seen(ROWS), above: () => seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => model.tab === "fly" ? {} : SCREENS});
 enlarge();
 refresh();

@@ -10,7 +10,7 @@ const ELEMENT = 1, TEXT = 3;  // kinds of node, as the browser numbers them
 // What a node is known by among its neighbours: an element by its id, or by the first of its data-
 // marks and what that says, and any other node only by its kind. Of those that are known by the
 // same, the first is the first again.
-function known(node) {
+export function known(node) {
   if (node.nodeType !== ELEMENT) return node.nodeName;
   const mark = [...node.attributes].find(a => a.name === "id" || a.name.startsWith("data-"));
   return node.nodeName + (mark ? ` ${mark.name}=${mark.value}` : "");

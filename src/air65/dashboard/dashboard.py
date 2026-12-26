@@ -5,8 +5,8 @@
     air65 dashboard --also-as my-pc        # for a phone to look at it too: the last lines here
 
 The site has three parts. In Training, Now is what is running and how far it is, Runs every run with
-its settings, Pilots the pilots they made with their tests, Compare some runs side by side, and
-Guide how the learning works. Flights plays what was flown: logged flights, and runs that
+its settings, Pilots the pilots they made with their tests, and Compare some runs side by side.
+Flights plays what was flown: logged flights, and runs that
 `air65 best-run` kept. Fly is the page of the ground station, which is a program of its own
 (flying.py).
 
@@ -50,7 +50,7 @@ from air65.records.store import trainings
 from air65.tracks import layouts
 from air65.trials.ready import MOST_LOG, Ready
 
-from . import airtime, gauges, guide, lessons, pilots, saved, shown
+from . import airtime, gauges, lessons, pilots, shown
 from .answers import hung_up
 from .door import COOKIE, STAYS_S, Door, RefusedError
 from .flights import Flights, pilot_of
@@ -245,13 +245,6 @@ class Dashboard:
             chosen = [lead, *lead.sisters]
         return shown.compared(chosen[:MOST_COMPARED], now)
 
-    def guide(self, key: str | None, now: float) -> dict[str, Any]:
-        """What the Guide screen explains, about one run if it is named."""
-        run, runs = self.find(key, now) if key else (None, self.runs(now))
-        run = run or self.lead(runs, now)
-        shapes = saved.shapes(pilot_of(run)) if run else None
-        return guide.guide(run, shapes)
-
     def close(self) -> None:
         """Ends what it started: its looks at the machine, and a flight in the air."""
         self.machine.stop()
@@ -317,8 +310,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(board.pilots(now))
             case "/compare":
                 self._json(board.compare(asked.get("runs", "").split(","), now))
-            case "/guide":
-                self._json(board.guide(asked.get("name"), now))
             case "/replay":
                 page = board.replay(asked.get("page", ""))
                 if page:
