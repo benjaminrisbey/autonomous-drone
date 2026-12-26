@@ -39,9 +39,9 @@ it gives back. The tests and the Blender scripts in `model/` need not.
 windows' library installed to read their code, hence the group.
 
 GitHub checks every push to `main` and every pull request: the formatting, `ruff`, the order of the
-folders, the types, and the tests. Its machine has no graphics card, no `drone-project` and no built
-`video-sender`, so it skips the tests that need one of them. For any other branch the checks are
-started by hand: `gh workflow run checks.yml --ref BRANCH`.
+folders, the types, and the tests, which are shared out over three machines. They have no graphics
+card, no `drone-project` and no built `video-sender`, so they skip the tests that need one of them.
+For any other branch the checks are started by hand: `gh workflow run checks.yml --ref BRANCH`.
 
 The programs run from this checkout, started at its top. The trained pilots are in `policies/`,
 beside the code and not inside the package, so a wheel built from here would have the code and no
