@@ -192,7 +192,7 @@ async function copy() {
 }
 
 function choose(what, value) {
-  const told = what === "track" ? {track: value, find_gates: false, policy: ""} : what === "plan" ? {plan: value, laps: value === "race" ? 3 : 1, find_gates: false} : {laps: +value};
+  const told = what === "track" ? {track: value, policy: ""} : what === "plan" ? {plan: value, laps: value === "race" ? 3 : 1} : {laps: +value};
   model.wish = {...model.wish, ...told};
   wished = performance.now();
   order("choose", told);
@@ -201,7 +201,7 @@ function choose(what, value) {
 function use() {
   const at = id => document.getElementById(id), limits = {};
   for (const field of set.querySelectorAll("[data-limit]")) limits[field.dataset.limit] = +field.value;
-  const told = {policy: at("policy").value, start_volts: +at("start-volts").value, find_gates: at("find-gates").checked && model.scene.choice?.plan === "race", limits};
+  const told = {policy: at("policy").value, start_volts: +at("start-volts").value, limits};
   if (at("number")) told.number = +at("number").value;
   order("choose", told);
   model.sent = true;

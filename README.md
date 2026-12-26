@@ -1,8 +1,8 @@
 # autonomous-drone
 
-A small racing drone, a BETAFPV Air65, that flies itself round a track. A computer watches the
-drone's video, works out where it is and sends stick commands back. The idea follows Saqoosha's
-[tAInyPilot](https://www.youtube.com/watch?v=Xip9WiQ0mCw).
+A small racing drone, a BETAFPV Air65, that flies itself round a track of plastic pipes. A computer
+watches the drone's video, works out where it is and sends stick commands back. The idea follows
+Saqoosha's [tAInyPilot](https://www.youtube.com/watch?v=Xip9WiQ0mCw).
 
 The simulator comes first. A policy learns to fly in it, on thousands of drones at once, before
 anything runs on the real drone.
@@ -11,13 +11,12 @@ anything runs on the real drone.
 | --- | --- | --- |
 | 1 | One simulated drone, checked against the C++ simulator in `drone-project` | done |
 | 2 | Thousands at once on the GPU, with the speed measured | done |
-| 3 | Random tracks: gates, passes, crashes, a viewer | done |
-| 4 | First trained policy, on tracks it hasn't seen | done |
-| 5 | Delays, and a different drone every time | done |
-| 6 | Simulated camera and the gate detector | done |
-| 7 | Position from the detected gates | done |
-| 8 | Ten laps from pictures, told where the gates are | done |
-| 9 | Ten laps in a room it knows nothing about, mapping the gates on a slow first lap | done |
+| 3 | Tracks of pipes: gates, laps and crashes | done |
+| 4 | Trained policies, with delays and a different drone every time | done |
+| 5 | Simulated camera and the detector of pipe joints | done |
+| 6 | Position from the detected joints, and ten laps by camera | done |
+| 7 | Everything a real drone needs, tried with a stand-in | done |
+| 8 | A real drone | not yet |
 
 ## Set up
 
@@ -51,24 +50,25 @@ and the real drone. Start it with `uv run air65 dashboard`.
 
 ## What's here
 
-The code is in `src/air65`, in twelve folders. They are in an order, and each uses only the ones
+The code is in `src/air65`, in thirteen folders. They are in an order, and each uses only the ones
 before it, which `uv run lint-imports` checks. Every program is started as `uv run air65 <name>`, and
 `uv run air65` lists them all.
 
 | Folder | What |
 | --- | --- |
 | `physics/` | The drone itself: its numbers, its flight controller, and the simulator, slow and fast |
-| `tracks/` | Rooms, gates and circuits of pipes, and the rules of a race round them |
-| `vision/` | What the drone's camera sees: drawing it, what the radio does to it, and finding gates in it |
+| `tracks/` | The room, the circuits of pipes, and the rules of a race round them |
+| `vision/` | What the drone's camera sees: drawing it, what the radio does to it, and finding joints in it |
 | `hardware/` | A real drone's side: its radio, its video and its settings |
-| `pilots/` | What flies a drone: the scripted pilot, the learned one, and what real life does to them |
-| `navigation/` | Flying by camera: where the drone is, where the gates are, and the pilot for first flights |
+| `pilots/` | What flies a drone: the learned pilot, and what real life does to it |
+| `navigation/` | Flying by camera: where the drone is, where the joints are, and the pilot for first flights |
 | `records/` | What is kept of a flight, its log and its video, and what they tell afterwards |
-| `trials/` | Trying trained pilots out: on unseen tracks, by camera, against the clock, and on a page |
+| `trials/` | Trying trained pilots out: on known and unseen tracks, by camera, and on a page |
 | `training/` | Teaching policies and detectors, and marking real video for a detector to learn from |
 | `flight/` | Flying one drone from the computer, real or simulated, and what is checked before |
 | `clusters/` | Sending trainings to a cluster of other machines or to Modal, and bringing back what they write |
 | `dashboard/` | The site in the browser: every training, the flights to play back, and the ground station's page |
+| `station/` | The ground station: what flies a drone for the site's page Fly |
 
 | In `physics/` | What |
 | --- | --- |
@@ -81,11 +81,11 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `tracks/` | What |
 | --- | --- |
-| `course.py` | The room, the oval, and random tracks checked to be flyable |
-| `race.py` | The rules: gate passes, lap times, crashes and restarts |
-| `circuit.py`, `circuits.json` | Race tracks built from pipes: where the pipes, gates and joints are |
+| `room.py` | The room that a track stands in |
+| `layouts.py`, `circuits.json` | The known tracks, by name |
+| `circuit.py` | Tracks built from pipes: where the pipes, gates and joints are |
 | `random_circuits.py` | Made-up ones |
-| `circuit_race.py` | Their rules |
+| `circuit_race.py` | The rules: gate passes, lap times, crashes and restarts |
 | `ground.py` | Puts drones on the floor where a real one would stand |
 
 | In `vision/` | What |
@@ -95,7 +95,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `real_rooms.py` | Real rooms instead, from 360-degree photos |
 | `pipework.py` | What it sees of pipes and their joints |
 | `video.py` | What the camera and the analog radio do to it |
-| `detector.py` | The network that finds gate corners |
+| `detector.py` | The network that finds the joints |
 
 | In `hardware/` | What |
 | --- | --- |
@@ -105,12 +105,13 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `settings.py` | Reads a real drone's settings, for the simulator, `rates.py` and `preflight.py` |
 | `rates.py` | Prints the settings that give a drone turn rates for flights by computer |
 | `setup.py` | Reads a setup file such as `real.example.toml` |
+| `pipes.py` | Where a track's joints were measured to stand |
 
 | In `pilots/` | What |
 | --- | --- |
-| `pilot.py` | The scripted pilot |
-| `policy.py` | The learned pilot: what it is told, and the network |
-| `real.py` | Delays, wrong gate positions, and drones that differ |
+| `policy.py`, `inputs.py` | The learned pilot: the network, and how much it is told |
+| `real.py` | Delays, and drones that differ |
+| `steering.py` | Sticks that take a drone somewhere, for the pilot of first flights |
 | `circuit_link.py` | What a policy is told on a circuit of pipes, and how late and wrong that is |
 | `options.py` | The options that tell a program what its drones are like |
 
@@ -123,8 +124,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `sight.py` | Flying by camera: from what was found in the pictures to the sticks |
 | `joint_sight.py` | Flying round pipes by camera |
 | `ahead.py` | Where the drone will be when its sticks take effect |
-| `mapping.py` | The slow first lap: looking round, and which gate comes next |
-| `landing.py` | Braking after the last gate, and landing |
+| `landing.py` | What counts as a landing |
 | `careful.py`, `foresee.py`, `standing.py` | Taking off, hovering, slow laps and landing, for first flights |
 
 | In `records/` | What |
@@ -141,8 +141,6 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 
 | In `trials/` | What |
 | --- | --- |
-| `evaluate.py` | Testing a policy on unseen tracks |
-| `seeing.py` | Testing one that flies by camera |
 | `racers.py` | Racing one round pipes, and how it did |
 | `places.py` | Where on the track its drones ended that did not get round |
 | `pipe_pilots.py` | Which trained pilot flies round pipes, and what it needs |
@@ -155,14 +153,12 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `redrawn.py` | Draws the pictures of a simulated flight afterwards, from its log |
 | `logged_run.py` | Turns a flight log into what the page plays |
 | `blackbox_run.py` | Flies the sticks of a Betaflight blackbox file in the simulator, beside what the drone did |
-| `realtime.py` | Times the work for one drone, from a picture to the sticks |
 
 | In `training/` | What |
 | --- | --- |
 | `ppo.py` | Learning by trying, for any kind of race |
-| `train.py` | Teaching a policy to race through gates |
 | `train_circuit.py` | Teaching a policy to race round pipes, and testing it |
-| `train_detector.py`, `train_joints.py` | Teaching the detectors of gate corners and of joints, and testing them |
+| `train_joints.py` | Teaching the detector of joints, and testing it |
 | `rooms.py`, `rooms.toml` | Fetches those photos, and which rooms they are |
 | `detector_figures.py` | Measures a detector's mistakes, for the stand-in that makes the same ones |
 | `marking.py`, `tracing.py`, `labels.py`, `labels.html` | Turn a real video into pictures the detector can learn from |
@@ -212,12 +208,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `model/` | The Blender script that makes those two models |
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
 | `modal.example.toml`, `modal-trial.toml` | What Modal's settings file says, and one short training to compare its cards with |
-| `policies/detector.pt` | The trained detector |
 | `policies/joints.pt`, `pipes.pt`, `any-pipes.pt` | The joint detector, a policy for Tracks 1 and 2, and one for made-up ones |
 | `policies/joints-made-up.pt` | The joint detector before it saw real rooms |
-| `policies/seeing.pt` | The policy that flies on what the filter works out |
-| `policies/first.pt` | The first trained policy, which knows no delays |
-| `policies/real.pt` | The one trained for real-life conditions |
 | `real.example.toml` | What has to be said about the hardware |
 | `video-sender/` | Video from a Wi-Fi adapter on Windows (GPL) |
 | `reference/` | A small program that flies `drone-project`'s own C++ quad and controller |
@@ -252,263 +244,59 @@ On an RTX 4090, from `uv run air65 speed`, with the physics at 1000 steps a seco
 
 A frame is 10 ms of flight. So 65,536 drones is the best number, and together they fly almost 11
 days every second. That is the physics and flight controller alone: training will be slower, as it
-adds the gates, the policy and its learning.
-
-With the gates, crashes and restarts of `race.py` as well, 65,536 drones on random tracks run at
-about 940 frames a second, or 62 million together.
-
-## Tracks
-
-Each drone gets its own track of three to six gates, so that a policy can't learn just one. They are
-loops round the room, either way round, with gates at different heights and angles. `is_fair` in
-`course.py` throws out any that are too tight or pass too near a wall or another gate. The scripted
-pilot flies a lap of 200 of them in each of two room sizes, at 1.8 m/s, without a crash.
-
-**The room is a placeholder.** It is 10 m long, 7 m wide and 2.5 m high, which are made-up sizes. They
-will change once there is a real room to race in. Then measure it, put the sizes in `Room` in
-`course.py`, and run the tests and measurements below again, as the results may change with them.
-
-Not in there yet: figures of eight, gates above each other, and the gates' legs.
-
-## The first policy
-
-`policies/first.pt` learned in five minutes on an RTX 4090, flying 16,384 drones at once. The network
-has changed a little since, so this trains one like it, not the same one:
-
-```bash
-uv run air65 train --exact --minutes 5 --out runs/exact.pt
-uv run air65 evaluate --exact runs/exact.pt
-```
-
-From a standstill on the floor, on random tracks it never trained on, it has to fly ten laps
-without touching anything:
-
-| 1,000 drones, each on its own track | Finished | Typical lap |
-| --- | ---: | ---: |
-| The set used while adjusting the training | 999 | 2.53 s |
-| A fresh set | 998 | 2.53 s |
-| Another fresh set | 996 | 2.52 s |
-| A smaller room, 6.5 by 5 m | 999 | 1.76 s |
-| Drones up to 15 % lighter or heavier | 995 | 2.52 s |
-
-All these tracks come from the same generator. Training holds it to about 5 m/s.
-
-It has it easy: it is told its exact speed, tilt and height and exactly where the next gates are
-from its point of view, with no delay. It is not told where in the room it is. It could not fly a
-real drone yet.
-
-Two things mattered in training. A crash has to cost little at first, or it learns to hover. And
-flights are cut short at random, or a good policy stops practising take-offs: without that, 819 of
-1,000 finished, and most of the rest hit the first gate.
+adds the pipes, the policy and its learning.
 
 ## Real-life conditions
 
-`policies/real.pt` learned in eight minutes with everything below switched on, and is tested the same
-way. Each drone draws its own values and keeps them for a flight:
+Each simulated drone draws its own values and keeps them for a flight:
 
-- What it is told is 20 to 50 ms old, and its sticks arrive 10 to 20 ms late.
-- Each gate is typically 3 cm and 3° from where it is told, in each direction.
+- What it sees is 20 to 50 ms old, and its sticks arrive 10 to 20 ms late.
+- Each joint is typically 1 cm from where the plan has it, in each direction.
 - Weight, thrust, motor lag, drag, inertia and battery differ from drone to drone: thrust by up to
   15 % and drag by up to 40 %, for example. The ranges are at the top of `real.py`.
 
-```bash
-uv run air65 train --minutes 8 --out runs/real.pt
-uv run air65 evaluate runs/real.pt
-```
-
-If training is interrupted, run it again with `--resume`. Without it, a training doesn't start under a name
-that an earlier one has, as it would write over what that learned.
-
-| 1,000 different drones, ten laps each | First policy | This one | Its typical lap |
-| --- | ---: | ---: | ---: |
-| The set the first policy's training was adjusted on | 70 | 989 | 2.60 s |
-| A fresh set | 82 | 991 | 2.60 s |
-| Another fresh set | not run | 991 | 2.60 s |
-| A smaller room, 6.5 by 5 m | not run | 990 | 1.85 s |
-| The first set, without delays, errors or differences | 999 | 951 | 2.60 s |
-
-It does a little worse without delays, because it never trained without them. Repeating a test can
-move the count by one or so.
-
 The delays are in line with tAInyPilot's 36 to 70 ms. The other ranges are guesses until there is a
-drone to measure. Its speed, tilt and height are late but otherwise exact; stages 6 and 7 replace
-them with what the camera can work out.
+drone to measure. Options of `train-circuit` change all of these but the differences between drones.
 
-## The camera and the gate detector
+**The room is a placeholder.** It is 10 m long, 7 m wide and 2.5 m high, which are made-up sizes.
+Measure the real one once there is one, and put its sizes in the setup file and in `Room` in `room.py`.
+
+## The camera and the joint detector
 
 The simulated camera has a 160° lens tilted up 32°, and gives 320 by 240 pictures with motion blur,
-lines read one after another, on-screen text and analog snow. Every training picture has its own
-made-up room, light and gate colour.
+lines read one after another, on-screen text and analog snow. Every training picture has its own room
+and light: a made-up one, or [a real one](#teaching-the-joint-detector-in-real-rooms).
 
-The detector finds the corners of each gate's opening, and says which way the middle of that gate
-is, so that corners can be put together into gates. `policies/detector.pt` learned in 15 minutes:
+The detector is a small network that finds the coloured joints of the pipes, in
+`policies/joints.pt`. One picture takes about 2 ms on an RTX 4090. This teaches one and tests it:
 
 ```bash
-uv run air65 train-detector --minutes 15 --out runs/detector.pt
-uv run air65 train-detector --test runs/detector.pt
+uv run air65 train-joints --minutes 40 --out runs/joints.pt
+uv run air65 train-joints --test runs/joints.pt
 ```
 
-Tested on 2,048 pictures a row, with tracks, wall patterns and kinds of light that training never
-used:
-
-| Radio link | Corners found | Its answers that are real | Typical error |
-| --- | ---: | ---: | ---: |
-| Good | 87 % | 94 % | 0.45 px |
-| A mixture | 79 % | 92 % | 0.50 px |
-| Poor | 78 % | 92 % | 0.56 px |
-| Awful | 53 % | 87 % | 0.79 px |
-
-A corner counts as found within 3 pixels. Corners under the on-screen text, and gates painted like
-the wall behind them, count as missed. Gates that look smaller than 5 pixels are left out. With a
-good link it finds 91 % within 2 m and 64 % beyond 6 m. Of the corners it finds, over 99 % point to
-the right gate. One picture takes about 2 ms on an RTX 4090.
-
-It has never seen a real picture. It will probably need some real footage before it works on the
-drone.
+It has never seen a real picture from the drone. It will probably need
+[some real footage](#teaching-the-detector-with-real-video) before it works there.
 
 ## Flying by camera
 
 `estimator.py` is a Kalman filter: nothing in it is learned. Between pictures it flies the
 simulator's model of a typical Air65 with the sticks that were sent, and each picture pulls that
-guess towards the gate corners that were seen. It is given a map of the gates, the battery's voltage
+guess towards the joints that were seen. It is given the plan of the track, the battery's voltage
 and a rough starting place. It is not told how strong its drone is, how much the air slows it or how
 late the sticks arrive, and works all three out in flight. The drag took it from 86.5 % to 90.3 % of
 drones finishing ten laps of Track 1 by camera, and from 90.1 % to 92.3 % on Track 2.
 
-`policies/seeing.pt` started from `policies/real.pt` and practised for 35 minutes on what the filter
-works out:
+Drawing every picture for 1,000 drones would take over an hour, so most training and testing uses a
+stand-in that finds, misses, shifts and invents joints as often as the real detector was measured to.
+`detector-figures` measures that. With `--draw` every picture is really drawn, and the real detector looks at
+it. Each drone keeps its camera's exposure, colours and on-screen text for a whole flight. Only the
+radio's noise is new in each picture.
 
-```bash
-uv run air65 train --by-camera --minutes 15 --drones 8192 --carry-on policies/real.pt --out runs/a.pt
-uv run air65 train --by-camera --minutes 20 --drones 8192 --entropy 0.001 --seed 1 --carry-on runs/a.pt --out runs/b.pt
-uv run air65 seeing runs/b.pt
-```
-
-Ten laps from a standstill, 1,000 different drones, each on its own unseen track, with the delays
-and errors above:
-
-| Set | `real.pt`, no practice by camera | After 15 minutes | `seeing.pt` |
-| --- | ---: | ---: | ---: |
-| 0 | not run | 909 | 943 |
-| 1 | 776 | 923 | 959 |
-| 2 | not run | 926 | 943 |
-| 3 | not run | 901 | 927 |
-
-A typical lap takes 2.65 s. The filter is typically 6 cm, 0.2 m/s and 1.4° out, and 95 % of the
-time within 13 cm. About 5 cm is to be expected, as the map it is given is itself 3 cm out each way.
-
-Drawing every picture for 1,000 drones would take over an hour, so those tests use a stand-in that
-finds, misses, shifts and invents corners as often as the real detector was measured to, with a
-fairly good radio link and orange gates. With every picture really drawn and the real detector, the
-policy after 15 minutes flew three laps with 61 of 64 drones, and the filter's errors were the same:
-
-```bash
-uv run air65 seeing policies/seeing.pt --draw
-```
-
-Gates have to stand out from the walls. In rooms where they may have any colour, the detector hardly
-ever finds 3.6 % of them, against 1.5 % of orange ones.
-
-## The whole flight
-
-After its last lap the drone brakes along the track's line, stops before the next gate, sinks at
-0.35 m/s until it must be standing on the floor, and stops its motors. `landing.py` does that with a
-simple controller, not the policy, on what the filter works out. It counts as landed if it touches
-the floor at under 1.2 m/s down and 0.6 m/s sideways, less than 25° from level.
-
-Take-off, ten laps and landing, by camera with the stand-in detector, 1,000 drones in each set:
-
-| Set | Ten clean laps | And landed |
-| --- | ---: | ---: |
-| 0 | 944 | 942 |
-| 1 | 959 | 958 |
-| 2 | 943 | 943 |
-
-With every picture really drawn and the real detector, 60 of 64 drones flew ten clean laps, and all of
-those landed. The filter's errors were the same as with the stand-in. Each drone keeps its camera's
-exposure, colours and on-screen text for a whole flight. Only the radio's noise is new in each
-picture.
-
-```bash
-uv run air65 seeing policies/seeing.pt            # 1,000 drones, stand-in detector
-uv run air65 seeing policies/seeing.pt --draw     # 64 drones, every picture drawn
-uv run air65 realtime policies/seeing.pt          # is the computer quick enough?
-```
-
-It is, on an RTX 4090. For one drone, a picture takes 4.3 ms from the receiver to new sticks, and 99
-in 100 take under 12.1 ms. There are 16.7 ms between pictures. Between pictures, new sticks take
-1.4 ms of the 10 ms there are. Capturing real video and sending to a real radio come on top.
-
-In the window of `solo.py`, the first drone flies on the corners the detector finds in the video that is shown.
-The others use the stand-in. The simulator flies up to 0.2 s ahead of what is shown.
-
-The drone's own map, in pale blue, is laid over the real gates as one piece. It has its own zero and
-north, which drift a little. That does no harm, as the drone flies by where things are from itself.
-
-## A track nobody told it about
-
-With `--find-gates` the drone gets no map. It only knows that it stands on the floor, and how large
-the gates' openings are.
-
-1. It rises to 1.1 m and looks once all the way round. With `--loop` it looks from a loop round the
-   whole room instead, 0.6 m from the walls. It then has to be told the room's size and where in it
-   it stands.
-2. When it sees four corners that make a gate, the gate goes on its map. How tall each edge looks
-   gives where the gate is and which way it faces. From then on, the filter works out its own place
-   and the gates' places together, and each picture improves both.
-3. It flies slowly, at 1.2 m/s, from gate to gate. The next gate is the one with the easiest path
-   from here, which also gives the way through. On 4,000 random tracks that gives the right order for
-   all but one in 5,000. If it sees no gate to go to, it stops and looks round again. So which way
-   round it goes depends on how it is put down: facing the first gate, the way it should race.
-4. Back at the first gate, it goes over its choices again with the whole map. If it would now choose
-   otherwise, it flies another slow lap.
-5. Then `policies/seeing.pt` flies ten fast laps on that map, and it lands.
-
-From far off, a gate turned a little to the left looks like one turned as much to the right. The
-filter keeps count of which of the two fits better, and changes its mind when it has to. Without
-that, one drone in six lost its way on the slow lap.
-
-The detector also takes a poster or a spot on a wall for a gate now and then. So a gate only counts
-once a handful of pictures have shown it, and it is dropped again if it should be in clear view and
-isn't seen. The stand-in makes no such mistakes, so only the test with every picture drawn showed
-the need for it.
-
-All of it, 1,000 drones in each set, each on its own unseen track:
-
-| Set | Slow lap, ten fast laps, landed | Of the tracks the detector can see all of |
-| --- | ---: | ---: |
-| 0 | 859 | 859 of 946 |
-| 1 | 868 | 868 of 956 |
-| 2 | 875 | 875 of 947 |
-
-The detector is blind to about 1.5 % of gates, such as those before a wall of the same colour. The
-stand-in copies that. A track with such a gate can't be mapped, so the last column leaves those
-tracks out.
-
-With every picture drawn and the real detector, 52 of 64 drones flew it all and landed on tracks the
-code had never been tried on (`--set 3`). On the first 64 it was 61, but the rule about posters was
-made while looking at those, so that number is too kind. The filter's typical position error was
-8.2 cm, against 6.3 cm when it is told where the gates are.
-
-Looking from a loop round the room works better than turning on the spot. These are the same tracks
-and drones, and both may take 60 s from gate to gate:
-
-| Set | On the spot, landed | With `--loop`, landed |
-| --- | ---: | ---: |
-| 0 | 863 | 905 |
-| 1 | 868 | 920 |
-| 2 | 875 | 899 |
-| 3, 64 drones, every picture drawn | 52 | 55 |
-
-The drawn set is too small to tell them apart by itself, and there turning on the spot had 30 s. The
-loop takes about 20 s longer, and only works if the room's size and the starting place are known.
-`solo.py` flies the loop.
-
-```bash
-uv run air65 seeing policies/seeing.pt --find-gates          # stand-in detector
-uv run air65 seeing policies/seeing.pt --loop                # and a loop round the room first
-uv run air65 seeing policies/seeing.pt --find-gates --draw   # every picture drawn
-```
+After its last lap a simple controller takes over from the policy, on what the filter works out. It
+brings the drone back to where it stood, sinks until it must be standing on the floor, and stops the
+motors (`careful.py`). A flight counts as landed if the drone touches the floor at under 1.2 m/s down
+and 0.6 m/s sideways, less than 25° from level.
 
 ## Racing round pipes
 
@@ -532,9 +320,8 @@ Tracks 3, 4 and 5 people may choose to go over a post or beside it. Here only th
 line goes counts.
 
 **By camera** it knows where it is from the joints it sees, the plan of the track and the sticks it
-sent, with the filter that flies the other tracks. It counts the gates itself, as nothing on a real
-track would tell it. As before, a stand-in for the detector makes the same mistakes, and `--draw`
-draws every picture and uses the real one.
+sent. It counts the gates itself, as nothing on a real
+track would tell it.
 
 In a hard turn it may see no joint for a fifth of a second, and by then it can be out by as much as
 two joints are apart. All joints look alike, and one mistaken for its neighbour puts the drone a pipe's
@@ -991,13 +778,13 @@ reached never holds a training up.
 ## Flight logs
 
 ```bash
-uv run air65 seeing policies/seeing.pt --drones 24 --laps 3 --log logs --logged 2
+uv run air65 remote policies/pipes.pt --circuit track1 --simulate --laps 3 --log logs
 uv run air65 debrief logs/A.jsonl                    # numbers and events
 uv run air65 debrief logs/A.jsonl logs/B.jsonl       # two flights side by side
 uv run air65 debrief logs/A.jsonl --again            # what today's filter makes of it
 ```
 
-A log has a line for every picture (when it arrived, and the corners found in it), every radio frame
+A log has a line for every picture (when it arrived, and the joints found in it), every radio frame
 (where the drone thought it was, and the sticks it was sent), every change of its map, and every
 event: gates, lost video, no gates in sight, crashes, landings. It is JSON, about 80 kB for each second of flight. A
 separate thread writes it, so a slow disk can't hold up the flight, and a program that dies leaves
@@ -1130,7 +917,7 @@ To watch a flight again, open the page ["Flights"](#watching-flights).
 tried on flights that have already been flown.
 
 `flightlog.py` and `debrief.py` don't know whether a flight was real. `remote.py` writes the same logs
-for a real drone, only without the part that says where it truly was.
+for a real drone and for its stand-in.
 
 ## A real drone
 
@@ -1138,7 +925,7 @@ for a real drone, only without the part that says where it truly was.
 published specifications and tested against stand-ins.
 
 ```bash
-uv run air65 remote policies/seeing.pt --simulate --laps 3 --log logs   # no hardware needed
+uv run air65 remote policies/pipes.pt --circuit track1 --simulate --laps 3 --log logs   # no hardware needed
 uv run air65 remote runs/mine.pt --circuit track1 --simulate --tune air65-ii-racing --camera-deg 35
 cp real.example.toml my-drone.toml                                                # then fill it in
 uv run air65 remote --setup my-drone.toml --video-only                  # look, don't fly
@@ -1148,9 +935,8 @@ uv run air65 remote --setup my-drone.toml --log logs --laps 1           # a slow
 uv run air65 remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
 ```
 
-Fly them in that order. Add `--circuit track1` to each once the pipes are up. Before that, the setup file
-can say where two or more home-made gates stand: the drone finds its place by what its camera sees, so it
-can't even hover in a room with neither.
+Fly them in that order, once the pipes are up: the drone finds its place by the joints its camera sees, so it
+can't even hover without them. `--circuit` says which track stands there, `track1` if you leave it out.
 
 Build the pipes as exactly as you can, measure how far some joints are from the plan, and say so in the
 setup file, as `joint_off_m`. A few centimetres are no longer the end of a race, as the filter works out in
@@ -1443,7 +1229,7 @@ Track 1 and 128 on Track 2. So many flew them without touching anything:
 
 ### Teaching the detector with real video
 
-Both detectors have only ever seen drawn pictures. They can learn from a real video as well, and nobody has
+The detector has only ever seen drawn pictures. It can learn from a real video as well, and nobody has
 to mark thousands of joints by hand:
 
 ```bash
@@ -1479,7 +1265,7 @@ looked like nothing the detector knew. It trained for 4 minutes, and was tested 
 | After 4 minutes with it | 84.5 % | 61.7 % |
 
 That is the same flight in the same room, so it says that the detector gets used to a camera, not how well it
-does in another room. For a track with home-made gates, leave out `--circuit` and use `train_detector`. It also prints
+does in another room. `marking` also prints
 what it found out about the lens, except for the camera's tilt, which a video alone can't tell. **It hasn't seen
 a real video yet**, and whether the detector finds enough in one to begin with is the open question.
 
@@ -1655,9 +1441,7 @@ the rates, motor idle and stick smoothing. It differs in two ways:
   a yaw rate in 20 ms instead of 70. `FACTORY_TUNE` in `params.py` has its numbers. Training still uses
   the old ones.
 
-**Don't fly a policy that learned with the old gains on a drone with the factory ones.** The gate pilot
-hardly minds: of 200 simulated drones flying three laps by camera on unseen tracks, 187 made it as it
-was, 187 with the propellers turned round, and 183 with the factory tune. A pipe pilot does: in a test
+**Don't fly a policy that learned with the old gains on a drone with the factory ones.** In a test
 of 1,000 drones a track, clean finishers fell from 775 to 202 on one track and from 756 to 321 on the
 other. Pilots for the real drone have to learn with `FACTORY_TUNE`.
 

@@ -25,7 +25,7 @@ const LIMITS = {
   unsure_s: ["Lost, while racing", "", "s"],
   unsure_slowly_s: ["Lost, while flying slowly", "", "s"],
   stuck_s: ["Stuck", "", "s"],
-  fit: ["What counts as agreeing", "Share of the corners it sees that fit its map.", ""],
+  fit: ["What counts as agreeing", "Share of the joints it sees that fit its map.", ""],
   silent_s: ["Drone silent", "", "s"],
   slow_s: ["Computer too slow", "", "s"],
   outside_m: ["Outside the room", "Beyond the walls by this much.", "m"],
@@ -41,14 +41,14 @@ const ROOM = [-5, 5, -3.5, 3.5];  // drawn until a track is known
 export const commands = model => model.here || model.scene.real === false;
 export const can = (model, what) => commands(model) && !model.gone && (model.state?.can || []).includes(what);
 const limits = model => model.scene.choice?.limits || {};
-const things = (model, n = 2) => (model.scene.pipes ? "joint" : "corner") + (n === 1 ? "" : "s");
+const joints = (n = 2) => n === 1 ? "joint" : "joints";
 const sum = values => values.reduce((a, b) => a + b, 0);
 const button = (what, look, says, more = "") => `<button class="f-do ${look}" data-order="${what}"${look === "n" ? " disabled" : ""}>${more}<span>${says}</span></button>`;
 
 // The row under the site's menu: what flies next, and how the drone and its links are.
 function strip(model) {
   const {state: s, scene} = model, here = commands(model), choice = {...scene.choice, ...model.wish}, free = can(model, "choose");
-  const title = name => name === "practice" ? `Practice gates ${choice.number}` : name === "gates" ? "Gates in the setup file" : name === scene.choice?.track && scene.title ? scene.title : `Pipes: ${name}`;
+  const title = name => name === scene.choice?.track && scene.title ? scene.title : `Pipes: ${name}`;
   const options = (rows, on) => rows.map(([id, name]) => `<option value="${esc(id)}"${id === on ? " selected" : ""}>${esc(name)}</option>`).join("");
   const pick = (id, name, rows, on) => here
     ? `<label class="meta"><span>${name}</span><select id="${id}" data-pick="${id}"${free ? "" : " disabled"}>${options(rows, on)}</select></label>`
@@ -67,7 +67,7 @@ function chips(model) {
   const rows = [
     ["Radio", ...(real(s.link) ? [`${fix(s.link, 0)} %`, by(s.link, 70, 40)] : none)],
     ["Video", ...(real(video.rate) ? [`${video.rate} a second`, by(video.rate, 41, 21)] : none)],
-    [model.scene.pipes ? "Joint finder" : "Gate finder", ...(video.things ? [`${video.things.length} ${things(model, video.things.length)}`, by(video.things.length, 3, 1)] : none)],
+    ["Joint finder", ...(video.things ? [`${video.things.length} ${joints(video.things.length)}`, by(video.things.length, 3, 1)] : none)],
     ["Position", ...(real(s.doubt_cm) ? [`± ${fix(s.doubt_cm, 0)} cm`, by(-s.doubt_cm, -15, -30)] : none)],
     ["Battery", ...(real(s.volts) ? [`${fix(s.volts, 2)} V`, by(s.volts, least + 0.4, least + 0.15)] : none)],
     ["Flight log", s.motors ? "Recording" : s.state === "ready" ? "Ready" : "–", s.motors ? "g" : "n"]];
@@ -130,7 +130,7 @@ function video(model) {
   if (health.too_late) late.push(`${health.too_late} came too late to use`);
   return `<div class="f-view f-video"><canvas id="picture" width="${w}" height="${h}"></canvas><svg viewBox="0 0 ${w} ${h}">${marks}</svg>`
     + (blind ? `<div class="f-blind"><b>${standIn ? "No pictures in practice" : "No video yet"}</b>${esc(why)}</div>` : "")
-    + `${real(seen.late_ms) ? `<div class="f-tag tl">${seen.late_ms} ms old</div>` : ""}${late.length ? `<div class="f-tag bl">${late.join(". ")}</div>` : ""}<div class="f-tag br">${found.length} ${things(model, found.length)} found${s.motors ? `, ${seen.used || 0} match the map` : ""}</div></div>`;
+    + `${real(seen.late_ms) ? `<div class="f-tag tl">${seen.late_ms} ms old</div>` : ""}${late.length ? `<div class="f-tag bl">${late.join(". ")}</div>` : ""}<div class="f-tag br">${found.length} ${joints(found.length)} found${s.motors ? `, ${seen.used || 0} match the map` : ""}</div></div>`;
 }
 
 const SPIN = `<div class="spin"></div>`;
@@ -174,12 +174,11 @@ function laps(model) {
     return `<div><b>${real(t) && shown <= 14 ? t.toFixed(2) : ""}</b><i style="height:${high.toFixed(0)}px;background:${colour}"></i><span>${i + 1}</span></div>`;
   }).join("");
   const cell = (name, value, look = "") => `<div class="cell ${look}"><div class="k">${name}</div><div class="big">${value}</div></div>`;
-  const own = s.own_map, says = own && !own.whole ? `Finding gates: ${own.gates.length} found, ${own.sure.filter(Boolean).length} of them sure` : `${want} to fly`;
   const records = Object.entries(scene.records || {}).map(([who, t]) => `${esc(who)} <b>${(+t).toFixed(2)}</b>`).join(" &nbsp; ");
   // The careful pilot comes down on its start spot before it is back at gate 1.
   const untimed = scene.choice?.plan === "slow" ? "The last slow lap ends with the landing and gets no time." : "";
   const notes = [records && `Three laps: ${records}`, untimed].filter(Boolean);
-  return `<div class="h">Laps<span>${says}</span></div><div class="cells">${cell(flying ? `This lap, lap ${rows.length + 1}` : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", fix(rows.at(-1), 2))}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(s.best_three, 2), real(s.best_three) ? "b" : "n")}</div>`
+  return `<div class="h">Laps<span>${want} to fly</span></div><div class="cells">${cell(flying ? `This lap, lap ${rows.length + 1}` : "This lap", flying ? fix(s.this_lap, 2) : "–", flying ? "y" : "n")}${cell("Last lap", fix(rows.at(-1), 2))}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(s.best_three, 2), real(s.best_three) ? "b" : "n")}</div>`
     + `<div class="f-bars">${bars}</div>${notes.map(says => `<div class="note">${says}</div>`).join("")}`;
 }
 
@@ -199,12 +198,12 @@ function projection(scene, w, h, pad = 14) {
 const line = points => points.length < 2 ? "" : "M" + points.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L");
 const seenFrom = (points, at) => line(points.map(p => at(p[0], p[1])));
 
-function gateMarks(scene, gates, pr, sure) {
-  const half = (scene.board_m || 0.6) / 2;
-  return gates.map(([n, e, , heading], i) => {
-    const sn = -Math.sin(heading) * half, se = Math.cos(heading) * half, colour = !sure || sure[i] ? INK : GREY;
+const HALF_M = 0.3;  // of a gate's width, as it is drawn on the map of a past flight
+function gateMarks(gates, pr) {
+  return gates.map(([n, e, , heading]) => {
+    const sn = -Math.sin(heading) * HALF_M, se = Math.cos(heading) * HALF_M;
     const a = pr.at(n - sn, e - se), b = pr.at(n + sn, e + se), ahead = pr.at(n + Math.cos(heading) * 0.45, e + Math.sin(heading) * 0.45);
-    return `<path d="${line([a, b])}" stroke="${colour}" stroke-width="5"/><path d="${line([pr.at(n, e), ahead])}" stroke="${colour}" stroke-width="2"/><circle cx="${a[0]}" cy="${a[1]}" r="5" fill="${MAG}"/><circle cx="${b[0]}" cy="${b[1]}" r="5" fill="${MAG}"/>`;
+    return `<path d="${line([a, b])}" stroke="${INK}" stroke-width="5"/><path d="${line([pr.at(n, e), ahead])}" stroke="${INK}" stroke-width="2"/><circle cx="${a[0]}" cy="${a[1]}" r="5" fill="${MAG}"/><circle cx="${b[0]}" cy="${b[1]}" r="5" fill="${MAG}"/>`;
   }).join("");
 }
 
@@ -223,7 +222,7 @@ function numbers(gates, pr, next) {
   }).join("");
 }
 
-function fromAbove(model, w, h, drone, gates, sure) {
+function fromAbove(model, w, h, drone) {
   const {state: s, scene} = model, pr = projection(scene, w, h), {left, top, k, across, down} = pr, trail = s.trail || [];
   let grid = "";
   for (let m = Math.ceil(-across / 2); m <= across / 2; m++) grid += `M${pr.cx + m * k} ${top}V${top + down * k}`;
@@ -232,8 +231,7 @@ function fromAbove(model, w, h, drone, gates, sure) {
   if (scene.line) o += `<path d="${seenFrom(scene.line, pr.at)}Z" fill="none" stroke="${BLU_TEXT}" stroke-width="3" stroke-opacity=".55"/>`;
   for (const pipe of scene.pipes || []) o += `<path d="${seenFrom(pipe, pr.at)}" stroke="${INK}" stroke-width="5"/>`;
   for (const joint of scene.joints || []) { const [x, y] = pr.at(joint[0], joint[1]); o += `<circle cx="${x}" cy="${y}" r="6" fill="${MAG}"/>`; }
-  if (!scene.pipes) o += gateMarks(scene, gates, pr, sure);
-  o += `<path d="${seenFrom(trail, pr.at)}" fill="none" stroke="${scene.pipes ? YEL : BLU_TEXT}" stroke-width="3"/>` + numbers(gates, pr, s.motors && real(s.next_gate) ? s.next_gate + 1 : 0);
+  o += `<path d="${seenFrom(trail, pr.at)}" fill="none" stroke="${YEL}" stroke-width="3"/>` + numbers(scene.gates || [], pr, s.motors && real(s.next_gate) ? s.next_gate + 1 : 0);
   if (drone) {
     const [x, y] = pr.at(drone[0], drone[1]), turn = drone[2] * Math.PI / 180, to = pr.at(drone[0] + Math.cos(turn), drone[1] + Math.sin(turn));
     o += `<g transform="translate(${x} ${y}) rotate(${Math.atan2(to[0] - x, y - to[1]) * 180 / Math.PI})"><circle r="19" fill="${YEL}" fill-opacity="0.45"/><path d="M0 -17L12 13L0 6L-12 13Z" fill="${LOOKS[s.state] === "r" ? RED : INK}" stroke="${PANEL}" stroke-width="2"/></g>`;
@@ -241,14 +239,13 @@ function fromAbove(model, w, h, drone, gates, sure) {
   return o + "</svg>";
 }
 
-function fromSide(model, w, h, above, drone, gates) {
+function fromSide(model, w, h, above, drone) {
   const {state: s, scene} = model, pr = projection(scene, w, above), floor = h - 10, k = Math.min(pr.k, (h - 16) / (scene.ceiling_m || 2.5));
   const at = p => [pr.at(p[0], p[1])[0], floor + p[2] * k], ends = `H${pr.left + pr.across * pr.k}`;
   let o = `<svg viewBox="0 0 ${w} ${h}"><path d="M${pr.left} ${floor}${ends}" stroke="${INK}" stroke-width="2"/><path d="M${pr.left} ${floor - k}${ends}" stroke="${FAINT}"/><text class="m" x="${pr.left + 4}" y="${floor - k - 5}" fill="${SOFT}">1 m</text>`;
   for (const pipe of scene.pipes || []) o += `<path d="${line(pipe.map(at))}" stroke="${INK}" stroke-width="4"/>`;
   for (const joint of scene.joints || []) { const [x, y] = at(joint); o += `<circle cx="${x}" cy="${y}" r="5" fill="${MAG}"/>`; }
-  if (!scene.pipes) for (const gate of gates) { const [x, y] = at(gate); o += `<rect x="${x - 4}" y="${y - 4}" width="8" height="8" fill="${MAG}"/>`; }
-  o += `<path d="${line((s.trail || []).map(at))}" fill="none" stroke="${scene.pipes ? YEL : BLU_TEXT}" stroke-width="3"/>`;
+  o += `<path d="${line((s.trail || []).map(at))}" fill="none" stroke="${YEL}" stroke-width="3"/>`;
   if (drone) o += `<circle cx="${pr.at(drone[0], drone[1])[0]}" cy="${floor - drone[3] * k}" r="8" fill="${INK}" stroke="${YEL}" stroke-width="4"/>`;
   return o + "</svg>";
 }
@@ -264,10 +261,9 @@ function gateStrip(model) {
 }
 
 function map(model) {
-  const {state: s, scene} = model, own = s.own_map, gates = own ? own.gates : scene.gates || [];
+  const {state: s, scene} = model;
   const drone = s.place ? [s.place[0], s.place[1], s.heading || 0, s.height || 0] : null;
-  const says = own ? (own.whole ? "its own map, finished" : "its own map, so far") : `${gates.length} gates, map given`;
-  return `<div class="f-view f-map">${fromAbove(model, 640, 400, drone, gates, own?.sure)}${fromSide(model, 640, 90, 400, drone, gates)}<div class="f-tag tl">Its own estimate</div><div class="f-tag right">${says}</div></div>`;
+  return `<div class="f-view f-map">${fromAbove(model, 640, 400, drone)}${fromSide(model, 640, 90, 400, drone)}<div class="f-tag tl">Its own estimate</div><div class="f-tag right">${(scene.gates || []).length} gates</div></div>`;
 }
 
 // What the large picture can show, each on the key of its place.
@@ -316,7 +312,7 @@ function flown(model, flight) {
   const rows = flight.rows.map((row, i) => `<div class="tr"><span>${i + 1}</span><b class="${row.s === best ? "good" : ""}">${row.s.toFixed(2)} s</b><span>${row.speed.toFixed(1)} m/s</span><span>${row.doubt_cm} cm</span></div>`).join("");
   return `<div class="col f-flown"><div class="p"><div class="h">${when(flight)}<span>${esc(flight.name)}</span></div><div class="cells">${cell("How it ended", esc(ending(flight)), "lead")}${cell("Best lap", fix(best, 2))}${cell("Best three in a row", fix(flight.best_three, 2))}${cell("In the air", `${fix(flight.seconds)} <small>s</small>`)}</div></div>`
     + `<div class="f-both"><div class="p f-whole"><div class="h">The whole flight</div>${curve("Speed", `up to ${most(flight.speed, 1)} m/s`, flight.speed, INK, flight)}${curve("Position error", `up to ${most(flight.doubt_cm, 0)} cm`, flight.doubt_cm, MAG, flight)}${curve("Battery", `down to ${fix(Math.min(...volts), 2)} V`, flight.volts, GRN_TEXT, flight)}<div class="h">Lap by lap<span>time, typical speed, typical position error</span></div><div class="f-laps">${rows || `<div class="note">It didn't finish a lap.</div>`}</div></div>`
-    + `<div class="p f-where"><div class="h">Where it flew<span>its own estimate</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(model.scene, flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
+    + `<div class="p f-where"><div class="h">Where it flew<span>its own estimate</span></div><svg viewBox="0 0 640 400"><rect ${pr.room} fill="${GROUND}" stroke="${INK}" stroke-width="2"/>${gateMarks(flight.map, pr)}<path d="${seenFrom(flight.path, pr.at)}" fill="none" stroke="${BLU_TEXT}" stroke-width="2"/></svg><div class="h">Why it ended</div><div class="nm">${esc(why.happened)}</div><div>${esc(why.look_at)}</div>${findings(why.findings)}${why.events.map(e => `<div class="ev"><div class="t">${e.t.toFixed(2)} s</div><div>${esc(e.what)}</div></div>`).join("")}${flight.film ? find(PLAIN, `Video: ${esc(flight.film)}`) : ""}</div></div></div>`;
 }
 
 function past(model) {
@@ -342,7 +338,7 @@ export const keys = model => !model.state || !commands(model) ? "" : `${button("
 // choice, so that what is being typed in it stays. Until it has loaded a track there is no choice
 // to change, and only what is known of the drone is told.
 export function settings(model) {
-  const {state, scene} = model, choice = scene.choice, about = scene.setup || {}, free = can(model, "choose"), gates = choice?.track === "gates" || choice?.track === "practice";
+  const {state, scene} = model, choice = scene.choice, about = scene.setup || {}, free = can(model, "choose");
   const field = (name, body, hint = "") => `<label class="f-field"><b>${name}</b>${body}${hint && `<div class="k">${hint}</div>`}</label>`;
   const pilots = [`<option value="">The usual one for this track</option>`, ...(scene.policies || []).map(name => `<option${name === choice.policy ? " selected" : ""}>${esc(name)}</option>`)].join("");
   const limit = ([key, [name, says, unit]]) => `<label class="f-limit"><div><b>${name}</b><div class="k">${says}${choice.limits[key] === scene.limits?.[key] ? "" : ` Tested with ${esc(scene.limits?.[key])}.`}</div></div><input data-limit="${key}" type="number" step="any" min="0" value="${choice.limits[key]}"><i>${unit}</i></label>`;
@@ -359,8 +355,7 @@ export function settings(model) {
     + `<div class="h">The program</div><div class="f-use"><button class="mk" data-end="station"${state?.motors ? " disabled" : ""}>Close the ground station</button></div>`;
   if (!choice) return `<div class="h">The next flight</div><div class="k">The track is still loading.</div>${rest}`;
   return `<div class="h">The next flight</div>${field("Pilot for a race", `<select id="policy">${pilots}</select>`)}${field("Battery needed to start, V", `<input id="start-volts" type="number" step="0.05" min="3" max="4.4" value="${choice.start_volts}">`)}`
-    + (scene.real === false ? field("Practice track and drone, number", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`) : "")
-    + `<label class="f-check${gates ? "" : " q"}"><input type="checkbox" id="find-gates"${choice.find_gates ? " checked" : ""}${gates ? "" : " disabled"}><b>Before a race, find the gates on a slow lap</b></label>`
+    + (scene.real === false ? field("Simulated drone, number", `<input id="number" type="number" min="0" max="999" value="${choice.number}">`) : "")
     + `<div class="h">When the motors are stopped</div>${Object.entries(LIMITS).filter(([key]) => key in choice.limits).map(limit).join("")}`
     + `<div class="f-use"><button class="mk" data-use="these"${free ? "" : " disabled"}>Use these</button><div class="k">${model.sent ? "Sent. What happened, on Fly, says so if it was refused." : free ? "" : "Not during a flight."}</div></div>` + rest;
 }

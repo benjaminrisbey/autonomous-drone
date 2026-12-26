@@ -32,17 +32,15 @@ from air65.navigation.eyes import Draw
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.sight import FIT, UNSURE_S
 from air65.physics.fast import FastSim
-from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
+from air65.pilots.circuit_link import CircuitLink, circuit_look
 from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, together
-from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Starts
+from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Outcome, Starts
 from air65.tracks.layouts import names, races
-from air65.tracks.circuit_race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
-from air65.trials.racers import UNSEEN
-from air65.trials.racers import Given, test, test_all
+from air65.trials.racers import UNSEEN, Given, test, test_all
 from air65.vision.detector import SURE
 from air65.vision.real_rooms import RealRooms
 
@@ -69,7 +67,7 @@ NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: el
 FLIGHT_S = 8.0
 
 
-class CircuitEnv(Env[CircuitRace]):
+class CircuitEnv(Env):
     """Races round the pipes of circuits."""
 
     def __init__(
@@ -198,10 +196,10 @@ class Lesson:
     def policy(self) -> Policy:
         """As it is before the first update."""
         if self.carry_on:
-            policy = Policy.load(self.carry_on, CIRCUIT_LOOK)
+            policy = Policy.load(self.carry_on)
             policy = policy.remembering(self.remember) if self.remember else policy
         else:
-            policy = Policy(self.remember or HISTORY, look=CIRCUIT_LOOK)
+            policy = Policy(self.remember or HISTORY)
         policy.looks_ahead |= self.look_ahead
         return policy.knowing_itself() if self.know_itself else policy
 

@@ -124,8 +124,8 @@ def test_a_linux_inside_windows_has_no_more_room_than_windows(tmp_path, monkeypa
     [
         ["/home/me/drone/.venv/bin/python", "-u", "-m", "air65.train_circuit", "--out", "a.pt"],
         ["python", "-m", "air65.training.train_circuit", "--out", "a.pt", "--circuits", "track1"],
-        ["python", "-m", "air65.training.train_detector", "--out", "d.pt"],
-        ["python", "-m", "air65", "train-detector", "--out", "d.pt"],
+        ["python", "-m", "air65.training.train_joints", "--out", "d.pt"],
+        ["python", "-m", "air65", "train-joints", "--out", "d.pt"],
         ["/home/me/drone/.venv/bin/air65", "train-circuit", "--out", "a.pt"],
         ["/usr/bin/python3", "/home/me/drone/.venv/bin/air65", "train-circuit", "--out", "a.pt"],
     ],

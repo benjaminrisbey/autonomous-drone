@@ -9,7 +9,6 @@ import torch
 
 from air65.hardware.rates import to_paste
 from air65.hardware.settings import Settings
-from air65.tracks.room import Room
 from air65.training.labels import Labels
 from air65.vision.camera import HEIGHT, WIDTH
 from air65.vision.render import Corners
@@ -140,11 +139,6 @@ def recording(path: Path, fields: str) -> Path:
     ]
     subprocess.run([*making, str(path)], input=frames.tobytes(), check=True)
     return path
-
-
-# Two gates, and a room they only just fit in.
-TWO_GATES = (0.0, -1.0, 0.8, 0.0), (0.0, 1.0, 0.8, 180.0)
-SMALL_ROOM = Room(5.0, 4.0, 2.5, clearance_m=1.0)
 
 
 def some_labels(n: int, joints: int) -> Labels:

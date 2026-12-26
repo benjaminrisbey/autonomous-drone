@@ -1,4 +1,4 @@
-"""Marks the gates' corners or the pipes' joints in a real video, to teach the detector with it:
+"""Marks the pipes' joints in a real video, to teach the detector with it:
 
     air65 marking logs/2026-..._by-hand.jsonl --setup my-drone.toml --circuit track1
 
@@ -26,7 +26,6 @@ from torch import Tensor
 
 from air65.hardware.setup import Setup
 from air65.navigation.eyes import READOUT_S
-from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
 from air65.paths import DETECTOR
 from air65.records.flightlog import Flight, read
 from air65.records.footage import RAW, ffmpeg_with, pictures
@@ -116,9 +115,8 @@ def marked(
     )
 
     corners = tracer.scenery.find(poses.view(tracer.readout_s), tracer.lens)
-    b, _, each = corners.seen.shape
     doubt = []
-    for some in torch.arange(b).split(AT_ONCE):
+    for some in torch.arange(len(rows)).split(AT_ONCE):
         _, h = slopes(poses[some], tracer.scenery.points, tracer.lens, tracer.readout_s)
         doubt.append((torch.einsum("bkpi,bij,bkpj->bk", h, cov[some], h) / 2).sqrt())
     certain = torch.cat(doubt) < CERTAIN_PX
@@ -130,17 +128,14 @@ def marked(
     hit = gap.amin(1) < SAME_PX
     # What it didn't find may be hidden by something that isn't on the plan.
     asked = certain & (hit | known_nearby(times, traces)[rows])
-    # What isn't asked for has to be left open for each corner by itself, and there `fair` is for a
-    # whole gate. So a gate with any such corner is left open.
-    open_too = (seen & ~asked).view(b, -1, each).any(-1)
-    corners = replace(corners, fair=corners.fair & ~open_too)
+    corners = replace(corners, fair=corners.fair & ~(seen & ~asked))  # the others are left open
     find, either = (x.flatten(1) for x in wanted(corners))
     state = [
         [
             (FOUND if hit[i, k] else MISSED) if find[i, k] else UNSURE if either[i, k] else ""
             for k in range(find.shape[1])
         ]
-        for i in range(b)
+        for i in range(len(rows))
     ]
     near_any = gap.masked_fill(~seen[:, None], torch.inf).amin(-1) < SAME_PX
     strange = [found.spot[n][sure[i] & ~near_any[i]] for i, n in enumerate(numbers.tolist())]
@@ -161,11 +156,11 @@ def jpegs(shown: Tensor) -> Iterator[bytes]:
 
 def page(flight: Flight, times: Tensor, marks: Marked, file: Path) -> str:
     labels, c = marks.labels, marks.labels.corners
-    spots, each = c.spot.flatten(1, 2).tolist(), c.seen.shape[2]
+    spots = c.spot.flatten(1, 2).tolist()
     shown, drawn = [], jpegs(labels.pictures)
     for i, (number, jpeg) in enumerate(zip(labels.numbers.tolist(), drawn, strict=True)):
         things = [
-            [round(x, 1), round(y, 1), round(c.size[i, k // each].item() if each == 1 else 4, 1), s]
+            [round(x, 1), round(y, 1), round(c.size[i, k].item(), 1), s]
             for k, ((x, y), s) in enumerate(zip(spots[i], marks.state[i], strict=True))
             if s
         ]
@@ -210,9 +205,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("logs", type=Path, nargs="*", help="flights with video")
     parser.add_argument("--setup", type=Path, help="the drone's setup file")
-    parser.add_argument("--circuit", choices=names(), help="the pipes. Else the setup's gates")
+    parser.add_argument("--circuit", choices=names(), default="track1", help="the pipes")
     parser.add_argument("--out", type=Path, default=Path("labels"), metavar="FOLDER")
-    parser.add_argument("--detector", type=Path, help="to find the first ones with")
+    parser.add_argument(
+        "--detector", type=Path, default=DETECTOR, help="to find the first ones with"
+    )
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     parser.add_argument("--drop", nargs="+", metavar=("FILE", "NUMBER"), help="leave these out")
     args = parser.parse_args()
@@ -223,14 +220,11 @@ def main() -> None:
         if not (args.logs and args.setup):
             parser.error("it needs a flight's log and --setup")
         setup = Setup.read(args.setup)
-        course = load([args.circuit]) if args.circuit else setup.gates
-        if course is None:
-            parser.error("say what stands there: --circuit, or [[gates]] in the setup file")
-        detector = Detector.load(args.detector or (JOINT_DETECTOR if args.circuit else DETECTOR))
+        scenery, detector = Scenery.of(load([args.circuit])), Detector.load(args.detector)
         for path in args.logs:
             flight = read(path)
-            how = Scenery.of(course), detector, args.device
-            times, tracer, traces, marks = mark(flight, setup, *how)
+            how = setup, scenery, detector, args.device
+            times, tracer, traces, marks = mark(flight, *how)
             file = args.out / f"{path.stem}.pt"
             args.out.mkdir(parents=True, exist_ok=True)
             marks.labels.save(file)

@@ -61,7 +61,7 @@ def _best(laps: list[float]) -> tuple[float | None, list[int] | None]:
 def _pictures(side: Side) -> list[dict[str, Any]]:
     out = []
     for picture in side.pictures:
-        taken = picture.get("taken", picture.get("truth", {}).get("taken"))
+        taken = picture.get("taken")
         at = picture["t"] if taken is None else taken
         marks = [[round(c[0], 1), round(c[1], 1), FOUND] for c in picture["corners"] if c[4] > SURE]
         frames = (round(t / DT) for t in (at, picture["t"]))
@@ -206,9 +206,6 @@ def told(path: Path) -> dict[str, Any]:
         "picture": newest,
         "video_frames": [pictures[i]["came"] - pictures[i]["at"] if i >= 0 else 0 for i in newest],
     }
-    if all("truth" in frame for frame in frames):  # only a simulator knows it
-        rows["believed"] = rows["position"]
-        rows["was"] = _rounded(np.array([f["truth"]["position"] for f in beliefs]))
     track = track_of(circuits, start["circuit"])
     return about | {
         "kind": "log",

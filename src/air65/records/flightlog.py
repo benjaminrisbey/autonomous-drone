@@ -4,14 +4,14 @@ A log is text, with one JSON object on each line, so that anything can read it a
 ends badly still leaves everything up to its last moments. The first line, "start", says what is
 needed to make sense of the rest. After that come, in the order they happened:
 
-    picture  a camera picture has arrived: the corners found in it
+    picture  a camera picture has arrived: the joints found in it, which are called corners there
     frame    100 times a second: what the computer believed, and the sticks it sent
     map      where it thinks the gates are, whenever that changes
     event    a gate, a lap, lost video, a crash, ...
     film     a picture is in the video next to the log: which one, and when it was taken
 
-Times are seconds on the caller's clock. Whatever only a simulator knows is under "truth", which a
-real flight's log doesn't have. Nothing here needs torch, or knows whether the drone is real.
+Times are seconds on the caller's clock. Nothing here needs torch, or knows whether the drone is
+real.
 """
 
 import atexit
@@ -125,8 +125,8 @@ class FlightLog:
             print(f"The flight log {self.path} has stopped: {error}", file=sys.stderr, flush=True)
 
     def picture(self, t: float, corners: list[list[float]], fitted: int, **more: Any) -> None:
-        """A picture arrived at `t`. Each corner is x, y, the x and y of its gate's middle, all in
-        pixels, and how sure the detector is. `fitted` of them belong to gates it knows."""
+        """A picture arrived at `t`. Each corner is a joint: x, y, two numbers that nothing uses,
+        all in pixels, and how sure the detector is. `fitted` of them are where it expects one."""
         self._put("picture", t=t, number=self._pictures, corners=corners, fitted=fitted, **more)
         self._pictures += 1
         if (since := self._no_video_since) is not None:
@@ -159,10 +159,9 @@ class FlightLog:
             self._no_gates_since = fit
             self.event(t, "no gates seen")
 
-    def map(self, t: float, gates: list[list[float] | None], **more: Any) -> None:
-        """Where it thinks the gates are: x, y, z and heading of each. A map that it makes itself
-        has None where it has found no gate yet."""
-        self._put("map", t=t, gates=gates, **more)
+    def map(self, t: float, gates: list[list[float]]) -> None:
+        """Where it thinks the gates are: x, y, z and heading of each."""
+        self._put("map", t=t, gates=gates)
 
     def event(self, t: float, what: str, **more: Any) -> None:
         self._put("event", t=t, what=what, **more)

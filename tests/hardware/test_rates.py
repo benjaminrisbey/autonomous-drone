@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from air65.flight.remote import RemotePilot, fly, put_down
-from air65.flight.stand_in import SimulatedAir65, practice_track
+from air65.flight.stand_in import SimulatedAir65
 from air65.hardware import betaflight, crsf
 from air65.hardware.betaflight import CENTRED, COMPUTERS_PROFILE, RATES
 from air65.hardware.radio import Order, Transmitter
@@ -13,6 +13,7 @@ from air65.hardware.settings import Settings
 from air65.paths import SAVED
 from air65.physics.params import AIR65, FACTORY_TUNE
 from air65.physics.sim import Sim
+from air65.tracks.circuit import load
 from shared import DIFF, HAND_LINES
 
 STICKS = (0.25, -0.5, 1.0, 0.4)
@@ -121,9 +122,9 @@ def test_it_refuses_what_it_doesnt_understand(old, new, complaint):
 @pytest.mark.parametrize("has_it", [True, False], ids=["with the profile", "without"])
 def test_a_flight_with_and_without_the_profile(has_it, monkeypatch):
     """What the pilot asks for is what it gets only with the profile."""
-    race = put_down(practice_track(0, "cpu"), "cpu")
+    race = put_down(load(["track1"]), "cpu")
     aircraft = SimulatedAir65(race, has_computers_rates=has_it)
-    pilot = RemotePilot(race, SAVED / "seeing.pt", 1, aircraft.late_s)
+    pilot = RemotePilot(race, SAVED / "pipes.pt", 1, aircraft.late_s)
     step, off = aircraft.race.step, []
 
     def watched(sticks):
@@ -138,7 +139,7 @@ def test_a_flight_with_and_without_the_profile(has_it, monkeypatch):
         return step(sticks)
 
     monkeypatch.setattr(aircraft.race, "step", watched)
-    fly(aircraft, pilot, asked_to_stop=lambda: aircraft.now() > 3)
+    fly(aircraft, pilot, asked_to_stop=lambda: aircraft.now() > 3, circuit="track1")
     assert aircraft.board.rate_profile == COMPUTERS_PROFILE
     assert len(off) > 150
     assert max(off) < 0.1  # degrees a second

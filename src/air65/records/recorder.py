@@ -71,7 +71,8 @@ class _Copied:
 
 
 class Recorder[S: Sight]:
-    """Make it before the flight, then in every radio frame call frame() after pilot.sticks(). Each drone in `which` gets a log of its own in `folder`."""
+    """Make it before the flight, then in every radio frame call frame() after pilot.sticks(). Each
+    drone in `which` gets a log of its own in `folder`."""
 
     def __init__(
         self,

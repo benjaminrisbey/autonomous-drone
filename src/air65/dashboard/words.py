@@ -6,7 +6,6 @@ import time
 from typing import Any
 
 MINUTE, HOUR, DAY, YEAR = 60, 3600, 86400, 365.25 * 86400
-MINUS = "\u2212"  # before a number below nothing
 NONE = "\u2013"  # where there is no number to show
 
 

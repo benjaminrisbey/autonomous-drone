@@ -16,11 +16,9 @@ from air65.pilots.options import tuned
 from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import PIPE_RADIUS_M, load
-from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.circuit_race import Outcome
+from air65.tracks.circuit_race import CircuitRace, Outcome
 from air65.tracks.random_circuits import HARD, PLAIN
-from air65.training import ppo, train_circuit, train_detector
-from air65.training import train as train_gates
+from air65.training import ppo, train_circuit, train_joints
 from air65.training.ppo import (
     LAST_SPREAD,
     SPREADS,
@@ -104,7 +102,7 @@ def test_a_training_ends_with_as_little_chance_as_it_was_told(monkeypatch, tmp_p
     monkeypatch.setattr(torch, "compile", lambda function: function)
     lesson = lesson_for("--circuits track1 --drones 8 --updates 2 --last-spread 0.2")
     train(lesson, tmp_path / "p.pt")
-    spread = Policy.load(tmp_path / "p.pt", CIRCUIT_LOOK).log_std.exp()
+    spread = Policy.load(tmp_path / "p.pt").log_std.exp()
     torch.testing.assert_close(spread, torch.full((4,), 0.2))
 
 
@@ -123,14 +121,14 @@ def test_a_training_that_breaks_down_leaves_the_last_good_pilot(monkeypatch, tmp
     lesson, out = lesson_for("--circuits track1 --drones 8 --updates 3"), tmp_path / "p.pt"
     with pytest.raises(FloatingPointError, match="broke down"):
         train(lesson, out)
-    pilot, progress = Policy.load(out, CIRCUIT_LOOK), load_progress(out, repr(lesson))
+    pilot, progress = Policy.load(out), load_progress(out, repr(lesson))
     assert all(weights.isfinite().all() for weights in pilot.parameters())
     assert progress is not None
     assert progress.updates == 1
 
 
 @pytest.mark.parametrize("left", ["p.pt", "p.progress"])
-@pytest.mark.parametrize("program", [train_gates, train_circuit, train_detector])
+@pytest.mark.parametrize("program", [train_circuit, train_joints])
 def test_a_name_that_is_taken_is_not_written_over(program, left, monkeypatch, tmp_path):
     (tmp_path / left).write_bytes(b"hours of training")
     monkeypatch.setattr("sys.argv", ["train", "--out", str(tmp_path / "p.pt")])
@@ -256,7 +254,7 @@ def test_a_training_goes_on_where_it_was_interrupted(tmp_path):
     train(lesson, out, resume=True)
     again = load_progress(out, repr(lesson))
     assert again is not None and again.updates == 3
-    assert Policy.load(out, CIRCUIT_LOOK).history == 12 != HISTORY
+    assert Policy.load(out).history == 12 != HISTORY
 
     given = racers.Given(lesson.conditions, drone=tuned(lesson.tune))
     raced = racers.test(out, "track1", n=16, given=given)

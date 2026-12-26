@@ -27,7 +27,7 @@ from air65.hardware.radio import STALE_S, StoppedByHandError
 from air65.records import fit
 from air65.records.flightlog import Flight, FlightLog, read
 from air65.station import station as st
-from air65.station.station import HOVER, PRACTICE, RACE, SLOW, Choice, LapClock, Station
+from air65.station.station import HOVER, RACE, SLOW, Choice, LapClock, Station
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP, READY, recording
 
@@ -98,8 +98,6 @@ def test_a_choice_that_cant_be_flown_is_refused():
     for told in (
         {"plan": "loop the loop"},
         {"laps": 0},
-        {"track": "track1", "plan": RACE, "find_gates": True},
-        {"track": PRACTICE, "plan": SLOW, "find_gates": True},
         {"limits": {"video_s": 0}},
         {"laps": "many"},
     ):
@@ -174,7 +172,7 @@ def test_a_second_station_opens_nothing(tmp_path, monkeypatch):
 
 
 def station_for(tmp_path, **told) -> Station:
-    choice = Choice(track=PRACTICE).changed(told)
+    choice = Choice().changed(told)
     return Station(choice, tmp_path, None, simulate=True, real_time=False, needs_page=False)
 
 
@@ -467,7 +465,6 @@ def test_the_usual_pilot_is_a_trainings_newest_on_the_tracks_it_practised_on(
     assert known[first] == st.NEWEST_PILOT / "pipes.pt"
     assert others == ["pipes.pt", "any-pipes.pt"]  # the saved ones can still be chosen
     assert list(st.policies("track3")) == ["pipes.pt", "any-pipes.pt"]
-    assert list(st.policies()) == ["seeing.pt"]  # through gates
 
 
 def test_the_page_can_tell_the_newest_pilot_from_the_saved_one(left_behind, monkeypatch, tmp_path):

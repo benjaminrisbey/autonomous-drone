@@ -701,7 +701,7 @@ def test_the_way_back_through_gate_1_is_no_lap(left):
     """Two laps of two gates were planned, and it comes through gate 1 once more after them."""
     path = left.folder.parent / "logs" / "back.jsonl"
     about = {"source": "stand-in", "circuit": "track1", "policy": "swift", "stick_dt": 0.01}
-    told = {"wait": 0, "expected": 5.5, "own_map": False}
+    told = {"wait": 0, "expected": 5.5}
     with FlightLog(path, filter=told, laps=2, **about) as log:
         log.map(0.0, [[0.5, 0.0, -1.0, 0.0], [1.0, 0.0, -1.0, 0.0]])
         for i in range(400):

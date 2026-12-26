@@ -105,8 +105,8 @@ baud = 0
     assert built({}, None).quad.drag_area_x == drone.quad.drag_area_x
 
 
-def test_a_flight_without_a_map_is_refused(hover):
+def test_a_flight_that_names_no_pipes_is_refused(hover):
     blind = replace(hover, records=[dict(r) for r in hover.records])
-    blind.start["filter"] = hover.start["filter"] | {"own_map": True}
-    with pytest.raises(ValueError, match="without a map"):
+    del blind.start["circuit"]
+    with pytest.raises(ValueError, match="which pipes"):
         how_likely(blind, Guess(DRONE, Lens(), 0.05), 1)

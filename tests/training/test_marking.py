@@ -11,7 +11,7 @@ import torch
 
 from air65.hardware.receiver import Picture
 from air65.hardware.setup import Setup
-from air65.navigation.eyes import READOUT_S, GateEyes
+from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import JointEyes, JointSight
 from air65.navigation.sight import SeeingPilot, wanted_by
 from air65.physics.params import AIR65
@@ -21,17 +21,16 @@ from air65.records import footage
 from air65.records.flightlog import FILM_ENDING, FlightLog, read
 from air65.records.footage import Footage
 from air65.tracks.circuit import load
-from air65.tracks.room import placed
 from air65.tracks.ground import stand
 from air65.training import marking
-from air65.training.labels import TESTED, Labels, RealPictures, picked, together
+from air65.training.labels import TESTED, Labels, RealPictures, together
 from air65.training.marking import FOUND, MISSED, known_nearby, mark, page
 from air65.training.tracing import Poses, Scenery, Tracer, calibrated, clear, joined, slopes
-from air65.training.train_detector import with_real
+from air65.training.train_joints import with_real
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import Detector, Found, loss
 from air65.vision.render import Corners
-from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES, some_labels
+from shared import EXAMPLE_SETUP, some_labels
 
 SECONDS = 5.0
 FLIGHT = 5  # a typical one: over eight of these, the lens's middle came out 0.8 pixels off
@@ -114,31 +113,6 @@ def test_it_doesnt_make_up_a_place(flown):
     sure = (torch.arange(spots.shape[1]) < 7).float().expand(60, -1)
     tracer = Tracer(Scenery.of(load(["track1"])), Lens(), READOUT_S)
     assert tracer.trace(times[:60], Found(spots, spots, sure)) == []
-
-
-def test_it_works_among_gates_too():
-    """Someone carries the camera round, looking at two gates."""
-    course = placed(SMALL_ROOM, TWO_GATES)
-    race = stand(course, Sim(AIR65, 1))
-    eyes, everyone = GateEyes(race, 4), torch.ones(1, dtype=torch.bool)
-    eyes.hard = torch.ones_like(eyes.hard)
-    times = torch.arange(90).double() / 60
-    place, still = torch.zeros(90, 3), torch.zeros(90, 3)
-    place[:, 0], place[:, 2] = -2.0 + 0.3 * times, -0.5 * times.clamp(max=1.5)
-    speed = torch.tensor([[0.3, 0.0, -0.5]]).expand(90, -1)
-    level = torch.tensor([[1.0, 0.0, 0.0, 0.0]]).expand(90, -1)
-    found = []
-    for i in range(90):
-        one = slice(i, i + 1)
-        found.append(eyes.picture((place[one], level[one], speed[one], still[one]), everyone))
-    seen = Found(*(torch.cat([getattr(f, n) for f in found]) for n in ("spot", "middle", "sure")))
-    traces = Tracer(Scenery.of(course), Lens(), READOUT_S).trace(
-        times, seen, torch.tensor([-2.0, 0.0, 0.0])
-    )
-    assert sum(len(t.pictures) for t in traces) > 60
-    for trace in traces:
-        off = trace.poses.position - place[trace.pictures]
-        assert off.norm(dim=-1).median() < 0.05
 
 
 def test_what_was_there_before_and_after_was_there(traced):
@@ -237,9 +211,6 @@ def test_real_pictures_join_a_batch(tmp_path):
     assert corners.seen.sum((1, 2)).tolist() == [5, 5, 5, 5, 3, 3]
     answer = torch.zeros(6, 5, HEIGHT // 2, WIDTH // 2)
     assert math.isfinite(loss(answer, corners).item())
-    gates = replace(picked(made_up.corners, slice(6)), seen=torch.ones(6, 5, 4, dtype=torch.bool))
-    with pytest.raises(ValueError, match="a detector each"):
-        with_real(video, gates, marked)
 
 
 def test_corners_are_joined_field_by_field():

@@ -1,4 +1,4 @@
-"""Pairing answers with corners, and what the detector's mistakes are boiled down to."""
+"""Pairing answers with joints, and what the detector's mistakes are boiled down to."""
 
 import math
 
@@ -6,11 +6,11 @@ import pytest
 import torch
 
 from air65.training.detector_figures import WILD_TIMES, spread, table, wild_share
-from air65.training.train_detector import paired
+from air65.training.train_joints import paired
 
 
-def test_the_nearest_answer_gets_the_corner_and_each_only_one():
-    gap = torch.tensor([[[1.0, 2.0, 9.0], [0.5, 0.7, 9.0]]])  # two answers, three corners
+def test_the_nearest_answer_gets_the_joint_and_each_only_one():
+    gap = torch.tensor([[[1.0, 2.0, 9.0], [0.5, 0.7, 9.0]]])  # two answers, three joints
     which, off = paired(gap, 3.0)
     assert which[0, :2].tolist() == [1, 0]
     assert off[0].tolist() == [0.5, 2.0, math.inf]
@@ -35,13 +35,12 @@ def test_the_table_has_the_figures_for_each_size():
     found = (torch.arange(n) % 4 < 1).float(), (torch.arange(n) % 4 < 3).float()
     rows = torch.cat(
         [
-            torch.cat((torch.full((n, 1), size), seen[:, None], off, 2 * off), 1)
+            torch.cat((torch.full((n, 1), size), seen[:, None], off), 1)
             for size, seen, off in zip((5.0, 20.0), found, (small, large), strict=True)
         ]
     )
     figures = table(rows, (5.0, 20.0))
     assert figures["FOUND"] == pytest.approx([0.25, 0.75], abs=1e-3)
     assert figures["OFF"] == pytest.approx([1.0, 0.4], rel=0.03)
-    assert figures["OFF_MIDDLE"] == pytest.approx([2.0, 0.8], rel=0.03)
     wild = figures["WILD"]
     assert isinstance(wild, float) and wild < 0.005

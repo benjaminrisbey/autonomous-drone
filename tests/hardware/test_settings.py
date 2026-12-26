@@ -2,7 +2,6 @@
 
 import re
 from dataclasses import replace
-from typing import override
 
 import pytest
 
@@ -152,9 +151,8 @@ def test_in_a_rehearsal_no_joint_is_quite_where_the_plan_has_it(off, monkeypatch
     flown = []
 
     class Kept(JointSight):
-        @override
-        def _set_up(self) -> None:
-            super()._set_up()
+        def __init__(self, *args, **more) -> None:
+            super().__init__(*args, **more)
             flown.append(self)
 
     monkeypatch.setattr(rehearsal, "JointSight", Kept)

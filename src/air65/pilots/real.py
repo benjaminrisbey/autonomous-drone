@@ -120,8 +120,8 @@ class GoBetween(Protocol):
 
 
 class MakesLink(Protocol):
-    """Makes what stands between a policy and the drones of a race: a CircuitLink or a JointSight, as it
-    is or with some of its settings filled in by functools.partial."""
+    """Makes what stands between a policy and the drones of a race: a CircuitLink or a JointSight,
+    as it is or with some of its settings filled in by functools.partial."""
 
     def __call__(
         self, race: CircuitRace, wants: Wants, conditions: Conditions, seed: int

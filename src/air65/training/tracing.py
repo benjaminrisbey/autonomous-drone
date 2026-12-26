@@ -13,14 +13,13 @@ from dataclasses import dataclass, fields, replace
 import torch
 from torch import Tensor
 
-from air65.navigation.estimator import Filter
+from air65.navigation.matching import nearest
 from air65.physics import quat
 from air65.tracks.circuit import Circuits
-from air65.tracks.room import Tracks
 from air65.vision.camera import Lens, View
 from air65.vision.detector import SURE, Found
 from air65.vision.pipework import find_joints, of_circuits
-from air65.vision.render import Corners, find_corners
+from air65.vision.render import Corners
 
 PLACE, TILT, SPEED, RATE = slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12)
 STEPS = (0.005, 0.005, 0.05, 0.05)  # to find slopes with: m, rad, m/s, rad/s
@@ -53,22 +52,18 @@ MARK_OFF_M = 0.01
 
 @dataclass(frozen=True)
 class Scenery:
-    """The joints of one circuit's pipes, or the corners of one track's gates."""
+    """The joints of one circuit's pipes."""
 
-    what: Circuits | Tracks
+    what: Circuits
     points: Tensor  # (k, 3)
 
     @classmethod
-    def of(cls, course: Circuits | Tracks) -> "Scenery":
-        if isinstance(course, Circuits):
-            return cls(course, course.joints[0])
-        return cls(course, course.corners()[0].flatten(0, 1))
+    def of(cls, course: Circuits) -> "Scenery":
+        return cls(course, course.joints[0])
 
     def find(self, view: View, lens: Lens) -> Corners:
         """Where they are in b pictures, and which of them nothing hides."""
         same = torch.zeros(len(view.position), dtype=torch.long)
-        if isinstance(self.what, Tracks):
-            return find_corners(None, self.what.pick(same), view, lens)
         random = torch.Generator().manual_seed(0)  # only for the colours, which don't matter here
         work = replace(of_circuits(self.what, random), joints=self.points[None])
         return find_joints(None, work.pick(same), view, lens)
@@ -140,20 +135,9 @@ def slopes(poses: Poses, points: Tensor, lens: Lens, readout_s: float) -> tuple[
     )
 
 
-def paired(found: Found, corners: Corners, spots: Tensor, spread: Tensor) -> tuple[Tensor, Tensor]:
-    """Which answer belongs to each point (b, k), and whether one does."""
-    own = corners.middle[:, :, None].expand_as(corners.spot).flatten(1, 2)
-    each = corners.spot.shape[2]
-    middle = found.spot if each == 1 else found.middle  # a joint has no other middle
-    seen = replace(found, middle=middle)
-    own = spots if each == 1 else own
-    return Filter.pair(seen, spots.float(), own, corners.seen.flatten(1), spread.float())
-
-
 def clear(corners: Corners) -> Tensor:
-    """The things (b, k) that a detector should find."""
-    each = corners.seen.shape[2]
-    return corners.seen.flatten(1) & (corners.size > CLEAR_PX).repeat_interleave(each, -1)
+    """The joints (b, k) that a detector should find."""
+    return corners.seen.flatten(1) & (corners.size > CLEAR_PX)
 
 
 @dataclass
@@ -188,7 +172,9 @@ class Tracer:
             spread = (doubt + ANSWER_PX**2).sqrt()
             if spread_px is not None:
                 spread = torch.full_like(spread, spread_px)
-            which, fits = (x[0] for x in paired(found, corners, spots[None], spread[None]))
+            there_now, spread = spots[None].float(), spread[None].float()
+            pairs = nearest(found, there_now, corners.seen.flatten(1), spread)
+            which, fits = (x[0] for x in pairs)
             off = found.spot[0].double()[which] - spots
             weight = fits / (1 + (off.norm(dim=-1) / STRANGE_PX).square()) / ANSWER_PX**2
             hw = h * weight[:, None, None]

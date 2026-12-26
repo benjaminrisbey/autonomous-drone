@@ -7,30 +7,26 @@ import pytest
 import torch
 
 from air65.flight.rehearsal import Plan, rehearse
-from air65.hardware.setup import Setup
 from air65.navigation.careful import BEFORE_M, BRAKE_MPS2, CALM, PASS_M, Careful, Line
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
 from air65.navigation.joint_sight import JointSight
 from air65.navigation.landing import gentle
-from air65.navigation.sight import SeeingPilot, wanted_by
+from air65.navigation.sight import JOINT_OFF_M, SeeingPilot
 from air65.navigation.standing import Place, put_together, search
 from air65.paths import SAVED
 from air65.physics import quat
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
-from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy, to_action
 from air65.pilots.real import REAL, fleet
 from air65.tracks.circuit import Circuits, load, nearest_on
 from air65.tracks.circuit_race import apart
-from air65.tracks.room import Room, placed
 from air65.tracks.ground import stand
 from air65.tracks.layouts import names
 from air65.vision.camera import Lens
 from air65.vision.detector import Found
-from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES
 
 # What the real one is expected to have.
 LATE = replace(REAL, video_frames=(5, 7), stick_frames=(1, 3), camera_deg=35)
@@ -77,7 +73,7 @@ def test_what_is_on_its_way_is_foreseen():
     """A drone that is told to roll while its pilot sees it as it was 9 frames ago."""
     n, late = 1, 9
     sim = Sim(AIR65, n)
-    f = Filter(n, sim.device, None, Lens(), READOUT_S)
+    f = Filter(n, sim.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     level = quat.from_heading(torch.zeros(n))
     up = torch.tensor([[0.0, 0.0, -2.0]])
     sim.reset(position=up, attitude=level)
@@ -154,7 +150,7 @@ def test_it_trusts_the_mark_and_not_what_it_has_come_to_believe():
     one for another."""
     n = 24
     race = stand(load(["box"]), Sim(AIR65, n))
-    sight = JointSight(race, Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK).wants, LATE, 3)
+    sight = JointSight(race, Policy.load(SAVED / "pipes.pt").wants, LATE, 3)
     sight.look_first = True
     truly = race.sim.position.clone()
     away = torch.linspace(-0.8, 0.8, n)[:, None] * torch.tensor([[1.0, 0.0, 0.0]])
@@ -171,7 +167,7 @@ def test_it_trusts_the_mark_and_not_what_it_has_come_to_believe():
 def test_a_drone_that_is_put_back_is_not_put_where_it_stood_before():
     n = 2
     race = stand(load(["box"]), Sim(AIR65, n))
-    sight = JointSight(race, Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK).wants, LATE, 3)
+    sight = JointSight(race, Policy.load(SAVED / "pipes.pt").wants, LATE, 3)
     sight.look_first = True
     while not sight.searches:
         sight.see()
@@ -199,7 +195,7 @@ def test_what_only_one_picture_shows_is_left_out():
 @pytest.mark.parametrize("off", [0.1, 0.5])
 def test_it_lands_where_it_stood_unless_that_was_meant_to_be_the_mark(off):
     course = leaving("track3", 1.8, 4.8)
-    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    f = Filter(1, course.guide.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     new = torch.ones(1, dtype=torch.bool)
     stood = course.start + torch.tensor([[0.0, off, 0.0]])
     f.reset(new, stood, torch.zeros(1, 3), quat.from_heading(course.facing), torch.ones(1))
@@ -215,38 +211,10 @@ def test_it_lands_where_it_stood_unless_that_was_meant_to_be_the_mark(off):
     assert (pilot.line.at(home.along) - wanted)[:, :2].norm() < 0.03
 
 
-def test_gates_that_someone_has_put_up():
-    track = placed(SMALL_ROOM, TWO_GATES)
-    assert track.count.tolist() == [2]
-    assert track.middles[0, 1].tolist() == pytest.approx([0.0, 1.0, -0.8])
-    assert track.ahead[0, 1].tolist() == pytest.approx([-1.0, 0.0], abs=1e-6)
-    with pytest.raises(ValueError, match="2 to 6 gates"):
-        placed(SMALL_ROOM, TWO_GATES[:1])
-
-
-def test_the_setup_file_says_where_they_stand(tmp_path):
-    example = EXAMPLE_SETUP.read_text(encoding="utf-8")
-    assert Setup.read(EXAMPLE_SETUP).gates is None
-    gate = "\n[[gates]]\nnorth_m = {}\neast_m = {}\nheight_m = {}\nheading_deg = {}\n"
-    path = tmp_path / "my-drone.toml"
-    path.write_text(example + "".join(gate.format(*g) for g in TWO_GATES), encoding="utf-8")
-    gates = Setup.read(path).gates
-    assert gates is not None
-    assert torch.equal(gates.middles, placed(Room(), TWO_GATES).middles)
-
-
 @pytest.mark.parametrize("conditions", [REAL, LATE])
-@pytest.mark.parametrize("pipes", [True, False])
-def test_it_hovers_and_lands(pipes, conditions):
-    course = load(["track1"]) if pipes else placed(SMALL_ROOM, TWO_GATES)
-    flown = rehearse(Plan(None, 0), course, AIR65, 16, conditions)
+def test_it_hovers_and_lands(conditions):
+    flown = rehearse(Plan(None, 0), load(["track1"]), AIR65, 16, conditions)
     assert flown.landed >= 15
-
-
-def test_it_can_stand_anywhere():
-    course = placed(SMALL_ROOM, TWO_GATES)
-    flown = rehearse(Plan(None, 0), course, AIR65, 64, place=(-1.8, 0.0, 0.0))
-    assert flown.landed >= 58  # one in forty can't tell its place from the pictures, and stays down
 
 
 def test_a_single_joint_in_view_is_enough_to_take_off():
@@ -287,8 +255,8 @@ def test_after_a_race_it_flies_back_to_where_it_started():
     """Of those whose race ends well: the pilot here is an early one that often crashes in it."""
     n = 96
     race = stand(load(["track1"]), Sim(fleet(AIR65, n, REAL, 3), n))
-    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
-    sight = JointSight(race, wanted_by(policy), REAL, 3, look_first=True)
+    policy = Policy.load(SAVED / "pipes.pt")
+    sight = JointSight(race, policy.wants, REAL, 3, look_first=True)
     pilot, sim = SeeingPilot(sight, policy, 1), race.sim
     began, facing = sim.position.clone(), sim.attitude.clone()
     over, back, landed = torch.zeros(3, n, dtype=torch.bool)
@@ -298,8 +266,8 @@ def test_after_a_race_it_flies_back_to_where_it_started():
             break
         before = [x.clone() for x in (sim.position, sim.velocity, sim.attitude)]
         new = race.step(pilot.sticks()).crashed & ~over
-        back = back | (pilot.lander.down & ~over)
-        landed = landed | (new & gentle(*before) & pilot.lander.down)
+        back = back | (pilot.careful.down & ~over)
+        landed = landed | (new & gentle(*before) & pilot.careful.down)
         over = over | new
         off = torch.where(new, (before[0] - began)[:, :2].norm(dim=-1), off)
         turned = torch.where(new, quat.degrees_between(before[2], facing), turned)
@@ -314,7 +282,7 @@ def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
     """It slows down where it is then, not at the place for that, and doesn't fly back."""
     n = 8
     race = stand(load(["track1"]), Sim(AIR65, n))
-    policy = Policy.load(SAVED / "pipes.pt", CIRCUIT_LOOK)
+    policy = Policy.load(SAVED / "pipes.pt")
     pilot = SeeingPilot(JointSight(race, policy.wants, REAL, 3), policy, 1)
     lander = pilot.careful
     for _ in range(800):
@@ -341,7 +309,7 @@ def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
 
 def test_asked_to_land_at_once_it_does_not_fly_back():
     course = leaving("box", 0.3, math.inf)  # round the guide
-    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    f = Filter(1, course.guide.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     far = course.on_guide(course.lap_m[:, None] / 2)[:, 0]
     level = quat.from_heading(torch.zeros(1))
     everyone = torch.ones(1, dtype=torch.bool)
@@ -380,7 +348,7 @@ def test_it_turns_back_soon_after_the_last_lap(name):
 def test_it_stops_its_motors_when_it_lies_on_the_floor(height):
     """And not when it flies as it should."""
     course = load(["track4"])
-    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    f = Filter(1, course.guide.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     everyone = torch.ones(1, dtype=torch.bool)
     place = course.on_guide(course.slow_from[:, None])[:, 0]
     place[:, 2] = -height
@@ -397,7 +365,7 @@ def test_it_stops_its_motors_when_it_lies_on_the_floor(height):
 def test_a_race_that_ends_low_and_on_the_way_down_does_not_end_on_the_floor():
     """As on Track 4, where one in ten touched it when braking came first."""
     course = load(["track4"])
-    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    f = Filter(1, course.guide.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     everyone = torch.ones(1, dtype=torch.bool)
     begun = course.on_guide(course.slow_from[:, None])[:, 0]
     way = course.on_guide(course.slow_from[:, None] + 0.1)[:, 0] - begun
@@ -454,7 +422,7 @@ def test_some_drones_fly_straight_back_and_others_round():
     slow_from, leave_at = torch.tensor([0.3, 0.3]), torch.tensor([3.3, math.inf])
     course = replace(course, slow_from=slow_from, leave_at=leave_at)
     begun = course.on_guide(course.slow_from[:, None])[:, 0]
-    f = Filter(2, begun.device, None, Lens(), READOUT_S)
+    f = Filter(2, begun.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     both = torch.ones(2, dtype=torch.bool)
     f.reset(both, begun, torch.zeros(2, 3), quat.from_heading(torch.zeros(2)), torch.ones(2))
     pilot = Careful(2, begun)
@@ -467,7 +435,7 @@ def test_some_drones_fly_straight_back_and_others_round():
 @pytest.mark.parametrize("share", [0.0, 0.3, 0.6, 0.9])
 def test_asked_to_land_on_the_straight_way_back_it_lands_near_there(share):
     course = leaving("track1", 0.3, 4.0)
-    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    f = Filter(1, course.guide.device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     everyone = torch.ones(1, dtype=torch.bool)
     pilot = Careful(1, torch.zeros(1, 3))
     begun = course.on_guide(course.slow_from[:, None])[:, 0]

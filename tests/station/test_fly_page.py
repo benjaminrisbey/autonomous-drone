@@ -10,7 +10,7 @@ import pytest
 
 from air65.dashboard.words import clean
 from air65.station import station as st
-from air65.station.station import PRACTICE, SLOW, Choice, Station
+from air65.station.station import SLOW, Choice, Station
 from drawn import NODE, answer, faults
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -65,10 +65,9 @@ def flown(folder, choice: Choice) -> dict[str, dict[str, Any]]:
     return models
 
 
-@pytest.mark.parametrize("track", ["track1", PRACTICE])
-def test_no_state_of_a_flight_has_a_slip_in_it(track, tmp_path):
+def test_no_state_of_a_flight_has_a_slip_in_it(tmp_path):
     (tmp_path / "logs").mkdir()
-    models = flown(tmp_path / "logs", Choice(track=track, plan=SLOW))
+    models = flown(tmp_path / "logs", Choice(plan=SLOW))
     assert {st.READY, st.SLOW_LAP, "over", "past"} <= set(models)
     flying = models[st.SLOW_LAP]
     afar: dict[str, dict[str, Any]] = {

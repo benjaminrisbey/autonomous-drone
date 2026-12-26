@@ -16,8 +16,8 @@ import torch
 from torch import Tensor
 
 from air65.physics.quat import rotate
-from air65.pilots.steering import steer
 from air65.pilots.policy import to_action
+from air65.pilots.steering import steer
 from air65.tracks.circuit import Circuits, nearest_on
 from air65.tracks.circuit_race import apart
 from air65.vision.camera import Lens

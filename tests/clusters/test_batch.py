@@ -54,8 +54,8 @@ def test_every_run_with_every_seed(read):
 
 
 def test_one_run_needs_no_name(read):
-    (only,) = read('program = "train"\noptions = { minutes = 3 }')
-    assert (only.name, only.command) == ("try", ("train", "--minutes=3"))
+    (only,) = read('program = "train-joints"\noptions = { minutes = 3 }')
+    assert (only.name, only.command) == ("try", ("train-joints", "--minutes=3"))
 
 
 @pytest.mark.parametrize("program", batch.PROGRAMS)
@@ -69,19 +69,25 @@ def test_a_program_is_only_asked_to_read_its_options(program):
     ("text", "why"),
     [
         ('program = "live"', "has to be one of"),
-        ('program = "train"\nseed = 3', "says seed, which means nothing"),
-        ('program = "train"\nseeds = [1.5]', "a list of numbers"),
-        ('program = "train"\noptions = { minuets = 3 }', "try: air65 train: unrecognized"),
-        ('program = "train"\noptions = { minutes = "x" }', "invalid float"),
+        ('program = "train-joints"\nseed = 3', "says seed, which means nothing"),
+        ('program = "train-joints"\nseeds = [1.5]', "a list of numbers"),
+        (
+            'program = "train-joints"\noptions = { minuets = 3 }',
+            "air65 train-joints: unrecognized",
+        ),
+        ('program = "train-joints"\noptions = { minutes = "x" }', "invalid float"),
         ('program = "train-circuit"\noptions = { circuits = ["track9"] }', "invalid choice"),
         ('program = "train-circuit"\noptions = { tune = "nobody" }', "no name or settings file"),
-        ('program = "train"\noptions = { out = "x.pt" }', "leave out out"),
-        ('program = "train"\nseeds = [1]\noptions = { seed = 3 }', "a seed of its own"),
-        ('program = "train"\nseeds = [1, 1]', "more than one run called try-s1"),
-        ('program = "train"\nruns = [{ seed = 1 }, { seed = 2 }]', "needs a name"),
-        ('program = "train"\nruns = [{ name = "a/b" }]', "can't be a run's name"),
-        ('program = "train"\nruns = []', "has no runs"),
-        ('program = "train"\noptions = { carry-on = "none.pt" }', "there is no file none.pt"),
+        ('program = "train-joints"\noptions = { out = "x.pt" }', "leave out out"),
+        ('program = "train-joints"\nseeds = [1]\noptions = { seed = 3 }', "a seed of its own"),
+        ('program = "train-joints"\nseeds = [1, 1]', "more than one run called try-s1"),
+        ('program = "train-joints"\nruns = [{ seed = 1 }, { seed = 2 }]', "needs a name"),
+        ('program = "train-joints"\nruns = [{ name = "a/b" }]', "can't be a run's name"),
+        ('program = "train-joints"\nruns = []', "has no runs"),
+        (
+            'program = "train-joints"\noptions = { carry-on = "none.pt" }',
+            "no file none.pt",
+        ),
     ],
 )
 def test_what_is_refused(read, text, why):

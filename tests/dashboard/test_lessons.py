@@ -108,7 +108,7 @@ def test_settings_are_said_in_words():
     assert said["Drones flying at once"] == "16,384"
     assert said["Video arrives late by"] == "20 to 40 ms"
     assert said["Sticks act late by"] == "10 to 20 ms"
-    assert said["Pipes are measured wrong by"] == "3 cm"
+    assert not any("measured" in name for name in said)  # what has no effect among pipes
     assert said["Goes on from"] == "nothing: it starts from scratch"
     assert lessons.said("last_crash", -5.0) == ("A crash costs", "5 points")
     assert lessons.said("conditions.video_frames", [0, 0])[1] == "not at all"
@@ -136,10 +136,6 @@ def test_a_setting_in_a_few_words():
     assert lessons.brief("standing", 1.0) == "100 % start from the floor"
     assert lessons.brief("conditions.video_jitter", 0.5) == (
         "video a frame later still 50 % of the time"
-    )
-    assert lessons.brief("conditions.gate_off_m", 0.03) == "pipes measured wrong by 3 cm"
-    assert lessons.brief("conditions.gate_turned_deg", 3.0) == (
-        "pipe directions measured wrong by 3°"
     )
     assert lessons.brief("conditions.camera_deg", 35.0) == "camera looks up by 35°"
     assert lessons.brief("conditions.camera_off_deg", 2.0) == "camera angle known to 2°"

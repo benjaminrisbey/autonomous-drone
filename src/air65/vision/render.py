@@ -306,8 +306,10 @@ class Renderer:
         self, scene: Scene | RealScene, pipework: Pipework, start: Tensor, way: Tensor
     ) -> Tensor:
         """What comes back along rays (b, k, 3) of any kind."""
-        colours = self._real_colours if isinstance(scene, RealScene) else self._colours
-        return colours(scene, pipework.meet(start, way), start, way).clamp(max=4.0)
+        met = pipework.meet(start, way)
+        if isinstance(scene, RealScene):
+            return self._real_colours(scene, met, start, way).clamp(max=4.0)
+        return self._colours(scene, met, start, way).clamp(max=4.0)
 
     @torch.no_grad()
     def draw(

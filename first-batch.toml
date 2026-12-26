@@ -6,7 +6,7 @@
 # A run is called after this file, its own name and its seed, such as first-batch-calm-s0. For a batch
 # of your own, copy this to another name.
 
-program = "train-circuit"    # or train, train-detector, train-joints
+program = "train-circuit"    # or train-joints
 
 # Each run once with each of these. One lucky run says little: only several tell a better setting
 # from chance.

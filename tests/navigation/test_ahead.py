@@ -10,10 +10,11 @@ from air65.navigation.ahead import Ahead, between
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import JointSight
+from air65.navigation.sight import JOINT_OFF_M
 from air65.paths import SAVED
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
-from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
+from air65.pilots.circuit_link import CircuitLink
 from air65.pilots.policy import Policy, Wants, to_sticks
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load
@@ -27,7 +28,7 @@ FRAMES = 9
 
 def in_the_air(n: int, device: str = "cpu") -> tuple[Filter, torch.Tensor, torch.Tensor]:
     """A filter of drones that hover, their place, and what they have been sent, newest first."""
-    f = Filter(n, device, None, Lens(), READOUT_S)
+    f = Filter(n, device, Lens(), READOUT_S, map_m=JOINT_OFF_M)
     start = torch.tensor([0.0, 0.0, -2.0], device=device).expand(n, 3)
     level = torch.tensor([1.0, 0.0, 0.0, 0.0], device=device).expand(n, 4)
     everyone = torch.ones(n, dtype=torch.bool, device=device)
@@ -110,7 +111,7 @@ def test_by_camera_it_foresees_where_the_drone_will_be():
     late = replace(REAL, video_frames=(5, 7), stick_frames=(1, 3), measured_to=0.0)
     race = CircuitRace(Sim(AIR65, n), load(["track1"]))
     race.restart(torch.ones(n, dtype=torch.bool))
-    policy = Policy.load(PIPES, CIRCUIT_LOOK)
+    policy = Policy.load(PIPES)
     wants = replace(policy.wants, looks_ahead=True)
     sight = JointSight(race, wants, late, 5)
     truth = CircuitLink(race, wants, REAL)
@@ -146,4 +147,4 @@ def test_the_saved_policy_says_whether_it_looks_ahead(tmp_path):
     save_policy(policy, tmp_path / "p.pt")
     assert Policy.load(tmp_path / "p.pt").looks_ahead
     assert Policy.load(tmp_path / "p.pt").remembering(12).looks_ahead
-    assert not Policy.load(PIPES, CIRCUIT_LOOK).looks_ahead  # saved before there was a choice
+    assert not Policy.load(PIPES).looks_ahead  # saved before there was a choice

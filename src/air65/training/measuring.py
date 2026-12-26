@@ -28,7 +28,7 @@ from torch import Tensor
 from air65.hardware.pipes import Measured
 from air65.hardware.setup import WORST_JOINT_M, Setup
 from air65.navigation.eyes import READOUT_S
-from air65.navigation.joint_sight import DETECTOR
+from air65.paths import DETECTOR
 from air65.records.flightlog import read
 from air65.tracks.circuit import load
 from air65.tracks.layouts import names

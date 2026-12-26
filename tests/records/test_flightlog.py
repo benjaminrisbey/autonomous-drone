@@ -1,6 +1,7 @@
 """Writing flight logs, reading them back, and what the debrief makes of them."""
 
 import json
+import math
 import subprocess
 import sys
 from dataclasses import replace
@@ -10,20 +11,16 @@ import pytest
 import torch
 
 from air65.navigation.joint_sight import JointSight
-from air65.navigation.sight import GateSight, SeeingPilot, wanted_by
-from air65.paths import SAVED
+from air65.navigation.sight import SeeingPilot, wanted_by
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
-from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, assorted
 from air65.records import flightlog
 from air65.records.debrief import again, column, in_force, numbers, times
 from air65.records.flightlog import FlightLog, read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
-from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.room import Room, random_tracks
-from air65.tracks.race import Race
+from air65.tracks.ground import stand
 
 CORNER = [1.0, 2.0, 3.0, 4.0, 0.9]
 
@@ -121,36 +118,26 @@ def test_other_formats_are_refused(tmp_path):
         read(path)
 
 
-def fly(folder: Path | None, frames: int, n: int = 3, find_gates: bool = False, drone=None):
-    """Flies by camera on the CPU, with logs if there is a folder for them."""
+def fly(folder: Path | None, frames: int, n: int = 3, drone=None):
+    """Flies slowly round Track 1 by camera, with logs if there is a folder for them."""
     torch.manual_seed(0)
     sim = Sim(drone or assorted(AIR65, n, 5), n)
-    race = Race(sim, random_tracks(Room(), n, 5, oval_share=0.0), patience_s=30.0)
-    race.start_on_floor(torch.ones(n, dtype=torch.bool), torch.arange(n), torch.full((n,), 0.4))
-    policy = Policy.load(SAVED / "seeing.pt")
-    sight = GateSight(race, wanted_by(policy), REAL, 5, find_gates=find_gates)
-    pilot = SeeingPilot(sight, policy, laps=1)
-    recorder = Recorder(pilot, folder, list(range(n)), policy="seeing.pt") if folder else None
+    race = stand(load(["track1"]), sim)
+    sight = JointSight(race, wanted_by(None), REAL, 5, look_first=True)
+    pilot = SeeingPilot(sight, None, laps=1)
+    recorder = None
+    if folder:
+        recorder = Recorder(pilot, folder, list(range(n)), "simulated", circuit="track1")
     with torch.no_grad():
         for _ in range(frames):
             sticks = pilot.sticks()
             if recorder:
                 recorder.frame()
-            before = sim.position.clone(), sim.velocity.clone(), sim.attitude.clone()
-            out = race.step(sticks)
-            if recorder:
-                recorder.outcome(out, before)
+            race.step(sticks)
     if recorder:
-        recorder.close()
+        recorder.end("stopped by hand")
         return race, [read(p) for p in recorder.paths]
     return race, []
-
-
-def test_simulated_flights_among_pipes_are_not_logged_yet(tmp_path):
-    race = CircuitRace(Sim(AIR65, 1), load(["track1"]))
-    pilot = SeeingPilot(JointSight(race, wanted_by(None)), None)
-    with pytest.raises(TypeError, match="only those through gates are logged"):
-        Recorder(pilot, tmp_path, [0])
 
 
 one_worker = pytest.mark.xdist_group("logged flight")  # so that it is flown only once
@@ -169,33 +156,44 @@ def test_logging_changes_nothing_about_the_flight(flown):
 
 
 @one_worker
-def test_a_flight_is_logged_from_take_off_to_landing(flown):
+def test_a_flight_is_logged_from_take_off_on(flown):
     race, flights = flown
-    assert any(f.events[-1]["what"] == "landed" for f in flights)
     for i, flight in enumerate(flights):
         frames = flight.frames
+        assert len(frames) == 900
         t = column(frames, "t")
         assert t.diff().sub(0.01).abs().max() < 1e-4
         assert len(flight.pictures) == pytest.approx(0.6 * len(frames), abs=3)
-        said = numbers(flight)
-        assert float(said["Error of its position, cm"]) < 20
-        assert said["Times the video was lost"] == 0
+        assert numbers(flight)["Times the video was lost"] == 0
+        true = race.sim.position[i].tolist()
+        assert math.dist(frames[-1]["position"], true) < 0.2
         # It believes it has passed about as many gates as it has.
         assert abs(whats(flight).count("gate") - int(race.gates_passed[i])) <= 1
-        assert len(flight.maps) == 1  # it was given one, which doesn't change
+        assert flight.start["circuit"] == "track1"
+        assert flight.events[-1]["what"] == "stopped by hand"
 
 
-@pytest.mark.parametrize("find_gates", [False, True])
-def test_todays_filter_can_fly_an_old_log_again(tmp_path, find_gates):
-    """The log holds all the filter goes by: shown it again, it believes the same."""
-    _, flights = fly(tmp_path, 1100 if find_gates else 500, n=2, find_gates=find_gates)
-    for flight in flights:
-        new, frames = again(flight), flight.frames
+@one_worker
+def test_todays_filter_can_fly_an_old_log_again(flown):
+    """The log holds what the filter goes by: shown it again, it believes about the same. Not to
+    the last millimetre, as a log begins with what the pilot believed when it took off and not
+    with how sure it was of that."""
+    for flight in flown[1]:
+        new = again(flight)
+        frames = flight.frames[-len(new) :]
         off = (column(new, "position") - column(frames, "position")).norm(dim=-1)
-        assert off.max() < 0.005
-        assert (column(new, "strength") - column(frames, "strength")).abs().max() < 0.005
-        if find_gates:
-            assert any(g for g in flight.maps[-1]["gates"])
+        assert len(new) > 600
+        assert off.median() < 0.02
+        assert off.max() < 0.15
+        apart = (column(new, "strength") - column(frames, "strength")).abs()
+        assert apart[-1] < 0.02
+
+
+def test_a_log_that_names_no_pipes_cannot_be_flown_again(tmp_path):
+    with FlightLog(tmp_path / "a.jsonl", filter={"expected": 1.0}) as log:
+        log.frame(0.0, "race", 0)
+    with pytest.raises(ValueError, match="which pipes"):
+        again(read(log.path))
 
 
 @one_worker
@@ -224,4 +222,5 @@ def test_the_debrief_shows_how_a_drone_differs(tmp_path):
         said[kind] = numbers(fly(tmp_path / kind, 400, n=1, drone=drone)[1][0])
     slower = "Slows down more than it, m/s²"
     assert said["strong"]["Stronger than a typical Air65, %"] == pytest.approx(12, abs=4)
-    assert abs(float(said["strong"][slower])) < 0.5 < float(said["draggy"][slower])
+    # In a slow lap, at little more than 1 m/s.
+    assert abs(float(said["strong"][slower])) < 0.2 < float(said["draggy"][slower])

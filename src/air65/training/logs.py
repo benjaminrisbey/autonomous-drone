@@ -1,7 +1,7 @@
 """Reads what a training prints into its log: a line every few seconds, and at the end how its
 pilot did in the tests.
 
-The lines are the ones that ppo.py, train_detector.py and racers.py print. A log is read a little
+The lines are the ones that ppo.py, train_joints.py and racers.py print. A log is read a little
 at a time as it grows, and nothing here needs torch.
 """
 

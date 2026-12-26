@@ -62,14 +62,14 @@ from air65.flight.remote import (
     fly,
     put_down,
 )
-from air65.flight.stand_in import SimulatedAir65, practice_track
+from air65.flight.stand_in import SimulatedAir65
 from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, Radio, never
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import Setup
-from air65.navigation import careful
-from air65.navigation.careful import Careful
+from air65.navigation.careful import FLYING as CAREFULLY
+from air65.navigation.sight import JOINT_OFF_M
 from air65.paths import SAVED
 from air65.physics.params import Drone
 from air65.pilots.options import tuned
@@ -79,8 +79,7 @@ from air65.records.recorder import CAREFUL, PHASES
 from air65.tracks import circuit, layouts
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.room import FAR_BELOW_M, Tracks
-from air65.tracks.race import Race
+from air65.tracks.room import FAR_BELOW_M
 from air65.trials.pipe_pilots import NEWEST, PipePilot
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Found, corners_in
@@ -89,7 +88,6 @@ from .aside import aside
 
 SETUP = Path("my-drone.toml")  # the setup file it looks for when none is named
 JOURNAL = "station.log"  # in the log folder: everything the station noticed, flights or not
-PRACTICE, GATES = "practice", "gates"  # a random track for the stand-in; the setup file's gates
 NEWEST_PILOT = SAVED.parent / NEWEST  # wherever the station is started from
 HOVER, SLOW, RACE = "hover", "slow", "race"  # what a flight is to do
 GROUND_S = 0.1  # between two looks at a drone that stands on the floor
@@ -99,7 +97,7 @@ HOVER_S = 5.0  # a first flight hovers this long, to tell how late the drone obe
 SURE_ENOUGH = 0.7
 PAGE_GONE_S = 1.5  # a flight ends if the page hasn't asked for this long
 AFAR_GONE_S = 6.0  # or this long, if it is a stand-in's and the page is open on another device
-THINGS_TO_SEE = 2  # joints or corners it has to find before it may start: what the guard asks for
+THINGS_TO_SEE = 2  # joints it has to find before it may start: what the guard asks for
 FRESH_S = 1.0  # how old the drone's last word may be on the ground
 TRAIL = 400  # places behind the drone on the map
 SERIES = 600  # points in each curve of a flight that is looked at afterwards
@@ -109,7 +107,6 @@ GAP_S = 0.1  # between two pictures is worth a word
 LEFT_S = 900.0  # a stand-in that nobody looks at for so long ends, for the memory it holds
 REFUSED_AFAR = "another device can only practise with a simulated drone"
 HOSTS = ("localhost", "127.0.0.1", "[::1]")  # the names this computer may be asked by
-LEFT_GROUND_M = 0.2
 AROUND_M = 0.9  # of floor that the map shows round a circuit of pipes
 
 # What the banner can say.
@@ -272,12 +269,11 @@ def ending(why: str) -> tuple[str, str, str]:
 class Choice:
     """What the next flight should be."""
 
-    track: str = ""  # a circuit of pipes, GATES or PRACTICE; "" for the first there is
+    track: str = "track1"  # a circuit of pipes
     plan: str = HOVER
     laps: int = 1  # of a slow flight or a race
     policy: str = ""  # the name of the one that races; "" for the usual one for the track
-    find_gates: bool = False  # map the gates on a slow lap before a race; only for gates
-    number: int = 1  # which practice track, and which simulated drone
+    number: int = 1  # which simulated drone
     start_volts: float = 4.0  # at rest, the least to start with
     limits: Limits = field(default_factory=Limits)
 
@@ -298,8 +294,8 @@ class Choice:
             raise ValueError(f"a flight is a hover, slow laps or a race, not {new.plan}")
         if not 1 <= new.laps <= 50:
             raise ValueError("between 1 and 50 laps")
-        if new.find_gates and (new.plan != RACE or new.track not in (GATES, PRACTICE)):
-            raise ValueError("only gates can be found on a slow lap, and only before a race")
+        if new.track not in layouts.names():
+            raise ValueError(f"there is no circuit called {new.track}")
         if any(v <= 0 for v in asdict(new.limits).values()):
             raise ValueError("every limit has to be more than nothing")
         return new
@@ -317,14 +313,11 @@ class Choice:
         return f"It takes off, races {laps} and lands."
 
 
-def policies(track: str = "") -> dict[str, Path]:
-    """The pilots that can race round these pipes, or through gates if it is no circuit, by the
-    names they are chosen by. The first is the usual one: a training's newest, if it practised
-    here."""
-    saved = ["pipes.pt", "any-pipes.pt"] if track else ["seeing.pt"]
+def policies(track: str) -> dict[str, Path]:
+    """The pilots that can race round these pipes, by the names they are chosen by. The first is the
+    usual one: a training's newest, if it practised here."""
+    saved = "pipes.pt", "any-pipes.pt"
     known = {name: SAVED / name for name in saved if (SAVED / name).exists()}
-    if not track:
-        return known
     try:
         name = PipePilot.newest([track], NEWEST_PILOT).name
     except (OSError, ValueError):  # there is none, or not one for here
@@ -388,44 +381,31 @@ def _rounded(rows: Tensor, digits: int = 3) -> list[list[float]]:
     return [[round(v, digits) for v in row] for row in rows.tolist()]
 
 
-def scene(course: Tracks | Circuits, title: str, records: dict[str, float]) -> dict[str, Any]:
+def scene(course: Circuits, title: str, records: dict[str, float]) -> dict[str, Any]:
     """What stands in the room, for the page to draw."""
-    if isinstance(course, Circuits):
-        used = int(course.gates[0])
-        real = course.pipes[0, :, :, 2].amax(-1) < FAR_BELOW_M / 2
-        heading = torch.atan2(course.front[0, :used, 1], course.front[0, :used, 0])
-        low, high = course.low[0].tolist(), course.high[0].tolist()
-        line = course.guide[0, :, :2]
-        (north0, east0), (north1, east1) = line.amin(0).tolist(), line.amax(0).tolist()
-        return {
-            "title": title,
-            "records": records,
-            "pipes": [_rounded(pipe) for pipe in course.pipes[0][real]],
-            "joints": _rounded(course.joints[0][course.joints[0, :, 2] < FAR_BELOW_M / 2]),
-            "line": _rounded(course.guide[0, ::4]),
-            "gates": _rounded(torch.cat((course.middle[0, :used], heading[:, None]), -1)),
-            "walls": [low[0], high[0], low[1], high[1]],
-            "view": [north0 - AROUND_M, north1 + AROUND_M, east0 - AROUND_M, east1 + AROUND_M],
-            "ceiling_m": -low[2],
-        }
-    used, room = int(course.count[0]), course.room
-    places = torch.cat((course.middles[0, :used], course.headings[0, :used, None]), -1)
-    walls = [-room.length_m / 2, room.length_m / 2, -room.width_m / 2, room.width_m / 2]
+    used = int(course.gates[0])
+    real = course.pipes[0, :, :, 2].amax(-1) < FAR_BELOW_M / 2
+    heading = torch.atan2(course.front[0, :used, 1], course.front[0, :used, 0])
+    low, high = course.low[0].tolist(), course.high[0].tolist()
+    line = course.guide[0, :, :2]
+    (north0, east0), (north1, east1) = line.amin(0).tolist(), line.amax(0).tolist()
     return {
         "title": title,
         "records": records,
-        "gates": _rounded(places),
-        "board_m": room.gate_board_m,
-        "walls": walls,
-        "view": walls,
-        "ceiling_m": room.ceiling_m,
+        "pipes": [_rounded(pipe) for pipe in course.pipes[0][real]],
+        "joints": _rounded(course.joints[0][course.joints[0, :, 2] < FAR_BELOW_M / 2]),
+        "line": _rounded(course.guide[0, ::4]),
+        "gates": _rounded(torch.cat((course.middle[0, :used], heading[:, None]), -1)),
+        "walls": [low[0], high[0], low[1], high[1]],
+        "view": [north0 - AROUND_M, north1 + AROUND_M, east0 - AROUND_M, east1 + AROUND_M],
+        "ceiling_m": -low[2],
     }
 
 
 def things_in(
     picture: Picture | Sighting, detector: Callable[[Tensor], Tensor], device: torch.device
 ) -> list[list[float]]:
-    """Where the detector finds joints or corners in a picture, in pixels."""
+    """Where the detector finds joints in a picture, in pixels."""
     if isinstance(picture, Sighting):
         found: Found = picture.found
     else:
@@ -664,8 +644,8 @@ class Bench:
     """What stands ready for a flight: the track, the pilot, and for a stand-in the drone."""
 
     key: Key
-    course: Tracks | Circuits
-    race: Race | CircuitRace
+    course: Circuits
+    race: CircuitRace
     pilot: RemotePilot
     plan: Plan
     stand_in: SimulatedAir65 | None
@@ -1000,37 +980,19 @@ class Station:
             if not self.radio_trouble:
                 self.radio, self.radio_line = Radio(*line), line
 
-    def _course(self, setup: Setup | None) -> tuple[Tracks | Circuits, str, dict[str, float]]:
-        """The track that is chosen, its title and the times to beat on it."""
-        track = self.choice.track or self._tracks(setup)[0]
-        if track == PRACTICE:
-            return practice_track(self.choice.number, "cpu"), f"Practice {self.choice.number}", {}
-        if track == GATES:
-            if not setup or not setup.gates:
-                raise ValueError("the setup file names no gates: add [[gates]], or pick pipes")
-            return setup.gates, "Gates in the setup file", {}
-        if track not in layouts.names():
-            raise ValueError(f"there is no circuit called {track}")
-        about = layouts.about(track)
-        return circuit.load([track]), about["title"], about["records"]
-
-    def _tracks(self, setup: Setup | None) -> list[str]:
-        gates = [GATES] if setup and setup.gates else []
-        return [*gates, *layouts.names(), *([PRACTICE] if self.simulate else [])]
-
     def _policy(self, known: dict[str, Path]) -> str:
         """The name of the pilot that races, one of those known for the track."""
         if self.choice.policy and self.choice.policy not in known:
-            raise ValueError(f"{self.choice.policy} can't race this kind of track")
+            raise ValueError(f"{self.choice.policy} isn't a pilot for this track")
         if not known:
-            raise ValueError("there is no saved pilot for this kind of track")
+            raise ValueError("there is no saved pilot")
         return self.choice.policy or next(iter(known))
 
     def _stand(self) -> None:
         """Has the bench fit the setup file and the choice, which takes some seconds if not."""
         setup, choice = self.setup, self.choice
         key = (self.setup_stamp, choice.track, choice.plan, choice.flown_laps, choice.policy)
-        key = (*key, choice.find_gates, choice.number)
+        key = (*key, choice.number)
         if self.bench and self.bench.key == key:
             return
         if self.bench_trouble and self.bench_trouble[0] == key:
@@ -1038,12 +1000,11 @@ class Station:
         self.bench = self.bench_trouble = None
         self.show(state=GETTING_READY, why="Loading the track and the pilot.", motors=False)
         try:
-            course, title, records = self._course(setup)
-            pipes = isinstance(course, Circuits)
-            off_m = None
-            if setup and isinstance(course, Circuits):
-                course, off_m = setup.pipes(self.choice.track or self._tracks(setup)[0])
-            known = policies((choice.track or self._tracks(setup)[0]) if pipes else "")
+            about = layouts.about(choice.track)
+            course, off_m = (
+                setup.pipes(choice.track) if setup else (circuit.load([choice.track]), None)
+            )
+            known = policies(choice.track)
             flown_by = self._policy(known) if choice.plan == RACE else ""
             plan = Plan(
                 known.get(flown_by), choice.flown_laps, HOVER_S if choice.plan == HOVER else 0.0
@@ -1067,9 +1028,8 @@ class Station:
                 late_s,
                 lens,
                 plan.hover_s,
-                choice.find_gates,
                 look_on=self.look_on,
-                joint_off_m=off_m,
+                joint_off_m=JOINT_OFF_M if off_m is None else off_m,
                 **more,
             )
             pilot.warm_up()
@@ -1082,16 +1042,15 @@ class Station:
         self.arrived.clear()
         self.lately.clear()
         with self.lock:
-            self.scene = scene(race.mine, title, records) | {
+            self.scene = scene(race.mine, about["title"], about["records"]) | {
                 "pilot": flown_by.removesuffix(".pt") or "careful",
                 "real": not self.simulate,
-                "choice": asdict(choice) | {"track": choice.track or self._tracks(setup)[0]},
+                "choice": asdict(choice),
                 "says": choice.says(),
-                "tracks": self._tracks(setup),
+                "tracks": layouts.names(),
                 "policies": list(known),
                 "limits": {f.name: f.default for f in fields(Limits)},
                 "camera": [WIDTH, HEIGHT],
-                "hidden": choice.find_gates,  # the gates are for it to find
                 "setup": self._about_setup(),
             }
             self.picture = None
@@ -1179,7 +1138,6 @@ class Station:
             if setup or self.simulate:
                 rows.append(Row("Track and pilot", False, "Not loaded", trouble))
             return rows
-        pipes = isinstance(bench.course, Circuits)
         if setup and not self.simulate:
             receiver = self.receiver
             trouble = self.video_trouble
@@ -1191,14 +1149,13 @@ class Station:
                 )
             says = f"{rate} pictures a second from {setup.source.input}"
             rows.append(Row("Video", bool(receiver) and rate > ENOUGH_HZ, says, trouble))
-        word = "joints" if pipes else "gate corners"
         most = max(self.lately, default=0)
         rows.append(
             Row(
                 "Track in view",
                 most >= THINGS_TO_SEE,
-                f"Sees up to {most} {word}",
-                f"It sees {most} {word} and needs {THINGS_TO_SEE}. Stand it at its start place, "
+                f"Sees up to {most} joints",
+                f"It sees {most} joints and needs {THINGS_TO_SEE}. Stand it at its start place, "
                 "facing the track.",
             )
         )
@@ -1415,11 +1372,10 @@ class Station:
         starting = {"state": TAKING_OFF, "why": "Starting the motors.", "motors": True}
         self.show(**before | starting | {"can": ["stop"], "checks": None})
         flown.send(CENTRED)
-        track = self.scene.get("choice", {}).get("track", "")
         about = {
             "policy": bench.flown_by or "none",
-            "track": track,
-            "circuit": track if isinstance(bench.course, Circuits) else None,
+            "track": choice.track,
+            "circuit": choice.track,
             "plan": choice.plan,
             "setup": self._about_setup(),
         }
@@ -1563,45 +1519,40 @@ class Telling:
         pilot = self.pilot
         if bool(pilot.looking[0]):
             return "look"
-        lander, explorer = pilot.lander, pilot.sight.explorer
-        if isinstance(lander, Careful) and (pilot.policy is None or bool(lander.down[0])):
-            name = PHASES[CAREFUL[int(lander.phase[0])]]
-            if name != "slow lap":
-                return name
-            flown = int(pilot.sight.passed[0]) >= (pilot.laps or 0) * int(pilot.sight.lap_gates[0])
-            if bool(lander.homing[0]) and flown:
-                return "flying back"
-            return "landing" if pilot.policy or self.state in (FLYING_BACK, LANDING) else name
-        if bool(lander.down[0]):
-            return "landing"
-        if explorer and not bool(explorer.done[0]):
-            looking = bool(explorer.count[0] == 0) and bool(explorer.target[0] < 0)
-            return "look" if looking else "slow lap"
-        return "race"
+        careful = pilot.careful
+        if pilot.policy and not bool(careful.down[0]):
+            return "race"
+        name = PHASES[CAREFUL[int(careful.phase[0])]]
+        if name != "slow lap":
+            return name
+        flown = int(pilot.sight.passed[0]) >= (pilot.laps or 0) * int(pilot.sight.lap_gates[0])
+        if bool(careful.homing[0]) and flown:
+            return "flying back"
+        return "landing" if pilot.policy or self.state in (FLYING_BACK, LANDING) else name
 
     def land(self) -> None:
         """Has the pilot land now, wherever it is in its flight, and not where it started."""
-        pilot, lander = self.pilot, self.pilot.lander
-        if pilot.policy is not None and not bool(lander.down[0]):
+        pilot, careful = self.pilot, self.pilot.careful
+        if pilot.policy is not None and not bool(careful.down[0]):
             pilot.laps = 0  # which the pilot takes as: every lap is flown, so land
-        elif isinstance(lander, Careful):
-            flying = lander.phase == careful.FLYING
-            if flying.any():
-                sight = pilot.sight
-                lander.begin(flying, sight.filter, sight.map())
-            # One that still rises or hovers comes straight down again.
-            lander.hover_s = torch.zeros_like(lander.hover_s)
-            lander.on_line = lander.on_line & flying
+            return
+        flying = careful.phase == CAREFULLY
+        if flying.any():
+            sight = pilot.sight
+            careful.begin(flying, sight.filter, sight.map())
+        # One that still rises or hovers comes straight down again.
+        careful.hover_s = torch.zeros_like(careful.hover_s)
+        careful.on_line = careful.on_line & flying
 
     def __call__(self, aircraft: Watched, sticks: Sticks) -> None:
         station, pilot, clock = self.station, self.pilot, self.clock
         now, heard = aircraft.due, aircraft.said
         self.began = self.began or (now, time.monotonic())
         t = now - self.began[0]
-        sight, lander = pilot.sight, pilot.lander
-        f, explorer = sight.filter, sight.explorer
+        sight, off = pilot.sight, pilot.careful.off
+        f = sight.filter
         floats = torch.cat((f.position[0], f.velocity[0], f.attitude[0], f.doubt, f.model.charge))
-        whole = torch.stack([sight.passed, sight.next_gate, sight.lap_gates, f.used, lander.off])
+        whole = torch.stack([sight.passed, sight.next_gate, sight.lap_gates, f.used, off])
         *most, error, charge = floats.tolist()
         place, speed, attitude = most[:3], most[3:6], most[6:]
         passed, next_gate, gates, used, off = whole.reshape(-1).tolist()
@@ -1637,7 +1588,7 @@ class Telling:
             whys = {
                 TAKING_OFF: "Rising from the floor.",
                 HOVERING: "Hovering in place.",
-                LOOKING: "Looking round the room for gates.",
+                LOOKING: "Standing still, until its pictures say where it stands.",
                 SLOW_LAP: f"Flying slowly. Gate {next_gate + 1} is next.",
                 RACING: f"Lap {len(laps) + 1} of {wanted}, gate {next_gate + 1} next."
                 if len(laps) < wanted
@@ -1682,13 +1633,6 @@ class Telling:
                 "health": station.health(aircraft),
                 "flight": self.number,
             }
-            if explorer:
-                known = torch.cat((f.middles[0], f.headings[0, :, None]), -1)
-                view["own_map"] = {
-                    "gates": _rounded(known[f.known[0]]),
-                    "sure": f.firm[0][f.known[0]].tolist(),
-                    "whole": bool(f.whole[0]),
-                }
             station.show(**view)
         if aircraft.kind != "real":
             station.pace(t, self.began[1])
@@ -1841,7 +1785,7 @@ def main() -> None:
     parser.add_argument(
         "--simulate", action="store_true", help="fly a stand-in, with no hardware at all"
     )
-    parser.add_argument("--track", default="", help="a circuit of pipes, gates or practice")
+    parser.add_argument("--track", default="track1", choices=layouts.names())
     parser.add_argument("--plan", default=HOVER, choices=[HOVER, SLOW, RACE])
     parser.add_argument("--laps", type=int, default=1)
     parser.add_argument("--logs", type=Path, default=Path("logs"), help="where flight logs go")

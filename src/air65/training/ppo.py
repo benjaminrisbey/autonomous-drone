@@ -17,8 +17,7 @@ from torch import Tensor
 
 from air65.pilots.policy import Policy
 from air65.pilots.real import GoBetween
-from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.race import Outcome, Race
+from air65.tracks.circuit_race import CircuitRace, Outcome
 
 from .figures import (
     BATCHES,
@@ -44,17 +43,19 @@ from .rival import Rival
 from .saving import write_whole
 
 
-class Env[R: (Race, CircuitRace)](ABC):
+class Env(ABC):
     """Many races at once, as PPO wants them.
 
-    `race` is through gates or round pipes, and `link` stands between it and the policy, as in
-    real.py. A subclass says what is worth a reward in its kind of race.
+    `link` stands between the race and the policy, as in real.py. A subclass says what is worth a
+    reward.
     """
 
     crash: Tensor  # the reward for a crash, which changes during the training
     flight_s: float  # flights are cut short at random, after this long on average
 
-    def __init__(self, race: R, link: GoBetween, first_crash: float, flight_s: float) -> None:
+    def __init__(
+        self, race: CircuitRace, link: GoBetween, first_crash: float, flight_s: float
+    ) -> None:
         self.race, self.link, self.flight_s = race, link, flight_s
         self.crash = torch.tensor(first_crash, device=race.sim.device)
         everyone = torch.ones(race.sim.n, dtype=torch.bool, device=race.sim.device)
@@ -179,7 +180,7 @@ class Learner:
 
     def __init__(
         self,
-        env: Env[Race] | Env[CircuitRace],
+        env: Env,
         policy: Policy,
         out: Path,
         settings: str,

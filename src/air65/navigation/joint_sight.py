@@ -44,7 +44,7 @@ class JointSight(Sight):
         # The link is only asked for the last actions: this sight makes up for the delays itself, so
         # the link keeps them.
         self.link = CircuitLink(race, Wants(wants.history), conditions, seed)
-        self.eyes = JointEyes(race, seed, draw, conditions)
+        self.eyes = self._new_eyes(race, seed, draw, conditions)
         self.on_truth, self.conditions = on_truth, conditions
         self.tick = 0
         self.frozen = race.sim.position.new_zeros(race.sim.n)  # frames until its video goes on
@@ -67,6 +67,12 @@ class JointSight(Sight):
     def map(self) -> Circuits:
         """The plan it is told, which has the pipes and gates as far off as their joints."""
         return self.told
+
+    def _new_eyes(
+        self, race: CircuitRace, seed: int, draw: Draw, conditions: Conditions
+    ) -> JointEyes:
+        """What takes the pictures. A sight that films has eyes that keep them."""
+        return JointEyes(race, seed, draw, conditions)
 
     @property
     @override

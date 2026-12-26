@@ -21,10 +21,10 @@ FRAME_MS = 1000 / STICK_HZ
 UNNAMED = "unnamed"  # the key for what an older training saved without saying what it is
 UNSEEN = "unseen"  # what train_circuit.py calls its test on made-up tracks it never trained on
 _PATHS = ("PosixPath", "WindowsPath", "Path")
-# What train_detector.py saves, in its order. After these come its files of real pictures.
+# What train_joints.py saves, in its order. After these come its files of real pictures.
 _DETECTOR = ("minutes", "batch", "seed", "pictures", "carry_on")
-# And what train.py and train_circuit.py saved before they named it. Each grew only at its end, so
-# an older one has the first of these.
+# And what a training for square gates, which there no longer is, and train_circuit.py saved before
+# they named it. Each grew only at its end, so an older one has the first of these.
 _RACE = (
     *("minutes", "drones", "seed", "speed_limit_mps", "carry_on", "conditions"),
     *("by_camera", "entropy", "room"),
@@ -50,6 +50,8 @@ BEFORE: dict[str, Any] = {
     "missed": 0.0,
     "guarded": False,
 }
+# Saved by every training, but nothing among pipes goes by them.
+_IDLE = ("conditions.gate_off_m", "conditions.gate_turned_deg")
 _UNKNOWN = object()
 
 
@@ -113,7 +115,7 @@ def _order(saved: list[Any]) -> tuple[str, ...]:
 def _fields(told: dict[str, Any], before: str) -> dict[str, Any]:
     found: dict[str, Any] = {}
     for name, value in told.items():
-        if name == "is" or value == math.inf:  # no limit is nothing to tell
+        if name == "is" or before + name in _IDLE or value == math.inf:  # no limit, say nothing
             continue
         if isinstance(value, dict):
             found |= _fields(value, f"{before}{name}.")
@@ -193,8 +195,6 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
     "conditions.video_frames": ("Video arrives late by", _frames),
     "conditions.video_jitter": ("and a frame later still", lambda v: f"{percent(v)} of the time"),
     "conditions.stick_frames": ("Sticks act late by", _frames),
-    "conditions.gate_off_m": ("Pipes are measured wrong by", lambda v: f"{100 * v:g} cm"),
-    "conditions.gate_turned_deg": ("and turned by", lambda v: f"{v:g}°"),
     "conditions.camera_deg": ("Camera looks up by", lambda v: f"{v:g}°"),
     "conditions.camera_off_deg": ("and that is known to", lambda v: f"{v:g}°"),
     "conditions.measured_to": (
@@ -240,7 +240,6 @@ SAID: dict[str, tuple[str, Callable[[Any], str]]] = {
 # where that one may not stand above it.
 ALONE = {
     "conditions.video_jitter": "Video is a frame later still",
-    "conditions.gate_turned_deg": "Pipe directions are measured wrong by",
     "conditions.camera_off_deg": "Camera angle is known to",
 }
 
@@ -292,12 +291,6 @@ BRIEF: dict[str, Callable[[Any], str]] = {
     ),
     "conditions.video_jitter": lambda v: (
         f"video a frame later still {percent(v)} of the time" if v else "video never later still"
-    ),
-    "conditions.gate_off_m": lambda v: (
-        f"pipes measured wrong by {100 * v:g} cm" if v else "pipes measured exactly"
-    ),
-    "conditions.gate_turned_deg": lambda v: (
-        f"pipe directions measured wrong by {v:g}°" if v else "pipe directions measured exactly"
     ),
     "conditions.camera_deg": lambda v: f"camera looks up by {v:g}°",
     "conditions.camera_off_deg": lambda v: (

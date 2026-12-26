@@ -10,6 +10,7 @@ from torch import Tensor
 
 from air65.navigation.estimator import RATE_LAG_S, Filter
 from air65.navigation.eyes import READOUT_S
+from air65.navigation.sight import JOINT_OFF_M
 from air65.navigation.slopes import (
     DELAY,
     DRAG,
@@ -32,17 +33,15 @@ from air65.vision.detector import Found
 N, THINGS = 5, 3
 
 
-def some_slopes(points: int, numbers: int) -> tuple[Slopes, Tensor]:
-    """Slopes for three things on the map, with so many points and beliefs for each, and the same as
-    a whole matrix (n, 2 k, size)."""
-    k = THINGS * points
-    place, tilt = torch.randn(2, N, k, 2, 3, dtype=torch.float64)
-    own = torch.randn(N, k, 2, numbers, dtype=torch.float64)
-    whole = torch.zeros(N, k, 2, SIZE + THINGS * numbers, dtype=torch.float64)
+def some_slopes() -> tuple[Slopes, Tensor]:
+    """Slopes for three joints whose places it keeps track of, and the same as a whole matrix
+    (n, 2 k, size)."""
+    place, tilt, own = torch.randn(3, N, THINGS, 2, 3, dtype=torch.float64)
+    whole = torch.zeros(N, THINGS, 2, SIZE + 3 * THINGS, dtype=torch.float64)
     whole[..., PLACE], whole[..., TILT] = place, tilt
-    for i in range(k):
-        first = SIZE + i // points * numbers
-        whole[:, i, :, first : first + numbers] = own[:, i]
+    for i in range(THINGS):
+        first = SIZE + 3 * i
+        whole[:, i, :, first : first + 3] = own[:, i]
     return Slopes(place, tilt, own), whole.flatten(1, 2)
 
 
@@ -57,11 +56,9 @@ def test_small_products_are_products():
     torch.testing.assert_close(small(a, b), a @ b)
 
 
-# Joints have one place each, and gates four corners and a heading.
-@pytest.mark.parametrize(("points", "numbers"), [(1, 3), (4, 4)])
-def test_leaving_out_the_zeros_makes_no_difference(points, numbers):
+def test_leaving_out_the_zeros_makes_no_difference():
     torch.manual_seed(0)
-    slopes, whole = some_slopes(points, numbers)
+    slopes, whole = some_slopes()
     cov = some_covariance(whole.shape[2])
     torch.testing.assert_close(slopes.whole(whole.shape[2]).flatten(1, 2), whole)
     errors = InPicture.by(slopes, cov)
@@ -77,7 +74,7 @@ def test_leaving_out_the_zeros_makes_no_difference(points, numbers):
 
 def test_without_a_map_of_its_own_only_the_drone_counts():
     torch.manual_seed(0)
-    slopes, whole = some_slopes(1, 3)
+    slopes, whole = some_slopes()
     whole, cov = whole[..., :SIZE], some_covariance(SIZE)
     errors = InPicture.by(slopes._replace(own=None), cov)
     torch.testing.assert_close(errors.shared, whole @ cov @ whole.mT)
@@ -92,7 +89,7 @@ def cross_matrix(v: Tensor) -> Tensor:
 def test_doubts_grow_by_how_a_drone_flies():
     """Against the whole matrix that takes its errors one radio frame on."""
     torch.manual_seed(0)
-    f = Filter(N, "cpu", None, Lens(), READOUT_S, points=THINGS)
+    f = Filter(N, "cpu", Lens(), READOUT_S, map_m=JOINT_OFF_M, points=THINGS)
     m, held = f.model, torch.arange(N) == 0
     m.on_ground, m.velocity = held, torch.randn(N, 3)
     attitude = torch.nn.functional.normalize(torch.randn(N, 4), dim=-1)
@@ -136,7 +133,7 @@ def test_the_gpu_makes_the_same_of_pictures():
     off, sent = 0.05 * torch.randn(n, 3, generator=random), torch.zeros(n, 12, 4)
     for device in ("cpu", "cuda"):
         lens = replace(Lens(), tilt_deg=0.0)
-        f = Filter(n, device, None, lens, READOUT_S, AIR65, points=joints.shape[1])
+        f = Filter(n, device, lens, READOUT_S, AIR65, map_m=JOINT_OFF_M, points=joints.shape[1])
         everyone = torch.ones(n, dtype=torch.bool, device=device)
         begin = (x.to(device) for x in (start + off, still, ahead, torch.ones(n)))
         f.reset(everyone, *begin)

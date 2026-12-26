@@ -1,4 +1,4 @@
-"""Real pictures with their corners or joints, for teaching and testing a detector."""
+"""Real pictures with the joints in them, for teaching and testing a detector."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
@@ -50,7 +50,7 @@ def picked(corners: Corners, some: Tensor | slice) -> Corners:
 
 
 def together(all_corners: list[Corners]) -> Corners:
-    """Of several lots of pictures. Those with fewer gates or joints get some that aren't seen."""
+    """Of several lots of pictures. Those with fewer joints get some that aren't seen."""
     most = max(c.seen.shape[1] for c in all_corners)
 
     def padded(x: Tensor) -> Tensor:
@@ -73,9 +73,6 @@ class RealPictures:
             labels = Labels.load(path)
             learned = round(len(labels) * (1 - TESTED))
             parts.append(labels[learned:] if testing else labels[:learned])
-        if len({p.corners.seen.shape[2] for p in parts}) > 1:
-            raise ValueError("some of these videos show gates and some show pipes")
-        self.each = parts[0].corners.seen.shape[2]  # 4 corners to a gate, or 1 joint
         self.pictures = torch.cat([p.pictures for p in parts])
         self.corners = together([p.corners for p in parts])
         if not len(self.pictures):

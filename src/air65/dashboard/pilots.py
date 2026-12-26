@@ -32,8 +32,6 @@ SAID_OF_ALL = ("by_camera", "conditions.video_frames", "conditions.stick_frames"
 # from.
 SAID_IF_APART = (
     "conditions.video_jitter",
-    "conditions.gate_off_m",
-    "conditions.gate_turned_deg",
     "conditions.camera_deg",
     "conditions.camera_off_deg",
     "conditions.measured_to",

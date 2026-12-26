@@ -3,6 +3,7 @@
 import pytest
 import torch
 
+from air65.paths import SAVED
 from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
@@ -10,7 +11,6 @@ from air65.tracks.circuit import load
 from air65.tracks.layouts import about
 from air65.training.ppo import save_policy
 from air65.trials import racers
-from air65.trials.pipe_pilots import PIPE_PILOT
 from air65.trials.places import FRAMES, Ending, Flown, fly
 from air65.trials.racers import Given, Racers
 
@@ -18,6 +18,7 @@ from air65.trials.racers import Given, Racers
 # seconds. So these fly the same number, in one process.
 pytestmark = pytest.mark.xdist_group("cpu")
 DRONES, LAPS = 16, 2
+PILOT = SAVED / "pipes.pt"
 ON_THE_PROCESSOR = Given(device="cpu")
 
 
@@ -25,7 +26,7 @@ ON_THE_PROCESSOR = Given(device="cpu")
 def flown() -> tuple[Flown, list[float]]:
     """The test of a trained pilot with a few drones, and what was heard of it on the way."""
     heard: list[float] = []
-    flying = Racers(PIPE_PILOT, load(["track1"]), DRONES, ON_THE_PROCESSOR)
+    flying = Racers(PILOT, load(["track1"]), DRONES, ON_THE_PROCESSOR)
     return fly(flying, LAPS, heard.append), heard
 
 
@@ -43,7 +44,7 @@ def test_every_drone_finishes_or_ends_somewhere_on_its_way(flown):
 
 
 def test_as_many_finish_as_in_the_test_that_only_counts_them(flown):
-    raced = racers.test(PIPE_PILOT, "track1", n=DRONES, laps=LAPS, given=ON_THE_PROCESSOR)
+    raced = racers.test(PILOT, "track1", n=DRONES, laps=LAPS, given=ON_THE_PROCESSOR)
     assert (raced.drones, raced.finished) == (DRONES, flown[0].finished)
 
 
