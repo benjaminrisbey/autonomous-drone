@@ -43,8 +43,6 @@
 .gist{justify-self:end;max-width:100%;font-weight:900;font-size:22px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .titled .detail{grid-column:1/-1;font-size:15px;line-height:20px;font-weight:500;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .on .titled .detail{color:var(--off);font-weight:600}
-/* The wiki has nothing to say of itself, so its box is only as wide as its name. */
-[data-block=wiki]:not(.on){flex:0 0 104px}
 /* How far the training is: a bar along the foot of its box. */
 .block:has(.done){background-image:linear-gradient(var(--bar),var(--bar));background-size:100% 8px;background-position:bottom;background-repeat:no-repeat}
 .done{position:absolute;left:0;bottom:0;height:8px;background:var(--blue)}
@@ -52,7 +50,7 @@
 .waits :is(.part,.gist){color:var(--grey)}
 /* The names of the open part's screens: buttons that share their edges, as in the panels. */
 .inside{position:relative;z-index:1;align-self:flex-start;display:flex}
-.tab{display:flex;align-items:center;justify-content:center;min-height:32px;padding:0 13px;border:2px solid var(--black);font-weight:700;font-size:15px;line-height:20px;color:var(--black);white-space:nowrap;text-decoration:none} .tab+.tab{margin-left:-2px} .tab.on{background:var(--black);color:var(--white)}
+.tab{min-height:32px;padding:0 13px;border:2px solid var(--black);font-weight:700;font-size:15px;line-height:20px;color:var(--black);white-space:nowrap} .tab+.tab{margin-left:-2px} .tab.on{background:var(--black);color:var(--white)}
 /* In the air the box of Fly holds Land and Stop, as high as the box itself. */
 .held,.held.on{flex:0 0 max(42%,560px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 14px;padding:0 0 0 16px;border-color:var(--yellow)} .held .titled{gap:3px 14px} .held .titled .gist{justify-self:start} .held .inside{grid-row:2;align-self:start} .held.on kbd{display:none}
 .keys{position:relative;z-index:1;grid-column:2;grid-row:1/3;display:flex} .held:not(:has(>.inside)) .keys{grid-row:1} .keys .f-do{width:auto;min-height:92px;padding:0 18px} .keys .f-stop{font-size:20px;line-height:24px}
@@ -74,7 +72,7 @@
 .chip:is(.g,.n){background:var(--panel);color:var(--ink)} .chip.y{background:var(--yellow);color:var(--black)} .chip.r{background:var(--red);color:var(--white)} .chip:is(.y,.r) span{color:inherit}
 /* In a narrow window the boxes are alike and small, and what one holds stands in a row under all. */
 @media (max-width:1099px){
-  .parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:6px;padding-top:8px}
+  .parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:8px}
   .block{height:58px;padding:0;border:0} .block:has(>.inside,>.keys){display:contents}
   .titled{position:relative;display:block;height:58px;padding:7px 9px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden} .on>.titled{border-color:var(--ink);background:var(--ink);color:var(--black)} .live:not(.on)>.titled{border-color:var(--yellow)} .alarm:not(.on)>.titled{border-color:var(--red-text)}
   .part{display:block;font-size:17px;line-height:21px} .gist{display:block;font-size:14px;line-height:18px;font-weight:600;justify-self:auto} .block:not(.on,.live,.alarm) .gist{color:var(--quiet)} .titled .detail{display:none} .waits .gist{display:none} .waits .titled .detail{display:block;font-size:14px;line-height:18px} .detail::first-letter{text-transform:uppercase} .fuller{display:none} .done{height:4px}
@@ -91,7 +89,7 @@
 .put-back{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);font-weight:600;white-space:nowrap} .put-back button{min-height:36px;padding:0 12px;background:var(--ink);color:var(--panel);font-weight:800}
 /* Every key of the site, on "?": keys.js puts it there and tips.js says what is in it. The part that is open is lit, as in the menu. */
 .all-keys{position:fixed;z-index:39;inset:0;margin:auto;width:min(1180px,calc(100vw - 32px));height:fit-content;max-height:calc(100vh - 32px);overflow:auto;padding:16px;background:var(--page);color:var(--ink);border:2px solid var(--ink)} .all-keys[hidden],.choices[hidden]{display:none}
-.all-keys{display:grid;grid-template:"all flights fly" auto "training flights fly" auto "wiki flights fly" 1fr/1fr 1fr 1.1fr;gap:12px} .all-keys [data-of=all]{grid-area:all} .all-keys [data-of=training]{grid-area:training} .all-keys [data-of=flights]{grid-area:flights} .all-keys [data-of=fly]{grid-area:fly} .all-keys [data-of=wiki]{grid-area:wiki}
+.all-keys{display:grid;grid-template:"all flights fly" auto "training flights fly" 1fr/1fr 1fr 1.1fr;gap:12px} .all-keys [data-of=all]{grid-area:all} .all-keys [data-of=training]{grid-area:training} .all-keys [data-of=flights]{grid-area:flights} .all-keys [data-of=fly]{grid-area:fly}
 .all-keys section{background:var(--panel);border:2px solid var(--line)} .all-keys h2{margin:0;padding:8px 14px;background:var(--line-faint);font-weight:900;font-size:20px;line-height:26px} .all-keys .on{border-color:var(--ink)} .all-keys .on h2{background:var(--ink);color:var(--black)}
 .all-keys dl{margin:0;padding:6px 14px 8px} .all-keys dl>div{display:grid;grid-template-columns:142px minmax(0,1fr);gap:12px;align-items:center;min-height:40px} .all-keys div+div{border-top:1px solid var(--line-faint)} .all-keys dt{display:flex;align-items:center;gap:4px} .all-keys dd{margin:0;font-weight:600;font-size:15px;line-height:19px}
 .all-keys kbd{min-width:28px;padding:2px 7px 1px;border:solid var(--quiet);border-width:1px 1px 4px;background:var(--off);font:inherit;font-weight:800;font-size:14px;line-height:20px;text-align:center;white-space:nowrap} .all-keys i{color:var(--quiet);font-style:normal;font-weight:600;font-size:13px} .all-keys p{margin:0;padding:10px 14px;background:var(--yellow);color:var(--black);font-weight:800;font-size:15px;line-height:19px}
@@ -103,5 +101,4 @@
 @media (max-width:759px){.parts{padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))} .readings{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))}}
 /* A site on the internet has every flight already, and takes no files. */
 .only-shows #open{display:none}
-@media (max-width:359px){.part{font-size:14px}}
-@media (max-width:1099px){.only-shows .parts{grid-template-columns:repeat(2,minmax(0,1fr)) auto}}
+@media (max-width:1099px){.only-shows .parts{grid-template-columns:repeat(2,minmax(0,1fr))}}

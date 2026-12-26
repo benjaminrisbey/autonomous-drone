@@ -195,6 +195,11 @@ def missing(view: dict[str, Any]) -> list[str]:
     ]
 
 
+def happened(view: dict[str, Any]) -> list[str]:
+    """What the station noticed lately, the newest first."""
+    return [event["what"] for event in view["events"]]
+
+
 def fly_one(station: Station, ends: str = st.LANDED) -> dict[str, Any]:
     wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
     station.order("room")
@@ -444,11 +449,13 @@ def test_a_track_that_isnt_there_is_said_and_can_be_put_right(tmp_path):
     station.start()
     try:
         wait_for(station, st.NOT_READY, and_also=lambda v: v.get("checks"))
-        station.order("choose", {"track": "no such track"})
-        view = wait_for(station, st.NOT_READY, and_also=lambda v: "no circuit" in v["why"])
-        assert view["checks"][-1]["name"] == "Track and pilot"
-        station.order("choose", {"track": "track1", "plan": SLOW})
-        wait_for(station, st.NOT_READY, and_also=lambda v: v["why"].startswith("Room"))
+        station.order("choose", {"track": "no such track", "plan": SLOW})
+        first = station.scene["title"]
+        said = "Not changed: there is no circuit called no such track"
+        wait_for(station, st.NOT_READY, and_also=lambda v: said in happened(v))
+        assert station.choice == Choice()
+        station.order("choose", {"track": "track2", "plan": SLOW})
+        wait_for(station, st.NOT_READY, and_also=lambda _: station.scene["title"] != first)
         assert station.scene["pipes"]
         assert station.scene["pilot"] == "careful"
     finally:
@@ -482,7 +489,7 @@ def test_the_page_can_tell_the_newest_pilot_from_the_saved_one(left_behind, monk
         wait_for(station, st.NOT_READY, and_also=lambda _: station.scene["pilot"] == "pipes")
         assert station.bench.plan.policy == st.SAVED / "pipes.pt"
         station.order("choose", {"track": "track3", "policy": "cam9"})
-        view = wait_for(station, st.NOT_READY, and_also=lambda v: "can't race" in v["why"])
+        view = wait_for(station, st.NOT_READY, and_also=lambda v: "isn't a pilot for" in v["why"])
         assert view["checks"][-1]["name"] == "Track and pilot"
     finally:
         station.close()
