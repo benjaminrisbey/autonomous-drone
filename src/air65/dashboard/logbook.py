@@ -29,7 +29,7 @@ from air65.records.drive import Drive, DriveError, client_of, sign_in
 from air65.records.flightlog import logs_in
 from air65.records.store import Store, store, trainings
 from air65.records.store import kept as noted
-from air65.tracks.circuit import names
+from air65.tracks.layouts import names
 from air65.trials.filing import file_away, put_back, settled
 from air65.trials.playable import OURS, log_of, verdict
 
@@ -170,15 +170,15 @@ class Copying:
 class Publishing:
     """Keeps the site on the internet up to date, if there is one."""
 
-    def __init__(self) -> None:
-        self._at, self._trouble = -SITE_EVERY_S, ""
+    def __init__(self, kept: Path) -> None:
+        self._kept, self._at, self._trouble = kept, -SITE_EVERY_S, ""
 
     def look(self) -> None:
         if time.monotonic() - self._at < SITE_EVERY_S:
             return
         now = ""
         try:
-            if (there := site()) and (count := publish(there, trainings())):
+            if (there := site()) and (count := publish(there, trainings(), self._kept)):
                 _say(f"sent {count} files to the site")
         except (PublishError, OSError) as error:
             now = str(error)
@@ -194,10 +194,11 @@ def keep_on(
     flying: Flying | None,
     copying: Copying,
     files: Store,
+    publishing: Publishing,
     every: float,
 ) -> None:
     """Looks after the logs until the program is ended."""
-    trouble, publishing = "", Publishing()
+    trouble = ""
     while True:
         for path in file_away(logs):
             _say(f"filed {path.relative_to(logs)}")
@@ -265,7 +266,15 @@ def main() -> None:
     _say(f"looking after {logs}")
     with contextlib.suppress(KeyboardInterrupt):
         files = store(Path.cwd(), noted())
-        keep_on(Runs(args.runs or trainings()), logs, flying, copying, files, args.every)
+        keep_on(
+            Runs(args.runs or trainings()),
+            logs,
+            flying,
+            copying,
+            files,
+            Publishing(args.kept),
+            args.every,
+        )
 
 
 if __name__ == "__main__":

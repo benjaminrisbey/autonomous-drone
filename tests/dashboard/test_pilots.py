@@ -15,7 +15,7 @@ from air65.dashboard.flights import Flights
 from air65.dashboard.fly_again import places
 from air65.dashboard.runs import Runs
 from air65.pilots.real import Conditions
-from air65.tracks.circuit import about
+from air65.tracks.layouts import about
 from air65.training import logs
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson

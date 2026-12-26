@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from air65.tracks.circuit import about, names
+from air65.tracks.layouts import about, names
 from air65.training.logs import Tested, tested
 
 from . import lessons

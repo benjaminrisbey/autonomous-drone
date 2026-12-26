@@ -14,13 +14,13 @@ services:
     volumes:
       # What a computer at home sends (install.sh). The site itself can only read it.
       - /srv/air65/runs:/air65/runs:ro
-      - /srv/air65/logs:/air65/logs:ro
       - config:/home/air65/.config/air65
       - cache:/home/air65/.cache
     # It shares a small server, whose other programs come first.
-    mem_limit: ${SITE_MEMORY:-600m}
-    memswap_limit: ${SITE_MEMORY_AND_SWAP:-1200m}
-    cpu_shares: 512
+    mem_limit: ${SITE_MEMORY:-250m}
+    memswap_limit: ${SITE_MEMORY_AND_SWAP:-400m}
+    cpu_shares: 256
+    cpus: 1
     init: true
     read_only: true
     tmpfs: [/tmp]

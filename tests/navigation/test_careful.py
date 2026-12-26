@@ -22,10 +22,11 @@ from air65.physics.sim import Sim
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy, to_action
 from air65.pilots.real import REAL
-from air65.tracks.circuit import Circuits, load, names, nearest_on
+from air65.tracks.circuit import Circuits, load, nearest_on
 from air65.tracks.circuit_race import apart
 from air65.tracks.course import Room, placed
 from air65.tracks.ground import stand
+from air65.tracks.layouts import names
 from air65.vision.camera import Lens
 from air65.vision.detector import Found
 from shared import EXAMPLE_SETUP, SMALL_ROOM, TWO_GATES

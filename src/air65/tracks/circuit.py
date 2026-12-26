@@ -22,24 +22,19 @@ how far along it has slowed down and leaves the guide, straight for the start; w
 round the guide to there.
 """
 
-import json
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
-from functools import cache
-from pathlib import Path
-from typing import Any
 
 import torch
 from torch import Tensor
 from torch.nn import functional
 
 from .course import FAR_BELOW_M, Room
+from .layouts import Layout, layouts
 
-type Layout = dict[str, Any]  # one circuit, as circuits.json has it
 type Nested = Sequence[float] | Sequence[Nested]  # numbers in a list, or lists of those
 
-LAYOUTS = Path(__file__).with_name("circuits.json")
 PIPE_M = 0.6096  # from joint to joint
 PIPE_RADIUS_M = 0.0107  # half-inch PVC pipe
 JOINT_RADIUS_M = 0.017
@@ -178,38 +173,13 @@ class Circuits:
         return crossed, share
 
 
-@cache
-def _layouts() -> dict[str, Layout]:
-    return json.loads(LAYOUTS.read_text(encoding="utf-8"))
-
-
-def names() -> list[str]:
-    return list(_layouts())
-
-
-def races() -> list[str]:
-    """The names of the real race tracks, without the ones to start with."""
-    return [name for name, layout in _layouts().items() if layout["records"]]
-
-
-def about(name: str) -> dict[str, Any]:
-    """Its title, how many gates a lap has, and its records: the best times known for three laps
-    in a row, s, by who flew them."""
-    layout = _layouts()[name]
-    return {
-        "title": layout["title"],
-        "gates": len(layout["gates"]),
-        "records": layout["records"],
-    }
-
-
 def load(chosen: list[str]) -> Circuits:
     """The circuits with these names, as float32 on the CPU."""
     return together(built(chosen))
 
 
 def built(chosen: list[str]) -> list[dict[str, Tensor]]:
-    return [build(name, _layouts()[name]) for name in chosen]
+    return [build(name, layouts()[name]) for name in chosen]
 
 
 def world(points: Nested) -> Tensor:

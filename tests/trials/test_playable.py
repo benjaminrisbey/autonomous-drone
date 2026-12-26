@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from air65.records.flightlog import FlightLog
-from air65.tracks.circuit import about
+from air65.tracks.layouts import about
 from air65.trials import logged_run
 from air65.trials.playable import Made, best_runs, boxes, flights
 from betaflight_writer import FIELDS, NAMES, OVER, headers, packed

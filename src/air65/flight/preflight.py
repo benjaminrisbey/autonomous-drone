@@ -24,9 +24,10 @@ from air65.hardware.settings import MASTER, READ_WITH, TUNING, UNKNOWN, Settings
 from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import STICK_HZ
 from air65.pilots.real import REAL, Conditions
-from air65.tracks.circuit import Circuits, load, names
+from air65.tracks.circuit import Circuits, load
 from air65.tracks.course import Tracks
 from air65.tracks.ground import Place
+from air65.tracks.layouts import names
 
 from .rehearsal import Plan, rehearse
 

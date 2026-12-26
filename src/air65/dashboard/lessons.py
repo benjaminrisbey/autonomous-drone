@@ -10,10 +10,10 @@ from collections.abc import Callable, Iterable
 from pathlib import PurePath
 from typing import Any
 
-from air65.clusters.batch import GIVEN
-from air65.physics.sim import STICK_HZ
-from air65.tracks.circuit import about, names
-from air65.training.ppo import LAST_SPREAD
+from air65.clusters.record import GIVEN
+from air65.physics.timing import STICK_HZ
+from air65.tracks.layouts import about, names
+from air65.training.figures import LAST_SPREAD
 
 from .words import listed, percent
 

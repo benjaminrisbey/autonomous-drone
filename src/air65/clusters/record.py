@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 RUNS = "runs"  # the folder there for what trainings write
+GIVEN = "given"  # and for the files that trainings start from
 ENDING = ".job"
 
 WAITING = "waiting"  # in the queue, for its first start or for going on

@@ -30,7 +30,8 @@ from air65.hardware.setup import WORST_JOINT_M, Setup
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.joint_sight import DETECTOR
 from air65.records.flightlog import read
-from air65.tracks.circuit import load, names
+from air65.tracks.circuit import load
+from air65.tracks.layouts import names
 from air65.vision.camera import Lens
 from air65.vision.detector import Detector, Found
 

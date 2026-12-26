@@ -23,8 +23,9 @@ from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CircuitLink
 from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.records.pages import filled
-from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, names
+from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, load
 from air65.tracks.circuit_race import LAPS_TIMED
+from air65.tracks.layouts import about, names
 from air65.tracks.random_circuits import HARD, PLAIN, random_circuits
 
 from .racers import USUAL, Given, Racers

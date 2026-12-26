@@ -1186,9 +1186,10 @@ computer whose file doesn't name them gets them in `~/air65-files`.
 
 ### On the internet
 
-The site can stand on a small server, so that it is there while the computers at home are off. It takes about
-0.4 GB of memory. Whoever comes is asked for a password first. There is no Fly there: a drone, simulated or
-real, is flown on the site of a computer at home.
+The site can stand on a small server, so that it is there while the computers at home are off. It takes
+about 0.1 GB of memory, because the computer at home works out all that takes long, and the server only
+shows it: it has no torch. Whoever comes is asked for a password first. There is no Fly there: a drone,
+simulated or real, is flown on the site of a computer at home.
 
 The server needs Docker, and a program that speaks https and hands `drone.example.com` on to
 `air65-site:8780` in the Docker network `sites`. With Caddy that is, on three lines:
@@ -1212,9 +1213,10 @@ sudo docker exec air65-site-1 python -m air65 door drone.example.com   # a link 
 uv run air65 publish
 ```
 
-From then on the logbook sends what is new every few minutes: trainings, pilots, replays and flight logs, but
-no videos, no rooms and nothing over 50 MB. `air65 publish --list` names it all. The key only lets files into
-one folder, so whoever breaks into the server finds copies there and no way back.
+From then on the logbook sends what is new every few minutes: trainings, pilots, replays, and flights with
+their scores as the page shows them, but no videos, no rooms and nothing over 50 MB. `air65 publish --list`
+names it all. The key only lets files into one folder, so whoever breaks into the server finds copies there
+and no way back.
 
 The server looks every ten minutes for a newer commit of `main` whose checks have passed on GitHub, and shows
 that from then on. If it doesn't come up, the one before is put back. A forgotten password is replaced with

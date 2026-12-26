@@ -11,8 +11,8 @@ from typing import Any
 
 from air65.clusters.record import WAITING
 from air65.training import journal as journals
+from air65.training.figures import CLIP, FADES_FROM, KL_TARGET, Crashes
 from air65.training.logs import Step
-from air65.training.ppo import CLIP, FADES_FROM, KL_TARGET, Crashes
 
 from . import lessons, pilots
 from .airtime import flown

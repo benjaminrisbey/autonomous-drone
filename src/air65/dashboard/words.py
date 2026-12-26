@@ -1,5 +1,6 @@
 """How times and numbers are said on the screens, and how they are made safe to send."""
 
+import json
 import math
 import time
 from typing import Any
@@ -88,3 +89,7 @@ def clean(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return [clean(item) for item in value]
     return value
+
+
+def as_json(told: Any) -> bytes:
+    return json.dumps(clean(told), separators=(",", ":"), allow_nan=False).encode()

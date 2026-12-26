@@ -17,10 +17,10 @@ from torch import Tensor, nn
 from air65.physics import quat
 from air65.tracks.course import Tracks
 
+from .inputs import ITSELF, MOTION
+
 GATES_SEEN = 3
-MOTION = 11  # numbers about the drone itself, before those about the gates
 LOOK = MOTION + 6 * GATES_SEEN
-ITSELF = 6  # numbers about the drone that only a filter can work out: Sight.itself()
 HISTORY = 8  # actions: 80 ms, a little longer than the longest delay
 HOVER_THROTTLE = 0.33
 

@@ -24,7 +24,8 @@ from air65.tracks.race import PRACTICE_FLOOR_STARTS, PRACTICE_PATIENCE_S, Outcom
 from air65.trials.evaluate import evaluate
 from air65.trials.seeing import fly
 
-from .ppo import ENTROPY, Budget, Crashes, Env, Learner, load_progress
+from .figures import ENTROPY, Crashes
+from .ppo import Budget, Env, Learner, load_progress
 from .saving import new_name
 
 TRACKS = 20_000  # to learn on

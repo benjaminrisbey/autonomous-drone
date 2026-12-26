@@ -17,12 +17,11 @@ import numpy as np
 import pytest
 import torch
 
+from a_run import a_run
 from air65.dashboard.dashboard import PAGE, Server
 from air65.physics import quat
 from air65.records.flightlog import FlightLog
-from air65.tracks.circuit import load
 from air65.trials import logged_run
-from air65.trials.best_run import track_of
 from air65.trials.playable import best_runs
 from air65.trials.sheets import EACH
 from air65.vision.camera import HEIGHT, WIDTH, Lens
@@ -89,51 +88,6 @@ const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
 }));
 console.log(JSON.stringify({views, known: told.pictures.map((_, i) => run.known(i))}));
 """
-
-
-def a_run(best_s: float | None = 8.1, **changed) -> dict[str, Any]:
-    """Two laps of two gates, a second each, along a line."""
-    k = 260
-    gate = [0 if i < 10 or 60 <= i < 110 or i >= 160 else 1 for i in range(k)]
-    return {
-        "pilot": "swift",
-        "track": track_of(load(["track1"]), "track1") | {"gates": 2},
-        "best_s": best_s,
-        "laps": [1.0, 0.5],
-        "drones": 1000,
-        "finished": 900,
-        "written": 1_800_000_000.0,
-        "crossings": [0.1, 1.1, 1.6],
-        "dt": 0.01,
-        "lens": vars(Lens()),
-        "rows": {
-            "position": [[i / 100, 0, -1] for i in range(k)],
-            "attitude": [[1, 0, 0, 0] if i % 2 else [-1, 0, 0, 0] for i in range(k)],
-            "velocity": [[1, 0, 0]] * k,
-            "rate": [[0, 0, 1]] * k,
-            "sticks": [[0, 0, 0, 0.5]] * k,
-            "volts": [4.0] * k,
-            "air": [0.2] * k,
-            "gate": gate,
-            "picture": [-1 if i < 5 else 0 for i in range(k)],
-        },
-        "pictures": [{"at": 1, "came": 5, "marks": [[1, 2, 0], [3, 4, 1], [5, 6, 2]]}],
-    } | changed
-
-
-@pytest.fixture
-def keep(left):
-    """Keeps a run as `air65 best-run` does."""
-
-    def kept(name: str, told: dict[str, Any], seen: np.ndarray | None = None):
-        folder = left.folder / "best" / name
-        folder.mkdir(parents=True)
-        (folder / "run.json").write_text(json.dumps(told), encoding="utf-8")
-        if seen is not None:
-            np.save(folder / "seen.npy", seen)
-        return folder
-
-    return kept
 
 
 @pytest.fixture

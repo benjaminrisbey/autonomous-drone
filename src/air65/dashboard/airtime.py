@@ -9,8 +9,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from air65.physics.sim import STICK_HZ
-from air65.training.ppo import FRAMES
+from air65.physics.timing import STICK_HZ
+from air65.training.figures import FRAMES
 
 from .runs import LEARNING, Run
 from .words import lasting

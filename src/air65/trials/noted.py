@@ -25,7 +25,7 @@ _working = threading.Lock()  # one thing at a time: whoever asks for the same th
 
 
 @cache
-def _version() -> str:
+def version() -> str:
     """Another one as soon as any of the code that works these things out is changed."""
     mark, here = hashlib.sha256(), Path(__file__).parents[1]
     for path in sorted(path for name in SOURCES for path in (here / name).rglob("*")):
@@ -36,7 +36,7 @@ def _version() -> str:
 
 def keep_in(folder: Path) -> None:
     """From now on what is worked out is kept there, and found there again."""
-    place = folder / "noted" / _version()
+    place = folder / "noted" / version()
     _places[:] = [place]
     with contextlib.suppress(OSError):
         for other in place.parent.iterdir():

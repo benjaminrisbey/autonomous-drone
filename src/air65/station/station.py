@@ -76,7 +76,7 @@ from air65.pilots.options import tuned
 from air65.records import fit
 from air65.records.flightlog import Flight, logs_in, read
 from air65.records.recorder import CAREFUL, PHASES
-from air65.tracks import circuit
+from air65.tracks import circuit, layouts
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import FAR_BELOW_M, Tracks
@@ -1004,14 +1004,14 @@ class Station:
             if not setup or not setup.gates:
                 raise ValueError("the setup file names no gates: add [[gates]], or pick pipes")
             return setup.gates, "Gates in the setup file", {}
-        if track not in circuit.names():
+        if track not in layouts.names():
             raise ValueError(f"there is no circuit called {track}")
-        about = circuit.about(track)
+        about = layouts.about(track)
         return circuit.load([track]), about["title"], about["records"]
 
     def _tracks(self, setup: Setup | None) -> list[str]:
         gates = [GATES] if setup and setup.gates else []
-        return [*gates, *circuit.names(), *([PRACTICE] if self.simulate else [])]
+        return [*gates, *layouts.names(), *([PRACTICE] if self.simulate else [])]
 
     def _policy(self, known: dict[str, Path]) -> str:
         """The name of the pilot that races, one of those known for the track."""

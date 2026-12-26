@@ -6,7 +6,8 @@ import torch
 from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
-from air65.tracks.circuit import about, load
+from air65.tracks.circuit import load
+from air65.tracks.layouts import about
 from air65.training.ppo import save_policy
 from air65.trials import racers
 from air65.trials.pipe_pilots import PIPE_PILOT

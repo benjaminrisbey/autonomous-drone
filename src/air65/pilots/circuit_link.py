@@ -10,14 +10,9 @@ from air65.physics import quat
 from air65.tracks.circuit import Circuits, at_gate, nearest_on
 from air65.tracks.circuit_race import CircuitRace
 
-from .policy import MOTION, Body
+from .inputs import CIRCUIT_LOOK, GATES_TOLD, GUIDE_TOLD_M, PIPES_TOLD
+from .policy import Body
 from .real import Link
-
-# What the policy is told.
-GATES_TOLD = 3
-PIPES_TOLD = 6  # the nearest ones
-GUIDE_TOLD_M = (0.3, 0.7, 1.2, 2.0)  # places this far on along the guide
-CIRCUIT_LOOK = MOTION + 12 * GATES_TOLD + 3 * PIPES_TOLD + 3 * len(GUIDE_TOLD_M)
 
 # How wrong it is told it is. The pipes are joined together, so an error shifts them all alike.
 PLACE_OFF_M, PLACE_WANDERS_M = 0.02, 0.02  # for a whole flight, and coming and going
