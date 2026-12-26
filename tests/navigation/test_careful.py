@@ -8,7 +8,7 @@ import torch
 
 from air65.flight.rehearsal import Plan, rehearse
 from air65.hardware.setup import Setup
-from air65.navigation.careful import PASS_M, Careful, Line
+from air65.navigation.careful import BEFORE_M, BRAKE_MPS2, CALM, PASS_M, Careful, Line
 from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.foresee import foresee
@@ -340,7 +340,7 @@ def test_a_racing_drone_can_be_asked_to_land_at_once(at_once):
 
 
 def test_asked_to_land_at_once_it_does_not_fly_back():
-    course = load(["box"])
+    course = leaving("box", 0.3, math.inf)  # round the guide
     f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
     far = course.on_guide(course.lap_m[:, None] / 2)[:, 0]
     level = quat.from_heading(torch.zeros(1))
@@ -362,6 +362,38 @@ def leaving(name: str, slow_from: float, leave_at: float) -> Circuits:
         slow_from=torch.full_like(course.slow_from, slow_from),
         leave_at=torch.full_like(course.leave_at, leave_at),
     )
+
+
+@pytest.mark.parametrize(
+    "name", ["track1", "track2", "track3", "track4", "track5", "box", "orbit", "clover"]
+)
+def test_it_turns_back_soon_after_the_last_lap(name):
+    """And not on another part of the lap, which looked as if the race went on."""
+    course = load([name])
+    assert course.slow_from.item() <= 2.0
+    back = Line.through(course, Lens()).straight_back(course, Lens())
+    assert back.home
+    assert back.home.along.item() - BEFORE_M < 7.0
+
+
+def test_a_race_that_ends_low_and_on_the_way_down_does_not_end_on_the_floor():
+    """As on Track 4, where one in ten touched it when braking came first."""
+    course = load(["track4"])
+    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    everyone = torch.ones(1, dtype=torch.bool)
+    begun = course.on_guide(course.slow_from[:, None])[:, 0]
+    way = course.on_guide(course.slow_from[:, None] + 0.1)[:, 0] - begun
+    begun[:, 2] = -0.2
+    pace = 6.0 * way / way.norm() + torch.tensor([0.0, 0.0, 1.2])
+    f.reset(everyone, begun, pace, quat.from_heading(torch.zeros(1)), torch.ones(1))
+    pilot = Careful(1, begun)
+    pilot.begin(everyone, f, course, course.slow_from)
+    calm, t = torch.tensor(CALM), torch.linspace(0, 1, 101)[:, None]
+    aside = (pilot.off_by + pilot.off_pace * t) * torch.exp(-calm * t)
+    assert (pilot.line.at(pilot.along) + aside)[:, 2].max() < -0.12
+    before = pilot.pace.clone()
+    pilot.action(f, torch.zeros(1, 8, 4), 2.0)
+    assert before - pilot.pace < 0.1 * BRAKE_MPS2 * f.model.stick_dt + 1e-4
 
 
 @pytest.mark.parametrize("name", ["track1", "track2", "track3", "track4", "track5"])
