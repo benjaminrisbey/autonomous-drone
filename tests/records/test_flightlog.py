@@ -37,7 +37,7 @@ def test_what_is_written_can_be_read(tmp_path):
     flight = read(log.path)
     assert flight.start["source"] == "real"
     assert flight.frames[0]["position"] == [0.33333, 0.0, -1.0]
-    assert flight.frames[0]["volts"] is None
+    assert math.isnan(flight.frames[0]["volts"])
     assert flight.pictures[0]["corners"] == [CORNER]
     assert whats(flight) == ["gate"]
 
