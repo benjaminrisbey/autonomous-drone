@@ -272,6 +272,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             all_of_it = torch.ones(1, dtype=torch.bool, device=before.device)
             self.found, self.taken_at = (self._find(picture), all_of_it), picture.taken - self.start
             self._take_in(self.found[0], gates, all_of_it)
+        self._search_on()
         self._count(before, gates)
         if math.isfinite(self.volts):
             f.read_voltage(torch.full_like(f.voltage, self.volts))
