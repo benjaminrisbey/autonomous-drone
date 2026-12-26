@@ -21,6 +21,7 @@ from air65.dashboard.dashboard import PAGE, Server
 from air65.physics import quat
 from air65.records.flightlog import FlightLog
 from air65.tracks.circuit import load
+from air65.trials import logged_run
 from air65.trials.best_run import track_of
 from air65.trials.playable import best_runs
 from air65.trials.sheets import EACH
@@ -57,6 +58,7 @@ console.log(JSON.stringify({
   paces: [false, true].map(fine => [0, .5, 1.5, 9].map(held => quickly(held, fine))),
   text: run.text,
   homing: times.map(t => run.homing(t)),
+  homeward: run.homeward,
   listed: (asked ?? []).map(how => ordered(list, how).map(r => r.key)),
 }));
 """
@@ -335,6 +337,9 @@ def test_after_its_laps_a_logged_flight_flies_back_to_where_it_stood(work_out):
     assert answer["homing"] == [False, False, True, True]
     assert [laps["over"] for laps in answer["laps"]] == [False, True, True, True]
     assert answer["laps"][3]["now"] == 0.5  # The last lap's time stands still.
+    assert answer["homeward"] == pytest.approx(2.0)
+    says = [word["says"] for word in answer["text"]]
+    assert "Lap 2 took 0.50 s, the last one" in says and not any("Lap 3" in s for s in says)
     # Fewer laps than planned are no finish, and an older log doesn't say where it stood.
     told |= {"planned": 3, "home": None}
     answer = work_out(told=told, times=[2.2], points=[], pose=LOOKING)
@@ -661,3 +666,31 @@ def test_what_is_no_log_is_told_and_not_kept(send, ask):
 def test_only_a_page_on_this_machine_opens_logs(send):
     assert send("one.bbl", headers(), **{"X-Forwarded-For": "somewhere"})[0] == 403
     assert send("one.bbl", headers(), Origin="http://elsewhere.example")[0] == 403
+
+
+def test_the_way_back_through_gate_1_is_no_lap(left):
+    """Two laps of two gates were planned, and it comes through gate 1 once more after them."""
+    path = left.folder.parent / "logs" / "back.jsonl"
+    about = {"source": "stand-in", "circuit": "track1", "policy": "swift", "stick_dt": 0.01}
+    with FlightLog(path, filter={"wait": 0, "expected": 5.5}, laps=2, **about) as log:
+        for i in range(400):
+            passed = min(i // 50, 7)  # gate 1 at 0.5, 1.5, 2.5 and 3.5 s
+            log.frame(
+                i / 100,
+                "race" if i < 260 else "flying back",
+                passed,
+                position=[i / 100, 0.0, -1.0],
+                velocity=[1.0, 0.0, 0.0],
+                attitude=[1.0, 0.0, 0.0, 0.0],
+                rate=[0.0, 0.0, 0.0],
+                sticks=[0.0, 0.0, 0.0, 0.5],
+                charge=0.9,
+                volts=4.0,
+                doubt=0.02,
+                next_gate=passed % 2,
+            )
+        log.event(4.0, "landed")
+    flown = logged_run.told(path)
+    assert flown["crossings"] == [0.5, 1.5, 2.5]
+    assert flown["laps"] == [1.0, 1.0]
+    assert logged_run.summary(path)["laps"] == 2

@@ -39,9 +39,12 @@ def _late_s(side: Side) -> float:
 
 
 def _laps(side: Side) -> tuple[list[float], list[float]]:
-    """When each lap began, and how long they took. A lap runs from gate 1 to gate 1."""
+    """When each lap began, and how long they took. A lap runs from gate 1 to gate 1. Those that
+    were planned count: after them it may come through gate 1 once more on its way back."""
     late = _late_s(side)
     crossings = [max(0.0, t - late) for t, gate in side.passes.values() if gate == 0]
+    if planned := side.flight.start.get("laps"):
+        crossings = crossings[: planned + 1]
     return crossings, [b - a for a, b in pairwise(crossings)]
 
 

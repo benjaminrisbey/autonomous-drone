@@ -27,6 +27,8 @@ export class Run {
     this.gates = told.track.gates;
     this.crossings = told.crossings;  // when each lap began, and the last one ended
     this.logged = told.kind === "log";
+    const homeward = this.logged ? (told.rows.phase ?? []).findIndex(phase => HOMING.includes(phase)) : -1;
+    this.homeward = homeward < 0 ? null : homeward * told.dt;  // when its way back began
     // The laps end before the run does, but a logged flight is looked at from the ground to its end.
     this.finish = this.logged ? this.seconds : told.crossings[told.laps.length];
     const end = Math.min(this.frames, Math.ceil(this.finish / told.dt) + 1), off = this.logged ? 0 : Math.floor(told.crossings[0] / told.dt);
@@ -145,7 +147,7 @@ export class Run {
   get text() {
     if (this.words) return this.words;
     const {told, rows} = this, out = [], say = (at, says, main = false) => out.push({at, says, main});
-    this.crossings.forEach((at, i) => i < told.laps.length || this.logged ? say(at, i ? `Lap ${i} took ${told.laps[i - 1].toFixed(2)} s. Lap ${i + 1} begins` : "Lap 1 begins", true) : say(at, `Lap ${i} took ${told.laps[i - 1].toFixed(2)} s, the last one`, true));
+    this.crossings.forEach((at, i) => !this.over(i + 1) ? say(at, i ? `Lap ${i} took ${told.laps[i - 1].toFixed(2)} s. Lap ${i + 1} begins` : "Lap 1 begins", true) : say(at, `Lap ${i} took ${told.laps[i - 1].toFixed(2)} s, the last one`, true));
     for (const {gate, at} of this.passes) if (gate) say(at, `Through gate ${gate + 1}`);
     (rows.phase ?? []).forEach((phase, i) => { if (phase !== rows.phase[i - 1]) say(i * told.dt, `${phase[0].toUpperCase()}${phase.slice(1)}`, true); });
     for (const [at, says] of told.events ?? []) say(at, `${says[0].toUpperCase()}${says.slice(1)}`, true);
