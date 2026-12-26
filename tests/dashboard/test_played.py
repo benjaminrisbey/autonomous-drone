@@ -20,7 +20,8 @@ import torch
 from a_run import a_run
 from air65.dashboard.dashboard import PAGE, Server
 from air65.physics import quat
-from air65.records.flightlog import FlightLog
+from air65.records.debrief import _laps
+from air65.records.flightlog import FlightLog, read
 from air65.trials import logged_run
 from air65.trials.playable import best_runs
 from air65.trials.sheets import EACH
@@ -669,7 +670,9 @@ def test_the_way_back_through_gate_1_is_no_lap(left):
     """Two laps of two gates were planned, and it comes through gate 1 once more after them."""
     path = left.folder.parent / "logs" / "back.jsonl"
     about = {"source": "stand-in", "circuit": "track1", "policy": "swift", "stick_dt": 0.01}
-    with FlightLog(path, filter={"wait": 0, "expected": 5.5}, laps=2, **about) as log:
+    told = {"wait": 0, "expected": 5.5, "own_map": False}
+    with FlightLog(path, filter=told, laps=2, **about) as log:
+        log.map(0.0, [[0.5, 0.0, -1.0, 0.0], [1.0, 0.0, -1.0, 0.0]])
         for i in range(400):
             passed = min(i // 50, 7)  # gate 1 at 0.5, 1.5, 2.5 and 3.5 s
             log.frame(
@@ -691,3 +694,4 @@ def test_the_way_back_through_gate_1_is_no_lap(left):
     assert flown["crossings"] == [0.5, 1.5, 2.5]
     assert flown["laps"] == [1.0, 1.0]
     assert logged_run.summary(path)["laps"] == 2
+    assert _laps(read(path)) == [1.0, 1.0]
