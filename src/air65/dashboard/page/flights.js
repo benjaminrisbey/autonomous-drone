@@ -9,7 +9,7 @@ import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ASKED, DRONE, SIMULATED, compared, curves, most, motors} from "./motion.js";
-import {ordered, picked, standing} from "./order.js";
+import {ofKind, ordered, picked, standing} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
 import {NO_3D, Scene} from "./scene.js";
@@ -398,7 +398,7 @@ function text(i, {position, velocity}) {
 
 // ---- Which flight: all there are in one list, and what of them is shown.
 
-const SHOWN = {tracks: [], passed: "", pilot: "", by: "score", turned: false, find: ""};
+const SHOWN = {tracks: [], passed: "", real: "", pilot: "", by: "score", turned: false, find: ""};
 const LAST = "No track";  // what a blackbox file has instead of one
 let drawn = {};  // what the drawings of the tracks are made of, by their titles
 const shortly = track => track.split(", ").pop();
@@ -421,15 +421,15 @@ function lit() {
 }
 
 function entry(r, {best, newest}) {
-  const marks = [best.has(r.key) && "Best", newest.has(r.key) && "Newest"].filter(Boolean), stands = marks.map(word => ` ${word.toLowerCase()}`).join("");
+  const marks = [best.has(r.key) && "Best", newest.has(r.key) && "Newest"].filter(Boolean);
   const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], took = r.kind === "blackbox" ? "" : r.best_s ? `${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
   const about = [r.pilot, r.written, r.kind === "blackbox" && `${r.file}, flight ${r.number}`, r.kind === "run" && "laps only"].filter(Boolean).join(", ");
-  return `<button class="run${stands}${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}${marks.map(word => `<em>${word}</em>`).join("")}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
+  return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}${marks.map(word => `<em class="${word.toLowerCase()}">${word}</em>`).join("")}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
 }
 
 function list() {
   const marked = document.activeElement?.closest("#flights .run")?.dataset.run;  // by the keys, which go on from there
-  const marks = standing(runs.filter(r => r.track !== LAST));  // whatever is filtered out
+  const marks = standing(runs.filter(r => r.track !== LAST && ofKind(r, SHOWN.real)));  // whatever else is filtered out
   $("flights").innerHTML = ordered(runs, SHOWN).map(r => entry(r, marks)).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
   if (marked) [...document.querySelectorAll("#flights .run")].find(row => row.dataset.run === marked)?.focus({preventScroll: true});
 }
@@ -609,7 +609,7 @@ $("from-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) ** Number($("pace").value)));
 $("usual").addEventListener("click", () => pace(1));
-for (const name of ["passed", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
+for (const name of ["passed", "real", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
 $("f-by").addEventListener("change", event => { const [by, turned] = event.target.value.split(" "); Object.assign(SHOWN, {by, turned: Boolean(turned)}); event.target.blur(); list(); });
 for (const name of ["input", "search"]) $("f-find").addEventListener(name, event => { SHOWN.find = event.target.value.trim(); list(); });  // Esc empties it with only the second
 addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });

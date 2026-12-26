@@ -20,10 +20,14 @@ export function standing(all) {
   };
 }
 
+// Whether it is a real flight ("yes"), a simulated one ("no"), or either ("") that was asked for.
+// The kept runs all are of the simulator, and only a real drone writes blackbox files.
+export const ofKind = (r, real) => !real || (r.kind !== "run" && !r.simulated) === (real === "yes");
+
 // Those that are asked for, in order. What has no score or no time comes last either way.
-export function ordered(all, {tracks, passed, pilot, by, turned, find = ""}) {
+export function ordered(all, {tracks, passed, real = "", pilot, by, turned, find = ""}) {
   const value = r => by === "date" ? r.at : by === "time" ? r.best_s ? -r.best_s : null : r.most ? r.points : null;
-  const there = all.filter(r => like(r, find) && (!tracks.length || tracks.includes(r.track)) && (!pilot || r.pilot === pilot) && (!passed || r.passed === (passed === "yes")));
+  const there = all.filter(r => like(r, find) && (!tracks.length || tracks.includes(r.track)) && (!pilot || r.pilot === pilot) && ofKind(r, real) && (!passed || r.passed === (passed === "yes")));
   const known = there.filter(r => value(r) !== null).sort((a, b) => (value(b) - value(a) || b.at - a.at) * (turned ? -1 : 1));
   return [...known, ...there.filter(r => value(r) === null)];
 }

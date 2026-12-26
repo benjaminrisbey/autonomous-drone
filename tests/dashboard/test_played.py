@@ -399,10 +399,10 @@ def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
         return told | {"at": at, "passed": passed, "track": track, "pilot": "swift"}
 
     flights = [
-        flight("a", 70, 9.0, 1),
-        flight("b", 80, 8.5, 2, track="two"),
-        flight("c", 20, 8.0, 3, passed=False),
-        flight("d", None, None, 4, passed=None),
+        flight("a", 70, 9.0, 1) | {"kind": "run"},
+        flight("b", 80, 8.5, 2, track="two") | {"kind": "log", "simulated": False},
+        flight("c", 20, 8.0, 3, passed=False) | {"kind": "log", "simulated": True},
+        flight("d", None, None, 4, passed=None) | {"kind": "blackbox"},
     ]
     all_of_them = {"tracks": [], "passed": "", "pilot": "", "by": "score", "turned": False}
     asked = [
@@ -414,11 +414,13 @@ def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
         all_of_them | {"tracks": ["two"]},
         all_of_them | {"tracks": ["two", "one"]},
         all_of_them | {"find": "TWO"},
+        all_of_them | {"real": "yes"},
+        all_of_them | {"real": "no"},
     ]
     told = work_out(told=a_run(), times=[], points=[], pose=LOOKING, list=flights, asked=asked)
     # What has no score or time comes last, however the list is turned.
     listed = ["".join(keys) for keys in told["listed"]]
-    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b", "bacd", "b"]
+    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b", "bacd", "b", "bd", "ac"]
 
 
 @needs_node
