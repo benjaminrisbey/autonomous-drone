@@ -140,44 +140,6 @@ def verdict(run: Playable) -> Verdict:
     return _verdict(run, _mark(run.file) or 0)
 
 
-@dataclass(frozen=True)
-class Order:
-    """What a list of flights shows, and what comes first."""
-
-    track: str | None = None  # None is every one
-    passed: bool | None = None
-    pilot: str | None = None
-    by: str = "score"  # or "time" or "date"
-    turned: bool = False  # the worst, slowest or oldest first
-
-
-def sorted_out(runs: Iterable[Playable], order: Order) -> list[Playable]:
-    """Those that are asked for, in order. What has no score or no time comes last either way."""
-
-    def value(run: Playable) -> float | None:
-        if order.by == "date":
-            return run.listed["written"]
-        if order.by == "time":
-            best = run.listed.get("best_s")
-            return -best if best else None
-        found = verdict(run)
-        return found.points if found.most else None
-
-    there = [
-        run
-        for run in runs
-        if order.track in (None, run.track)
-        and order.pilot in (None, run.listed.get("pilot"))
-        and (order.passed is None or verdict(run).passed == order.passed)
-    ]
-    known = sorted(
-        ((v, run) for run in there if (v := value(run)) is not None),
-        key=lambda pair: (pair[0], pair[1].listed["written"], pair[1].key),
-        reverse=not order.turned,
-    )
-    return [run for _, run in known] + [run for run in there if value(run) is None]
-
-
 def standing(runs: Iterable[Playable]) -> list[Playable]:
     """The newest flight on each track and the one with the best score there, as order.js of the
     page has them: of equal scores the later one."""
@@ -193,16 +155,6 @@ def standing(runs: Iterable[Playable]) -> list[Playable]:
         for run in (last, *(max(scored)[3:] if scored else ())):
             found[run.key] = run
     return list(found.values())
-
-
-def counted(runs: Iterable[Playable]) -> dict[str, tuple[int, int]]:
-    """For each track how many passed and failed, by name, and at the end what has no track."""
-    out: dict[str, tuple[int, int]] = {}
-    for run in sorted(runs, key=lambda run: (run.track == NO_TRACK, run.track)):
-        good, bad = out.get(run.track, (0, 0))
-        passed = verdict(run).passed
-        out[run.track] = good + (passed is True), bad + (passed is False)
-    return out
 
 
 def best_runs(folders: Sequence[Path]) -> list[Playable]:
