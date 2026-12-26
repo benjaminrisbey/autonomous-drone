@@ -624,6 +624,16 @@ def test_a_training_that_runs_elsewhere_is_shown_without_being_told_where(board,
     assert "wild began" in [event["says"] for event in state["events"]]
 
 
+def test_a_site_that_shows_copies_shows_no_training_of_its_own_machine(board, left):
+    left.run("sent", LESSON, upto=20)
+    there = left.elsewhere("there")
+    there.run("wild", LESSON, upto=20)
+    now = left.look()[1]
+    board.book.copies = True
+    board.machine.seen = Seen(trainings=[training(there, "wild", now - 60.0)])
+    assert [run["key"] for run in board.state(now)["runs"]] == ["sent"]
+
+
 def test_flights_are_kept_in_the_users_cache_unless_another_place_is_named(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     assert kept() == tmp_path / "cache" / "air65-dashboard"

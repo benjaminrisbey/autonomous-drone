@@ -147,7 +147,9 @@ class Dashboard:
         with self._lock:
             if now - self._at >= FRESH_S:
                 alive: dict[Path, float] = {}
-                for training in self.machine.seen.trainings:
+                # What runs on this machine has nothing to do with what was sent to it.
+                running = [] if self.book.copies else self.machine.seen.trainings
+                for training in running:
                     for path in (training.log, training.pilot):
                         if path:
                             alive[path] = training.began

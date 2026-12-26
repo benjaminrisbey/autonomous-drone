@@ -17,6 +17,13 @@ live=$(docker image inspect --format '{{index .Config.Labels "commit"}}' air65-s
 [ "$new" != "$live" ] || exit 0
 [ "$new" != "$(cat .git/failed 2>/dev/null)" ] || exit 0
 
+# One that was put there by hand can be newer than the newest that passed.
+if [ -n "$live" ]; then
+  stands=$(curl -fsS "https://api.github.com/repos/$repository/compare/$live...$new?per_page=1" |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')
+  [ "$stands" = ahead ] || exit 0
+fi
+
 git fetch --quiet --depth 1 origin "$new"
 git checkout --quiet --force "$new"
 nice docker build --quiet -f hosting/Dockerfile --label "commit=$new" --label air65-site -t air65-site:new .
