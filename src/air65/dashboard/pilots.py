@@ -171,6 +171,16 @@ def _racing(pilot: Pilot, race: Pilot | None) -> bool:
     return race.name == pilot.name or (race.run is not None and race.run is pilot.run)
 
 
+def beside(run: Run, race: Pilot | None) -> dict[str, dict[str, Any]]:
+    """The tests of the race window's pilot by circuit, for those of a training's to be held
+    against, each with that pilot's name. Nothing if they were not tested alike, or if the
+    training made that pilot."""
+    mine = Pilot(run.name, {}, conditions(run.settings), run)
+    if race is None or _racing(mine, race) or not mine.comparable(race):
+        return {}
+    return {circuit: {"name": race.name} | told for circuit, told in cells(race.tests).items()}
+
+
 def tested_pilots(runs: list[Run]) -> list[Pilot]:
     """The pilot of every training that ended with tests, the newest first."""
     found = [

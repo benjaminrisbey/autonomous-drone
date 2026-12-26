@@ -450,10 +450,11 @@ def main() -> None:
     alone = [[name] for name in lesson.circuits] if args.draw else [lesson.circuits]
     for circuits in alone:
         for raced in test_all(path, circuits, n, given=given):
-            print(raced, flush=True)
+            print(raced, raced.details, sep="\n", flush=True)
     if lesson.made_up:
         unseen = random_circuits(200, UNSEEN, lesson.kind)
-        print(test(path, "unseen", n, given=given, circuits=unseen))
+        raced = test(path, "unseen", n, given=given, circuits=unseen)
+        print(raced, raced.details, sep="\n")
 
 
 if __name__ == "__main__":

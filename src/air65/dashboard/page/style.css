@@ -121,6 +121,10 @@ i{font-style:normal}
 .chk{display:grid;grid-template-columns:22px 160px minmax(0,1fr);gap:0 12px;align-items:center;min-height:36px;padding:6px 0;border-top:1px solid var(--line-faint)} .chk div:last-child{color:var(--quiet)} .chk.ill div:last-child{color:var(--ink);font-weight:700}
 .ev{display:flex;align-items:center;gap:10px;min-height:30px;padding:4px 0;border-top:1px solid var(--line-faint)} .ev .t{flex:none;width:102px;color:var(--quiet)}
 .track+.track{margin-top:14px} .track>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:24px} .track>div:first-child b{margin-right:auto;font-weight:800} .track .cells{margin:6px 0} .track .cell .big{font-size:min(40px,24cqi);line-height:44px;white-space:normal} .big small{white-space:nowrap} .track .big small{font-size:17px} .track .k b{color:var(--ink)}
+/* A box that has more behind it, a corner of which is folded, and what is shown of it. */
+.cell[data-more]{position:relative;cursor:default} .cell[data-more]::after{content:"";position:absolute;top:0;right:0;border:5px solid;border-color:var(--grey) var(--grey) transparent transparent} .cell.g[data-more]::after{border-color:var(--ink) var(--ink) transparent transparent}
+@media (hover:hover){.cell[data-more]:hover{outline:2px solid var(--ink);outline-offset:-2px}} .cell[data-more]:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
+.details{position:fixed;z-index:20;max-width:calc(100vw - 12px);border:2px solid var(--ink);background:var(--panel);pointer-events:none} .details[hidden]{display:none} .details>div{zoom:var(--larger,1);padding:6px 14px 8px} .details .kv{grid-template-columns:auto auto;gap:0 24px;white-space:nowrap} .details .kv:first-child{border-top:0}
 .judged{padding:9px 0;border-top:1px solid var(--line-faint)} .than{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:4px} .why{overflow-wrap:anywhere}
 
 /* Runs. The list of them is a table where its panel has the room: see the rules by the width of a

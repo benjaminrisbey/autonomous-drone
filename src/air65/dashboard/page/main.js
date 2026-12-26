@@ -5,6 +5,7 @@ import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {resizable} from "./boxes.js";
+import {detailed} from "./details.js";
 import {moving} from "./keys.js";
 import {TABS, tabs} from "./top.js";
 import {heading, tell} from "./heading.js";
@@ -327,6 +328,7 @@ history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
 resizable();
+detailed();
 moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => seen(ROWS), above: () => seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => model.tab === "fly" ? {} : SCREENS});
 enlarge();
 refresh();

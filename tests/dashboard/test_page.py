@@ -14,16 +14,18 @@ import pytest
 
 from air65.clusters.record import FINISHED, RUNNING, WAITING
 from air65.clusters.site import Site
+from air65.dashboard import shown
 from air65.dashboard.dashboard import FRESH_S, PAGE, Dashboard
 from air65.dashboard.gauges import WHY
 from air65.dashboard.machine import Card, Machine, Seen, Training
 from air65.dashboard.past import Went
-from air65.dashboard.pilots import VERDICTS, records
+from air65.dashboard.pilots import VERDICTS, race_window, records
 from air65.dashboard.publish import gathered
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
+from air65.trials.details import Details
 from drawn import NODE, answer, faults, read
 from shared import there
 
@@ -51,6 +53,7 @@ PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one scree
 MARKS = {"tab", "watch", "run", "measure", "track", "across", "slot", "make", "circuit", "fit"}
 MARKS |= {"menu"}  # of the machine's numbers
 MARKS |= {"show", "at", "sort"}  # of the list of runs
+MARKS |= {"more"}  # of a number that has details
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
 LEADS = """
@@ -301,7 +304,9 @@ def test_no_screen_of_any_run_has_a_slip_in_it(screens):
 def test_the_page_listens_for_every_mark_that_a_screen_carries(screens):
     marks = set().union(*(read(screen).marks for screen in screens.values()))
     assert marks == MARKS | {KEEPS}
-    listens = "".join((PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "fly"))
+    listens = "".join(
+        (PAGE / f"{name}.js").read_text("utf-8") for name in ("main", "details", "fly")
+    )
     for mark in sorted(MARKS):
         assert f"data-{mark}" in listens or f"dataset.{mark}" in listens, mark
 
@@ -422,8 +427,8 @@ def test_another_device_is_shown_every_flight_and_offered_none(board, evening, d
         own, other = drawn[f"{key} True"], drawn[f"{key} False"]
         # What is made, being made or failed is shown to both alike: only the buttons are not.
         assert "data-make" not in other, key
-        for shown in ('href="/replay?page=', "Being flown</div>", "Waiting its turn</div>"):
-            assert other.count(shown) == own.count(shown), (key, shown)
+        for says in ('href="/replay?page=', "Being flown</div>", "Waiting its turn</div>"):
+            assert other.count(says) == own.count(says), (key, says)
         assert other.count(">Failed</div>") == own.count(">Failed</div>"), key
     # sure0 has no flight yet: its own machine offers both kinds, another device is told why not.
     assert drawn["sure0 True"].count('data-make="replay"') == 2
@@ -1097,3 +1102,85 @@ def test_only_firefox_is_told_of_its_own_scroll_bar():
         for line in path.read_text(encoding="utf-8").splitlines():
             if "scrollbar-color:" in line or "scrollbar-width:thin" in line:
                 assert line.startswith("@supports (-moz-appearance:none)"), path.name
+
+
+# Asks for the rows behind the boxes of each of some tracks.
+BEHIND = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const {details} = await import(pathToFileURL(`${page}/details.js`).href);
+console.log(JSON.stringify(JSON.parse(readFileSync(given, "utf8")).map(details)));
+"""
+
+
+def behind(tmp_path: Path, tracks: Sequence[Any]) -> list[list[dict[str, str]]]:
+    """What each box of each track says more, by the names of its rows."""
+    given = tmp_path / "tracks.json"
+    given.write_text(json.dumps(clean(tracks)), encoding="utf-8")
+    boxes = answer(tmp_path, BEHIND, str(given))
+    return [[{row["name"]: row["value"] for row in box} for box in track] for track in boxes]
+
+
+def test_behind_each_number_of_a_test_stands_more_of_it(left, tmp_path):
+    more = Details(
+        "track1",
+        25,
+        12,
+        5,
+        9,
+        9.31,
+        9.72,
+        11.2,
+        10.667,
+        965,
+        [2.9, 2.8, 2.8],
+        True,
+        7,
+        12.31,
+        False,
+    )
+    left.race_window(left.run("usual", LESSON, then=[left.test("track1", 980, run_s=9.4)]))
+    then = [left.test("track1", 970, run_s=9.5), str(more), left.test("track2", 0, run_s=np.inf)]
+    left.run("mine", LESSON, then=then)
+    runs, _ = left.look()
+    race = there(race_window([left.folder], runs))
+    by = {run.name: run for run in runs}
+    tracks = there(shown.result(by["mine"], runs, race))["tracks"]
+    (flew, middle, fastest, best), nobody = behind(tmp_path, tracks)
+    usual = f"Against {race.name}, standard pilot"
+    assert flew == {
+        "Finished": "97.0 %",
+        "Didn't finish": "30",
+        "Crashed": "25",
+        "Lost their way": "5",
+        "In their first lap": "12",
+        "Most on the way to": "gate 5, 9 of them",
+        usual: "9.8 in 100 more",
+    }
+    assert middle == {
+        "On average": "3.17 s a lap",
+        "Against the best human": "1.17 s faster",
+        "Faster than the best human": "965 of 970",
+        "Half of them took": "9.31 to 9.72 s",
+        "The slowest took": "11.20 s",
+        usual: "0.24 s slower",
+    }
+    assert fastest["Its laps"] == "2.90, 2.80, 2.80 s"
+    assert fastest["That drone"] == "flew all 10 laps"
+    assert fastest["Against the middle drone"] == "1.00 s faster"
+    assert (best["Which lap"], best["Top speed in it"]) == ("7 of 10", "12.3 m/s")
+    assert best["That drone"] == "didn't finish"
+    assert best["Best human, on average"] == "3.56 s a lap"
+    # Nothing is made up for a test that nobody finished, or that saved no details.
+    assert nobody[0] == {"Finished": "0.0 %", "Didn't finish": "1,000"}
+    assert nobody[1] == nobody[2] == {}
+
+    # The standard pilot isn't held against itself, nor against one that was tested otherwise.
+    own = there(shown.result(by["usual"], runs, race))["tracks"]
+    assert [track["standard"] for track in own] == [None]
+    left.run("easier", replace(LESSON, conditions=Conditions()), then=then)
+    runs, _ = left.look()
+    easier = next(run for run in runs if run.name == "easier")
+    assert [t["standard"] for t in there(shown.result(easier, runs, race))["tracks"]] == [None] * 2

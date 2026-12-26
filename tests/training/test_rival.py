@@ -1,5 +1,6 @@
 """Giving a training up that falls far behind an earlier one."""
 
+import math
 import sys
 from pathlib import Path
 
@@ -12,8 +13,11 @@ from air65.training.logs import Log, Step
 from air65.training.ppo import Crashes, line_of_progress
 from air65.training.rival import FellBehind, Rival, lost
 from air65.training.train_circuit import main
+from air65.trials.details import Details
 from air65.trials.racers import Raced
 
+NOBODY = Details("track1", 8, 8, 1, 8, None, None, None, 10.667, 0, [], False, None, None, False)
+RACED = Raced("track1", 8, 10, 0, math.nan, math.inf, math.inf, 13.5, NOBODY)
 TESTED = str(Raced("track1", 1000, 10, 950, 9.5, 8.5, 2.8, 13.5))
 
 
@@ -84,7 +88,7 @@ def test_a_training_that_falls_behind_ends_and_can_go_on(monkeypatch, tmp_path, 
     monkeypatch.setattr(train_circuit, "FastSim", Sim)
     monkeypatch.setattr(torch, "compile", lambda function: function)
     monkeypatch.setattr(ppo, "SHOW_EVERY_S", 0.0)  # a line after every update
-    monkeypatch.setattr(train_circuit, "test_all", lambda *_, **__: ["tested"])
+    monkeypatch.setattr(train_circuit, "test_all", lambda *_, **__: [RACED])
     fly = ppo.Learner.fly
 
     # So few drones that know nothing may reach no gate at all.
@@ -98,7 +102,7 @@ def test_a_training_that_falls_behind_ends_and_can_go_on(monkeypatch, tmp_path, 
     main()
     said = capsys.readouterr().out
     # From scratch a crash costs the full price from 70 % on: the first update after that counts.
-    assert "gave up after 80 % of its updates" in said and "tested" not in said
+    assert "gave up after 80 % of its updates" in said and "clean laps" not in said
     monkeypatch.setattr(sys, "argv", [*typed, "--resume"])
     main()
-    assert capsys.readouterr().out.endswith("tested\n")
+    assert "0 of 8 flew 10 clean laps" in capsys.readouterr().out

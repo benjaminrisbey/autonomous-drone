@@ -214,7 +214,8 @@ class Dashboard:
         if run is None:
             return None
         card = run.far.card(run.name) if run.far else self.machine.seen.card
-        return shown.detail(run, runs, now, self.flights(now), card.full if card else None)
+        full, race = card.full if card else None, pilots.race_window(self.book.folders, runs)
+        return shown.detail(run, runs, now, self.flights(now), full, race)
 
     def pilots(self, now: float) -> dict[str, Any]:
         """The table of tested pilots."""

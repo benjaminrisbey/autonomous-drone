@@ -6,7 +6,7 @@ import math
 import statistics
 import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from air65.clusters.record import WAITING
@@ -523,10 +523,11 @@ def _counted(run: Run, others: list[Run]) -> str:
     return f"Of its {len(others)} sister runs that were tested it is {listed(told)}."
 
 
-def result(run: Run, runs: list[Run]) -> dict[str, Any] | None:
+def result(run: Run, runs: list[Run], race: pilots.Pilot | None = None) -> dict[str, Any] | None:
     """How its pilot did in its tests, against the records, against what it went on from and
     against its sisters, each with what it was told differently. Where it has many, that is told
-    of those most like it, and of all of them only how many it is better than."""
+    of those most like it, and of all of them only how many it is better than. `race` is the
+    pilot in the race window, the standard one."""
     mine = pilots.by_circuit(run.tests())
     if not mine:
         return None
@@ -542,7 +543,13 @@ def result(run: Run, runs: list[Run]) -> dict[str, Any] | None:
         theirs = pilots.by_circuit(other.tests())
         row = {"name": other.name, "key": other.key, "what": what, "tracks": pilots.cells(theirs)}
         against.append(row | {"judged": pilots.held_against(run, other)})
-    tracks = [pilots.track(circuit) | pilots.cell(test) for circuit, test in mine.items()]
+    standard = pilots.beside(run, race)
+    tracks = [
+        pilots.track(circuit)
+        | pilots.cell(test)
+        | {"details": test.details and asdict(test.details), "standard": standard.get(circuit)}
+        for circuit, test in mine.items()
+    ]
     counted = _counted(run, tested) if len(tested) > NEAREST else ""
     return {"tracks": tracks, "against": against, "counted": counted}
 
@@ -722,7 +729,12 @@ def summary(run: Run, now: float) -> dict[str, Any]:
 
 
 def detail(
-    run: Run, runs: list[Run], now: float, flights: Flights, card_full: float | None = None
+    run: Run,
+    runs: list[Run],
+    now: float,
+    flights: Flights,
+    card_full: float | None = None,
+    race: pilots.Pilot | None = None,
 ) -> dict[str, Any]:
     """Everything the screens show of one run."""
     state = run.state(now)
@@ -747,7 +759,7 @@ def detail(
         "origin": origin(run, now),
         "place": place(run, now),
         "checks": checks(run, now, card_full) if state in (*LEARNING, "stalled") else [],
-        "result": result(run, runs),
+        "result": result(run, runs, race),
         "replays": flights.replays(run),
         "flights": flights.of(run),
         "files": files(run, now),

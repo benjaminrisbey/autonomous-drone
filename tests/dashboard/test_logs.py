@@ -6,6 +6,7 @@ import pytest
 
 from air65.training import logs
 from air65.training.logs import Log, Reader, step
+from air65.trials.details import Details
 from air65.trials.racers import Raced
 from shared import there
 
@@ -67,6 +68,23 @@ def test_a_test_from_before_the_line_said_whose_laps_these_are_is_still_read():
     before = line.replace("The middle one's best 3", "3")
     assert before != line
     assert logs.tested(before) == logs.tested(line) is not None
+
+
+MORE = Details(
+    "track1", 90, 40, 5, 31, 9.1, 9.6, 11.2, 10.667, 868, [2.8, 2.7, 2.76], True, 7, 12.31, False
+)
+
+
+def test_the_details_in_the_line_after_a_test_are_that_tests(left):
+    log = taken([left.line(5), left.test("track1", 872), str(MORE), left.test("track2", 800)])
+    assert [test.details for test in log.tests] == [MORE, None]
+    assert log.said == []
+
+
+def test_details_of_another_test_or_from_a_later_version_are_left_alone(left):
+    later = str(MORE).replace('"crashed"', '"landed"')
+    log = taken([left.line(5), left.test("track2", 800), str(MORE), left.test("track1", 9), later])
+    assert [test.details for test in log.tests] == [None, None]
 
 
 def test_a_test_that_nobody_finished_has_no_times():

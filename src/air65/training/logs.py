@@ -7,9 +7,11 @@ at a time as it grows, and nothing here needs torch.
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
+
+from air65.trials.details import Details, details
 
 _NUMBER = r"-?(?:\d+\.?\d*(?:e[+-]?\d+)?|nan|inf)"
 _STEP = re.compile(rf"^\s*(\d+) s\s+update\s+(\d+)\s+({_NUMBER}) (M frames|pictures)/s\s+(.+)$")
@@ -54,6 +56,7 @@ class Tested:
     best_run_s: float
     best_lap_s: float
     fastest_mps: float
+    details: Details | None = None  # tests of before 26 December 2026 say none
 
 
 def step(line: str) -> Step | None:
@@ -77,7 +80,7 @@ def tested(line: str) -> Tested | None:
         name: float(said[name]) for name in ("run_s", "best_run_s", "best_lap_s", "fastest_mps")
     }
     label = line[: found.start()].strip().removesuffix(":")
-    return Tested(label=label, circuit=said["circuit"], **whole, **times)
+    return Tested(label=label, circuit=said["circuit"], details=None, **whole, **times)
 
 
 @dataclass
@@ -106,6 +109,10 @@ class Log:
             self.error = []
         elif result := tested(line):
             self.tests.append(result)
+        elif more := details(line):
+            # They stand in the line after the test they are of.
+            if self.tests and self.tests[-1].circuit == more.circuit:
+                self.tests[-1] = replace(self.tests[-1], details=more)
         elif line.startswith(_ERROR_STARTS) or self.error:
             self.error = [*self.error, line][-ERROR_KEPT:]
         elif "Warning" not in line and not line.lstrip().startswith("warn_once("):
