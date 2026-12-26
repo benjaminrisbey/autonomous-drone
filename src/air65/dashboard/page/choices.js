@@ -13,6 +13,12 @@ export function lettered(names, at, letter) {
   return found ?? at;
 }
 
+// The drop-down that a press there is for. The box around one, with its name, is a part of it.
+export function meant(node) {
+  const near = node.closest?.("select,label,button,input,a"), field = near?.nodeName === "LABEL" ? near.control : near;
+  return field?.nodeName === "SELECT" ? field : null;
+}
+
 // `off()` says when no list of the site's own may open.
 export function choices(off) {
   const box = document.createElement("div");
@@ -55,17 +61,20 @@ export function choices(off) {
   }
 
   const at = event => event.target.closest?.(".choices [data-i]");
+  const ours = select => !!select && !select.disabled && FINE.matches && !off();
   addEventListener("mousedown", event => {
     if (box.contains(event.target)) { event.preventDefault(); return; }  // the keyboard stays where it is
-    const select = event.target.closest?.("select"), same = select && select === field;
+    const select = meant(event.target), same = select && select === field;
     if (field) shut();
-    if (!select || select.disabled || event.button || !FINE.matches || off()) return;
+    if (event.button || !ours(select)) return;
     event.preventDefault();
     if (!same) open(select);
   }, true);
   box.addEventListener("pointermove", event => { if (at(event)) mark(+at(event).dataset.i); });
   // Before the page hears of it, to which that is a press beside what is open.
   addEventListener("click", event => {
+    // The browser passes a press on the box on to the drop-down, and would open its own list.
+    if (event.target.nodeName !== "SELECT" && ours(meant(event.target))) event.preventDefault();
     if (!box.contains(event.target)) return;
     event.stopPropagation();
     if (field && at(event)) choose(+at(event).dataset.i);

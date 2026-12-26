@@ -178,6 +178,32 @@ def test_a_drop_down_is_gone_along_too(pressed):
     assert found["lettered"] == [2, 0]
 
 
+def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pressed):
+    # A press on the name opens the browser's list, unless the page takes the click that follows.
+    found = pressed("""
+      $("over").insertAdjacentHTML("beforeend", `<label id="box"><span id="name">Kind</span></label>
+        <label id="other"><input id="laps"></label>`);
+      const kinds = ["mousedown", "mouseup", "click"];
+      $("box").append($("some"));
+      found.pressed = ["box", "name", "some"].map(id => {
+        const goes_on = mouse($(id), ...kinds), open = at();
+        mouse($(id), ...kinds);
+        return [goes_on[2], open, at()];
+      });
+      found.other = [mouse($("laps"), ...kinds), mouse($("other"), ...kinds), at()];
+      state.off = true;
+      found.off = [mouse($("name"), ...kinds), at()];
+    """)
+    # The drop-down itself has only its mousedown taken: nothing opens at its click.
+    assert found["pressed"] == [
+        [False, "Alpha", None],
+        [False, "Alpha", None],
+        [True, "Alpha", None],
+    ]
+    assert found["other"] == [[True] * 3, [True] * 3, None]
+    assert found["off"] == [[True] * 3, None]
+
+
 def test_every_key_is_told_of(pressed):
     found = pressed("""
       press("?");
