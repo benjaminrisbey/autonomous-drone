@@ -46,5 +46,5 @@ class Port:
 
 def run(*args) -> None:
     usual = radio._open  # noqa: SLF001
-    radio._open = lambda *told: Port(usual(*told))  # noqa: SLF001
+    vars(radio)["_open"] = lambda *told: Port(usual(*told))
     radio._run(*args)  # noqa: SLF001

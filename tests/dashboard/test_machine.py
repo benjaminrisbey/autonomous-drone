@@ -261,3 +261,23 @@ def test_it_keeps_looking_until_it_is_stopped(tmp_path, monkeypatch, until):
         lambda: all(thread.name != "machine" for thread in threading.enumerate()),
         "its looking to end",
     )
+
+
+def test_a_look_that_fails_isnt_the_last(tmp_path, monkeypatch, capsys):
+    looked = threading.Event()
+    looking, looks = Machine(tmp_path, every_s=0.01), []
+
+    def look() -> None:
+        looks.append(len(looks))
+        if len(looks) == 2:
+            raise FileNotFoundError("the folder is away")
+        if len(looks) == 3:
+            looked.set()
+
+    monkeypatch.setattr(looking, "look", look)
+    looking.start()
+    try:
+        assert looked.wait(5.0)
+    finally:
+        looking.stop()
+    assert "the folder is away" in capsys.readouterr().err

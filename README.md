@@ -204,6 +204,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | Elsewhere | What |
 | --- | --- |
 | `src/air65/cli.py` | The `air65` command, which starts each program by its name |
+| `src/air65/leaving.py` | Has `kill` end a program as Ctrl-C does |
 | `src/air65/paths.py`, `assets/` | Where the trained networks are, and the Air65 in full and in few triangles |
 | `model/` | The Blender script that makes those two models |
 | `cluster.example.toml`, `first-batch.toml` | What a cluster's settings file says, and a small batch to try one with |
@@ -995,15 +996,19 @@ In those seconds the careful pilot also plans its line, and just before the moto
 its memory. In the middle of a flight either would hold the sticks up for 0.1 to 0.2 s, and the pilot
 may fall no more than 0.08 s behind.
 
-The motors don't start with less than 20 pictures a second. They stop, and don't start again, when
+The motors don't start with less than 20 pictures a second, without two joints in view, or if the drone
+is silent, in failsafe, armed, not in acro mode or under 4.0 V. `remote.py` asks for the word `go`, so an
+Enter that was pressed too early starts nothing. They stop, and don't start again, when
 
 - the pilot program hangs, crashes or is killed. Another process does the sending, and it notices within
   0.1 s. Without it the radio module would repeat the last sticks for a second.
 - the video stops for 0.3 s, or for 0.5 s shows something other than what the pilot expects, as after a
   crash; or a racing pilot gets through no gate for 2 s, as when the drone hangs in a pipe and sees just
-  what it expects there. In 77 crashes of the stand-in among pipes the motors stopped after 1.1 s
+  what it expects there. In 77 crashes of racing stand-ins among pipes the motors stopped after 1.1 s
   typically, and 4.2 s at worst.
-- the drone goes quiet, says it has switched its motors off, or is tilted very differently from what
+- it flies slowly and stays 0.4 m from where it steers for 0.3 s. Of 24 stand-ins that were held still on a
+  slow lap this noticed half within 0.8 s, and the last after 1.7 s.
+- the drone says nothing for 2 s, says it has switched its motors off, or is tilted very differently from what
   the pilot believes; or its battery is empty.
 - the pilot believes it is outside the room, falls behind, or has flown for two minutes; or that it lies
   on the floor on its way back, for 0.3 s.
@@ -1360,7 +1365,7 @@ uv run air65 preflight my-drone.txt --policy policies/pipes.pt --circuit track1
 
 This first reads the settings and lists what is in the way: another Betaflight than 4.5, an arm switch that
 isn't on AUX1, a mode that levels the drone by itself, no turn rates for the computer, telemetry that is off,
-and so on. Then 60 simulated drones with those settings, that camera angle and that video delay fly the laps,
+a deadband, a failsafe that lets the motors run on, and so on. A listing that was cut off is refused. Then 60 simulated drones with those settings, that camera angle and that video delay fly the laps,
 and at least 48 of them have to finish. That takes 10 to 30 seconds on the processor. `remote.py` does both
 before it asks to start the motors, and won't fly if either fails. It can only know the settings in the file,
 so save a new one after every change to the drone.
@@ -1387,14 +1392,15 @@ What it adds is the time on the ground. It can be started before anything is plu
 - **Before take-off** lists what a flight needs, in the order to see to it: the setup file, the
   drone's settings (what `air65 preflight` says), the video, the track in view, the radio module, a
   drone that answers in acro mode with its motors off, the battery, the rehearsal, and your word that
-  nobody is near (`R`). Whatever is missing says what to do about it.
+  nobody is near (`R`). Whatever is missing says what to do about it. `R` comes last: it counts only when
+  nothing else is missing, for two minutes, and not over a battery that is swapped.
 - **Next flight**, at the top, is a hover, slow laps or a race, in the order the first flights should
   go. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
   being started. `L` lands. `Enter` clears a flight that is over.
 - After a flight, **Why it ended** says what stopped it and what to look at, with the last two
   seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
   map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
-  `air65 fit --delay` does, and can write that into the setup file (the file as it was is kept).
+  `air65 fit --delay` does, and can write that into the setup file (the file as you wrote it is kept). With a simulated drone it doesn't.
   That takes some minutes. It and the rehearsals run in processes of their own, so the next flight
   needn't wait for them and isn't held up by them.
 - While it flies, the video says how late the sticks left at worst and how many pictures were dropped

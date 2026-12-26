@@ -1,6 +1,7 @@
 """Video from a capture device, and whole flights of a stand-in for the real drone."""
 
 import contextlib
+import errno
 import gc
 import json
 import math
@@ -20,10 +21,10 @@ import torch
 from torch import Tensor
 
 from air65.flight import remote
-from air65.flight.remote import Limits, RealAir65, RemotePilot, fly, put_down, watch
+from air65.flight.remote import FALLEN, Limits, RealAir65, RemotePilot, fly, put_down, watch
 from air65.flight.stand_in import SimulatedAir65
 from air65.hardware.pipes import Measured
-from air65.hardware.radio import STALE_S, Phase, Radio, never
+from air65.hardware.radio import STALE_S, Heard, Phase, Radio, never
 from air65.hardware.receiver import Picture, Receiver, Sighting, Source
 from air65.hardware.setup import Setup
 from air65.navigation.careful import Line
@@ -31,7 +32,7 @@ from air65.paths import SAVED
 from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
 from air65.records import footage
-from air65.records.flightlog import read
+from air65.records.flightlog import FlightLog, read
 from air65.tracks.circuit import load
 from air65.trials import logged_run
 from air65.vision.camera import HEIGHT, WIDTH
@@ -248,7 +249,8 @@ class Trouble(SimulatedAir65):
         if self.now() < self.began + 1.5:
             return said
         changes = {
-            "silent": dict.fromkeys(("volts_at", "link_at", "mode_at", "tilt_at"), self.began),
+            # The link's own figures come from the module, and go on.
+            "silent": dict.fromkeys(("volts_at", "mode_at", "tilt_at"), self.began),
             "empty battery": {"volts": 2.8},
             "full throttle": {"volts": 2.8 if self.now() < self.began + 2.5 else 3.6},
             "broken radio": {"phase": Phase.BROKEN},
@@ -394,6 +396,54 @@ def test_a_drone_that_hangs_in_a_gate_stops_its_motors(alone):
         assert hung[-1] - hung[0] < 2 * Limits.stuck_s
 
 
+@pytest.mark.parametrize("after_s", [0.0, 3.0, 5.0])
+def test_a_slow_drone_that_hangs_stops_its_motors(after_s):
+    race = put_down(load(["track2"]), "cpu")
+    aircraft = Trouble(race)
+    pilot = RemotePilot(race, None, 1, aircraft.late_s, hover_s=0.5)
+    hung = []
+
+    def hangs() -> bool:
+        if not pilot.looking.any() and aircraft.now() > aircraft.began + after_s:
+            aircraft.race.sim.crashed |= True  # the simulator holds it still
+            hung.append(aircraft.now())
+        return False
+
+    # The rules for its pictures and its tilt mostly notice it first, and none does as surely.
+    only = Limits(unsure_slowly_s=math.inf, tilt_deg=math.inf)
+    why = fly(aircraft, pilot, limits=only, asked_to_stop=hangs, circuit="track2")
+    low = after_s != 3.0  # then it may as well say that it lies on the floor
+    assert why == "lost: it isn't where it steers" or (low and why == FALLEN)
+    assert hung[-1] - hung[0] < 3.0
+
+
+def test_a_race_can_be_told_to_land_before_its_first_gate():
+    aircraft, pilot = racing(laps=20, seed=1)
+
+    began = []  # how many gates were behind it when it had begun to land
+
+    def lands() -> bool:
+        if not pilot.looking.any():
+            pilot.laps = 0
+        if pilot.careful.down.any():
+            began.append(pilot.sight.passed.item())
+        return False
+
+    why = fly(aircraft, pilot, asked_to_stop=lands, circuit="track1")
+    assert began[0] == 0
+    assert why in ("landed", FALLEN)
+
+
+def test_a_full_disk_doesnt_hide_how_a_flight_ended(tmp_path, monkeypatch, capsys):
+    def full(*_) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(FlightLog, "_write_line", full)
+    aircraft, pilot = ready()
+    assert fly(aircraft, pilot, tmp_path, circuit="track1") == "landed"
+    assert "No space left" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("policy", [SAVED / "pipes.pt", None])
 def test_a_drone_that_sees_nothing_stays_on_the_floor(policy, tmp_path):
     aircraft = Snowed(put_down(load(["track1"]), "cpu"), clears_s=math.inf)
@@ -421,6 +471,86 @@ def test_it_takes_off_once_it_sees_where_it_stands(policy):
     assert fly(aircraft, pilot, asked_to_stop=rises, circuit="track1") == "landed"
     # Twelve pictures, a search of eight frames, and a few pictures that agree.
     assert aircraft.clears < up_at[0] < aircraft.clears + 0.45
+
+
+@pytest.mark.parametrize(
+    ("changed", "says"),
+    [
+        ({"mode_at": 7.0}, "Telem Ratio"),
+        ({"mode_at": 7.0, "link_at": 7.0}, "switched on"),
+        ({"failsafe": True}, "failsafe"),
+        ({"armed": True}, "armed"),
+        ({"acro": False}, "acro"),
+        ({"volts": 3.7}, "4.0 V"),
+        ({"volts_at": 7.0}, "voltage"),
+        ({}, ""),
+    ],
+)
+def test_what_the_drone_says_can_keep_its_motors_off(changed, says):
+    fine = Heard(Phase.SAFE, volts=4.2, volts_at=9.5, link_at=9.5, mode_at=9.5, acro=True)
+    trouble = remote.unready(replace(fine, **changed), now=10.0)
+    assert says in trouble
+    assert bool(trouble) == bool(changed)
+
+
+def offered(folder, monkeypatch, answers: list[str], heard: list[Heard]) -> list[str]:
+    """What `air65 remote` asks before it flies, with these answers and a drone that says this
+    before each of them. The video, the radio and the flight are left out."""
+    asked = []
+
+    class Nothing:
+        source = Source("", late_s=0.02)
+
+        def __init__(self, *_) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_) -> None:
+            pass
+
+        def open(self) -> None:
+            pass
+
+        def send(self, _) -> None:
+            pass
+
+        def heard(self) -> Heard:
+            now = time.monotonic()
+            said = heard.pop(0) if len(heard) > 1 else heard[0]
+            return replace(said, volts_at=now, mode_at=now)
+
+    def answer(question: str) -> str:
+        asked.append(question)
+        return answers.pop(0)
+
+    monkeypatch.setattr(remote, "Receiver", Nothing)
+    monkeypatch.setattr(remote, "Radio", Nothing)
+    monkeypatch.setattr(remote, "check_fit", lambda *_: None)
+    monkeypatch.setattr(remote, "watch", lambda *_: remote.Seen(60.0, 5.0, 6, ""))
+    monkeypatch.setattr(remote, "enter_pressed", lambda: remote.never)
+    monkeypatch.setattr(remote, "fly", lambda *_, **__: asked.append("flies") or "landed")
+    monkeypatch.setattr("builtins.input", answer)
+    setup = folder / "my-drone.toml"
+    setup.write_text(EXAMPLE_SETUP.read_text(encoding="utf-8"), encoding="utf-8")
+    (folder / "my-drone.txt").write_text(READY, encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["remote", "--setup", str(setup)])
+    remote.main()
+    return asked
+
+
+def test_an_enter_that_was_pressed_too_early_starts_no_motors(tmp_path, monkeypatch):
+    fine = Heard(Phase.SAFE, volts=4.2, acro=True)
+    asked = offered(tmp_path, monkeypatch, ["", " ", "go"], [fine])
+    assert len(asked) == 4
+    assert asked[-1] == "flies"
+
+
+def test_it_looks_at_the_drone_again_after_a_long_wait(tmp_path, monkeypatch):
+    fine = Heard(Phase.SAFE, volts=4.2, acro=True)
+    with pytest.raises(SystemExit, match="Swap it"):
+        offered(tmp_path, monkeypatch, ["go"], [fine, fine, replace(fine, volts=3.6)])
 
 
 def test_the_motors_dont_start_without_video(tmp_path, module, monkeypatch):

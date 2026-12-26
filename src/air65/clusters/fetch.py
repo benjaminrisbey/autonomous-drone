@@ -9,8 +9,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from air65.paths import write_whole
+
 from .far import Far
-from .record import ENDING, GONE, OVER, RUNNING, RUNS, WAITING, Record, write_whole
+from .record import ENDING, GONE, OVER, RUNNING, RUNS, WAITING, Record
 from .slurm import ID, LIST, QUEUE, SENT, Queued, place_of, queued
 
 MACHINES = Path(RUNS) / "machines"  # a folder here for each cluster

@@ -27,6 +27,8 @@ late_s = 0.03    # from the camera until a picture is here: a guess will do for 
 [radio]
 port = "/dev/ttyUSB0"  # COM5 or so on Windows
 baud = 400000          # depends on the module and its firmware
+# In the module's ExpressLRS menu set Telem Ratio to 1:16 or 1:8. At its usual setting, Std, the drone
+# speaks only every three seconds, and the motors don't start.
 
 [lens]                 # from a calibration
 diagonal_deg = 160.0

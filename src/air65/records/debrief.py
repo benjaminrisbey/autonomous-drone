@@ -279,7 +279,7 @@ def again(flight: Flight, drone: Drone[Value] = AIR65, lens: Lens | None = None)
                     "delay": f.delay[0].item(),
                 }
             )
-        if record["volts"] is not None:
+        if math.isfinite(record["volts"]):
             f.read_voltage(torch.tensor([record["volts"]]))
         picture = None
         sent = newest_first(record["action"], sent)

@@ -35,6 +35,7 @@ import shutil
 import sys
 import threading
 import time
+import tomllib
 import traceback
 from collections import deque
 from collections.abc import Callable, Sequence
@@ -51,6 +52,13 @@ from torch import Tensor
 
 from air65.dashboard.flying import AFAR, AFAR_ORDERS, LOOKS, ORDERS, OURS, PORT, SITE
 from air65.flight import preflight
+from air65.flight.preflight import (
+    FRESH_S,
+    START_VOLTS,
+    THINGS_TO_SEE,
+    battery_trouble,
+    drone_trouble,
+)
 from air65.flight.rehearsal import Plan, rehearse
 from air65.flight.remote import (
     DT,
@@ -68,9 +76,10 @@ from air65.hardware.radio import Heard, Phase, Radio, never
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import Setup
+from air65.leaving import leave_when_killed
 from air65.navigation.careful import FLYING as CAREFULLY
 from air65.navigation.sight import JOINT_OFF_M
-from air65.paths import SAVED
+from air65.paths import SAVED, write_whole
 from air65.physics.params import Drone
 from air65.pilots.options import tuned
 from air65.records import fit
@@ -85,11 +94,13 @@ from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Found, corners_in
 
 from .aside import aside
+from .journal import Journal
 
 SETUP = Path("my-drone.toml")  # the setup file it looks for when none is named
 JOURNAL = "station.log"  # in the log folder: everything the station noticed, flights or not
 NEWEST_PILOT = SAVED.parent / NEWEST  # wherever the station is started from
 HOVER, SLOW, RACE = "hover", "slow", "race"  # what a flight is to do
+LEAST_VOLTS = 3.0, 4.4  # what a battery may be asked to have before a flight
 GROUND_S = 0.1  # between two looks at a drone that stands on the floor
 RETRY_S = 3.0  # between two tries to open the video or the radio
 HOVER_S = 5.0  # a first flight hovers this long, to tell how late the drone obeys
@@ -97,8 +108,14 @@ HOVER_S = 5.0  # a first flight hovers this long, to tell how late the drone obe
 SURE_ENOUGH = 0.7
 PAGE_GONE_S = 1.5  # a flight ends if the page hasn't asked for this long
 AFAR_GONE_S = 6.0  # or this long, if it is a stand-in's and the page is open on another device
-THINGS_TO_SEE = 2  # joints it has to find before it may start: what the guard asks for
-FRESH_S = 1.0  # how old the drone's last word may be on the ground
+# What was asked for so long ago isn't done any more: motors that start later surprise somebody.
+START_GOOD_S = 1.0
+WELL_S = 2.0  # how long something may be missing without the room having to be looked at again
+ROOM_S = 120.0  # and how long that look lasts
+NEEDS_GB = 1.0  # of disk, for the log and the film
+HANGS_S = 0.5  # without a frame in flight, until the page is told that the pilot has stopped
+JOURNAL_BYTES = 5_000_000  # after which it begins a new one, and keeps one old one
+BODY_BYTES, PATIENCE_S = 10_000, 5.0  # the most an order may bring, and how long that may take
 TRAIL = 400  # places behind the drone on the map
 SERIES = 600  # points in each curve of a flight that is looked at afterwards
 EVENTS = 40
@@ -157,10 +174,10 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
     ),
     "the drone is silent": (
         LINK_LOST,
-        "Nothing was heard from the drone for two seconds.",
+        "The drone said nothing about itself for two seconds.",
         (
-            "The link is lost or its telemetry has stopped. Check the module's packet rate and "
-            "telemetry ratio, and the battery: a drone that browns out is silent too."
+            "The link is lost or its telemetry has stopped. Look whether Telem Ratio is 1:16 or "
+            "1:8 in the ExpressLRS menu, and at the battery: a drone that browns out is silent too."
         ),
     ),
     "the battery is empty": (
@@ -207,6 +224,14 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
         (
             "It hung in a pipe or flew beside the track. The map in Flights shows where it "
             "believed it was."
+        ),
+    ),
+    "lost: it isn't where it steers": (
+        STOPPED,
+        "It stayed behind the place that it was steering for.",
+        (
+            "It hung in a pipe or could hardly fly: look at its propellers and its battery. The "
+            "map in Flights shows where it was."
         ),
     ),
     "lost: it believes it is outside the room": (
@@ -274,7 +299,7 @@ class Choice:
     laps: int = 1  # of a slow flight or a race
     policy: str = ""  # the name of the one that races; "" for the usual one for the track
     number: int = 1  # which simulated drone
-    start_volts: float = 4.0  # at rest, the least to start with
+    start_volts: float = START_VOLTS
     limits: Limits = field(default_factory=Limits)
 
     def changed(self, told: dict[str, Any]) -> "Choice":
@@ -296,8 +321,11 @@ class Choice:
             raise ValueError("between 1 and 50 laps")
         if new.track not in layouts.names():
             raise ValueError(f"there is no circuit called {new.track}")
-        if any(v <= 0 for v in asdict(new.limits).values()):
+        if not all(0 < v < math.inf for v in asdict(new.limits).values()):
             raise ValueError("every limit has to be more than nothing")
+        if not LEAST_VOLTS[0] <= new.start_volts <= LEAST_VOLTS[1]:
+            low, high = LEAST_VOLTS
+            raise ValueError(f"the battery to start with has {low} to {high} V")
         return new
 
     @property
@@ -402,6 +430,7 @@ def scene(course: Circuits, title: str, records: dict[str, float]) -> dict[str, 
     }
 
 
+@torch.no_grad()
 def things_in(
     picture: Picture | Sighting, detector: Callable[[Tensor], Tensor], device: torch.device
 ) -> list[list[float]]:
@@ -564,26 +593,42 @@ def with_loop(text: str, loop_s: float) -> str:
     """A setup file's text with this `loop_s` in its [video] part, over one that is there or
     commented out."""
     line = f"loop_s = {loop_s:.4f}  # measured by the ground station from a hover"
-    there = re.compile(r"^[ \t]*#?[ \t]*loop_s[ \t]*=.*$", re.MULTILINE)
-    if there.search(text):
-        return there.sub(line, text, count=1)
-    video = re.compile(r"^\[video\][^\n]*\n", re.MULTILINE)
-    if not video.search(text):
+    part = re.search(
+        r"^[ \t]*\[video\][^\n]*\n(.*?)(?=^[ \t]*\[|\Z)", text, re.MULTILINE | re.DOTALL
+    )
+    if not part:
         raise ValueError("the setup file has no [video] part to put loop_s in")
-    return video.sub(lambda found: found.group(0) + line + "\n", text, count=1)
+    body = part[1]
+    for there in (r"^[ \t]*loop_s[ \t]*=.*$", r"^[ \t]*#[ \t]*loop_s[ \t]*=.*$"):
+        body, found = re.subn(there, line, body, count=1, flags=re.MULTILINE)
+        if found:
+            break
+    else:
+        body = f"{line}\n{body}"
+    new = text[: part.start(1)] + body + text[part.end(1) :]
+    wanted = tomllib.loads(text)
+    wanted["video"]["loop_s"] = round(loop_s, 4)
+    if tomllib.loads(new) != wanted:
+        raise ValueError(f"put this into its [video] part by hand: {line}")
+    return new
 
 
 class Watched:
     """An aircraft that tells the station about every frame of its flight. remote.fly sends sticks
     once a frame, after the pilot has thought, so that is when the station looks."""
 
-    def __init__(self, aircraft: Aircraft, each_frame: Callable[["Watched", Sticks], None]) -> None:
-        self.aircraft, self.each_frame = aircraft, each_frame
+    def __init__(
+        self,
+        aircraft: Aircraft,
+        each_frame: Callable[["Watched", Sticks], None],
+        stopped: Callable[[], None],  # called as soon as the motors are off
+    ) -> None:
+        self.aircraft, self.each_frame, self.stopped = aircraft, each_frame, stopped
         self.arrived: deque[float] = deque(maxlen=240)
         self.newest: Picture | Sighting | None = None
         self.said = Heard()
         self.due = self.late = 0.0  # when this frame's sticks were due, and how late they left
-        self.lates: deque[float] = deque(maxlen=100)
+        self.latest = 0.0  # the longest any left late
 
     @property
     def kind(self) -> str:
@@ -625,11 +670,12 @@ class Watched:
     def send(self, sticks: Sticks) -> None:
         self.aircraft.send(sticks)
         self.late = self.now() - self.due
-        self.lates.append(self.late)
+        self.latest = max(self.latest, self.late)
         self.each_frame(self, sticks)
 
     def stop(self) -> None:
         self.aircraft.stop()
+        self.stopped()
 
     def rate(self) -> int:
         """Pictures in the last second."""
@@ -688,7 +734,8 @@ class Station:
         self.look_on, self.real_time, self.needs_page = look_on, real_time, needs_page
         self.usual_stand_in = stand_in or (tuned("air65"), float(Lens.tilt_deg))
         self.lock = threading.Lock()
-        self.orders: queue.SimpleQueue[tuple[str, Any]] = queue.SimpleQueue()
+        # What was asked for, with what, and when.
+        self.orders: queue.SimpleQueue[tuple[str, Any, float]] = queue.SimpleQueue()
         self.stop_now, self.land_now, self.closing = (threading.Event() for _ in range(3))
         self.asked_at = time.monotonic()  # when the page that watches over a flight last asked
         self.seen_at = self.asked_at  # when anyone last looked
@@ -699,7 +746,9 @@ class Station:
         self.version = 0  # of the scene
         self.picture: tuple[int, bytes] | None = None
         self.events: deque[dict[str, str]] = deque(maxlen=EVENTS)
-        self.room_checked = False
+        self.room_at = -math.inf  # when somebody last said that nobody is near the track
+        self.well_at = -math.inf  # when nothing but that was last missing
+        self.frame_at: float | None = None  # when the flight's last frame was, if it is in the air
         self.last: dict[str, Any] | None = None  # the diagnosis of the last flight
         self.delay: dict[str, Any] | None = None  # how late the drone obeys, once measured
         self._summaries: dict[tuple[str, float], dict[str, Any]] = {}
@@ -715,12 +764,15 @@ class Station:
         self.radio_trouble, self.radio_tried = "", -math.inf
         self.bench: Bench | None = None
         self.bench_trouble: tuple[Key, str] | None = None
+        self.bench_again_at = 0.0  # when it is tried once more after such a trouble
         self.rehearsals: dict[Key, tuple[bool, str] | None] = {}  # None while one runs
+        self.taken_before = 0, 0  # pictures that came, and were left out, before the flight
         self.arrived: deque[float] = deque(maxlen=240)
         self.things: list[list[float]] = []
         self.lately: deque[int] = deque(maxlen=round(1.0 / GROUND_S))
         self.was_ready: bool | None = None
         self.told: dict[str, str] = {}  # the last trouble that was noted of each kind
+        self.journal = Journal(logs / JOURNAL, JOURNAL_BYTES, self.note_unkept)
         self.crew = threading.Thread(target=self._work, name="crew", daemon=True)
 
     # What the page may do. None of these wait for the drone.
@@ -739,7 +791,7 @@ class Station:
         elif what == "land":
             self.land_now.set()
         else:
-            self.orders.put((what, told))
+            self.orders.put((what, told, time.monotonic()))
 
     def look(self, page: str | None = "") -> dict[str, Any]:
         """What the page shows. `page` is the name that the asking page has for itself. A flight
@@ -749,13 +801,21 @@ class Station:
         if page is not None and self.watcher in ("", page):
             self.asked_at = self.seen_at
         with self.lock:
-            return self.view | {
+            return self._view_now() | {
                 "events": list(self.events)[:12],
                 "scene": self.version,
                 "picture": self.picture[0] if self.picture else 0,
                 "last": self.last,
                 "delay": self.delay,
             }
+
+    def _view_now(self) -> dict[str, Any]:
+        """The view, unless it is of a flight whose pilot has stopped working."""
+        at = self.frame_at
+        if self.simulate or at is None or time.monotonic() - at < HANGS_S:
+            return self.view
+        why = "The pilot has stopped answering. The radio stops the motors by itself then."
+        return self.view | {"state": LINK_LOST, "why": why, "motors": False, "can": ["stop"]}
 
     def wait_until_left(self, after_s: float = LEFT_S) -> bool:
         """Waits until nobody has looked for so long. False if it is closed before."""
@@ -818,19 +878,26 @@ class Station:
     # The crew.
 
     def start(self) -> None:
+        self.journal.start()
         self.crew.start()
 
     def close(self) -> None:
         self.closing.set()
         self.stop_now.set()
         self.crew.join(timeout=15)
+        self.journal.stop()
 
     def note(self, what: str, kind: str = "plain") -> None:
         at = time.strftime("%H:%M:%S")
         with self.lock:
             self.events.appendleft({"at": at, "what": what, "kind": kind})
-        with contextlib.suppress(OSError), (self.logs / JOURNAL).open("a", encoding="utf-8") as to:
-            to.write(f"{time.strftime('%Y-%m-%d')} {at}  {what}\n")
+        self.journal.write(f"{time.strftime('%Y-%m-%d')} {at}  {what}")
+
+    def note_unkept(self, trouble: str) -> None:
+        """Only on the page: the journal is what can't be written."""
+        with self.lock:
+            what = f"What happens isn't being written down: {trouble}"
+            self.events.appendleft({"at": time.strftime("%H:%M:%S"), "what": what, "kind": "bad"})
 
     def note_once(self, kind: str, what: str) -> None:
         """Notes a trouble when it begins or changes, and that it is over when it is."""
@@ -883,7 +950,7 @@ class Station:
         """Takes orders until one of these comes, and says which."""
         while not self.closing.is_set():
             try:
-                what, told = self.orders.get(timeout=0.2)
+                what, told, _ = self.orders.get(timeout=0.2)
             except queue.Empty:
                 continue
             if what == "choose" and not self._choose(told):
@@ -895,13 +962,23 @@ class Station:
         return "close"
 
     def _choose(self, told: Any) -> bool:
+        before = self.choice
         try:
-            self.choice = self.choice.changed(told)
-        except (ValueError, KeyError, TypeError) as error:
+            self.choice = new = before.changed(told)
+        except (ValueError, KeyError, TypeError, OverflowError) as error:
             self.note(f"Not changed: {error}", "bad")
             return False
-        self.room_checked = False
+        self.room_at = -math.inf
+        # Whatever else is chosen anew needs another bench, which brings a scene of its own.
+        if self.scene and new == replace(before, limits=new.limits, start_volts=new.start_volts):
+            with self.lock:
+                self.scene |= self._chosen()
+                self.version += 1
         return True
+
+    def _chosen(self) -> dict[str, Any]:
+        """What the page shows of the choice that is in force."""
+        return {"choice": asdict(self.choice), "says": self.choice.says()}
 
     # What it holds ready on the ground.
 
@@ -969,8 +1046,7 @@ class Station:
             if phase in (Phase.BROKEN, Phase.STOPPED) or line != self.radio_line:
                 if phase is Phase.BROKEN:
                     self.radio_trouble = (
-                        f"{radio.port} couldn't be opened or went away. The terminal that runs "
-                        "the station says why."
+                        f"{radio.port} couldn't be opened or went away: {radio.trouble}."
                     )
                 radio.close()
                 self.radio, self.radio_tried = None, now
@@ -993,9 +1069,10 @@ class Station:
         setup, choice = self.setup, self.choice
         key = (self.setup_stamp, choice.track, choice.plan, choice.flown_laps, choice.policy)
         key = (*key, choice.number)
-        if self.bench and self.bench.key == key:
+        if self.bench and self.bench.key == (*key, _changed(self.bench.plan.policy)):
             return
-        if self.bench_trouble and self.bench_trouble[0] == key:
+        now = time.monotonic()
+        if self.bench_trouble and self.bench_trouble[0] == key and now < self.bench_again_at:
             return
         self.bench = self.bench_trouble = None
         self.show(state=GETTING_READY, why="Loading the track and the pilot.", motors=False)
@@ -1036,8 +1113,12 @@ class Station:
             if stand_in:
                 stand_in.warm_up()
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as error:
-            self.bench_trouble = (key, str(error))
+            if not isinstance(error, (OSError, ValueError)):
+                traceback.print_exc()
+            said = f"nothing is known about {error}" if isinstance(error, KeyError) else str(error)
+            self.bench_trouble, self.bench_again_at = (key, said), time.monotonic() + RETRY_S
             return
+        key = (*key, _changed(plan.policy))  # a training may write its pilot anew
         self.bench = Bench(key, course, race, pilot, plan, stand_in, off_m, flown_by)
         self.arrived.clear()
         self.lately.clear()
@@ -1045,8 +1126,7 @@ class Station:
             self.scene = scene(race.mine, about["title"], about["records"]) | {
                 "pilot": flown_by.removesuffix(".pt") or "careful",
                 "real": not self.simulate,
-                "choice": asdict(choice),
-                "says": choice.says(),
+                **self._chosen(),
                 "tracks": layouts.names(),
                 "policies": list(known),
                 "limits": {f.name: f.default for f in fields(Limits)},
@@ -1087,7 +1167,7 @@ class Station:
             return Row("Rehearsal", False, says, waits=True)
         ok, says = result
         fix = ""
-        if not ok and setup.loop_s is None:
+        if not ok and setup.loop_s is None and self.choice.plan != HOVER:
             fix = "Nobody has measured how late it obeys yet: fly a hover first."
         elif not ok:
             fix = "The pilot can't fly a drone with these settings well enough."
@@ -1118,14 +1198,10 @@ class Station:
         """Everything a flight needs, in the order it is best seen to."""
         choice, setup, bench = self.choice, self.setup, self.bench
         rows: list[Row] = []
-
-        def said(at: float) -> bool:
-            return now - at < FRESH_S
-
         if self.setup_path:
             name = self.setup_path.name
             rows.append(Row("Setup file", setup is not None, f"{name} is read", self.setup_trouble))
-        if setup and not self.simulate:
+        if setup:
             wrong = self.complaints
             if wrong is None:
                 rows.append(Row("Drone settings", False, "Not read", self.settings_trouble))
@@ -1172,49 +1248,24 @@ class Station:
                     waits=opening,
                 )
             )
-        fresh = said(heard.mode_at)
-        quiet = (
-            "Nothing is heard from the drone. Is it switched on, bound to the module, and is "
-            "telemetry on?"
-        )
-        if said(heard.link_at) and not fresh:
-            quiet = "The link is up, but the drone doesn't say its mode. Is telemetry on?"
-        wrong = (
-            quiet
-            if not fresh
-            else "It is in failsafe: it doesn't get the sticks."
-            if heard.failsafe
-            else "It says its motors are armed. Stop them at its own radio."
-            if heard.armed
-            else "It isn't in acro mode: a mode such as Angle is switched on."
-            if not heard.acro
-            else ""
-        )
-        link = f", link quality {heard.link:.0f} %" if said(heard.link_at) else ""
+        wrong = drone_trouble(heard, now)
+        link = f", link quality {heard.link:.0f} %" if now - heard.link_at < FRESH_S else ""
         rows.append(Row("Drone", not wrong, f"Answers in acro mode, motors off{link}", wrong))
-        low = f"Swap it: it needs {choice.start_volts:.1f} V to start."
-        if not said(heard.volts_at):
-            low = "It hasn't said its voltage yet."
-        rows.append(
-            Row(
-                "Battery",
-                said(heard.volts_at) and heard.volts >= choice.start_volts,
-                f"{heard.volts:.1f} V",
-                low,
-            )
-        )
+        low = battery_trouble(heard, now, choice.start_volts)
+        rows.append(Row("Battery", not low, f"{heard.volts:.1f} V", low))
         if setup:
             rows.append(self._rehearsal(bench, setup))
         rows.append(
             Row(
                 "Room",
-                self.room_checked,
+                time.monotonic() - self.room_at < ROOM_S,
                 "You have checked that nobody is near the track",
                 "Check that nobody is near the track, then say so (R).",
             )
         )
         free_gb = shutil.disk_usage(self.logs).free / 1e9
-        rows.append(Row("Flight log", free_gb > 1, f"{free_gb:.0f} GB free", "The disk is full."))
+        few = f"Only {free_gb:.1f} GB of disk are free, and it wants {NEEDS_GB:.0f}."
+        rows.append(Row("Flight log", free_gb > NEEDS_GB, f"{free_gb:.0f} GB free", few))
         return rows
 
     def _look_at(self, pictures: Sequence[Picture | Sighting], now: float) -> None:
@@ -1242,7 +1293,6 @@ class Station:
             if real:
                 self._video(real)
                 self._radio(real)
-                self.note_once("Video", "" if self.receiver else self.video_trouble)
                 self.note_once("Radio module", "" if self.radio else self.radio_trouble)
             now = time.monotonic()
             if bench and bench.stand_in:
@@ -1258,7 +1308,12 @@ class Station:
                 pictures = self.receiver.new() if self.receiver else []
             self._look_at(pictures, now)
             rate = len([t for t in self.arrived if t > now - 1.0])
+            if real and rate > ENOUGH_HZ:  # one that was only opened may show nothing yet
+                self.note_once("Video", "")
+            elif real and not self.receiver:
+                self.note_once("Video", self.video_trouble)
             rows = self._rows(heard, now, rate)
+            self._room_again([row.name for row in rows if not row.ok])
             ready = bool(bench) and all(row.ok for row in rows)
             left = [row for row in rows if not row.ok]
             if ready != self.was_ready and (ready or self.was_ready is not None):
@@ -1297,20 +1352,38 @@ class Station:
                 self._stopped_on_the_ground()
                 return "clear"
             with contextlib.suppress(queue.Empty):
-                what, told = self.orders.get_nowait()
+                what, told, asked_at = self.orders.get_nowait()
                 if what == "room":
-                    self.room_checked = True
-                    self.note("Room checked", "good")
+                    self._room_checked()
                 elif what == "start" and ready:
-                    return "start"
+                    if time.monotonic() - asked_at < START_GOOD_S:
+                        return "start"
+                    self.note("That start came too late: hold Space again", "bad")
                 elif what == "choose":
                     self._choose(told)
                 elif what == "save-delay":
                     self.save_delay()
         return "close"
 
+    def _room_checked(self) -> None:
+        """Takes somebody's word that nobody is near the track, if nothing else sends them there."""
+        if time.monotonic() - self.well_at < WELL_S:
+            self.room_at = time.monotonic()
+            self.note("Room checked", "good")
+        else:
+            self.note("Look at the room last, when nothing else is missing", "bad")
+
+    def _room_again(self, missing: list[str]) -> None:
+        """Forgets that the room was looked at if something else has been missing for a while, such
+        as a drone whose battery is being swapped: somebody may be with it."""
+        if not set(missing) - {"Room"}:
+            self.well_at = time.monotonic()
+        elif time.monotonic() - self.well_at > WELL_S:
+            self.room_at = -math.inf
+
     def _stopped_on_the_ground(self) -> None:
         """Esc always means motors off, for good: the radio is closed until Enter."""
+        self.room_at = -math.inf
         if self.radio:
             self.radio.close()
             self.radio = None
@@ -1328,12 +1401,16 @@ class Station:
         """How the video and the timing are doing."""
         health: dict[str, Any] = {}
         if self.receiver:
-            health |= {"received": self.receiver.count, "dropped": self.receiver.missed}
+            count, missed = self.taken_before if aircraft else (0, 0)
+            health |= {
+                "received": self.receiver.count - count,
+                "dropped": self.receiver.missed - missed,
+            }
         if aircraft and self.bench:
             newest = aircraft.newest
             health |= {
                 "loop_ms": round(1000 * aircraft.late, 1),
-                "worst_ms": round(1000 * max(aircraft.lates, default=0.0), 1),
+                "worst_ms": round(1000 * aircraft.latest, 1),
                 "too_late": self.bench.pilot.sight.too_late,
                 "age_ms": round(1000 * (aircraft.now() - newest.taken)) if newest else None,
             }
@@ -1356,16 +1433,18 @@ class Station:
         bench, choice, setup = self.bench, self.choice, self.setup
         if not bench:
             return
-        self.room_checked, self.was_ready = False, None
+        self.room_at, self.was_ready = -math.inf, None
         self.land_now.clear()  # L pressed on the ground is no order for the flight that follows
         if bench.stand_in:
             flown: Aircraft = bench.stand_in
         elif self.receiver and self.radio:
             flown = RealAir65(self.receiver, self.radio)
+            self.receiver.new()  # those from the ground are no part of the flight
+            self.taken_before = self.receiver.count, self.receiver.missed
         else:
             return
         telling = Telling(self, bench)
-        aircraft = Watched(flown, telling)
+        aircraft = Watched(flown, telling, self._motors_off)
         self.note(f"Motors on: {choice.says()}", "live")
         with self.lock:
             before = dict(self.view)
@@ -1406,8 +1485,11 @@ class Station:
         new = [path for path in logs_in(self.logs) if path.name not in before]
         last = None
         if new:
-            with contextlib.suppress(OSError, ValueError, KeyError):
+            try:
                 last = diagnosis(read(new[-1]), choice.limits)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                traceback.print_exc()
+                self.note(f"The log of that flight can't be read: {error}", "bad")
         last = last or {"name": "", "seconds": 0.0, "findings": [], "events": [], "film": ""}
         last |= {"why": why, "happened": happened, "look_at": look_at}
         last |= {"health": self.health(aircraft), "next": self._next(state, setup)}
@@ -1417,21 +1499,29 @@ class Station:
         for found in last["findings"]:
             if found["bad"]:
                 self.note(found["what"], "bad")
-        if state == LANDED and choice.plan == HOVER and setup and new:
+        # A stand-in's delay has no business in the setup file of the real one.
+        if state == LANDED and choice.plan == HOVER and setup and new and not self.simulate:
             threading.Thread(
-                target=self._measure_delay, args=(setup, new[-1]), name="delay", daemon=True
+                target=self.measure_delay, args=(setup, new[-1]), name="delay", daemon=True
             ).start()
         says = f"{happened} Press Enter for the next flight."
         over = {"state": state, "why": says, "motors": False, "can": ["clear"], "ended": True}
         self.show(**ended | over)
         self._wait_for("clear")
 
+    def _motors_off(self) -> None:
+        """Says so at once: the log and the film may take seconds more."""
+        self.frame_at = None
+        why = "The motors are off. Finishing the log and the video."
+        with self.lock:
+            self.view = self.view | {"motors": False, "can": [], "why": why}
+
     def _next(self, state: str, setup: Setup | None) -> str:
         """What to do after a flight that ended like this."""
         plan = self.choice.plan
         if state != LANDED:
             return "Look at why it ended before the next flight."
-        if plan == HOVER and setup and setup.loop_s is None:
+        if plan == HOVER and setup and setup.loop_s is None and not self.simulate:
             return (
                 "The hover is being used to measure how late the drone obeys. Save that to the "
                 "setup file when it appears here, then fly a slow lap."
@@ -1442,7 +1532,7 @@ class Station:
             return "Next: a race. Choose it under Next flight, at the top."
         return "Next: more laps, or another pilot."
 
-    def _measure_delay(self, setup: Setup, log: Path) -> None:
+    def measure_delay(self, setup: Setup, log: Path) -> None:
         """Works out from a hover how late the drone obeys, which fit.py calls loop_s."""
         with self.lock:
             self.delay = {"state": "working", "from": log.name}
@@ -1471,12 +1561,14 @@ class Station:
         with self.lock:
             delay = self.delay
         path = self.setup_path
-        if not delay or delay["state"] != "done" or path is None:
+        if not delay or delay["state"] != "done" or path is None or self.simulate:
             return
         try:
             text = path.read_text(encoding="utf-8")
-            path.with_suffix(path.suffix + ".before").write_text(text, encoding="utf-8")
-            path.write_text(with_loop(text, delay["loop_s"]), encoding="utf-8")
+            new, before = with_loop(text, delay["loop_s"]), path.with_name(f"{path.name}.before")
+            if not before.exists():  # the one that its owner wrote stays
+                write_whole(text, before)
+            write_whole(new, path)
         except (OSError, ValueError) as error:
             self.note(f"Not saved: {error}", "bad")
             return
@@ -1504,7 +1596,7 @@ class Telling:
         self.landing_asked = False
         self.number = len(logs_in(station.logs)) + 1
         battery = bench.race.sim.battery
-        self.capacity_mah = float(battery.capacity_mah) if battery else math.nan
+        self.capacity_mah = float(battery.capacity_mah) if battery else 0.0
 
     def asked_to_stop(self) -> bool:
         station = self.station
@@ -1546,6 +1638,7 @@ class Telling:
 
     def __call__(self, aircraft: Watched, sticks: Sticks) -> None:
         station, pilot, clock = self.station, self.pilot, self.clock
+        station.frame_at = time.monotonic()
         now, heard = aircraft.due, aircraft.said
         self.began = self.began or (now, time.monotonic())
         t = now - self.began[0]
@@ -1644,6 +1737,8 @@ def server(station: Station, port: int, site: int = SITE) -> ThreadingHTTPServer
     pages = frozenset(f"http://{host}:{site}" for host in HOSTS)
 
     class Handler(BaseHTTPRequestHandler):
+        timeout = PATIENCE_S  # or a request that never ends would keep its thread for good
+
         @override
         def log_message(self, format: str, *args: object) -> None:
             pass
@@ -1725,27 +1820,37 @@ def server(station: Station, port: int, site: int = SITE) -> ThreadingHTTPServer
                 self.reply("text/plain", b"not here", 404)
 
         def do_POST(self) -> None:
-            what = unquote(self.path.lstrip("/"))
-            # Any page on this computer may stop the motors, whatever it calls the computer.
-            if what != "stop" and not self.ours():
+            what = unquote(self.path.partition("?")[0].strip("/"))
+            afar = AFAR in self.headers
+            # Any page on this computer may stop the motors, whatever it calls the computer, and
+            # whatever comes along with that.
+            if what == "stop" and (station.simulate or not afar):
+                station.order(what, None, afar)
+                self.tell({"ok": True})
+                return
+            if not self.ours():
                 return
             if what not in ORDERS:
                 self.reply("text/plain", b"not here", 404)
                 return
-            afar = AFAR in self.headers
             if afar and not (station.simulate and what in AFAR_ORDERS):
                 self.reply("text/plain", REFUSED_AFAR.encode(), 403)
                 return
             # A browser lets any web page post here, but only our own page can add this, so no
             # other page can start the motors.
-            if what != "stop" and self.headers.get(OURS) != "page":
+            if self.headers.get(OURS) != "page":
                 self.reply("text/plain", b"only the ground station's own page may ask that", 403)
                 return
-            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             try:
-                told = json.loads(body) if body else None
-            except json.JSONDecodeError:
-                self.reply("text/plain", b"not JSON", 400)
+                length = int(self.headers.get("Content-Length") or 0)
+                if not 0 <= length <= BODY_BYTES:
+                    raise ValueError("an order is short")
+                body = self.rfile.read(length)
+                told = json.loads(body) if body else {}
+                if not isinstance(told, dict):
+                    raise ValueError("an order is a JSON object")
+            except ValueError as error:
+                self.reply("text/plain", f"not an order: {error}".encode(), 400)
                 return
             if what == "close":
                 self.close_down()
@@ -1801,6 +1906,7 @@ def main() -> None:
     if args.simulate:  # a stand-in is flown on the processor, and leaves the card to the trainings
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
     torch.set_num_threads(1)  # with one drone, more only get in each other's way
+    leave_when_killed()
     args.logs.mkdir(parents=True, exist_ok=True)
     setup = args.setup or (None if args.simulate else SETUP)
     choice = Choice().changed({"track": args.track, "plan": args.plan, "laps": args.laps})

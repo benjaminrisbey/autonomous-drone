@@ -18,8 +18,10 @@ from collections.abc import Generator, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from air65.paths import write_whole
+
 from .fetch import GROWING, SAVED, STATE, File, Seen
-from .record import ENDING, OVER, RUNNING, Record, write_whole
+from .record import ENDING, OVER, RUNNING, Record
 from .slurm import Queued
 
 EVERY_S = 120.0

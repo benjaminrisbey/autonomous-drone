@@ -252,9 +252,14 @@ class Recorder[S: Sight]:
         """Ends the logs of drones that are still flying, and says why."""
         self._catch_up()
         trouble, self.film = self.film.close() if self.film else None, None
-        for log in self.logs.values():
+        logs, self.logs, failed = self.logs, {}, None
+        for log in logs.values():
             if trouble:
                 log.event(self.time, trouble)
             log.event(self.time, what)
-            log.close()
-        self.logs = {}
+            try:
+                log.close()
+            except (OSError, TypeError, ValueError) as error:  # the others are closed all the same
+                failed = failed or error
+        if failed:
+            raise failed

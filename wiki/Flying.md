@@ -6,7 +6,8 @@
 1. In Betaflight's command line type `diff all`, and save what it prints as `my-drone.txt`.
 2. Let the program read it. The first command prints the lines to paste into Betaflight, the second says what is in the way. Save a new file after each change.
 3. Copy the example of the setup file, and fill in your video, radio, camera angle and room.
-4. Take the **propellers off** and look at the video.
+4. In the ExpressLRS menu of the radio module set **Telem Ratio** to 1:16 or 1:8. At its usual setting the drone speaks too seldom, and the motors don't start.
+5. Take the **propellers off** and look at the video.
 
 ```bash
 uv run air65 rates my-drone.txt
@@ -39,7 +40,7 @@ Go on only when a step has gone well a few times. Put a net or a mattress under 
 
 1. Put the drone on its mark, within 10 cm and facing the right way.
 2. See that everything in **Before take-off** is green.
-3. Press `R` once nobody is near the track.
+3. Press `R` once nobody is near the track. It counts only when everything else is green, and for two minutes.
 4. Hold `Space` for a second.
 
 ![Fly before take-off: on the right the checks, of which only the room is still red, and on the left the button that says that nobody is near](pictures/fly-before.png)

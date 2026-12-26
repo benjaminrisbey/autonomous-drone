@@ -25,6 +25,8 @@ const LIMITS = {
   unsure_s: ["Lost, while racing", "", "s"],
   unsure_slowly_s: ["Lost, while flying slowly", "", "s"],
   stuck_s: ["Stuck", "", "s"],
+  behind_m: ["Behind, while flying slowly", "This far from where it steers.", "m"],
+  behind_s: ["for this long", "", "s"],
   fit: ["What counts as agreeing", "Share of the joints it sees that fit its map.", ""],
   silent_s: ["Drone silent", "", "s"],
   slow_s: ["Computer too slow", "", "s"],

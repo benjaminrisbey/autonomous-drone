@@ -30,7 +30,6 @@ import gzip
 import hashlib
 import json
 import os
-import signal
 import threading
 import time
 from collections.abc import Iterable
@@ -43,6 +42,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
+from air65.leaving import leave_when_killed
 from air65.paths import SMALL_MODEL
 from air65.records.drive import Drive, DriveError
 from air65.records.store import trainings
@@ -599,10 +599,6 @@ def serve(
     return server
 
 
-def _asked_to_go(_signal: int, _frame: object) -> None:
-    raise KeyboardInterrupt
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--runs", type=Path, nargs="+", metavar="FOLDER")
@@ -649,7 +645,7 @@ def main() -> None:
             f"port {args.port} cannot be had: {error.strerror or error}. If a dashboard is "
             f"running already, it is at http://localhost:{args.port}. Else give another --port"
         )
-    signal.signal(signal.SIGTERM, _asked_to_go)  # so that kill ends it as Ctrl-C does
+    leave_when_killed()
     print(f"http://localhost:{server.server_port} shows the trainings. Ctrl-C ends it.", flush=True)
     if server.also_as:
         names = ", ".join(sorted(server.also_as))

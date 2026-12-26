@@ -39,6 +39,8 @@ from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
+from air65.leaving import leave_when_killed
+from air65.navigation.careful import SLOW_MPS
 from air65.navigation.sight import (
     FIT,
     GIVES_UP_S,
@@ -75,6 +77,8 @@ WARM_UP = 30  # frames
 # their own of what is compiled. After eight, torch would leave the rest ten times slower.
 VERSIONS = 100
 ENOUGH_HZ = 20  # pictures a second, at the least
+SETTLES_S = 0.5  # after a race, until it is where it steers
+GO = "go"  # what has to be typed to start the motors
 LANDED = "landed"  # why a flight is over that went as it should
 FALLEN = "crashed: it lies on the floor"
 JOINTS = ".joints.toml"  # what the file is called that says where they stand
@@ -355,6 +359,12 @@ class Limits:
     # Without getting through a gate, while a policy flies. A drone that hangs still in a pipe
     # sees just what it expects there. Good flights took up to 0.6 s from gate to gate.
     stuck_s: float = 2.0
+    # While no policy flies: this far from where it steers, for so long. A drone that hangs in a
+    # pipe then also sees what it expects, and steers for a place further and further away. In 83
+    # good simulated flights none was more than 0.28 m off for so long, and 24 drones that were held
+    # still were noticed after 0.8 s typically and 1.7 s at worst.
+    behind_m: float = 0.4
+    behind_s: float = 0.3
     silent_s: float = 2.0  # without a word from the drone
     slow_s: float = 0.08  # behind with the sticks
     outside_m: float = 0.5  # beyond the walls, by its own belief
@@ -379,31 +389,38 @@ class Guard:
     tilt_at: float = -math.inf
     odd_tilts: int = 0
     low_since: float = math.inf  # the battery
+    fast_at: float = field(init=False)  # when it was last racing, or slowing down from that
+    near_at: float = field(init=False)  # when it was last where it steers
 
     def __post_init__(self) -> None:
         self.picture_at = self.known_at = self.passed_at = self.began
+        self.fast_at = self.near_at = self.began
 
     @torch.no_grad()
     def why_stop(self, now: float, late: float, pilot: RemotePilot, heard: Heard) -> str | None:
         """None as long as all is well."""
-        limits, sight = self.limits, pilot.sight
+        limits, sight, careful = self.limits, pilot.sight, pilot.careful
         f, room = sight.filter, sight.race.room
         up = f.attitude.new_tensor([[0.0, 0.0, -1.0]])
         tilt = -quat.rotate(f.attitude, up)[:, 2]
         seen = (sight.found[0].sure > SURE).sum()[None] if sight.found else f.used
-        north, east, down, cosine, used, seen, slowly, off, fallen, races, passed = torch.cat(
+        numbers = torch.cat(
             (
                 f.position[0],
                 tilt,
                 f.used.float(),
                 seen.float(),
-                pilot.careful.down.float(),
-                pilot.careful.off.float(),
-                pilot.careful.fallen.float(),
-                (~pilot.careful.down).float(),
+                careful.down.float(),
+                careful.off.float(),
+                careful.fallen.float(),
+                (~careful.down).float(),
                 sight.passed.float(),
+                careful.pace,
+                careful.behind,
             )
         ).tolist()
+        north, east, down, cosine, used, seen, *more = numbers
+        slowly, off, fallen, races, passed, pace, behind = more
         if sight.found:
             self.picture_at = now
             if used >= max(2, limits.fit * seen):
@@ -427,7 +444,8 @@ class Guard:
             return "the radio has stopped"
         if heard.failsafe or (heard.mode_at > self.began and not heard.armed):
             return "the drone has switched its motors off"
-        if now - max(heard.volts_at, heard.link_at, heard.mode_at, self.began) > limits.silent_s:
+        # What the link is like comes from the module, and goes on when the drone says nothing.
+        if now - max(heard.volts_at, heard.tilt_at, heard.mode_at, self.began) > limits.silent_s:
             return "the drone is silent"
         low = heard.volts < limits.volts
         self.low_since = min(self.low_since, heard.volts_at) if low else math.inf
@@ -440,6 +458,12 @@ class Guard:
             return "no video"
         if now - self.known_at > (limits.unsure_slowly_s if slowly else limits.unsure_s):
             return "lost: its pictures aren't what it expects"
+        if not slowly or pace > SLOW_MPS or pilot.looking.any():
+            self.fast_at = now
+        if now - self.fast_at < SETTLES_S or behind < limits.behind_m:
+            self.near_at = now
+        if now - self.near_at > limits.behind_s:
+            return "lost: it isn't where it steers"
         if now - self.passed_at > limits.stuck_s:
             return "lost: it gets through no more gates"
         walls = room.length_m / 2 + limits.outside_m, room.width_m / 2 + limits.outside_m
@@ -550,7 +574,11 @@ def fly(
             if recorder and sys.exc_info()[0]:
                 recorder.end("the program failed")
     if recorder:
-        recorder.end(why)
+        try:
+            recorder.end(why)
+        except (OSError, TypeError, ValueError) as error:  # how it ended matters more
+            print(f"The flight's log isn't whole: {error}", file=sys.stderr)
+            return why
         if why == LANDED:
             kept = recorder.paths[0].with_suffix(JOINTS)
             keep_joints(pilot.sight, circuit, kept)
@@ -564,6 +592,7 @@ class Seen:
 
     rate: float  # pictures a second
     things: float  # found in each, on average
+    most: int  # and at the most
     trouble: str  # what ffmpeg says
 
     @override
@@ -580,20 +609,29 @@ def watch(
     seconds: float = 5.0,
 ) -> Seen:
     """Looks at the video without flying: how often pictures come, and what is found in them."""
-    pictures, sure, end = 0, 0, time.monotonic() + seconds
-    times = []
+    counts, times, end = [], [], time.monotonic() + seconds
     while time.monotonic() < end and not receiver.over:
         for picture in receiver.new():
             pixels = torch.from_numpy(picture.seen).to(device).permute(2, 0, 1)[None]
             found = corners_in(detector(pixels.float() / 255))
-            sure += int((found.sure > SURE).sum())
-            pictures += 1
+            counts.append(int((found.sure > SURE).sum()))
             times.append(picture.taken)
         time.sleep(0.002)
     if len(times) < 2:
-        return Seen(0.0, 0.0, receiver.trouble)
+        return Seen(0.0, 0.0, 0, receiver.trouble)
     rate = (len(times) - 1) / (times[-1] - times[0])
-    return Seen(rate, sure / pictures, receiver.trouble)
+    return Seen(rate, sum(counts) / len(counts), max(counts), receiver.trouble)
+
+
+def unready(heard: Heard, now: float) -> str:
+    """What the drone says that keeps its motors off, or nothing."""
+    return preflight.drone_trouble(heard, now) or preflight.battery_trouble(heard, now)
+
+
+def keep_off(trouble: str) -> None:
+    """Ends the program before the motors start, if there is any."""
+    if trouble:
+        sys.exit(f"The motors stay off. {trouble}")
 
 
 def check_fit(setup: Setup, plan: Plan, course: Circuits, joint_off_m: float | None = None) -> None:
@@ -633,6 +671,7 @@ def main() -> None:
     parser.add_argument("--draw", action="store_true", help="draw the simulated drone's pictures")
     parser.add_argument("--video-only", action="store_true", help="look at the video, don't fly")
     args = parser.parse_args()
+    leave_when_killed()
     laps = (3 if args.policy else 0) if args.laps is None else args.laps
     if args.policy and laps < 1:
         parser.error("a policy flies at least one lap")
@@ -686,8 +725,15 @@ def main() -> None:
             video = watch(receiver, pilot.sight.detector, pilot.sight.looks_on)
             print(f"Battery: {radio.heard().volts:.1f} V. {video}")
             if video.rate <= ENOUGH_HZ:
-                sys.exit("That is too little video to fly by, so the motors stay off.")
-            input("Keep clear. Enter starts the motors, and Enter again stops them. ")
+                keep_off("That is too little video to fly by.")
+            if video.most < preflight.THINGS_TO_SEE:
+                keep_off("It doesn't see the track. Stand it at its start place, facing the track.")
+            keep_off(unready(radio.heard(), time.monotonic()))
+            # A word, as an Enter may have been typed while all this went on.
+            while input(f"Keep clear. Type {GO} and Enter to start the motors. ").strip() != GO:
+                pass
+            keep_off(unready(radio.heard(), time.monotonic()))  # it may have waited for long
+            print("Enter stops them.")
             radio.send(CENTRED)
             stop = enter_pressed()
             why = fly(

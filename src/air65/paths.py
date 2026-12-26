@@ -1,4 +1,5 @@
-"""Where the trained networks and the models of the drone are kept."""
+"""Where the trained networks and the models of the drone are kept, and how a file is written that
+others read."""
 
 from pathlib import Path
 
@@ -8,3 +9,11 @@ DETECTOR = SAVED / "joints.pt"  # finds the coloured joints of pipes
 # in Blender by model/air65.py.
 MODEL = Path(__file__).with_name("assets") / "air65.glb"
 SMALL_MODEL = MODEL.with_suffix(".npy")
+
+
+def write_whole(text: str, path: Path) -> None:
+    """Whole or not at all, so that nobody reads half of it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    part.replace(path)

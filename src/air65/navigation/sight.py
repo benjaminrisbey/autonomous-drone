@@ -343,7 +343,9 @@ class SeeingPilot[S: Sight]:
         if self.laps is not None:
             course = sight.map()
             more = sight.passed - self.laps * sight.lap_gates
-            new = (more > 0) & ~careful.down
+            # Told to land at once, it does so before the first gate too, but not on the floor.
+            flown = more > 0 if self.laps else ~self.looking
+            new = flown & ~careful.down
             if new.any():
                 # The policy flies on to a place where slowing down goes well, if there is time.
                 near = course.slow_from if self.laps else None

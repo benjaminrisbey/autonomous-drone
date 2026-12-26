@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import threading
 import time
+import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -245,7 +246,11 @@ class Machine:
 
     def _keep_looking(self) -> None:
         while not self._stop.wait(self.every_s):
-            self.look()
+            try:
+                self.look()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                # A disk or a log may be away for a moment, and the next look is soon.
+                traceback.print_exc()
 
     def stop(self) -> None:
         self._stop.set()

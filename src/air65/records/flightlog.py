@@ -52,6 +52,13 @@ def _tidy(value: Any) -> Any:
     return value
 
 
+def _numbers(value: Any) -> Any:
+    """What _tidy() wrote of a frame or a picture, with nan again for a number that was none."""
+    if isinstance(value, list):
+        return [_numbers(v) for v in value]
+    return math.nan if value is None else value
+
+
 class FlightLog:
     """Writes one flight. The disk has a thread of its own, so a slow one can't hold up the drone.
     If writing fails, the flight goes on, and close() raises what went wrong."""
@@ -61,7 +68,7 @@ class FlightLog:
         self.path = path
         self._file = path.open("x", encoding="utf-8")  # never over an older flight
         self._waiting: SimpleQueue[Record | None] = SimpleQueue()
-        self._failed: OSError | None = None
+        self._failed: Exception | None = None
         self._closed = False
         self._pictures = 0
         self._last_picture: float | None = None
@@ -120,7 +127,7 @@ class FlightLog:
             return
         try:
             do(*args, **more)
-        except OSError as error:
+        except (OSError, TypeError, ValueError) as error:  # full disks, and what JSON can't hold
             self._failed = error
             print(f"The flight log {self.path} has stopped: {error}", file=sys.stderr, flush=True)
 
@@ -237,11 +244,14 @@ def read(path: Path) -> Flight:
     records = []
     for i, line in enumerate(lines):
         try:
-            records.append(json.loads(line))
+            record = json.loads(line)
         except json.JSONDecodeError as error:
             if i == len(lines) - 1:  # cut off in the middle of writing it
                 break
             raise ValueError(f"{path}, line {i + 1} is not a log record") from error
+        if record.get("kind") in ("frame", "picture"):
+            record = {k: _numbers(v) for k, v in record.items()}
+        records.append(record)
     if not records or records[0].get("kind") != "start":
         raise ValueError(f"{path} is not a flight log")
     if records[0]["format"] != FORMAT:

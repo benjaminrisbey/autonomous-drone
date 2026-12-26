@@ -33,7 +33,8 @@ from typing import Any
 import torch
 
 from air65.clusters.fetch import MACHINES, STATE
-from air65.clusters.record import RUNNING, write_whole
+from air65.clusters.record import RUNNING
+from air65.paths import write_whole
 from air65.records.drive import Drive
 from air65.records.store import ELSEWHERE, RUNS, trainings
 from air65.trials.backdrop import BACKDROP

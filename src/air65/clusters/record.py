@@ -5,6 +5,8 @@ import json
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from air65.paths import write_whole
+
 RUNS = "runs"  # the folder there for what trainings write
 GIVEN = "given"  # and for the files that trainings start from
 ENDING = ".job"
@@ -53,10 +55,3 @@ class Record:
     def save(self, runs: Path) -> None:
         """Whole or not at all, so that nobody reads half of it."""
         write_whole(json.dumps(asdict(self)) + "\n", runs / f"{self.name}{ENDING}")
-
-
-def write_whole(text: str, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
-    part.write_text(text, encoding="utf-8")
-    part.replace(path)

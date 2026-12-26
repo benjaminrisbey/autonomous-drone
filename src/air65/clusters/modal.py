@@ -26,13 +26,15 @@ from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from air65.paths import write_whole
+
 from . import batch
 from .batch import Wanted
 from .far import UnreachableError
 from .fetch import MACHINES, STATE, Seen
 from .modal_far import ModalFar
 from .modal_site import CARDS, ModalSite
-from .record import RUNNING, STATES, write_whole
+from .record import RUNNING, STATES
 from .send import VERSIONS, Code, Plan, pack, plan
 from .site import RefusedError
 

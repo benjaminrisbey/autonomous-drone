@@ -1,9 +1,12 @@
 """A simulated Air65 that remote.py flies as if it were a real one.
 
 It has everything a real one has between the computer and the propellers: pictures that arrive late,
-sticks squeezed into CRSF's channels, Betaflight's switches and BETAFPV's tune, and a battery
-voltage in steps of 0.1 V. Its clock only moves when the pilot waits, so a slow computer flies it
-just as well.
+the rules by which the sending process starts and stops motors, sticks squeezed into CRSF's
+channels, Betaflight's switches and BETAFPV's tune, and a battery voltage in steps of 0.1 V. Its
+clock only moves when the pilot waits, so a slow computer flies it just as well.
+
+It is kinder than a real one in this: every picture comes, and always after the same time; the drone
+says everything about itself five times a second; and its link and its battery never fail.
 """
 
 import math
@@ -14,7 +17,16 @@ import torch
 
 from air65.hardware import betaflight, crsf
 from air65.hardware.betaflight import CENTRED, Sticks
-from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
+from air65.hardware.radio import (
+    GOODBYE_S,
+    Heard,
+    Order,
+    Phase,
+    StoppedByHandError,
+    Transmitter,
+    hear,
+    never,
+)
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture, Sighting
 from air65.navigation.eyes import PICTURES_HZ, Draw, JointEyes, filmed
@@ -70,7 +82,7 @@ class SimulatedAir65:
         self.on_the_way = [betaflight.channels(CENTRED, armed=False)] * (sticks_late + 1)
         self.frames = 0
         self.arriving: list[tuple[int, Picture | Sighting]] = []
-        self.phase, self.said = Phase.SAFE, Heard(Phase.SAFE)
+        self.sender, self.order, self.said = Transmitter(0.0), Order(), Heard(Phase.SAFE)
         self.crashed_into_something = False
 
     def warm_up(self) -> None:
@@ -93,34 +105,38 @@ class SimulatedAir65:
         return here
 
     def heard(self) -> Heard:
-        return self.said
+        return replace(self.said, phase=self.sender.phase)
 
     def start(self, asked_to_stop: Callable[[], bool] = never) -> None:
-        # What radio.py does: the arm switch is seen off, then on, before the throttle moves.
-        self.wait_until(self.now() + 0.5)
-        self.phase = Phase.ARMING
-        self.send(CENTRED)
-        self.wait_until(self.now() + 0.5)
-        if asked_to_stop():
-            raise StoppedByHandError
-        self.phase = Phase.FLYING
+        self._ask(Order(self.now(), fly=True))
+        while self.sender.phase in (Phase.SAFE, Phase.ARMING):
+            if asked_to_stop():
+                raise StoppedByHandError
+            self._step()
+            self._ask(Order(self.now(), fly=True))
+        if self.sender.phase is not Phase.FLYING:
+            raise ConnectionError("the radio has stopped working")
         if not self.board.armed:
             raise ConnectionError("the drone didn't start its motors")
         self._say()
 
     def send(self, sticks: Sticks) -> None:
-        if self.phase in (Phase.ARMING, Phase.FLYING):
-            self.on_the_way[0] = betaflight.channels(sticks, armed=True)
+        self._ask(Order(self.now(), self.sender.phase is not Phase.SAFE, sticks=sticks))
 
     def stop(self) -> None:
-        self.phase = Phase.STOPPED
-        self.on_the_way[0] = betaflight.channels(CENTRED, armed=False)
-        self.wait_until(self.now() + 1.0)
+        self._ask(Order(self.now(), stop=True))
+        self.wait_until(self.now() + GOODBYE_S)
 
     # What happens in the meantime.
 
+    def _ask(self, order: Order) -> None:
+        """What the sending process makes of this goes on its way."""
+        self.order = order
+        self.on_the_way[0] = self.sender.channels(self.now(), order)
+
     @torch.no_grad()
     def _step(self) -> None:
+        self._ask(self.order)
         self.board.take(self.on_the_way[-1])
         self.on_the_way = [self.on_the_way[0], *self.on_the_way[:-1]]
         sim = self.race.sim
@@ -131,7 +147,7 @@ class SimulatedAir65:
         self.crashed_into_something |= bool(
             self.race.step(torch.tensor([sticks]).to(sim.position)).crashed
         )
-        if self.phase == Phase.SAFE:
+        if self.sender.phase is Phase.SAFE:
             # Its electronics empty a battery on the ground too, and nobody can swap this one. So
             # it has a full one until it is started, however long it was waited for.
             sim.charge.fill_(1.0)
@@ -159,7 +175,7 @@ class SimulatedAir65:
         up = sim.position.new_tensor([[0.0, 0.0, -1.0]])
         level = -quat.rotate(sim.attitude, up)[0, 2].item()
         said = Heard(
-            phase=self.phase,
+            phase=self.sender.phase,
             link=100.0,
             link_at=now,
             tilt=math.acos(max(-1.0, min(1.0, level))),
