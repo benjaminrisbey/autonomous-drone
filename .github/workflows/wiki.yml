@@ -1,35 +1,45 @@
 name: Wiki
-
-# Puts wiki/ on the repository's wiki. That is a repository of its own, which GitHub makes when somebody
-# saves its first page in the browser. What is changed there and not here is lost the next time.
-on:
-  push:
-    branches: [main]
-    paths: [wiki/**, .github/workflows/wiki.yml]
-  workflow_dispatch:
-
-permissions:
-  contents: write
-
-concurrency: wiki
-
+# A throwaway look at the wiki as it is shown. Publishes nothing.
+on: workflow_dispatch
+permissions: {contents: read}
 jobs:
-  publish:
+  look:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: ${{ github.repository }}.wiki
-          path: published
       - run: |
-          rsync --archive --delete --exclude .git wiki/ published/
-          cd published
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add --all
-          git diff --cached --quiet || git commit --message "As of ${GITHUB_SHA::7}"
-          git push
+          mkdir w && cd w && npm init -y >/dev/null && npm i playwright-core >/dev/null
+          cat > look.mjs <<'JS'
+          import {chromium} from "playwright-core";
+          const b = await chromium.launch({channel:"chrome"});
+          const root = "https://github.com/benjaminrisbey/autonomous-drone/wiki";
+          const seen = new Map();
+          for (const page of ["", "/Training", "/Settings", "/Results", "/Flying"]) {
+            const p = await b.newPage({viewport:{width:1300,height:1000}});
+            const r = await p.goto(root+page); await p.waitForTimeout(5000);
+            const got = await p.evaluate(async () => {
+              for (const i of document.querySelectorAll("#wiki-body img")) i.scrollIntoView();
+              await new Promise(r=>setTimeout(r,3000));
+              return {
+              pics:[...document.querySelectorAll("#wiki-body img")].map(i=>[i.getAttribute("src"),i.naturalWidth]),
+              links:[...document.querySelectorAll("#wiki-body a, .wiki-custom-sidebar a, #wiki-rightbar a")].map(a=>a.href),
+              ids:[...document.querySelectorAll("#wiki-body [id]")].map(e=>e.id),
+              alerts:document.querySelectorAll(".markdown-alert").length,
+              raw:document.body.innerText.includes("[!IMPORTANT]"),
+              mermaid:document.querySelectorAll("#wiki-body iframe").length}});
+            console.log(page||"/", r.status(), JSON.stringify({...got, links:undefined, ids:undefined}));
+            for (const l of got.links) seen.set(l, page);
+            await p.evaluate(()=>scrollTo(0,0)); await p.screenshot({path:`p${page.slice(1)||"Home"}.png`, fullPage:true}); await p.close();
+          }
+          const p = await b.newPage();
+          for (const [l, from] of seen) {
+            const r = await p.goto(l); await p.waitForTimeout(300);
+            const at = new URL(l).hash.slice(1);
+            const ok = !at || await p.evaluate(a=>!!(document.getElementById(a)||document.getElementById("user-content-"+a)||document.querySelector(`a[href$="#${a}"]`)), at);
+            console.log(r?.status() ?? "same page", ok ? "" : "NO SUCH PLACE", from, l, p.url()===l?"":"-> "+p.url());
+          }
+          await b.close();
+          JS
+          node look.mjs
+      - uses: actions/upload-artifact@v4
+        with: {name: look, path: w/p*.png}
