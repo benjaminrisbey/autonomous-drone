@@ -179,6 +179,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `score.py` | Whether a flight passed, and its score out of 100 with what it was given for |
 | `backdrop.py` | The one room that flights are shown in, made ready for the browser |
 | `sheets.py` | The pictures that the network got in a flight, many on a sheet |
+| `redrawn.py` | Draws the pictures of a simulated flight afterwards, from its log |
 | `logged_run.py` | Turns a flight log into what the page plays |
 | `blackbox_run.py` | Flies the sticks of a Betaflight blackbox file in the simulator, beside what the drone did |
 | `realtime.py` | Times the work for one drone, from a picture to the sticks |
@@ -1126,7 +1127,7 @@ all but the last moments. `flightlog.py` lists what is in it. The pictures thems
 uv run air65 logbook        # leave it running beside the dashboard
 ```
 
-It looks every minute and does four things:
+It looks every minute and does five things:
 
 - When a training of a pilot that flies by camera is finished, the pilot flies each track it was tested
   on once more, from the floor to the landing. That takes about half a minute for each, on the
@@ -1136,6 +1137,10 @@ It looks every minute and does four things:
   `air65 logbook --put-back` undoes that. `air65 fit` and other programs that are given files need the longer way: `logs/*/*/*_real_*.jsonl`.
 - Each log is copied to the same folders in Google Drive, under "Air65" and "Flight logs", with its
   video if it has one. A log is about 2 MB and a video 50 MB. The video of a real flight shows the room.
+- Simulated flights are flown without drawing what the camera sees. When there is nothing else to do, it
+  is drawn afterwards from the log, on the processor, for the best and the newest flight of each track.
+  That takes about two minutes and 20 MB for each. What was drawn stays, also if another flight is the best one later. It is
+  drawn in the one room of the page, so it needs `backdrop.pt`.
 - What is new of the other files that git doesn't have is copied to Drive too: see "On another
   computer" below.
 
