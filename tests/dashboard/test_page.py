@@ -1082,3 +1082,20 @@ def test_the_style_sheets_have_rules_only_for_what_the_page_has():
     assert len(classes) > 100
     # The columns of the list of runs have theirs put together: c-state from "state".
     assert classes - set(re.findall(r"[\w-]+", code)) == {"c-state", "c-reward"}
+
+
+def test_a_site_on_the_internet_tells_of_the_run_where_the_machine_stands_at_home(
+    board, left, evening, draw
+):
+    left.race_window(left.folder / "sure10.pt")
+    board.book.copies = True
+    now = evening + FRESH_S
+    models = {key: model(board, now, "runs", key) for key in ("sure10", "wild")}
+    of_copies = draw(models)
+    for screen in of_copies.values():
+        assert "Graphics card" not in screen and 'class="chips"' not in screen
+        assert "<span>Standard pilot</span><b>cam9</b>" in screen and not faults(screen)
+    assert "<span>Flew clean</span>" in of_copies["sure10"]
+    assert "<span>Last news</span>" not in of_copies["sure10"]
+    assert "<span>Last news</span>" in of_copies["wild"]
+    assert "<span>Time left</span>" in of_copies["wild"]

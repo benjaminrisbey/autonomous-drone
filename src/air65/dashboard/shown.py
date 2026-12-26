@@ -253,11 +253,11 @@ def cells(run: Run) -> list[dict[str, Any]]:
 def _left_s(run: Run, state: str, now: float) -> float | None:
     """Seconds of training still to go while it learns. One that was fetched from another machine
     has gone on since then. If it should be through by now, that is known once it is fetched
-    again."""
-    left = run.left_s() if state in LEARNING else None
-    if left is None or not run.far:
+    again. It is the same with a copy of what another computer writes."""
+    left = run.left_s() if state in LEARNING or state == "elsewhere" else None
+    if left is None or not (run.far or run.copied):
         return left
-    left -= now - run.seen(now)
+    left -= now - (run.written if run.copied else run.seen(now))
     return left if left > 0 else None
 
 
