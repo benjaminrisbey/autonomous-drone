@@ -295,8 +295,8 @@ def test_the_health_of_a_training_there_is_as_of_its_fetch(left, cluster):
     run = look(left, now)["p"]
     checks = {check["name"]: check for check in shown.checks(run, now, card_full=0.4)}
     assert all(check["ok"] for check in checks.values())
-    assert checks["Still writing"]["says"] == "last line 1 s before it was fetched"
-    assert checks["Saved lately"]["says"] == "pilot file written 1 s before it was fetched"
+    assert checks["Still writing"]["says"] == "last line 1 s before the last news"
+    assert checks["Saved lately"]["says"] == "pilot file written 1 s before the last news"
 
 
 def test_the_other_machines_are_counted_and_missed(left, cluster):
@@ -313,6 +313,7 @@ def test_the_other_machines_are_counted_and_missed(left, cluster):
         "name": "Cluster",
         "value": "1 running, 2 waiting, fetched 20 s ago",
         "lost": False,
+        "heard": "20 s ago",
     }
     assert told[1]["value"].startswith("1 running, fetched today ")
     says = [event["says"] for event in shown.events(runs, now)]

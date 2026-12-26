@@ -8,8 +8,6 @@ import pytest
 
 from air65.dashboard.dashboard import Server
 from air65.dashboard.door import COOKIE, FREE_TRIES, LINK_S, STAYS_S, Door, RefusedError
-from air65.dashboard.runs import COPIED_S, Runs
-from air65.training.train_circuit import Lesson
 
 SITE, PASSWORD = "drone.example.com", "a long password"
 SEEN_BY_ALL = ("site.css", "door.js", "Archivo.woff2", "favicon.ico", "apple-touch-icon.png")
@@ -171,12 +169,3 @@ def test_it_answers_under_its_own_name_and_to_its_own_page_only(ask, door):
 @pytest.mark.parametrize("said", [[], {}, {"password": "x" * 5000}, "text"])
 def test_what_is_no_password_is_refused(ask, said):
     assert ask("/door", said)[0] == 400
-
-
-def test_a_copy_of_a_training_that_was_just_written_is_not_called_stopped(left):
-    left.run("half", Lesson(("track1",), updates=100), upto=60)
-    now = left.look()[1]
-    own, copies = Runs([left.folder]), Runs([left.folder], copies=True)
-    assert own.look(now)[0].state(now) == "stopped"
-    assert copies.look(now)[0].state(now) == "elsewhere"
-    assert copies.look(now + COPIED_S)[0].state(now + COPIED_S) == "stopped"

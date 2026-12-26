@@ -14,11 +14,12 @@ import pytest
 
 from air65.clusters.record import FINISHED, RUNNING, WAITING
 from air65.clusters.site import Site
-from air65.dashboard.dashboard import FRESH_S, PAGE
+from air65.dashboard.dashboard import FRESH_S, PAGE, Dashboard
 from air65.dashboard.gauges import WHY
-from air65.dashboard.machine import Card, Seen, Training
+from air65.dashboard.machine import Card, Machine, Seen, Training
 from air65.dashboard.past import Went
 from air65.dashboard.pilots import VERDICTS, records
+from air65.dashboard.publish import gathered
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
@@ -275,9 +276,7 @@ def screens(board, machines, draw) -> dict[str, str]:
     and Pilots, Compare and all the runs."""
     now = machines
     state = board.state(now)
-    assert {run["state"] for run in state["runs"]} == STATES.keys() - {
-        "elsewhere"
-    }  # of copies only
+    assert {run["state"] for run in state["runs"]} == STATES.keys()
     models = {
         "pilots": model(board, now, "pilots", state["lead"], pilots=board.pilots(now)),
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
@@ -1084,18 +1083,38 @@ def test_the_style_sheets_have_rules_only_for_what_the_page_has():
     assert classes - set(re.findall(r"[\w-]+", code)) == {"c-state", "c-reward"}
 
 
-def test_a_site_on_the_internet_tells_of_the_run_where_the_machine_stands_at_home(
-    board, left, evening, draw
+CARD = Card("GeForce", busy=0.9, used_mb=7000, total_mb=8000, heat_c=61.0, watts=None)
+
+
+def test_the_readings_are_those_of_the_machine_that_the_run_is_on(board, machines, draw):
+    now = machines
+    board.machine.seen = replace(board.machine.seen, card=CARD)
+    keys = {key.rpartition("/")[2]: key for key in (run["key"] for run in board.state(now)["runs"])}
+    models = {name: model(board, now, "runs", keys[name]) for name in ("wild", "far0", "lost")}
+    here, far, lost = (screen.split("</header>")[0] for screen in draw(models).values())
+    assert "<span>Card heat</span>" in here and "<span>Last news</span>" not in here
+    assert "<b>97 % busy</b>" in far and "<span>Card heat</span>" not in far
+    assert "<span>Last news</span>" in far and 'class="meta card"' not in far
+    assert 'class="chips"' not in lost and 'class="meta news lost"' in lost
+
+
+def test_a_site_on_the_internet_tells_what_the_computer_at_home_would(
+    board, left, evening, draw, tmp_path
 ):
     left.race_window(left.folder / "sure10.pt")
-    board.book.copies = True
+    seen = replace(board.machine.seen, at=evening, card=CARD, memory_gb=(9.0, 48.0))
+    gathered([left.folder], tmp_path / "out", tmp_path / "notes", seen)
+    there = Dashboard([tmp_path / "out/runs"], Machine(tmp_path), board.jobs, board.station)
+    there.book.copies = True
     now = evening + FRESH_S
-    models = {key: model(board, now, "runs", key) for key in ("sure10", "wild")}
-    of_copies = draw(models)
-    for screen in of_copies.values():
-        assert "Graphics card" not in screen and 'class="chips"' not in screen
-        assert "<span>Standard pilot</span><b>cam9</b>" in screen and not faults(screen)
-    assert "<span>Flew clean</span>" in of_copies["sure10"]
-    assert "<span>Last news</span>" not in of_copies["sure10"]
-    assert "<span>Last news</span>" in of_copies["wild"]
-    assert "<span>Time left</span>" in of_copies["wild"]
+    models = {
+        key: model(there, now, "now", key, run=there.run(key, now)) for key in ("sure10", "wild")
+    }
+    over, runs = draw(models).values()
+    for screen in (over, runs):
+        assert 'class="meta card"' not in screen and not faults(screen)
+        assert "<span>Standard pilot</span><b>cam9</b>" in screen
+    assert "<span>Flew clean</span>" in over and "<span>Last news</span>" not in over
+    for name in ("Time left", "Card", "Card heat", "Memory", "Disk", "Last news"):
+        assert f"<span>{name}</span>" in runs.split("</header>")[0]
+    assert "Is it healthy?" in runs and "Card has room" in runs

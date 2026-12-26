@@ -4,7 +4,8 @@
     air65 publish --list   only says what would be sent
 
 `air65 logbook` does it every few minutes by itself. ~/.config/air65/site.toml says where to, such
-as `to = "air65-files@drone.example.com:"`, which rsync reaches over SSH. That server never gets a
+as `to = "air65-files@drone.example.com:"`, which rsync reaches over SSH, and with `name = "Laptop"`
+what to call this computer there. That server never gets a
 way back: its key only lets files in, and only into one folder. "On the internet" in the README sets
 it up.
 
@@ -16,33 +17,42 @@ detectors are trained in. Nothing is ever deleted there.
 
 import argparse
 import contextlib
+import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import torch
 
 from air65.clusters.fetch import MACHINES, STATE
+from air65.clusters.record import RUNNING, write_whole
 from air65.records.drive import Drive
 from air65.records.store import ELSEWHERE, RUNS, trainings
 from air65.trials.backdrop import BACKDROP
 from air65.trials.ready import READY, ROOM
 
+from . import gauges
 from .dashboard import kept
+from .machine import Machine, Seen
 from .pilots import RACE_WINDOW
 from .played import MARKS, Played
 from .replays import SHOWN
 from .saved import Progress, progress
+from .words import clean
 
 LARGE = 50 << 20  # bytes: a larger file isn't one that the site needs
 PATIENCE_S = 1800.0
+SITE_EVERY_S = 120.0  # between two times that the logbook sends what is new
 CHANGED_MEANWHILE = (23, 24)  # rsync's codes for files that were moved or cut while it read them
+NAME = "Desktop"  # what the site calls this computer, unless site.toml has another name
 BESIDE = (".log", ".journal", ".card", ".pt")  # what the site reads of a training, as it is
 
 
@@ -57,6 +67,7 @@ class Site:
 
     to: str
     key: str = ""
+    name: str = NAME
 
 
 def site(path: Path | None = None) -> Site | None:
@@ -77,13 +88,35 @@ def _of_runs(folder: Path) -> Iterator[Path]:
         yield from (path for ending in BESIDE if (path := log.with_suffix(ending)).is_file())
     yield from folder.glob(f"{SHOWN}/*.html")
     yield from (folder / RACE_WINDOW).parent.glob("*")
-    yield from folder.glob(STATE)
 
 
-def gathered(folders: Sequence[Path], into: Path, notes: Path) -> int:
+def _write_state(folder: Path, seen: Seen, name: str, to: Path) -> None:
+    """Writes what this computer is doing, as a cluster's machine.json says it: which of the
+    trainings in that folder run, and the computer's own numbers."""
+    trains: dict[str, dict[str, Any]] = {}
+    for training in seen.trainings:
+        path = training.log or training.pilot
+        if path and path.resolve().parent == folder.resolve():
+            trains[path.stem] = {"state": RUNNING, "began": training.began}
+    names = sorted(path.stem for one in seen.trainings if (path := one.log or one.pilot))
+    told = {
+        "name": name,
+        "at": seen.at,
+        "every_s": SITE_EVERY_S,
+        "runs": trains,
+        # What this program costs is no news there.
+        "chips": gauges.told(replace(seen, own=None), names),
+        "card": seen.card and asdict(seen.card),
+    }
+    write_whole(json.dumps(clean(told)), to)
+    os.utime(to, (seen.at, seen.at))
+
+
+def gathered(folders: Sequence[Path], into: Path, notes: Path, seen: Seen, name: str = NAME) -> int:
     """Lays out in `into` all that the site shows of these folders of runs, as it is to lie there:
     links to what goes as it is, and what is made for it. The flights are made ready in `notes`,
-    where each is worked out only once. Says how many files that are."""
+    where each is worked out only once. `seen` is what this computer is doing. Says how many files
+    that are."""
     count = 0
 
     def add(path: Path, to: Path) -> bool:
@@ -103,9 +136,13 @@ def gathered(folders: Sequence[Path], into: Path, notes: Path) -> int:
             if i == 0
             else ELSEWHERE / (folder.parent.name if folder.name == RUNS else folder.name)
         )
+        if folder.is_dir():
+            _write_state(folder, seen, name, into / at / STATE)
+            count += 1
         clusters = folder / MACHINES.name
         for part in (folder, *sorted(clusters.glob("*"))):
-            for path in _of_runs(part):
+            state = [part / STATE] if part != folder else []  # that of this one is written above
+            for path in (*_of_runs(part), *state):
                 add(path, into / at / path.relative_to(folder))
             for log in part.glob("*.log"):
                 there = into / at / log.relative_to(folder).with_suffix(".progress")
@@ -165,10 +202,10 @@ def command(there: Site, folder: Path) -> list[str]:
     return ["rsync", *how, "-e", " ".join(ssh), f"{folder}/", there.to]
 
 
-def publish(there: Site, folders: Sequence[Path], notes: Path) -> int:
+def publish(there: Site, folders: Sequence[Path], notes: Path, seen: Seen) -> int:
     """Sends what is new, and says how many files that were."""
     with tempfile.TemporaryDirectory(prefix="air65-site-") as made:
-        gathered(folders, Path(made), notes)
+        gathered(folders, Path(made), notes, seen, there.name)
         try:
             done = subprocess.run(
                 command(there, Path(made)),
@@ -197,10 +234,13 @@ def main() -> None:
     parser.add_argument("--kept", type=Path, default=kept(), help="where it notes what it made")
     args = parser.parse_args()
     torch.set_num_threads(1)  # the trainings come first
-    folders = trainings()
+    folders, machine = trainings(), Machine(Path.cwd())
+    machine.look()
+    time.sleep(1.0)  # how busy the processor is only shows between two looks
+    seen = machine.look()
     if args.list:
         with tempfile.TemporaryDirectory(prefix="air65-site-") as made:
-            gathered(folders, Path(made), args.kept)
+            gathered(folders, Path(made), args.kept, seen)
             files = sorted(path for path in Path(made).rglob("*") if path.is_file())
             for path in files:
                 print(f"{path.stat().st_size:12,}  {path.relative_to(made)}")
@@ -210,7 +250,7 @@ def main() -> None:
         there = site()
         if there is None:
             sys.exit("~/.config/air65/site.toml doesn't say where the site is: see --help")
-        print(f"Sent {publish(there, folders, args.kept)} files")
+        print(f"Sent {publish(there, folders, args.kept, seen)} files")
     except PublishError as error:
         sys.exit(str(error))
 

@@ -32,9 +32,6 @@ SETTLED_S = 15.0  # this long after its last line, what it saved says whether it
 LEVEL_LINES = 60  # ten minutes of a pilot's lines, to tell whether it still gets better
 LEVEL = 0.01  # a best that is no more than this share above the one before is no news
 RECENT_LINES = 6  # a minute of lines: how it is doing now
-COPIED_S = (
-    5400.0  # copies of what a running training writes come every half an hour, or a bit later
-)
 SISTERS_DIFFER_IN = 2  # settings at most
 PAIRS = 100_000  # of trainings, for which it is kept what they were told differently
 # A training adds to its journal seconds before it saves its pilot. A journal that is further
@@ -55,7 +52,6 @@ STATES = {
     "ended": ("Ended", "w"),
     "stalled": ("Stalled", "r"),
     "failed": ("Failed", "r"),
-    "elsewhere": ("Running", "b"),
     "out of touch": ("Out of touch", "w"),
 }
 LEARNING = ("learning", "levelling off")
@@ -74,7 +70,6 @@ class Run:
     saved_at: float | None = None  # when its pilot was last saved
     alive: bool = False  # a program is writing it now
     began: float | None = None  # when that program began
-    copied: bool = False  # these are copies: whatever writes it is on another computer
     far: Fetched | None = None  # the machine that it is on, if that is another than this one
     job: Job | None = None  # and what the queue there knew of it
     key: str = ""  # what the page asks for it by: its name, with its place if two share one
@@ -136,19 +131,24 @@ class Run:
         """What the queue of another machine last said of it, as in clusters/record.py."""
         return self.job.state if self.job else None
 
+    @property
+    def machine(self) -> str | None:
+        """The name of the other machine that it is on, as far as a queue or a program there knows
+        of it. Of a training that is long over and was only sent here, nobody needs that."""
+        return self.far.name if self.far and self.job else None
+
     def seen(self, now: float) -> float:
         """The moment that its files speak of: now, or when they were fetched."""
         return self.far.at if self.far else now
 
     def quiet_s(self, now: float) -> float:
-        """How long it has printed nothing, at most since its program began."""
-        return self.seen(now) - max(self.written, self.began or 0.0)
+        """How long it has printed nothing, at most since its program began. What was sent may have
+        been written a moment after the machine was asked."""
+        return max(self.seen(now) - max(self.written, self.began or 0.0), 0.0)
 
     @property
     def behind_s(self) -> float:
         """How much longer it may seem silent than it is: what is fetched may be a fetch old."""
-        if self.copied:
-            return COPIED_S
         return self.far.every_s or 0.0 if self.far else 0.0
 
     @property
@@ -167,9 +167,7 @@ class Run:
         if self.queued == WAITING:
             return "waiting"
         if not self.alive:
-            return self.over()
-        if self.copied:
-            return "elsewhere"
+            return self._over()
         quiet = self.quiet_s(now) - self.behind_s
         if self.warming_up:
             return "starting" if quiet < QUIET_STARTING_S else "stalled"
@@ -179,7 +177,7 @@ class Run:
             return "stalled"
         return "levelling off" if self.level() else "learning"
 
-    def over(self) -> str:
+    def _over(self) -> str:
         """Its state now that no program is at it. What another machine's queue says of its
         program counts too: that one may have been ended before it could print why."""
         if self.log.broke or self.queued == FAILED:
@@ -340,7 +338,6 @@ class Runs:
             for path in sorted(folder.glob("*.log")):
                 began = writing.get(path, writing.get(path.with_suffix(".pt")))
                 run = Run(path.stem, folder, self._log(path), alive=began is not None, began=began)
-                run.copied = self.copies
                 if run.log.steps or run.alive:
                     runs.append(self._read(run, now))
                 elif run.log.tests:
@@ -404,8 +401,6 @@ class Runs:
         run.saved_at = job.saved or _changed(pilot, run.far)
         run.journal = self._journal(pilot, run)
         run.progress = self._saved(run, now)
-        if run.copied and now - run.written < COPIED_S:  # it goes on, unless its files say it ended
-            run.alive = run.over() in ("stopped", "ended") and not run.log.gave_up
         return run
 
     def _journal(self, pilot: Path, run: Run) -> journals.Told:

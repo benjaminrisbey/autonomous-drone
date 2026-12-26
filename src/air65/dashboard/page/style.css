@@ -23,8 +23,8 @@ i{font-style:normal}
 /* The run that is watched and the machine's numbers, in the readings under the menu. */
 .meta select{min-width:0;max-width:240px;margin-left:-4px} .meta option{background:var(--panel);color:var(--ink)}
 .gauge .chip{width:100%}
-.news{flex:1 1 0} .meta.watch:has(~.news){flex:1.6 1 0} .meta.watch:has(~.news) select{max-width:none}
-@media (max-width:899px){.news{flex-basis:34%} .meta.watch:has(~.news){flex-basis:100%}}
+.readings:has(.news):not(:has(.chips))>*{flex:1 1 0}
+@media (max-width:899px){.readings:has(.news):not(:has(.chips))>*{flex-basis:34%} .readings:has(.news)>.watch{flex-basis:100%!important} .readings:has(.news):has(.chips) :is(.gauge,.news){flex:1 1 30%} .readings:has(.news) .gauge{order:1}}
 .k{font-size:13px;line-height:16px;color:var(--quiet)}
 .lost :is(span,b){color:var(--red-text)}
 /* All there is to say of a number is in a panel under its box, while the mouse is on either or once

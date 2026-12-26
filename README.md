@@ -1215,9 +1215,11 @@ sudo docker exec air65-site-1 python -m air65 door drone.example.com   # a link 
 uv run air65 publish
 ```
 
-From then on the logbook sends what is new every few minutes: trainings, pilots, replays, and flights with
+From then on the logbook sends what is new every two minutes: trainings, pilots, replays, and flights with
 their scores as the page shows them, but no videos, no rooms and nothing over 50 MB. `air65 publish --list`
-names it all. The key only lets files into one folder, so whoever breaks into the server finds copies there
+names it all. With them goes which trainings run and how that computer is doing, so the site shows the time
+left, the health checks and the machine's numbers as the site at home does. It calls the computer "Desktop",
+or what `name` in `site.toml` says. Once nothing has come for six minutes, it says so and counts nothing on. The key only lets files into one folder, so whoever breaks into the server finds copies there
 and no way back.
 
 The server looks every ten minutes for a newer commit of `main` whose checks have passed on GitHub, and shows

@@ -5,7 +5,7 @@ details, how it went through the last hour, and why its box is yellow or red.
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from .machine import Card, Seen, chips
+from .machine import Card, Seen, Training, chips
 from .past import Went
 from .words import DAY, HOUR, MINUTE, clock, listed, percent, when
 
@@ -124,6 +124,14 @@ def _rows(seen: Seen, trains: Sequence[str]) -> dict[str, list[Row]]:
     free, disk = seen.disk_gb
     rows["Disk"] = [("Free", f"{free:,.0f} of {disk:,.0f} GB")]
     return rows
+
+
+def of_card(card: Card, trains: str, at: float) -> list[dict[str, Any]]:
+    """How busy and how full a graphics card is, as told() has it: all that is of use to know of a
+    machine that somebody lends, whose heat is theirs to look after. `trains` is the training on
+    it."""
+    seen = Seen(at=at, card=card, trainings=[Training(0, at, None, None)])
+    return [chip for chip in told(seen, [trains]) if chip["name"] in ("Card", "Card memory")]
 
 
 def told(seen: Seen, trains: Sequence[str]) -> list[dict[str, Any]]:

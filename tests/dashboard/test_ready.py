@@ -14,6 +14,7 @@ import pytest
 from a_run import a_run
 from air65.dashboard import publish
 from air65.dashboard.door import COOKIE, Door
+from air65.dashboard.machine import Seen
 from air65.dashboard.played import MARKS, Played
 from air65.records.drive import Drive
 from air65.training.train_circuit import Lesson
@@ -74,7 +75,7 @@ def test_the_site_shows_the_same_without_torch(left, played, keep, tmp_path, unt
     seen = np.zeros((40, HEIGHT, WIDTH, 3), np.uint8)
     keep("one", a_run(pictures=a_run()["pictures"] * 40), seen=seen)
     sent, notes = tmp_path / "sent", tmp_path / "notes"
-    publish.gathered([left.folder], sent, notes)
+    publish.gathered([left.folder], sent, notes, Seen(at=1e9))
     assert not list(sent.rglob(MARKS))
     door = Door(tmp_path / "door")
     cookie = f"{COOKIE}={door.choose(door.invite(), 'a long password')}"

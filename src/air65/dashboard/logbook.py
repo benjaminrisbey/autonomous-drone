@@ -20,9 +20,13 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
+import traceback
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+
+import torch
 
 from air65.records import blackbox
 from air65.records.drive import Drive, DriveError, client_of, sign_in
@@ -35,7 +39,8 @@ from air65.trials.playable import OURS, log_of, verdict
 
 from .dashboard import kept
 from .flights import pilot_of
-from .publish import PublishError, publish, site
+from .machine import Machine
+from .publish import SITE_EVERY_S, PublishError, publish, site
 from .runs import Run, Runs
 from .saved import fingerprint
 
@@ -43,7 +48,7 @@ COPIED = (OURS, ".toml", ".mkv", *blackbox.ENDINGS)  # of what is in the folder 
 OTHERS = "Other flights"  # the folder in Drive for what isn't filed by track here
 REMOTE = (sys.executable, "-m", "air65", "remote")  # the program that flies one
 NICE = 15  # of 19: it gives way to everything else on the machine
-SITE_EVERY_S = 300.0  # between two times that the site on the internet is sent what is new
+LOOKS_EVERY_S = 20.0  # at this computer, for that site
 LONGEST_S = 900.0  # a flight takes under a minute
 
 
@@ -168,24 +173,40 @@ class Copying:
 
 
 class Publishing:
-    """Keeps the site on the internet up to date, if there is one."""
+    """Keeps the site on the internet up to date, if there is one. It has a thread of its own: a
+    flight or a large file for Drive takes minutes, and until then the site would call this computer
+    out of touch."""
 
     def __init__(self, kept: Path) -> None:
-        self._kept, self._at, self._trouble = kept, -SITE_EVERY_S, ""
+        self._kept, self._trouble = kept, ""
+        self.machine = Machine(Path.cwd(), LOOKS_EVERY_S)
+
+    def start(self) -> None:
+        self.machine.start()
+        threading.Thread(target=self._keep_on, name="site", daemon=True).start()
+
+    def _keep_on(self) -> None:
+        while True:
+            began = time.monotonic()
+            try:
+                self.look()
+            except Exception:  # noqa: BLE001 (one file that can't be read must not end this for good)
+                traceback.print_exc()
+            time.sleep(max(SITE_EVERY_S - (time.monotonic() - began), 1.0))
 
     def look(self) -> None:
-        if time.monotonic() - self._at < SITE_EVERY_S:
-            return
+        """Sends what is new, once."""
         now = ""
         try:
-            if (there := site()) and (count := publish(there, trainings(), self._kept)):
+            if (there := site()) and (
+                count := publish(there, trainings(), self._kept, self.machine.seen)
+            ):
                 _say(f"sent {count} files to the site")
         except (PublishError, OSError) as error:
             now = str(error)
         if now != self._trouble:
             _say(now or "the site gets its files again")
             self._trouble = now
-        self._at = time.monotonic()
 
 
 def keep_on(
@@ -194,7 +215,6 @@ def keep_on(
     flying: Flying | None,
     copying: Copying,
     files: Store,
-    publishing: Publishing,
     every: float,
 ) -> None:
     """Looks after the logs until the program is ended."""
@@ -213,7 +233,6 @@ def keep_on(
         if now != trouble:
             _say(now or "Google Drive works again")
             trouble = now
-        publishing.look()
         due = flying.due(runs.look(time.time()), time.time()) if flying else []
         if flying and due:
             flying.fly(*due[0])
@@ -259,6 +278,7 @@ def main() -> None:
     os.environ["CUDA_VISIBLE_DEVICES"] = ""  # the card belongs to the trainings
     with contextlib.suppress(AttributeError):  # Windows has no nice()
         os.nice(NICE)
+    torch.set_num_threads(1)  # the trainings come first
     signal.signal(signal.SIGTERM, _asked_to_go)  # so that kill ends it as Ctrl-C does
     logs = args.logs.resolve()
     flying = None if args.no_flights else Flying(logs, args.kept)
@@ -266,13 +286,13 @@ def main() -> None:
     _say(f"looking after {logs}")
     with contextlib.suppress(KeyboardInterrupt):
         files = store(Path.cwd(), noted())
+        Publishing(args.kept).start()
         keep_on(
             Runs(args.runs or trainings()),
             logs,
             flying,
             copying,
             files,
-            Publishing(args.kept),
             args.every,
         )
 

@@ -14,7 +14,7 @@ from air65.training import journal as journals
 from air65.training.figures import CLIP, FADES_FROM, KL_TARGET, Crashes
 from air65.training.logs import Step
 
-from . import lessons, pilots
+from . import gauges, lessons, pilots
 from .airtime import flown
 from .fetched import Fetched
 from .flights import Flights
@@ -253,11 +253,11 @@ def cells(run: Run) -> list[dict[str, Any]]:
 def _left_s(run: Run, state: str, now: float) -> float | None:
     """Seconds of training still to go while it learns. One that was fetched from another machine
     has gone on since then. If it should be through by now, that is known once it is fetched
-    again. It is the same with a copy of what another computer writes."""
-    left = run.left_s() if state in LEARNING or state == "elsewhere" else None
-    if left is None or not (run.far or run.copied):
+    again."""
+    left = run.left_s() if state in LEARNING else None
+    if left is None or not run.far:
         return left
-    left -= now - (run.written if run.copied else run.seen(now))
+    left -= now - run.seen(now)
     return left if left > 0 else None
 
 
@@ -352,7 +352,7 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
     if not last:
         return []
     quiet, every = run.quiet_s(now), 20 if run.kind == "detector" else 10
-    ago = "before it was fetched" if run.far else "ago"
+    ago = "before the last news" if run.far else "ago"
     well, ill = f"last line {lasting(quiet)} {ago}", f"nothing for {lasting(quiet)}"
     ill += f"; it prints every {every} s"
     found = [_check("Still writing", quiet - run.behind_s <= QUIET_S, well, ill)]
@@ -412,28 +412,27 @@ def place(run: Run, now: float) -> dict[str, Any] | None:
     """Where it is, for one that is on another machine: the card it has there, and what the queue
     there knew of it, with the command it was sent with."""
     far, job = run.far, run.job
-    if not far:
+    if not far or not job:
         return None
     rows = []
     if run.alive and (card := far.card(run.name)):
         rows.append(("Its card", f"{card.name}, {percent(card.busy)} busy, {card.heat_c:.0f} °C"))
         used = f"{card.used_mb / 1024:.1f} of {card.total_mb / 1024:.1f} GB in use"
         rows.append(("The card's memory", used))
-    if job:
-        if run.alive and job.node:
-            rows.append(("Runs on", job.node))
-        if job.until is not None:
-            rows.append(("May run until", f"{when(job.until, now)}, and then goes on later"))
-        if job.began is not None:
-            times = f"{many(job.tries, 'time')}, last " if job.tries > 1 else ""
-            rows.append(("Started", times + when(job.began, now)))
-        elif job.asked is not None:
-            rows.append(("Sent", when(job.asked, now)))
+    if run.alive and job.node:
+        rows.append(("Runs on", job.node))
+    if job.until is not None:
+        rows.append(("May run until", f"{when(job.until, now)}, and then goes on later"))
+    if job.began is not None:
+        times = f"{many(job.tries, 'time')}, last " if job.tries > 1 else ""
+        rows.append(("Started", times + when(job.began, now)))
+    elif job.asked is not None:
+        rows.append(("Sent", when(job.asked, now)))
     return {
         "name": far.name,
         "heard": _fetched(far, now),
         "rows": [{"name": name, "value": value} for name, value in rows],
-        "command": job.command if job else "",
+        "command": job.command,
     }
 
 
@@ -449,13 +448,17 @@ def machines(others: Sequence[Fetched], runs: Sequence[Run], now: float) -> list
     """The other machines, each with how many of its trainings run and wait there and when it was
     last heard from."""
     found = []
-    for far in others:
-        there = [run for run in runs if run.far is far]
+    newest: dict[str, Fetched] = {}  # one machine may have its trainings in several folders
+    for far in sorted(others, key=lambda far: far.came):
+        newest[far.name] = far
+    for far in (newest[name] for name in dict.fromkeys(far.name for far in others)):
+        there = [run for run in runs if run.machine == far.name]
         said = [f"{sum(run.alive for run in there)} running"]
         if waiting := sum(run.queued == WAITING for run in there):
             said.append(f"{waiting} waiting")
         said.append(_fetched(far, now))
         found.append({"name": far.name, "value": ", ".join(said), "lost": far.lost(now)})
+        found[-1]["heard"] = f"{lasting(max(now - far.came, 0.0))} ago"
     return found
 
 
@@ -553,7 +556,7 @@ def _at(run: Run) -> str:
 
 def _tag(run: Run, state: str, now: float) -> str:
     """The few words under the big one on the banner."""
-    target, on = run.settings.get("updates"), f", on {run.far.name}" if run.far else ""
+    target, on = run.settings.get("updates"), f", on {run.machine}" if run.machine else ""
     match state:
         case "testing":
             tests = len(run.settings.get("circuits", [])) + bool(run.settings.get("made_up"))
@@ -576,7 +579,6 @@ WHY = {  # what a state means, where that is the same for every training
         "Its pilot flies 1,000 new drones, ten laps on each track. A test prints nothing until it "
         "is done."
     ),
-    "elsewhere": "It runs on another computer. What it writes comes here every few minutes.",
     "stopped": "It ended early, with no error. Start it again with --resume to go on.",
     "ended": "Its files do not say whether it finished.",
 }
@@ -585,6 +587,11 @@ WHY = {  # what a state means, where that is the same for every training
 def _there(run: Run, far: Fetched, now: float) -> str:
     """What is to be said of one on a machine that is out of touch."""
     did = "waited for its turn" if run.queued == WAITING else "was running"
+    if far.chips:  # it sends what is here by itself
+        return (
+            f"It {did} on {far.name} when last heard from, {when(far.came, now)}. {far.name} is "
+            "off, or has no network."
+        )
     return (
         f"It {did} on {far.name} when last heard from, {when(far.came, now)}. The fetching here "
         f"has stopped, or {far.name} can't be reached. The training goes on without either."
@@ -667,6 +674,17 @@ def _tries(run: Run) -> list[str]:
     return [lessons.brief(key, run.settings[key]) for key in tried(run)]
 
 
+def _chips(run: Run, now: float) -> list[dict[str, Any]] | None:
+    """The numbers of the machine that it runs on, if that is another one: all of a computer that
+    sends them, and of any other its card's. None where there are none."""
+    far = run.far
+    if not far or not run.alive or far.lost(now):
+        return None
+    if far.chips:
+        return list(far.chips)
+    return gauges.of_card(card, run.name, far.at) if (card := far.card(run.name)) else None
+
+
 def summary(run: Run, now: float) -> dict[str, Any]:
     """What the lists and the banner show of a run."""
     state, last, share = run.state(now), run.last, run.share
@@ -685,7 +703,8 @@ def summary(run: Run, now: float) -> dict[str, Any]:
         "line": _line(run, state, now),
         "alive": run.alive,
         "waits": run.queued == WAITING,
-        "machine": run.far.name if run.far else None,
+        "machine": run.machine,
+        "chips": _chips(run, now),
         "update": run.update,
         "of": run.settings.get("updates"),
         "share": share,
@@ -760,7 +779,7 @@ def compared(chosen: list[Run], now: float) -> dict[str, Any]:
 
 
 def _on(run: Run) -> str:
-    return f" on {run.far.name}" if run.far else ""
+    return f" on {run.machine}" if run.machine else ""
 
 
 def _begun(runs: list[Run]) -> list[tuple[float, str, str]]:

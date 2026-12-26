@@ -57,7 +57,7 @@ ${switchers(run.measures, m.key)}<div class="fit" data-fit="curve">${chart({...s
 
 const GOING = {up: "rising", down: "falling", level: "level"};
 function numbers(run) {
-  const live = run.alive && !["stalled", "testing", "elsewhere", "out of touch"].includes(run.state);  // in its tests it prints no more of them
+  const live = run.alive && !["stalled", "testing", "out of touch"].includes(run.state);  // in its tests it prints no more of them
   const wanted = ["reward", "gates", "crashes", "loss", "speed"], cells = wanted.map(k => run.cells.find(c => c.key === k)).filter(Boolean).slice(0, 4);
   const blocks = cells.map((c, i) => `<div class="cell${i ? "" : " y"}"><div class="k">${esc(c.name)}${c.unit ? ", " + esc(c.unit) : ""}</div><div class="big">${esc(c.value)}</div><div class="going">${trend(c.trend, i ? c.good : null)}${GOING[c.trend]}</div></div>`).join("");
   const marks = run.marks.map(m => m.share), share = run.share ?? 1;
@@ -147,8 +147,8 @@ function happened(state) {
 // A site on the internet has nothing to say of its own, which trains nothing.
 function machine(state, run) {
   if (state.only_shows && !run.place && !(state.machines || []).length) return "";
-  const there = run.place, name = there ? esc(there.name) : "This machine";
-  return `<div class="p machine"><div class="h">${name}${there ? `<span>${esc(there.heard)}</span>` : ""}</div>${kv(there ? there.rows : state.machine)}${kv(state.machines || [])}</div>`;
+  const there = run.place, name = there ? esc(there.name) : state.only_shows ? "Machines" : "This machine";
+  return `<div class="p machine"><div class="h">${name}${there ? `<span>${esc(there.heard)}</span>` : ""}</div>${kv(there ? there.rows : state.only_shows ? [] : state.machine)}${kv(state.machines || [])}</div>`;
 }
 
 export function now(model) {

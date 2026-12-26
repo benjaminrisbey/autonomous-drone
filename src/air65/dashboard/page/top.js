@@ -1,5 +1,5 @@
-// What stands under the menu in Training: which run is watched, the machine's numbers, and whether
-// the graphics card is in use. The names of its screens are in the menu, in the block of Training.
+// What stands under the menu in Training: which run is watched, the numbers of the machine it is on,
+// and whether the graphics card is in use. The names of its screens are in the menu, in the block of Training.
 
 import {dot, esc, fix, kv, past} from "./draw.js";
 
@@ -36,36 +36,39 @@ function gauge(chip, model) {
   return `<div class="gauge${open ? " on" : ""}"><button class="chip ${chip.look}" data-menu="${esc(chip.name)}" aria-expanded="${open}">${says}</button>${tip(chip)}</div>`;
 }
 
-// What the site on the internet says there instead of a machine's numbers: how the run that is
-// watched is getting on, or how its pilot did, and which pilot is the standard one.
-function news(run, race) {
-  const rows = [], add = (name, value) => { if (value != null) rows.push([name, value]); };
-  if (run?.alive) {
-    add("Time left", run.left && `about ${run.left}`);
-    add("Crashes, a second", run.now.crashes == null ? null : fix(run.now.crashes, 3));
-    add("Last news", run.heard);
-  } else if (run) {
-    const clean = run.tests.map(test => Math.floor(100 * test.share)), laps = run.tests.map(test => test.best_lap_s).filter(Boolean);
-    add(run.banner, run.heard);
-    if (run.state !== "finished" && run.share != null) add("Progress", `${Math.floor(100 * run.share)} %`);
-    if (clean.length) {
-      const least = Math.min(...clean), most = Math.max(...clean);
-      add("Flew clean", least === most ? `${most} %` : `${least} to ${most} %`);
-      add("Tracks tested", clean.length);
-    }
-    if (laps.length) add("Best lap", `${fix(Math.min(...laps), 2)} s`);
-  }
-  add("Standard pilot", race?.name);
-  return rows.map(([name, value]) => `<div class="meta news"><span>${esc(name)}</span><b>${esc(value)}</b></div>`).join("");
+const cell = (kind, name, value) => value == null || value === "" ? "" : `<div class="meta ${kind}"><span>${esc(name)}</span><b>${esc(value)}</b></div>`;
+
+// What is said of a training on another machine: how long it still takes, the numbers of that
+// machine, and how old all of this is. `there` is the machine.
+function away(run, there, chips) {
+  const crashes = run.now.crashes == null ? "" : fix(run.now.crashes, 3);
+  return cell("news", "Time left", run.left && `about ${run.left}`)
+    + (chips || cell("news", "Crashes, a second", crashes))
+    + cell(there?.lost ? "news lost" : "news", "Last news", there?.heard ?? run.heard);
 }
 
+// And of one that is over, on a site that has no machine of its own: how its pilot did.
+function over(run) {
+  const clean = run.tests.map(test => Math.floor(100 * test.share)), laps = run.tests.map(test => test.best_lap_s).filter(Boolean);
+  const least = Math.min(...clean), most = Math.max(...clean);
+  return cell("news", run.banner, run.heard)
+    + (run.state !== "finished" && run.share != null ? cell("news", "Progress", `${Math.floor(100 * run.share)} %`) : "")
+    + (clean.length ? cell("news", "Flew clean", least === most ? `${most} %` : `${least} to ${most} %`) + cell("news", "Tracks tested", clean.length) : "")
+    + (laps.length ? cell("news", "Best lap", `${fix(Math.min(...laps), 2)} s`) : "");
+}
+
+// The numbers are those of the machine that the run is on. Where it is over, a site at home shows its
+// own machine, and one on the internet how the run ended.
 export function top(model) {
   if (model.tab === "fly") return "";  // it has a row of its own
-  const state = model.state, race = state.race;
-  const chips = state.chips.map(chip => gauge(chip, model)).join("");
-  // On the internet these would be the numbers of the server there, which trains nothing.
-  const machine = state.only_shows ? news(state.runs.find(r => r.key === model.watch), race) : `<div class="chips">${chips}</div><div class="meta card"><span>Graphics card</span><b>${state.card_in_use ? "In use" : "Free"}</b></div><div class="meta race"><span>In the race window</span><b>${esc(race ? race.name : "–")}</b></div>`;
+  const state = model.state, race = state.race, run = state.runs.find(r => r.key === model.watch), far = run?.machine && run.alive;
+  const chips = ((far ? run.chips : state.chips) || []).map(chip => gauge(chip, model)).join(""), boxes = chips && `<div class="chips">${chips}</div>`;
+  const pilot = cell("race", state.only_shows ? "Standard pilot" : "In the race window", race ? race.name : "–");
+  let says;
+  if (far) says = away(run, (state.machines || []).find(m => m.name === run.machine), boxes) + pilot;
+  else if (state.only_shows) says = (run ? over(run) : "") + pilot;
+  else says = boxes + cell("card", "Graphics card", state.card_in_use ? "In use" : "Free") + pilot;
   // When no answer comes any more, it says since when: that of the last one.
-  const lost = state.lost ? `<div class="meta time lost"><span>No answer since</span><b>${esc(state.time)}</b></div>` : "";
-  return `<header class="readings"><label class="meta watch"><span>Watching</span>${watching(model)}</label>${machine}${lost}</header>`;
+  const lost = state.lost ? cell("time lost", "No answer since", state.time) : "";
+  return `<header class="readings"><label class="meta watch"><span>Watching</span>${watching(model)}</label>${says}${lost}</header>`;
 }
