@@ -2,6 +2,7 @@
 as they are written, a stand-in for the program that flies a pilot again, and a dashboard of all
 of them."""
 
+import contextlib
 import hashlib
 import json
 import os
@@ -12,6 +13,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
 from urllib.request import urlopen
 
 import numpy as np
@@ -271,7 +273,8 @@ def station(tmp_path: Path) -> Iterator[Station]:
         tmp_path / "kept", port, env=os.environ | {"SAID_BY": "test"}, program=program
     )
     yield station
-    if station.up():
+    # Now and then a port that nothing listens at answers itself, and up() is true all the same.
+    with contextlib.suppress(URLError):
         urlopen(f"http://127.0.0.1:{port}/end", timeout=PATIENCE_S).close()
 
 
