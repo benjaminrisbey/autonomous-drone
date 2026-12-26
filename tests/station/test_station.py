@@ -699,6 +699,7 @@ def test_the_real_thing_on_the_ground_as_far_as_that_goes(
     own, is told what to say."""
     monkeypatch.setattr(st, "THINGS_TO_SEE", 0)
     monkeypatch.setattr(st, "RETRY_S", 0.3)
+    monkeypatch.setattr(st.RemotePilot, "too_slow", lambda _: "")
     flown = Rehearsal(st.Plan(None, 0), 60, 60, 60)
     monkeypatch.setattr(st, "rehearse", lambda *_, **__: flown)
     logs, missing = tmp_path / "logs", tmp_path / "my-drone.toml"
@@ -855,3 +856,11 @@ def test_a_delay_is_only_written_if_the_hover_told_it(tmp_path):
     station.simulate, station.delay = True, {"state": "done", "loop_s": 0.07}
     station.save_delay()  # it was simulated, so it says nothing about the real one
     assert "0.0700" not in setup.read_text(encoding="utf-8")
+
+
+def test_a_log_that_just_stops_does_not_say_that_a_gate_ended_the_flight(tmp_path):
+    with FlightLog(tmp_path / "2026-12-26_120000_race.jsonl") as log:
+        log.event(1.0, "gate")
+    flight = read(log.path)
+    assert st.summary(flight)["ended"] == "cut short"
+    assert "just stops" in st.diagnosis(flight)["happened"]

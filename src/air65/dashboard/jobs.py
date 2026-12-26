@@ -129,7 +129,12 @@ class Jobs:
         try:
             self.kept.mkdir(parents=True, exist_ok=True)
             with subprocess.Popen(
-                asked, env=hidden, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+                asked,
+                env=hidden,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
             ) as program:
                 with self._turn:
                     self._program = program

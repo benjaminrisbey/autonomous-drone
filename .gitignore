@@ -7,5 +7,7 @@ build/
 runs/
 logs/
 /labels/
-my-*.toml
+my-*
 target/
+/video-sender/firmware/
+/video-sender/out/

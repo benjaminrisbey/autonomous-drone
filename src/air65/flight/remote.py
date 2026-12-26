@@ -82,6 +82,7 @@ ROOM = 0.8  # the most of a frame's time that a pilot may need for it, to fly a 
 VERSIONS = 100
 ENOUGH_HZ = 20  # pictures a second, at the least
 SETTLES_S = 0.5  # after a race, until it is where it steers
+ROUNDED_MPS = 0.01  # a pace may come out this much above the one it was limited to
 GO = "go"  # what has to be typed to start the motors
 LANDED = "landed"  # why a flight is over that went as it should
 FALLEN = "crashed: it lies on the floor"
@@ -476,7 +477,7 @@ class Guard:
             return "no video"
         if now - self.known_at > (limits.unsure_slowly_s if slowly else limits.unsure_s):
             return "lost: its pictures aren't what it expects"
-        if not slowly or pace > SLOW_MPS or pilot.looking.any():
+        if not slowly or pace > SLOW_MPS + ROUNDED_MPS or pilot.looking.any():
             self.fast_at = now
         if now - self.fast_at < SETTLES_S or behind < limits.behind_m:
             self.near_at = now

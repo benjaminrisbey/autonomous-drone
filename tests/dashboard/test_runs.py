@@ -276,6 +276,19 @@ def test_folders_are_told_apart_by_the_end_of_their_paths_that_no_other_has(fold
     assert apart([Path(folder) for folder in folders]) == places
 
 
+def test_a_training_under_the_name_of_an_earlier_one_has_its_own_settings(left):
+    left.run("p", replace(LESSON, updates=20, seed=1))
+    book, log = Runs([left.folder]), left.folder / "p.log"
+    now = log.stat().st_mtime
+    [earlier] = book.look(now + 5.0, {log: now - 60.0})
+    assert earlier.trained
+    left.run("p", replace(LESSON, updates=500, seed=2), upto=40)
+    now = log.stat().st_mtime
+    [later] = book.look(now + 5.0, {log: now - 1.0})  # and it prints all the time
+    assert (later.settings["seed"], later.trained) == (2, False)
+    assert later.last and later.last.update == 35
+
+
 def test_sisters_are_one_recipe_with_a_setting_or_two_varied(left):
     left.run("a", WENT_ON, upto=20)
     left.run("b", replace(WENT_ON, last_crash=-8.0), upto=20)

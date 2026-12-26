@@ -134,7 +134,7 @@ def test_a_name_that_is_taken_is_not_written_over(program, left, monkeypatch, tm
     monkeypatch.setattr("sys.argv", ["train", "--out", str(tmp_path / "p.pt")])
     with pytest.raises(SystemExit, match="--resume"):
         program.main()
-    assert [path.name for path in tmp_path.iterdir()] == [left]
+    assert {path.name for path in tmp_path.iterdir()} == {left, "p.lock"}
     assert (tmp_path / left).read_bytes() == b"hours of training"
 
 

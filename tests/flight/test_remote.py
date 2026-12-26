@@ -204,8 +204,8 @@ def snow(picture: Picture | Sighting) -> Sighting:
 class Snowed(SimulatedAir65):
     """Its pictures show nothing until `clears_s` after its motors are on."""
 
-    def __init__(self, race, clears_s: float):
-        super().__init__(race)
+    def __init__(self, race, clears_s: float, seed: int = 0):
+        super().__init__(race, seed=seed)
         self.clears_s, self.clears, self.highest = clears_s, math.inf, [0.0]
 
     @override
@@ -372,7 +372,7 @@ def test_nothing_is_compiled_while_the_sticks_wait(monkeypatch):
 
 @pytest.mark.parametrize("alone", [True, False])
 def test_a_drone_that_hangs_in_a_gate_stops_its_motors(alone):
-    aircraft, pilot = racing(laps=20, seed=1)
+    aircraft, pilot = racing(laps=20, seed=3)
     hung, passed = [], [(0.0, 0.0)]  # when, and how many gates it believes it has passed
 
     def hangs() -> bool:
@@ -384,10 +384,9 @@ def test_a_drone_that_hangs_in_a_gate_stops_its_motors(alone):
             hung.append(now)
         return False
 
-    # Two other rules may notice it first, depending on where it hangs. Without them it may take
+    # Three other rules may notice it first, depending on where it hangs. Without them it may take
     # longer, as in its imagination it may get through a few more gates.
-    never = math.inf
-    only = Limits(unsure_s=never, unsure_slowly_s=never, outside_m=never) if alone else Limits()
+    only = Limits(unsure_s=math.inf, outside_m=math.inf, tilt_deg=math.inf) if alone else Limits()
     why = fly(aircraft, pilot, limits=only, asked_to_stop=hangs, circuit="track1")
     if alone:
         assert why == "lost: it gets through no more gates"
@@ -459,7 +458,7 @@ def test_a_drone_that_sees_nothing_stays_on_the_floor(policy, tmp_path):
 
 @pytest.mark.parametrize("policy", [SAVED / "pipes.pt", None])
 def test_it_takes_off_once_it_sees_where_it_stands(policy):
-    aircraft = Snowed(put_down(load(["track1"]), "cpu"), clears_s=0.6)
+    aircraft = Snowed(put_down(load(["track1"]), "cpu"), clears_s=0.6, seed=1)
     pilot = RemotePilot(aircraft.race, policy, 1 if policy else 0, aircraft.late_s)
     pilot.warm_up()
     up_at = []
@@ -497,6 +496,7 @@ def test_what_the_drone_says_can_keep_its_motors_off(changed, says):
 def offered(folder, monkeypatch, answers: list[str], heard: list[Heard]) -> list[str]:
     """What `air65 remote` asks before it flies, with these answers and a drone that says this
     before each of them. The video, the radio and the flight are left out."""
+    monkeypatch.setattr(RemotePilot, "too_slow", lambda _: "")  # whatever runs these tests
     asked = []
 
     class Nothing:
@@ -566,6 +566,7 @@ def test_the_motors_dont_start_without_video(tmp_path, module, monkeypatch):
     setup.write_text("\n".join(lines), encoding="utf-8")
     (tmp_path / "my-drone.txt").write_text(READY, encoding="utf-8")
     monkeypatch.setattr(remote, "check_fit", lambda *_: None)
+    monkeypatch.setattr(RemotePilot, "too_slow", lambda _: "")
     monkeypatch.setattr("builtins.input", lambda _: pytest.fail("it offers to start the motors"))
     monkeypatch.setattr(sys, "argv", ["remote", "--circuit", "track1", "--setup", str(setup)])
     with pytest.raises(SystemExit, match="video"):

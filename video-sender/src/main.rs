@@ -67,13 +67,16 @@ fn main() {
         move |f: &Frame| link.show(shrink::shrunk(f.data, f.width, f.height))
     };
 
+    // Without a keyboard there is no Enter to wait for, and it goes on until it is told to end.
     let (stop, stopped) = channel::<()>();
+    let on_signal = stop.clone();
+    ctrlc::set_handler(move || {
+        let _ = on_signal.send(());
+    })
+    .expect("nothing else here listens for Ctrl-C");
     std::thread::spawn(move || {
-        // Without a keyboard there is nothing to wait for, and it goes on until it is ended.
         if matches!(std::io::stdin().lock().read_line(&mut String::new()), Ok(n) if n > 0) {
             let _ = stop.send(());
-        } else {
-            std::mem::forget(stop);
         }
     });
     let ends = args.seconds.map(Duration::from_secs);
@@ -86,7 +89,7 @@ fn main() {
         !over && ends.is_none_or(|e| ran < e)
     };
 
-    println!("Sending to {}. Enter stops it.", args.to);
+    println!("Sending to {}. Enter or Ctrl-C stops it.", args.to);
     if cfg!(windows) && ["127.", "localhost"].iter().any(|h| args.to.starts_with(h)) {
         println!(
             "That is slow if air65 runs in WSL: Windows then holds the end of each picture back \
@@ -103,6 +106,13 @@ fn main() {
         eprintln!("{name} is no video channel. They are A1 to R8.");
         std::process::exit(2);
     };
+    if !rtl8822b::fw::find_firmware().is_some_and(|file| file.exists()) {
+        eprintln!(
+            "The adapter's firmware is missing: rtw8822b_fw.bin, in a folder called firmware beside \
+             this program. The README says where it comes from."
+        );
+        std::process::exit(2);
+    }
     let mut live = Live::start(
         LiveConfig {
             tx_mhz: u32::from(channel.mhz()),
@@ -127,5 +137,5 @@ fn main() {
             s.filled + s.queue_drops
         )
     }) {}
-    live.stop(); // or the adapter goes on sending, and has to be unplugged
+    live.stop();
 }

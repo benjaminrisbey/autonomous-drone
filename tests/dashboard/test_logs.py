@@ -157,6 +157,23 @@ def test_a_log_that_was_written_anew_or_is_gone_is_read_from_its_start(left):
     assert reader.read().steps == []
 
 
+def test_a_new_log_that_begins_as_the_old_one_did_is_read_from_its_start(left):
+    path = left.log("p", ["compiling", left.line(5), left.line(10, reward=1.0)])
+    reader = Reader(path, Log)
+    reader.read()
+    left.log("p", ["compiling", left.line(5), left.line(10, reward=2.0), left.line(15)])
+    log = reader.read()
+    assert (updates(log), log.started) == ([5, 10, 15], 1)
+    assert log.steps[1].values["reward"] == 2.0
+
+
+def test_a_folder_that_is_called_a_log_says_nothing(left):
+    (left.folder / "old.log").mkdir()
+    left.log("p", [left.line(5)])
+    assert Reader(left.folder / "old.log", Log).read().steps == []
+    assert [run.name for run in left.look()[0]] == ["p"]
+
+
 def test_a_file_that_was_written_anew_and_is_longer_than_it_was_is_read_from_its_start(left):
     path = left.log("p", ["compiling", left.line(5)])
     reader = Reader(path, Log)

@@ -1,5 +1,5 @@
 # What air65 remote has to know to fly a real drone. Copy it, fill in what you have, and pass the copy
-# to --setup. Files called my-*.toml stay out of git. All of these numbers are examples, and none has
+# to --setup. Files called my-* stay out of git. All of these numbers are examples, and none has
 # been tried on hardware.
 
 # What `diff all` printed in Betaflight's command line, in a file next to this one. The pilot only flies

@@ -281,8 +281,13 @@ ENDINGS: dict[str, tuple[str, str, str]] = {
 }
 
 
+CUT_SHORT = "cut short"  # how a flight ended whose log just stops
+
+
 def ending(why: str) -> tuple[str, str, str]:
     """The banner's word for the end of a flight, what happened, and what to look at."""
+    if why == CUT_SHORT:
+        return (STOPPED, "The log just stops: the program ended in the middle of the flight.", "")
     if why in ENDINGS:
         return ENDINGS[why]
     if why.startswith("the radio on"):
@@ -451,7 +456,7 @@ def summary(flight: Flight) -> dict[str, Any]:
     for frame in frames:
         clock.note(frame["passed"], frame["t"])
     laps = clock.laps(gates)
-    ended = flight.events[-1]["what"] if flight.events else "cut short"
+    ended = flight.ended["what"] if flight.ended else CUT_SHORT
     return {
         "name": flight.path.name,
         "written": flight.start["written"],
@@ -471,7 +476,7 @@ def diagnosis(flight: Flight, limits: Limits | None = None) -> dict[str, Any]:
     """Why a flight ended and what its last seconds looked like, for the question: what now?"""
     limits = limits or Limits()
     frames, pictures, events = flight.frames, flight.pictures, flight.events
-    why = events[-1]["what"] if events else "cut short"
+    why = flight.ended["what"] if flight.ended else CUT_SHORT
     _, happened, look_at = ending(why)
     end = frames[-1]["t"] if frames else 0.0
     last = [p for p in pictures if p["t"] > end - LAST_S]

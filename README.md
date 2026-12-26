@@ -1305,13 +1305,13 @@ late_s = 0.03     # measure it
 
 GitHub builds the Windows program: open the newest run of
 [Video sender](https://github.com/benjaminrisbey/autonomous-drone/actions/workflows/video-sender.yml) and download
-`video-sender-windows`. The adapter needs another driver first, as fpv-snowcatcher's user guide explains, and is no
-Wi-Fi adapter as long as it has that. Then, in PowerShell:
+`video-sender-windows`. Keep its folder `firmware` beside the program. The adapter needs another driver first,
+as fpv-snowcatcher's user guide explains, and is no Wi-Fi adapter as long as it has that. Then, in PowerShell:
 
 ```powershell
 $wsl = (wsl hostname -I).Trim().Split(' ')[0]   # another one after every restart of WSL
 .\video-sender.exe --test --to "${wsl}:5599"    # without the adapter: a made-up radio signal
-.\video-sender.exe R1 --to "${wsl}:5599"        # the drone, on channel R1. Enter stops it
+.\video-sender.exe R1 --to "${wsl}:5599"        # the drone, on channel R1. Enter or Ctrl-C stops it
 ```
 
 It can be started before or after the program in WSL, and connects again by itself. If there is no room on the
@@ -1333,7 +1333,7 @@ uv run air65 clock-in-video --setup my-drone.toml
 A picture is only complete 8 ms after its middle line, which comes on top, as do the camera, the transmitter and
 the adapter. While the same computer ran tests and trained, single pictures came up to 80 ms late, so do neither
 during a flight. **It hasn't received a real drone yet.** To build it yourself, with Rust:
-`cargo build --release` in `video-sender/`.
+`cargo build --release` in `video-sender/`, and the firmware that its README names.
 
 Any other program can send pictures in the same way: 320 x 240 x 3 bytes of red, green and blue each, with
 nothing in between.

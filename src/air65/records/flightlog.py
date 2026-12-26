@@ -207,6 +207,20 @@ class FlightLog:
             raise self._failed
 
 
+# Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
+GOING_ON = (
+    "phase",
+    "gate",
+    "video lost",
+    "video back",
+    "no gates seen",
+    "gates seen",
+    "gates seen again",
+    "home",
+    "end of recording",
+)
+
+
 @dataclass
 class Flight:
     """A log that has been read back."""
@@ -247,6 +261,12 @@ class Flight:
     @property
     def events(self) -> list[Record]:
         return self._of("event")
+
+    @property
+    def ended(self) -> Record | None:
+        """The event that ended it, or None if the log just stops."""
+        last = self.events[-1:]
+        return last[0] if last and last[0]["what"] not in GOING_ON else None
 
 
 def logs_in(folder: Path, *endings: str) -> list[Path]:

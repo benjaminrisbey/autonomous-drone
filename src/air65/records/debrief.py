@@ -37,18 +37,6 @@ WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, 
 FLYING_M = 0.3  # trials start above this height, away from the floor
 MOST_ANSWERS = 32  # in a picture
 SENT = 12  # actions the filter was shown, in logs that don't say
-# Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
-GOING_ON = (
-    "phase",
-    "gate",
-    "video lost",
-    "video back",
-    "no gates seen",
-    "gates seen",
-    "gates seen again",
-    "home",
-    "end of recording",
-)
 
 
 def column(rows: list[Record], name: str) -> Tensor:
@@ -141,8 +129,8 @@ def against_simulator(flight: Flight) -> dict[str, float]:
 
 
 def _ended(flight: Flight) -> str:
-    last = flight.events[-1] if flight.events else {"what": "end of recording"}
-    if last["what"] in GOING_ON:
+    last = flight.ended
+    if last is None:
         return "still flying"
     return f"hit {last['into']}" if "into" in last else last["what"]
 

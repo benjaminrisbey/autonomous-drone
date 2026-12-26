@@ -6,6 +6,7 @@ a small server.
 """
 
 import hashlib
+import math
 import pickle
 import zipfile
 from collections import OrderedDict
@@ -98,13 +99,17 @@ def progress(path: Path) -> Progress | None:
             told = lessons.read(told)
         except ValueError:
             told = [told]
-    updates, elapsed = saved.get("updates"), saved.get("elapsed_s")
+    updates, elapsed = _number(saved.get("updates")), _number(saved.get("elapsed_s"))
     return Progress(
         lessons.flat(told) if told is not None else {},
-        int(updates) if isinstance(updates, (int, float)) else None,
-        float(elapsed) if isinstance(elapsed, (int, float)) else None,
+        None if updates is None else int(updates),
+        elapsed,
         as_saved,
     )
+
+
+def _number(told: Any) -> float | None:
+    return float(told) if isinstance(told, int | float) and math.isfinite(told) else None
 
 
 def fingerprint(path: Path) -> str | None:
