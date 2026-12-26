@@ -437,6 +437,29 @@ console.log(JSON.stringify(pressed.map(track => chosen = picked(chosen, track, a
 
 
 @needs_node
+def test_each_track_has_a_best_flight_and_a_newest_one(tmp_path):
+    asks = """
+const {standing} = await import("file://" + process.argv[2] + "/order.js");
+const {best, newest} = standing(JSON.parse(process.argv[3]));
+console.log(JSON.stringify([[...best], [...newest]]));
+"""
+
+    def flight(key, track, points, at):
+        return {"key": key, "track": track, "at": at, "points": points, "most": 100 * (points > 0)}
+
+    flights = [
+        flight("a", "one", 90, 1),
+        flight("b", "one", 90, 2),  # as good as the one before, and later
+        flight("c", "one", 20, 3),
+        flight("d", "two", 70, 5),  # both
+        flight("e", "two", 60, 4),
+        flight("f", "three", 0, 6),  # nothing to score, so only the newest
+    ]
+    assert answer(tmp_path, asks, json.dumps(flights)) == [["b", "d"], ["c", "d", "f"]]
+    assert answer(tmp_path, asks, "[]") == [[], []]
+
+
+@needs_node
 def test_every_track_has_a_drawing_of_its_own(tmp_path, ask):
     asks = """
 import {readFileSync} from "node:fs";
