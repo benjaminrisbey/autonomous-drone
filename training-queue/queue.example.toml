@@ -1,0 +1,15 @@
+# Trainings on a computer of your own that training-queue/install.sh has made a cluster of one. Copy it to
+# my-queue.toml, on every computer that is to send trainings there, and pass that to `air65 cluster`.
+# What each line means is told in cluster.example.toml.
+
+name = "Queue"           # as the dashboard shows it
+ssh = "air65-queue"      # what ~/.ssh/config calls that computer
+folder = "$HOME/air65-queue"
+# In WSL, Windows keeps nvidia-smi there. It does no harm elsewhere.
+before = ['export PATH="$PATH:/usr/lib/wsl/lib"']
+at_once = 1
+
+[job]
+gres = "gpu:1"           # the one card: whoever asks for it while it is taken waits
+time = "14-00:00:00"     # nobody else waits for this computer, so a training may take what it takes
+cpus-per-task = 4

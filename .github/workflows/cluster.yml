@@ -7,6 +7,7 @@ on:
     paths:
       - src/air65/clusters/**
       - tests/clusters/**
+      - training-queue/**
       - uv.lock
       - .github/workflows/cluster.yml
   workflow_dispatch:
@@ -25,3 +26,21 @@ jobs:
       - run: sudo tests/clusters/start_slurm.sh
       - run: uv sync --locked
       - run: uv run pytest -n 3 -rP --durations=0 tests/clusters/test_real_slurm.py
+
+  # The queue for a computer of one's own, installed as its owner would, with systemd and a real ssh.
+  queue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --locked
+      - run: ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/laptop
+      - run: sudo mknod -m 666 /dev/no-card c 1 3
+      - run: sudo AIR65_CARD=/dev/no-card training-queue/install.sh "$(cat ~/.ssh/laptop.pub)"
+      - run: sudo AIR65_CARD=/dev/no-card training-queue/install.sh "$(cat ~/.ssh/laptop.pub)"  # again
+      - run: AIR65_QUEUE=~/.ssh/laptop uv run pytest -rP --durations=0 tests/clusters/test_queue.py
+      - if: failure()
+        run: |
+          sudo systemctl status --no-pager ssh munge slurmctld slurmd air65-queue || true
+          sudo tail -n 50 /var/log/slurm/*.log
