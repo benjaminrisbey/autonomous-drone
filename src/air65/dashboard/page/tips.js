@@ -3,6 +3,7 @@
 import {esc} from "./draw.js";
 import {VIEWS} from "./look.js";
 import {TABS} from "./top.js";
+import {PAGES} from "./wiki-text.js";
 
 const names = some => some.join(", ").replace(/^(.)(.*)$/, (_, first, rest) => first + rest.toLowerCase());
 
@@ -42,6 +43,9 @@ export const TIPS = [
     ["Enter", "Next flight"],
     ["1 2", "Camera, track from above"],
   ], "In the air only Esc, L, 1 and 2 work."],
+  ["wiki", "Wiki", [
+    [`1 to ${PAGES.length}`, names(PAGES.map(([, name]) => name))],
+  ]],
 ];
 
 const caps = keys => keys.split(" ").map(key => key === "+" || key === "to" ? `<i>${key}</i>` : `<kbd>${esc(key)}</kbd>`).join("");

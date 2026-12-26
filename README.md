@@ -631,13 +631,15 @@ were measured before the filter told joints apart as it does now.
 
 ## The training dashboard
 
-One site in the browser, with three parts. A menu along the top of every page has a block for each, which says
+One site in the browser, with four parts. A menu along the top of every page has a block for each, which says
 what goes on there now and leads to it:
 
 - **Training** shows every training: what is running and how far it is, what each run was told, how its
   pilot did, and how the learning works. That is what this section is about.
 - **Flights** [plays any flight again](#watching-flights), in 3D.
 - **Fly** is [the ground station](#the-ground-station), which flies the drone.
+- **Wiki** says how to train a pilot, what each setting does and when to change it, what came of the ones
+  we tried, and the way from a training to a flight.
 
 Going back to Training from another part opens the screen that was left.
 
@@ -650,7 +652,7 @@ The page fills the window it is open in. In a large window a whole screen is in 
 that is longer than its panel scrolls inside it. In a smaller one the panels stand in two columns or
 in one, and on a phone the names of the screens are a row under the menu.
 
-**The boxes of all three parts can be made larger or smaller.** At a corner of a box the pointer turns
+**The boxes of Training, Flights and Fly can be made larger or smaller.** At a corner of a box the pointer turns
 into the arrow for that: drag it, and the box gets wider or narrower and higher or lower at once. The
 gap between two boxes can be dragged as well. The neighbours make room, and what a box has no room for
 scrolls in it. A double click on the corner puts it back, and so does the button that shows after a
@@ -667,9 +669,9 @@ under each other and can't be dragged.
 | --- | --- |
 | `j` `k` | Down and up the runs, the pilots or the flights, and from the first of them up to the buttons and drop-downs over the list. Also along an open drop-down. Where there is no list, the page scrolls |
 | `gg` `G` | To the first and the last |
-| `/` | Search the runs or the flights |
+| `/` | Search the runs, the flights or the wiki |
 | `Enter` | Open what is marked, or choose it |
-| `1` to `6` | The screens of Training, the views of Flights, the two tabs of Fly |
+| `1` to `6` | The screens of Training, the views of Flights, the two tabs of Fly, the pages of the wiki |
 | On Flights | `Space` plays, the arrows go a frame, with `Shift` a lap and with `Alt` a millisecond, `Ctrl` and an arrow change the speed, `Home` goes to the start, `o` shows the whole track, `t` turns from motors to movement, and `W` `A` `S` `D` `Q` `E` fly the camera |
 | On Fly | `Space` starts, `L` lands, `Esc` stops, `R` says that nobody is near the track, `Enter` clears a flight that is over |
 
@@ -688,6 +690,10 @@ Over that table a clock says how long the simulated drones have flown in all, co
 one after the other. Tens of thousands fly at once and faster than the clock, so an hour of training
 comes to months of flying. The clock goes on while trainings run, and the table says the same of each
 run.
+
+What the wiki says is in `page/wiki-text.js`. Its tests hold it against the programs: every command in it has
+to be one they take, every option of `train-circuit` has to be told of, and what it calls usual has to
+be so. So whoever adds an option there writes a line for the wiki too, best with what came of trying it.
 
 The site is dark, and the browser extension Dark Reader is asked to leave it as it is. A page that is
 left open starts anew by itself once there is a newer version of it, and shows what it showed before.

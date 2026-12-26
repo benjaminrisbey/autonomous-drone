@@ -1,0 +1,26 @@
+/* The wiki, which wiki.js draws: a list of what is on the page, or was found, beside the page itself.
+   In a narrow window the list shows only what was found. */
+.wiki{display:grid;grid-template-columns:300px minmax(0,1fr);align-items:start;gap:12px;padding:12px calc(16px + var(--right)) 40px calc(16px + var(--left))}
+.wiki-side{position:sticky;top:calc(var(--head) + 12px);max-height:calc(var(--high) - 24px);padding:14px 0 0} .wiki-list{overflow:hidden auto}
+#seek{flex:none;height:36px;margin:0 16px 12px;padding:0 10px;font:inherit;color:inherit;background:var(--panel);border:2px solid var(--ink);border-radius:0;appearance:none} #seek::placeholder{color:var(--quiet)}
+.wiki-list a{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:9px 16px;border-top:1px solid var(--line-faint)} .wiki-list span{font-size:13px;color:var(--quiet)} .wiki-list small{grid-column:1/-1;font-size:13px;line-height:17px;color:var(--quiet)} .wiki-list .note{padding:0 16px 14px}
+.wiki-page{display:grid;grid-template-columns:minmax(0,1fr);gap:12px} .wiki section{padding:18px 22px 22px;scroll-margin-top:calc(var(--head) + 12px);font-size:16px;line-height:24px} .wiki h2{font-weight:900;font-size:24px;line-height:28px}
+.wiki section>*+*{margin-top:12px} .wiki section>:is(p,ol){max-width:76ch} .wiki ol{padding-left:26px} .wiki li+li{margin-top:6px} .wiki li::marker{font-weight:800}
+.wiki code,.types pre{font-family:ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;font-size:.88em} .wiki code{padding:1px 5px;background:var(--off);white-space:nowrap}
+.types{display:flex;align-items:flex-start;background:var(--ground);border:1px solid var(--line)} .types pre{flex:1 1 0;min-width:0;overflow-x:auto;padding:12px 14px;line-height:21px} .types .mk{margin:8px}
+.leads{text-decoration:underline;text-decoration-color:var(--quiet);text-underline-offset:3px}
+.wiki .care{padding:10px 14px;background:var(--yellow);color:var(--black);font-weight:700}
+.wiki table{width:100%;border-collapse:collapse} .wiki :is(th,td){padding:8px 16px 8px 0;border-top:1px solid var(--line-faint);text-align:left;vertical-align:top} .wiki th{border-top:0;font-weight:500;font-size:13px;line-height:16px;color:var(--quiet)} .wiki td:first-child{min-width:150px}
+.opt{display:grid;grid-template-columns:138px 88px 96px minmax(0,4fr) minmax(0,5fr);gap:4px 16px;padding:10px 0;border-top:1px solid var(--line-faint);scroll-margin-top:calc(var(--head) + 12px)} .opt-heads{padding-top:0;border-top:0;font-size:13px;line-height:16px;color:var(--quiet)}
+.opt-name code{font-weight:700} .opt-is{overflow-wrap:anywhere;color:var(--quiet)} .opt-is.other{color:var(--ink);font-weight:800} .opt-is i{display:none}
+.opt.aim{outline:3px solid var(--blue-text);outline-offset:6px}
+@media (hover:hover){.wiki-list a:hover{background:var(--page)} .leads:hover{text-decoration-color:var(--ink)}}
+@container panel (max-width:760px){
+  .types{flex-direction:column;align-items:stretch} .types pre{flex:none} .types .mk{align-self:flex-start;margin-top:0;order:1}
+  .opt{grid-template-columns:auto auto minmax(0,1fr)} .opt-heads{display:none} .opt>:not(.opt-is){grid-column:1/-1} .opt-is i{display:inline;margin-right:6px;font-size:13px;font-weight:500;color:var(--quiet)}
+}
+@container panel (max-width:560px){
+  .wiki thead{display:none} .wiki tr{display:block;padding:8px 0;border-top:1px solid var(--line-faint)} .wiki td{display:block;padding:0;border:0} .wiki td:first-child{font-weight:700} .wiki td+td{margin-top:2px} .wiki td:nth-child(n+3)::before,.wiki tr:has(td:nth-child(3)) td:nth-child(2)::before{content:attr(data-under) ": ";color:var(--quiet)}
+}
+@media (max-width:899px){.wiki{grid-template-columns:minmax(0,1fr)} .wiki-side{position:static;max-height:none} .wiki-list:not(.found){display:none}}
+@media (max-width:759px){.wiki{gap:8px;padding:8px calc(8px + var(--right)) calc(24px + env(safe-area-inset-bottom)) calc(8px + var(--left))} .wiki-side{padding-top:12px} .wiki section{padding:14px 14px 18px} #seek{height:40px;margin-inline:12px;font-size:16px} .wiki-page{gap:8px}}

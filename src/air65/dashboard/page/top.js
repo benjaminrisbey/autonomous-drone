@@ -60,7 +60,7 @@ function over(run) {
 // The numbers are those of the machine that the run is on. Where it is over, a site at home shows its
 // own machine, and one on the internet how the run ended.
 export function top(model) {
-  if (model.tab === "fly") return "";  // it has a row of its own
+  if (model.tab === "fly" || model.tab === "wiki") return "";  // one has a row of its own, the other needs none
   const state = model.state, race = state.race, run = state.runs.find(r => r.key === model.watch), far = run?.machine && run.alive;
   const chips = ((far ? run.chips : state.chips) || []).map(chip => gauge(chip, model)).join(""), boxes = chips && `<div class="chips">${chips}</div>`;
   const pilot = cell("race", "Standard pilot", race ? race.name : "–");
