@@ -353,22 +353,30 @@ def test_nothing_is_compiled_while_the_sticks_wait(monkeypatch):
     assert compiler.compiled
 
 
-def test_a_drone_that_hangs_in_a_gate_stops_its_motors():
+@pytest.mark.parametrize("alone", [True, False])
+def test_a_drone_that_hangs_in_a_gate_stops_its_motors(alone):
     aircraft, pilot = ready(laps=20)
-    hung = []
+    hung, passed = [], [(0.0, 0.0)]  # when, and how many gates it believes it has passed
 
     def hangs() -> bool:
-        if aircraft.now() > aircraft.began + 1.5:
+        now, gates = aircraft.now(), pilot.sight.passed.item()
+        if gates != passed[-1][1]:
+            passed.append((now, gates))
+        if now > aircraft.began + 1.5:
             aircraft.race.sim.crashed |= True  # the simulator holds it still
-            hung.append(aircraft.now())
+            hung.append(now)
         return False
 
-    # The other two rules that may notice it first, depending on where it hangs, are left out.
-    only = Limits(unsure_s=math.inf, outside_m=math.inf)
+    # Two other rules may notice it first, depending on where it hangs. Without them it may take
+    # longer, as in its imagination it may get through a few more gates.
+    only = Limits(unsure_s=math.inf, outside_m=math.inf) if alone else Limits()
     why = fly(aircraft, pilot, limits=only, asked_to_stop=hangs)
-    assert why == "lost: it gets through no more gates"
-    # In its imagination it may get through one more gate first.
-    assert hung[-1] - hung[0] < 2 * Limits.stuck_s
+    if alone:
+        assert why == "lost: it gets through no more gates"
+        assert hung[-1] - passed[-1][0] < Limits.stuck_s + 0.05
+    else:
+        assert why.startswith("lost")
+        assert hung[-1] - hung[0] < 2 * Limits.stuck_s
 
 
 @pytest.mark.parametrize("policy", [SAVED / "seeing.pt", None])
