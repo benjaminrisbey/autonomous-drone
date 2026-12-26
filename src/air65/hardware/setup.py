@@ -1,13 +1,14 @@
 """What a setup file says about a real drone, the room it flies in and this computer."""
 
 import tomllib
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field, fields
 from pathlib import Path
+from typing import Any
 
 from air65.physics.params import Drone
 from air65.tracks.circuit import Circuits, load
-from air65.tracks.course import Room, Tracks, placed
+from air65.tracks.room import Room
 from air65.tracks.ground import Place
 from air65.vision.camera import Lens
 
@@ -17,7 +18,17 @@ from .settings import Settings, built
 
 STICKS_LATE_S = 0.015  # from sending sticks until the drone obeys, as in training
 WORST_JOINT_M = 0.1  # with pipes further off than this, the plan is of no use
-GATE = ("north_m", "east_m", "height_m", "heading_deg")  # what the setup file says of each
+START = ("north_m", "east_m", "heading_deg")  # what the setup file says of where it stands
+# What a setup file can say, by its tables. What is said of the drone is checked by built().
+CAN_SAY: dict[str, Collection[str]] = {
+    "video": [*(f.name for f in fields(Source)), "loop_s"],
+    "radio": ("port", "baud"),
+    "lens": [f.name for f in fields(Lens)],
+    "room": [f.name for f in fields(Room)],
+    "start": START,
+    "pipes": ("joint_off_m", "measured"),
+}
+MUST_SAY = {"video": ("input",), "radio": ("port", "baud"), "start": START}
 
 
 @dataclass(frozen=True)
@@ -31,7 +42,6 @@ class Setup:
     room: Room
     place: Place | None
     settings: Path | None  # what the drone's `diff all` printed
-    gates: Tracks | None = None  # those that stand in the room
     loop_s: float | None = None  # from sending sticks to seeing what they did, once fit.py says
     numbers: Mapping[str, float] = field(default_factory=dict)  # and what it found of the drone
     joint_off_m: float | None = None  # typical error in where the plan has each pipe joint
@@ -57,10 +67,10 @@ class Setup:
     @classmethod
     def read(cls, path: Path) -> "Setup":
         told = tomllib.loads(path.read_text(encoding="utf-8"))
-        radio, place, gates = told["radio"], told.get("start"), told.get("gates")
+        _check(told, path.name)
+        radio, place = told["radio"], told.get("start")
         video = dict(told["video"])
         loop_s = video.pop("loop_s", None)
-        room = Room(**told.get("room", {}))
         pipes = told.get("pipes", {})
         off, measured = pipes.get("joint_off_m"), pipes.get("measured")
         if off is not None and not 0 < off <= WORST_JOINT_M:
@@ -72,12 +82,30 @@ class Setup:
             radio["port"],
             radio["baud"],
             Lens(**told.get("lens", {})),
-            room,
+            Room(**told.get("room", {})),
             (place["north_m"], place["east_m"], place["heading_deg"]) if place else None,
             path.parent / told["settings"] if "settings" in told else None,
-            placed(room, [tuple(gate[name] for name in GATE) for gate in gates]) if gates else None,
             loop_s,
             told.get("drone", {}),
             off,
             Measured.read(path.parent / measured) if measured else None,
         )
+
+
+def _check(told: dict[str, Any], name: str) -> None:
+    """Raises a ValueError if a setup file says something that nothing here reads, such as a word
+    that is misspelt, or leaves out what is needed. A flight would else go by the usual numbers."""
+    for word, value in told.items():
+        if word not in ("settings", "drone", *CAN_SAY):
+            what = f"[{word}]" if isinstance(value, dict) else word
+            raise ValueError(f"{name} says {what}, which means nothing here")
+        if word != "settings" and not isinstance(value, dict):
+            raise ValueError(f"{name} has {word} as a value, and it is the name of a table")
+    for table, words in CAN_SAY.items():
+        if unknown := [word for word in told.get(table, {}) if word not in words]:
+            raise ValueError(f"{name} says {unknown[0]} in [{table}], which means nothing there")
+    for table, words in MUST_SAY.items():
+        if table == "start" and table not in told:
+            continue
+        if missing := [word for word in words if word not in told.get(table, {})]:
+            raise ValueError(f"{name} doesn't say {missing[0]} in [{table}]")

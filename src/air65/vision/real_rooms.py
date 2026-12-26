@@ -108,13 +108,13 @@ class RealScene:
         return self._follow(start, way)[0]
 
     def colours(self, met: tuple[Tensor, Tensor, Tensor], start: Tensor, way: Tensor) -> Tensor:
-        """The light each ray comes back with. `met` is how far each gets before it meets a gate or
-        pipe, the normal there and the colour."""
+        """The light each ray comes back with. `met` is how far each gets before it meets a pipe,
+        the normal there and the colour."""
         far, seen = self._follow(start, way)
-        gate_far, normal, paint = met
+        pipe_far, normal, paint = met
         facing = torch.where(((normal * way).sum(-1) > 0)[..., None], -normal, normal)
-        on_gate = (gate_far < far)[..., None]
-        return torch.where(on_gate, paint * self._falling(facing), self._light(seen))
+        on_pipe = (pipe_far < far)[..., None]
+        return torch.where(on_pipe, paint * self._falling(facing), self._light(seen))
 
     def _falling(self, normal: Tensor) -> Tensor:
         """What a white surface that faces this way sends back."""

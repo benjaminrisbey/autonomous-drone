@@ -16,7 +16,7 @@ from torch import Tensor
 
 from air65.navigation import eyes, joint_sight
 from air65.navigation.eyes import DRAWN_BADNESS, with_orange_gates
-from air65.trials.evaluate import UNSEEN
+from air65.trials.racers import UNSEEN
 from air65.vision.detector import SURE, Detector, corners_in
 from air65.vision.real_rooms import RealRooms
 from air65.vision.render import Scene

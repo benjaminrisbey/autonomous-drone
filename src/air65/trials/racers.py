@@ -10,17 +10,17 @@ from torch import Tensor
 
 from air65.physics.fast import quickest
 from air65.physics.params import AIR65, Drone, Value
-from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
+from air65.pilots.circuit_link import CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, Conditions, LearnedPilot, MakesLink, fleet
 from air65.tracks.circuit import Circuits, load
-from air65.tracks.circuit_race import LAPS_TIMED, CircuitRace, Starts
+from air65.tracks.circuit_race import LAPS_TIMED, CircuitRace, Outcome, Starts
 from air65.tracks.layouts import about
 from air65.tracks.layouts import names as with_layouts
-from air65.tracks.race import Outcome
 
 from .details import Details
-from .evaluate import UNSEEN
+
+UNSEEN = 1_000_003  # seed for tests; training must not use it
 
 
 @dataclass(frozen=True)
@@ -32,7 +32,7 @@ class Given:
     drone: Drone[Value] = AIR65
     # What stands between the policy and the drones. A CircuitLink tells it where it is, and a
     # JointSight only what can be worked out from the joints it sees.
-    link: MakesLink[CircuitRace] = CircuitLink
+    link: MakesLink = CircuitLink
     device: str = "cuda"
 
 
@@ -68,7 +68,7 @@ class Racers:
         conditions, seed = given.conditions, given.seed
         sim = quickest(fleet(given.drone, n, conditions, seed), n, given.device)
         self.race = CircuitRace(sim, circuits.to(sim.device), starts=Starts(1.0), seed=seed)
-        policy = Policy.load(path, CIRCUIT_LOOK)
+        policy = Policy.load(path)
         self.pilot = LearnedPilot(self.race, policy, conditions, seed, link=given.link)
         everyone = torch.ones(n, dtype=torch.bool, device=sim.device)
         self.race.restart(everyone)

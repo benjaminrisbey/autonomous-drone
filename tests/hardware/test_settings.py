@@ -18,7 +18,7 @@ from air65.physics.params import AIR65, FACTORY_TUNE, RACING_II_TUNE
 from air65.pilots.options import tuned
 from air65.pilots.real import REAL
 from air65.tracks.circuit import load
-from air65.tracks.course import Room
+from air65.tracks.room import Room
 from air65.training.train_circuit import _lesson, _parser
 from air65.vision.camera import Lens
 from shared import LISTED, READY

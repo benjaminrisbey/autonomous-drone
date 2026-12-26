@@ -10,7 +10,6 @@ from air65.physics.fast import FastSim
 from air65.physics.sim import Sim
 
 from .circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, nearest_on
-from .race import Outcome
 
 LAPS_TIMED = 3  # in a row, as in RaceGOW
 
@@ -26,6 +25,19 @@ def apart(a0: Tensor, a1: Tensor, b0: Tensor, b1: Tensor) -> Tensor:
     t = ((ab * s.clamp(0.0, 1.0) + br) / bb).clamp(0.0, 1.0)
     s = ((ab * t - ar) / aa).clamp(0.0, 1.0)
     return (r + a * s[..., None] - b * t[..., None]).norm(dim=-1)
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What the last radio frame did to each drone, as booleans (n,)."""
+
+    passed: Tensor  # went through the gate it was due at
+    crashed: Tensor  # hit a pipe, a joint, the floor, a wall or the ceiling
+    gave_up: Tensor  # no gate for too long, or the battery is nearly empty
+
+    @property
+    def done(self) -> Tensor:
+        return self.crashed | self.gave_up
 
 
 @dataclass(frozen=True)

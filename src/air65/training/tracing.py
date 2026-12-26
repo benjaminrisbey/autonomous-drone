@@ -16,7 +16,7 @@ from torch import Tensor
 from air65.navigation.estimator import Filter
 from air65.physics import quat
 from air65.tracks.circuit import Circuits
-from air65.tracks.course import Tracks
+from air65.tracks.room import Tracks
 from air65.vision.camera import Lens, View
 from air65.vision.detector import SURE, Found
 from air65.vision.pipework import find_joints, of_circuits

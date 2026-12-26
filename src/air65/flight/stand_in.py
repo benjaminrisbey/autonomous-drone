@@ -17,24 +17,15 @@ from air65.hardware.betaflight import CENTRED, Sticks
 from air65.hardware.radio import Heard, Phase, StoppedByHandError, hear, never
 from air65.hardware.rates import as_flown
 from air65.hardware.receiver import Picture, Sighting
-from air65.navigation.eyes import PICTURES_HZ, Draw, GateEyes, filmed
-from air65.navigation.joint_sight import JointEyes
+from air65.navigation.eyes import PICTURES_HZ, Draw, JointEyes, filmed
 from air65.physics import quat
 from air65.physics.params import AIR65, FACTORY_TUNE, Drone
 from air65.physics.sim import Sim
 from air65.pilots.real import REAL, assorted
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.course import Room, Tracks, random_tracks
-from air65.tracks.race import Race
 
 SAYS_EVERY = 20  # frames between two words from the drone
 USUAL = replace(AIR65, controller=FACTORY_TUNE)
-
-
-def practice_track(number: int, device: str) -> Tracks:
-    """A random track of gates."""
-    two = random_tracks(Room(), 2, 1000 + number, device)  # the first is always the oval
-    return two.pick(torch.tensor([1], device=device))
 
 
 class SimulatedAir65:
@@ -44,7 +35,7 @@ class SimulatedAir65:
 
     def __init__(
         self,
-        race: Race | CircuitRace,
+        race: CircuitRace,
         seed: int = 0,
         draw: bool = False,  # pictures for the detector, or else a stand-in finds things
         video_late: int = 4,  # frames
@@ -68,15 +59,8 @@ class SimulatedAir65:
         drawn = Draw.ALL if draw else Draw.NONE
         everyone = torch.ones(1, dtype=torch.bool, device=sim.device)
         like_that = replace(REAL, camera_deg=camera_deg)
-        if isinstance(race, CircuitRace):
-            self.race = CircuitRace(sim, race.circuits, patience_s=math.inf)
-            self.eyes = JointEyes(self.race, seed, drawn, like_that)
-        else:
-            self.race = Race(sim, race.tracks, patience_s=math.inf)
-            first = torch.zeros(1, dtype=torch.long, device=sim.device)
-            self.race.begin(everyone, first, torch.zeros(1).to(off))
-            self.race.next_gate = race.next_gate.clone()
-            self.eyes = GateEyes(self.race, seed, drawn, like_that)
+        self.race = CircuitRace(sim, race.circuits, patience_s=math.inf)
+        self.eyes = JointEyes(self.race, seed, drawn, like_that)
         self.draw, self.everyone = draw, everyone
         self.pictures_hz = PICTURES_HZ if draw else None
         self.video_late, self.sticks_late = video_late, sticks_late

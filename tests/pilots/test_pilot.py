@@ -6,7 +6,7 @@ import torch
 from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.pilot import ScriptedPilot
-from air65.tracks.course import Room, oval
+from air65.tracks.room import Room, oval
 
 
 def gate_passes(track, before: torch.Tensor, after: torch.Tensor):

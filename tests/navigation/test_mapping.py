@@ -9,7 +9,7 @@ from air65.navigation.estimator import Filter
 from air65.navigation.eyes import READOUT_S
 from air65.navigation.mapping import GATES, LOOP_MPS, WALLS_M, _loop_at, _loop_s, next_gate
 from air65.paths import SAVED
-from air65.tracks.course import Room, random_tracks
+from air65.tracks.room import Room, random_tracks
 from air65.trials.seeing import fly
 from air65.vision.camera import Lens, View
 from air65.vision.detector import Found

@@ -1,9 +1,9 @@
 """What happened in a flight, from its log, and how that compares with the simulator and other
 flights.
 
-    air65 debrief logs/a.jsonl                       numbers and events
-    air65 debrief logs/simulated.jsonl logs/real.jsonl    two flights side by side
-    air65 debrief logs/a.jsonl --again               what today's filter makes of it
+    air65 debrief logs/a.jsonl                            numbers and events
+    air65 debrief logs/stand-in.jsonl logs/real.jsonl     two flights side by side
+    air65 debrief logs/a.jsonl --again                    what today's filter makes of it
 
 The numbers about the simulator come from flying the simulated Air65 from many moments of
 the flight, for 0.3 s each, on the sticks that were sent then. Where it ends up elsewhere than the
@@ -14,6 +14,8 @@ what is normal.
 
 import argparse
 import math
+import sys
+from collections.abc import Sequence
 from itertools import pairwise
 from pathlib import Path
 
@@ -21,11 +23,12 @@ import torch
 from torch import Tensor
 
 from air65.navigation.estimator import Filter
+from air65.navigation.sight import JOINT_OFF_M
 from air65.physics import quat
-from air65.physics.params import AIR65
+from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_sticks
-from air65.tracks.course import FAR_BELOW_M, MAX_GATES, Room, Tracks
+from air65.tracks.circuit import load
 from air65.vision.camera import Lens
 from air65.vision.detector import Found
 
@@ -33,7 +36,7 @@ from .flightlog import Flight, Record, read
 
 WARM_UP, AHEAD, EVERY = 20, 30, 10  # frames: before each trial, of each trial, and between them
 FLYING_M = 0.3  # trials start above this height, away from the floor
-MOST_CORNERS = 40
+MOST_ANSWERS = 32  # in a picture
 SENT = 12  # actions the filter was shown, in logs that don't say
 # Events that don't end a flight. If one of these is the last, nobody wrote down how it ended.
 GOING_ON = (
@@ -148,13 +151,7 @@ def of_laps(starts: list[float], flight: Flight) -> list[float]:
 
 def _laps(flight: Flight) -> list[float]:
     """Seconds for each lap: from the first gate passed to the same one again."""
-    maps = flight.maps
-    if flight.start["filter"]["own_map"]:
-        whole = [m for m in maps if m.get("whole")]
-        gates = sum(whole[-1]["flown"]) if whole else 0
-    else:
-        gates = len(maps[-1]["gates"]) if maps else 0
-    if not gates:
+    if not (gates := len(flight.maps[-1]["gates"]) if flight.maps else 0):
         return []
     passed = [e["t"] for e in flight.events if e["what"] == "gate"]
     return [b - a for a, b in pairwise(of_laps(passed[::gates], flight))]
@@ -188,7 +185,7 @@ def numbers(flight: Flight) -> dict[str, float | str]:
         "Longest gap between pictures, ms": flight.longest_wait * 1000,
         "Times the video was lost": events.count("video lost"),
         "Times it saw no gates": events.count("no gates seen"),
-        "Corners in a picture": corners / len(pictures) if pictures else math.nan,
+        "Joints in a picture": corners / len(pictures) if pictures else math.nan,
         "Of those, fit its map, %": (
             100 * sum(p["fitted"] for p in pictures) / corners if corners else math.nan
         ),
@@ -205,50 +202,74 @@ def numbers(flight: Flight) -> dict[str, float | str]:
         "Slows down more than it, m/s²": apart["slows_mps2"],
         "Pulls up more than it, m/s²": apart["pulls_mps2"],
     }
-    if "truth" in frames[0]:
-        true = [f["truth"] for f in frames]
-        off = (column(frames, "position") - column(true, "position")).norm(dim=-1)
-        out["Error of its position, cm"] = _middle(off) * 100
     return out
 
 
-def tracks_of(room: Room, gates: list[list[float] | None]) -> Tracks:
-    far = [0.0, 0.0, FAR_BELOW_M, 0.0]
-    rows = torch.tensor([g or far for g in gates] + [far] * (MAX_GATES - len(gates)))
-    return Tracks(room, rows[None, :, :3], rows[None, :, 3], torch.tensor([len(gates)]))
+def takes_off(flight: Flight) -> float:
+    """When its pilot stopped looking where it stands, s: before, nothing shows how it flies."""
+    phases = [e for e in flight.events if e["what"] == "phase" and e["to"] != "look"]
+    return phases[0]["t"] if phases else 0.0
+
+
+def newest_first(action: Sequence[float], before: Tensor) -> Tensor:
+    """What each of n drones was sent lately, (n, k, 4), once this was sent too."""
+    return torch.cat((torch.tensor(action).expand(len(before), 1, 4), before[:, :-1]), 1)
+
+
+def shown(picture: Record, n: int) -> Found:
+    """What was found in a logged picture, as n filters get it."""
+    rows, answers = torch.zeros(MOST_ANSWERS, 5), picture["corners"][:MOST_ANSWERS]
+    if answers:
+        rows[: len(answers)] = torch.tensor(answers)
+    rows = rows.expand(n, -1, -1)
+    return Found(rows[..., :2], rows[..., 2:4], rows[..., 4])
+
+
+def joints_of(flight: Flight) -> tuple[Tensor, float]:
+    """Where the pilot took the joints to be (1, joints, 3), and how exact it took that to be."""
+    if not (circuit := flight.start.get("circuit")):
+        raise ValueError(f"{flight.path.name} doesn't say which pipes it was flown through")
+    told = flight.start["filter"]
+    # Older logs don't say either: then they were where the plan has them.
+    joints = torch.tensor(told["joints"])[None] if "joints" in told else load([circuit]).joints
+    return joints, told.get("map_m", JOINT_OFF_M)
 
 
 @torch.no_grad()
-def again(flight: Flight) -> list[Record]:
-    """Shows the logged pictures and sticks to today's filter. Returns what it believes in each
-    frame, so that a change to the filter can be tried on flights that have already been flown."""
-    start, room = flight.start["filter"], Room(**flight.start["room"])
-    own = start["own_map"]
-    f = Filter(1, "cpu", room, Lens(), start["readout_s"], own_map=own)
+def again(flight: Flight, drone: Drone[Value] = AIR65, lens: Lens | None = None) -> list[Record]:
+    """Shows the logged pictures and sticks to today's filter, from just before it took off. Returns
+    what it believes in each frame from then on, so that a change to the filter can be tried on
+    flights that have already been flown."""
+    start, began = flight.start["filter"], takes_off(flight)
+    joints, map_m = joints_of(flight)
+    f = Filter(
+        1,
+        "cpu",
+        lens or Lens(),
+        start["readout_s"],
+        drone,
+        map_m=map_m,
+        points=joints.shape[1],
+    )
     one = torch.ones(1, dtype=torch.bool)
-    began = {k: torch.tensor(v)[None] for k, v in start["began"].items()}
-    f.reset(one, began["position"], began["velocity"], began["attitude"], began["charge"])
     sent = torch.zeros(1, start.get("sent", SENT), 4)
-    gates = None if own else tracks_of(room, flight.maps[0]["gates"])
     out: list[Record] = []
     picture = None
     for record in flight.records:
-        kind = record["kind"]
-        if kind == "picture":
+        if record["kind"] == "picture":
             picture = record
-        elif kind == "map" and own:
-            f.keep(torch.tensor(record["flown"])[None])
-            f.finish_map(torch.tensor([record["whole"]]))
-        elif kind == "frame":
-            f.predict(sent, start["expected"], moving=one * (len(out) > start["wait"]))
+        if record["kind"] != "frame":
+            continue
+        if record["t"] < began or not out:  # what the pilot believed just before is the start
+            place, speed, attitude = (
+                torch.tensor(record[k])[None] for k in ("position", "velocity", "attitude")
+            )
+            f.reset(one, place, speed, attitude, torch.tensor([record["charge"]]))
+            out = [record]
+        else:
+            f.predict(sent, start["expected"], moving=one)
             if picture:
-                corners = picture["corners"][:MOST_CORNERS]
-                rows = torch.zeros(1, MOST_CORNERS, 5)
-                if corners:
-                    rows[0, : len(corners)] = torch.tensor(corners)
-                f.correct(Found(rows[..., :2], rows[..., 2:4], rows[..., 4]), gates, one)
-                picture = None
-            f.read_voltage(torch.tensor([record["volts"]]))
+                f.correct_by_points(shown(picture, 1), joints, one)
             out.append(
                 {
                     "position": f.position[0].tolist(),
@@ -258,8 +279,10 @@ def again(flight: Flight) -> list[Record]:
                     "delay": f.delay[0].item(),
                 }
             )
-            action = torch.tensor(record["action"])
-            sent = torch.cat((action.view(1, 1, 4), sent[:, :-1]), 1)
+        if record["volts"] is not None:
+            f.read_voltage(torch.tensor([record["volts"]]))
+        picture = None
+        sent = newest_first(record["action"], sent)
     return out
 
 
@@ -290,8 +313,6 @@ def describe(event: Record) -> str:
         return more["to"]
     if what == "gate":
         return f"gate {more['passed']}"
-    if what == "crash":
-        return f"crash: hit {more['into']} at {more['speed']:.1f} m/s"
     if what == "home":
         return "it stands beside its mark, and will land there"
     if "after_s" in more:
@@ -318,17 +339,16 @@ def main() -> None:
     for event in flight.events:
         print(f"{event['t']:8.2f} s  {describe(event)}")
     if args.again:
-        new = again(flight)
-        off = (column(new, "position") - column(flight.frames, "position")).norm(dim=-1) * 100
+        try:
+            new = again(flight)
+        except ValueError as error:
+            sys.exit(str(error))
+        was = column(flight.frames[-len(new) :], "position")
+        off = (column(new, "position") - was).norm(dim=-1) * 100
         print(
             f"\nToday's filter puts the drone {_middle(off):.2f} cm from where it thought it was "
             f"in flight (typically), and at most {off.max():.2f} cm."
         )
-        if "truth" in flight.frames[0]:
-            true = column([f["truth"] for f in flight.frames], "position")
-            was = (column(flight.frames, "position") - true).norm(dim=-1) * 100
-            now = (column(new, "position") - true).norm(dim=-1) * 100
-            print(f"Its typical error is {_middle(now):.2f} cm, and was {_middle(was):.2f} cm.")
 
 
 if __name__ == "__main__":

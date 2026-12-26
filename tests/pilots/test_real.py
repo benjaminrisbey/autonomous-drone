@@ -9,7 +9,7 @@ from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.policy import HISTORY, ITSELF, LOOK, MOTION, Policy, Wants, look, to_sticks
 from air65.pilots.real import EXACT, REAL, Conditions, GateLink, LearnedPilot, assorted, fleet
-from air65.tracks.course import Room, oval, random_tracks
+from air65.tracks.room import Room, oval, random_tracks
 from air65.tracks.race import Race
 
 

@@ -1,12 +1,14 @@
 """Flies one drone from the computer, real or simulated: its pictures in, sticks out.
 
-    air65 remote policies/seeing.pt --simulate            practise without a drone
-    air65 remote runs/mine.pt --circuit track1 --simulate --tune air65-ii-racing --camera-deg 35
-    air65 remote --setup my-drone.toml --video-only       look at the real one's video
-    air65 remote --setup my-drone.toml --log logs         take off, hover and land
-    air65 fit logs/*_real_*.jsonl --setup my-drone.toml   how late it obeys, and more
-    air65 remote --setup my-drone.toml --log logs --laps 1                  a slow lap
-    air65 remote policies/pipes.pt --circuit track1 --setup my-drone.toml --log logs
+    air65 remote policies/pipes.pt --simulate                 practise without a drone
+    air65 remote runs/mine.pt --simulate --tune air65-ii-racing --camera-deg 35
+    air65 remote --setup my-drone.toml --video-only           look at the real one's video
+    air65 remote --setup my-drone.toml --log logs             take off, hover and land
+    air65 fit logs/*_real_*.jsonl --setup my-drone.toml       how late it obeys, and more
+    air65 remote --setup my-drone.toml --log logs --laps 1    a slow lap
+    air65 remote policies/pipes.pt --setup my-drone.toml --log logs
+
+They fly on Track 1, unless --circuit names another.
 
 THE REAL FLIGHTS HAVE NEVER BEEN TRIED ON A REAL DRONE. Take the propellers off for the first runs.
 Press Enter to stop the motors at any time.
@@ -20,13 +22,12 @@ import gc
 import math
 import sys
 import time
-from abc import ABC
 from collections import deque
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar, Protocol, overload, override
+from typing import Protocol, override
 
 import numpy as np
 import torch
@@ -38,13 +39,11 @@ from air65.hardware.radio import Heard, Phase, Radio, StoppedByHandError, enter_
 from air65.hardware.receiver import Picture, Receiver, Sighting
 from air65.hardware.settings import Settings
 from air65.hardware.setup import STICKS_LATE_S, Setup
-from air65.navigation.joint_sight import DETECTOR as JOINT_DETECTOR
-from air65.navigation.joint_sight import OfJoints
 from air65.navigation.sight import (
     FIT,
     GIVES_UP_S,
+    JOINT_OFF_M,
     UNSURE_S,
-    OfGates,
     SeeingPilot,
     Sight,
     wanted_by,
@@ -54,22 +53,19 @@ from air65.paths import DETECTOR
 from air65.physics import quat
 from air65.physics.params import AIR65, Drone, Value
 from air65.physics.sim import STICK_HZ, Sim
-from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_tune, tuned
-from air65.pilots.policy import LOOK, Policy, Wants, to_sticks
+from air65.pilots.policy import Policy, Wants, to_sticks
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import Circuits, load
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.course import Tracks
 from air65.tracks.ground import Place, stand
 from air65.tracks.layouts import names
-from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Detector, Found, corners_in
 
 from . import preflight
 from .rehearsal import HOVER_S, Plan
-from .stand_in import SimulatedAir65, practice_track
+from .stand_in import SimulatedAir65
 
 DT = 1 / STICK_HZ  # s between sticks
 LONGEST_WAIT = 5  # frames: with older pictures than this the policies have never flown
@@ -161,8 +157,8 @@ class RealAir65:
         self.radio.stop()
 
 
-class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
-    """The half of a sight that flies a drone it knows only from outside. Its pictures arrive by
+class LiveSight(Sight):
+    """Flies a drone it knows only from outside. Its pictures arrive by
     themselves, and so does the battery voltage the drone reports. `race` only says what the track
     is and where the drone was put down. The delays are real here, so it adds none.
 
@@ -170,19 +166,17 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
     is kept until that moment has come. That makes an uneven delay an even one.
     """
 
-    detector_path: ClassVar[Path]  # the detector that finds what there is on this kind of track
-
     def __init__(
         self,
-        race: R,
+        race: CircuitRace,
         wants: Wants,
         look_on: torch.device | str,  # where the detector looks at the pictures
         lens: Lens,
         wait: int,  # frames until every picture is here
         sticks_late_s: float,  # how late the drone obeys, on top of that
         *,
-        find_gates: bool = False,
         drone: Drone[Value] = AIR65,
+        joint_off_m: float = JOINT_OFF_M,
     ) -> None:
         expected = max(0.0, wait + sticks_late_s / DT)
         super().__init__(
@@ -192,12 +186,12 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             wait,
             expected,
             math.ceil(expected) + 1,
-            find_gates=find_gates,
             look_first=True,
             drone=drone,
+            joint_off_m=joint_off_m,
         )
         self._actions = torch.zeros(1, wants.history, 4).to(race.sim.position)  # newest first
-        detector = Detector.load(self.detector_path).to(look_on)
+        detector = Detector.load(DETECTOR).to(look_on)
         self.looks_on = next(detector.parameters()).device
         # The detector as it is, or compiled, which is quicker on a graphics card.
         self.detector: Callable[[Tensor], Tensor] = detector
@@ -242,9 +236,6 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         self.passed = torch.zeros_like(self.passed)
         self.waiting.clear()
         self.latest = None
-        if self.explorer:
-            w, _, _, z = sim.attitude.unbind(-1)
-            self.explorer.begin(self.fresh, sim.position, 2 * torch.atan2(z, w))
 
     @override
     def forget(self, mask: Tensor) -> None:
@@ -258,7 +249,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         if self.fresh.any():
             self._begin()
             self.fresh = torch.zeros_like(self.fresh)
-        gates, f = self.map(), self.filter
+        f = self.filter
         before = f.position.clone()
         f.predict(self.sent, self.expected, moving=self.age > self.wait)
         self.age = self.age + 1
@@ -272,12 +263,12 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
                 continue
             all_of_it = torch.ones(1, dtype=torch.bool, device=before.device)
             self.found, self.taken_at = (self._find(picture), all_of_it), picture.taken - self.start
-            self._take_in(self.found[0], gates, all_of_it)
+            self._take_in(self.found[0], all_of_it)
         self._search_on()
-        self._count(before, gates)
+        self._count(before)
         if math.isfinite(self.volts):
             f.read_voltage(torch.full_like(f.voltage, self.volts))
-        return self._told(gates)
+        return self._told()
 
     def _find(self, picture: Picture | Sighting) -> Found:
         if isinstance(picture, Sighting):
@@ -287,76 +278,34 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
         return Found(*(getattr(found, f).to(self.age.device) for f in found.__dataclass_fields__))
 
 
-class LiveSight(Live[Race, Tracks], OfGates):
-    """For tracks of gates."""
-
-    detector_path = DETECTOR
-
-    @override
-    def _set_up(self) -> None:
-        super()._set_up()
-        mine = self.race.mine
-        # The map is what we measured. There is no truer one to be off from.
-        self._exact = torch.zeros_like(mine.middles), torch.zeros_like(mine.headings)
-
-    @override
-    def _off(self) -> tuple[Tensor, Tensor]:
-        return self._exact
-
-
-class LiveJointSight(Live[CircuitRace, Circuits], OfJoints):
-    """For circuits of pipes."""
-
-    detector_path = JOINT_DETECTOR
-
-
-@overload
-def put_down(
-    course: Tracks, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
-) -> Race: ...
-@overload
 def put_down(
     course: Circuits, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
-) -> CircuitRace: ...
-@overload
-def put_down(
-    course: Tracks | Circuits, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
-) -> Race | CircuitRace: ...
-def put_down(
-    course: Tracks | Circuits, device: str, place: Place | None = None, drone: Drone[Value] = AIR65
-) -> Race | CircuitRace:
+) -> CircuitRace:
     """The course with one drone standing on its floor, as stand() puts it."""
     return stand(course, Sim(drone, 1, device=device), place)
 
 
-class RemotePilot(SeeingPilot[LiveSight | LiveJointSight]):
+class RemotePilot(SeeingPilot[LiveSight]):
     """Flies one drone it knows only from its pictures: with a trained policy, or without one
     slowly, as SeeingPilot does."""
 
     def __init__(
         self,
-        race: Race | CircuitRace,
+        race: CircuitRace,
         policy: Path | None,
         laps: int,
         late_s: float,
         lens: Lens | None = None,
         hover_s: float = 0.0,
-        find_gates: bool = False,
         look_on: str | None = None,  # the detector's device, if not the course's
         sticks_late_s: float = STICKS_LATE_S,  # more than the pictures are said to be
-        joint_off_m: float | None = None,  # how exactly the pipes were built, if that was said
+        joint_off_m: float = JOINT_OFF_M,  # how exactly the pipes were built
     ) -> None:
-        pipes, sim = isinstance(race, CircuitRace), race.sim
-        flies = Policy.load(policy, CIRCUIT_LOOK if pipes else LOOK) if policy else None
+        sim, flies = race.sim, Policy.load(policy) if policy else None
         its = Drone(sim.quad, sim.controller.cfg, sim.battery)
         wait = max(3, math.ceil(late_s / DT - 1e-6))
         how = wanted_by(flies), look_on or sim.device, lens or Lens(), wait, sticks_late_s
-        if isinstance(race, CircuitRace):
-            sight = LiveJointSight(race, *how, find_gates=find_gates, drone=its)
-            if joint_off_m is not None:
-                sight.filter.map_m = joint_off_m
-        else:
-            sight = LiveSight(race, *how, find_gates=find_gates, drone=its)
+        sight = LiveSight(race, *how, drone=its, joint_off_m=joint_off_m)
         super().__init__(sight, flies, laps, hover_s)
 
     @property
@@ -394,7 +343,7 @@ class Limits:
 
     video_s: float = 0.3  # without a picture
     # Without a picture that agrees with where it believes it is: one in which at least `fit` of the
-    # corners it sees, and no fewer than two, are where they should be. After a crash the pilot
+    # joints it sees, and no fewer than two, are where they should be. After a crash the pilot
     # flies on in its imagination, and mostly this gives it away within 0.5 s. Of 160 simulated
     # flights among pipes, by pilots that knew the drone, it ended one that hadn't crashed.
     unsure_s: float = UNSURE_S
@@ -404,8 +353,7 @@ class Limits:
     fit: float = FIT
     look_s: float = GIVES_UP_S  # on the floor, without finding out where it stands
     # Without getting through a gate, while a policy flies. A drone that hangs still in a pipe
-    # sees just what it expects there. Good flights took up to 0.6 s from gate to gate among
-    # pipes, and 1.1 s round larger gates.
+    # sees just what it expects there. Good flights took up to 0.6 s from gate to gate.
     stuck_s: float = 2.0
     silent_s: float = 2.0  # without a word from the drone
     slow_s: float = 0.08  # behind with the sticks
@@ -443,19 +391,16 @@ class Guard:
         up = f.attitude.new_tensor([[0.0, 0.0, -1.0]])
         tilt = -quat.rotate(f.attitude, up)[:, 2]
         seen = (sight.found[0].sure > SURE).sum()[None] if sight.found else f.used
-        racing = ~pilot.lander.down
-        if sight.explorer:  # it first flies a loop, or stands, and counts no gates
-            racing = racing & sight.explorer.done
         north, east, down, cosine, used, seen, slowly, off, fallen, races, passed = torch.cat(
             (
                 f.position[0],
                 tilt,
                 f.used.float(),
                 seen.float(),
-                pilot.lander.down.float(),
-                pilot.lander.off.float(),
-                pilot.lander.fallen.float(),
-                racing.float(),
+                pilot.careful.down.float(),
+                pilot.careful.off.float(),
+                pilot.careful.fallen.float(),
+                (~pilot.careful.down).float(),
                 sight.passed.float(),
             )
         ).tolist()
@@ -537,7 +482,7 @@ def tidied() -> Generator[None]:
 
 
 @torch.no_grad()
-def keep_joints(sight: OfJoints, circuit: str, path: Path) -> None:
+def keep_joints(sight: Sight, circuit: str, path: Path) -> None:
     """Writes down where the joints of the pipes stand, as well as the filter knows by now."""
     f = sight.filter
     off_m = f.cov[0].diagonal()[SIZE:].mean().sqrt().item()
@@ -550,11 +495,12 @@ def fly(
     logs: Path | None = None,
     limits: Limits | None = None,
     asked_to_stop: Callable[[], bool] = never,
-    circuit: str | None = None,  # which pipes these are, if any
+    *,
+    circuit: str,  # which pipes these are
     **about: object,  # for the log
 ) -> str:
     """One flight, from the floor until it says why it is over. The motors are off after it, however
-    it ends. If it lands among pipes, a file beside its log says where it found their joints."""
+    it ends. If it lands, a file beside its log says where it found their joints."""
     if pilot.sight.wait > LONGEST_WAIT:
         print(
             f"The video is {aircraft.late_s * 1000:.0f} ms late. The policies learned with at most "
@@ -605,7 +551,7 @@ def fly(
                 recorder.end("the program failed")
     if recorder:
         recorder.end(why)
-        if why == LANDED and circuit and isinstance(pilot.sight, OfJoints):
+        if why == LANDED:
             kept = recorder.paths[0].with_suffix(JOINTS)
             keep_joints(pilot.sight, circuit, kept)
             print(f"Where it found the joints is in {kept}.")
@@ -650,9 +596,7 @@ def watch(
     return Seen(rate, sure / pictures, receiver.trouble)
 
 
-def check_fit(
-    setup: Setup, plan: Plan, course: Circuits | Tracks, joint_off_m: float | None = None
-) -> None:
+def check_fit(setup: Setup, plan: Plan, course: Circuits, joint_off_m: float | None = None) -> None:
     """Ends the program if this pilot can't fly a drone that is set like that."""
     if not setup.settings:
         sys.exit("Say in the setup file where the drone's settings are. See real.example.toml.")
@@ -673,12 +617,12 @@ def main() -> None:
     parser.add_argument(
         "policy", type=Path, nargs="?", help="without one it takes off, hovers, flies slowly, lands"
     )
-    parser.add_argument("--circuit", choices=names(), help="race round these pipes, not gates")
+    parser.add_argument("--circuit", choices=names(), default="track1", help="the pipes")
     parser.add_argument("--laps", type=int, help="3 with a policy, or else 0")
     parser.add_argument("--hover", type=float, default=HOVER_S, metavar="SECONDS")
     parser.add_argument("--log", type=Path, metavar="FOLDER", help="keep a log and the video there")
     parser.add_argument("--device", help="cpu or cuda. For one drone the processor is much quicker")
-    parser.add_argument("--set", type=int, default=0, help="another simulated drone and track")
+    parser.add_argument("--set", type=int, default=0, help="another simulated drone")
     add_tune(parser, "air65")
     parser.add_argument(
         "--camera-deg", type=float, default=Lens.tilt_deg, help="how far up its camera looks"
@@ -700,9 +644,8 @@ def main() -> None:
 
     if args.simulate:
         torch.set_num_threads(1)  # with one drone, more only get in each other's way
-        course = load([args.circuit]) if args.circuit else practice_track(args.set, args.device)
         drone, lens = tuned(args.tune), Lens(tilt_deg=args.camera_deg)
-        race = put_down(course, args.device, drone=drone)
+        race = put_down(load([args.circuit]), args.device, drone=drone)
         aircraft = SimulatedAir65(
             race, args.set, args.draw, drone=drone, camera_deg=args.camera_deg
         )
@@ -713,18 +656,18 @@ def main() -> None:
         print(aircraft.truth())
         return
 
-    setup = Setup.read(args.setup)
-    course, off_m = setup.pipes(args.circuit) if args.circuit else (setup.gates, None)
-    if not course:
-        parser.error("say which pipes with --circuit, or in the setup file where the gates stand")
+    try:
+        setup = Setup.read(args.setup)
+        course, off_m = setup.pipes(args.circuit)
+    except (OSError, ValueError) as error:
+        sys.exit(str(error))
     if not args.video_only:
         check_fit(setup, plan, course, off_m)
     torch.set_num_threads(1)
     race = put_down(course, args.device, setup.place, setup.drone)
     with Receiver(setup.source) as receiver:
         if args.video_only:
-            finds = JOINT_DETECTOR if args.circuit else DETECTOR
-            print(watch(receiver, Detector.load(finds).to(card), card))
+            print(watch(receiver, Detector.load(DETECTOR).to(card), card))
             return
         with Radio(setup.port, setup.baud) as radio:
             aircraft = RealAir65(receiver, radio)
@@ -736,7 +679,7 @@ def main() -> None:
                 *how,
                 look_on=card,
                 sticks_late_s=setup.sticks_late_s,
-                joint_off_m=off_m,
+                joint_off_m=JOINT_OFF_M if off_m is None else off_m,
             )
             pilot.warm_up()
             radio.open()

@@ -21,7 +21,7 @@ from air65.records import footage
 from air65.records.flightlog import FILM_ENDING, FlightLog, read
 from air65.records.footage import Footage
 from air65.tracks.circuit import load
-from air65.tracks.course import placed
+from air65.tracks.room import placed
 from air65.tracks.ground import stand
 from air65.training import marking
 from air65.training.labels import TESTED, Labels, RealPictures, picked, together

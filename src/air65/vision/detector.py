@@ -1,8 +1,8 @@
-"""The network that finds the corners of the gates' openings in a picture.
+"""The network that finds the coloured joints of the pipes in a picture.
 
-All four corners of a gate look alike to it: which is the top left depends on how the drone is
-tilted, and the drone knows that better than the picture does. For each corner it also says which
-way the middle of its gate is, so that corners can be put together into gates.
+All joints look alike to it: which one it sees, the drone has to work out from where it is. The
+network can also say which way the middle of the thing is that a spot belongs to. A joint is a
+single spot, so for joints that says nothing, but the saved networks have these two answers.
 """
 
 import itertools
@@ -30,7 +30,7 @@ def _block(into: int, out: int, stride: int = 1) -> nn.Sequential:
 
 class Detector(nn.Module):
     """Pictures (b, 3, HEIGHT, WIDTH), 0 to 1, in; (b, 5, HEIGHT / 2, WIDTH / 2) out: how likely
-    a corner is, as a logit, where in the cell it is, and the way to its gate's middle."""
+    a joint is, as a logit, where in the cell it is, and the way to the middle of the thing."""
 
     def __init__(self, widths: tuple[int, ...] = (24, 48, 96, 160, 192)) -> None:
         super().__init__()
@@ -42,7 +42,7 @@ class Detector(nn.Module):
         self.narrow = nn.ModuleList(nn.Conv2d(b, a, 1) for a, b in itertools.pairwise(widths))
         self.join = nn.ModuleList(_block(a, a) for a in widths[:-1])
         self.last = nn.Sequential(_block(widths[0], 48), nn.Conv2d(48, 5, 1))
-        nn.init.constant_(self.last.get_parameter("1.bias")[:1], -5.0)  # corners are rare
+        nn.init.constant_(self.last.get_parameter("1.bias")[:1], -5.0)  # joints are rare
 
     @override
     def forward(self, pictures: Tensor) -> Tensor:
@@ -116,10 +116,10 @@ def loss(answer: Tensor, corners: Corners) -> Tensor:
 
 @dataclass(frozen=True)
 class Found:
-    """Up to `most` corners in each of b pictures, the surest first."""
+    """Up to `most` joints in each of b pictures, the surest first."""
 
     spot: Tensor  # (b, most, 2), pixels
-    middle: Tensor  # (b, most, 2), where it says the middle of its gate is, pixels
+    middle: Tensor  # (b, most, 2), where it says the middle of the thing is, pixels
     sure: Tensor  # (b, most), 0 to 1
 
 

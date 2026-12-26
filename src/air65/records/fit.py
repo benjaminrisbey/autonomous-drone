@@ -23,20 +23,17 @@ import torch
 from torch import Tensor
 
 from air65.hardware.setup import Setup
-from air65.navigation.estimator import MAP_M, Filter
-from air65.navigation.joint_sight import JOINT_OFF_M
+from air65.navigation.estimator import Filter
+from air65.navigation.matching import nearest
 from air65.navigation.slopes import DELAY, DRAG, STRENGTH, InPicture
 from air65.physics.params import Drone, Value
 from air65.physics.sim import cell_voltage
-from air65.tracks.circuit import load
-from air65.tracks.course import Room
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import Found
 
-from .debrief import tracks_of
+from .debrief import joints_of, newest_first, shown, takes_off
 from .flightlog import Flight, read
 
-MOST_ANSWERS = 32  # in a picture
 # How likely an answer is that belongs to nothing: it can be anywhere in the picture.
 ANYWHERE = -math.log(WIDTH * HEIGHT)
 VOLTS_EVERY, VOLTS_OFF = 20, 0.15  # frames, and the typical error of the voltage it reports
@@ -121,10 +118,8 @@ class Judge(Filter):
     """A filter that keeps the numbers it is given, and adds up how well they foresaw each picture:
     the logarithm of how likely it was."""
 
-    def __init__(
-        self, n: int, room: Room | None, guess: Guess, readout_s: float, map_m: float = MAP_M
-    ) -> None:
-        super().__init__(n, "cpu", room, guess.lens, readout_s, guess.drone, map_m=map_m)
+    def __init__(self, n: int, guess: Guess, readout_s: float, map_m: float) -> None:
+        super().__init__(n, "cpu", guess.lens, readout_s, guess.drone, map_m=map_m)
         for known in (STRENGTH, DELAY, DRAG):
             self.start[known] = self.drift[known] = 0.0
         self.likely = torch.zeros(n)
@@ -135,7 +130,7 @@ class Judge(Filter):
     ) -> tuple[Tensor, Tensor]:
         """By where it foresaw the points: to suppose anything else would excuse a bad guess."""
         inside = ((spot >= 0) & (spot < spot.new_tensor([WIDTH, HEIGHT]))).all(-1)
-        return self.pair(found, spot, spot, inside & usable, self._spread(shared, noise))
+        return nearest(found, spot, inside & usable, self._spread(shared, noise))
 
     @override
     def _update(
@@ -175,35 +170,16 @@ def _useful(flight: Flight) -> float:
     return ends[0]["t"] if ends else end - CUT_S
 
 
-def _takes_off(flight: Flight) -> float:
-    """When its pilot stopped looking where it stands, s: before, nothing shows how it flies."""
-    phases = [e for e in flight.events if e["what"] == "phase" and e["to"] != "look"]
-    return phases[0]["t"] if phases else 0.0
-
-
-def _newest_first(action: Sequence[float], before: Tensor) -> Tensor:
-    """What each of n copies was sent lately, (n, k, 4), once this was sent too."""
-    return torch.cat((torch.tensor(action).expand(len(before), 1, 4), before[:, :-1]), 1)
-
-
 @torch.no_grad()
 def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     """How likely each of n copies found this flight, as a logarithm (n,)."""
     start, end = flight.start["filter"], _useful(flight)
-    if start["own_map"]:
-        raise ValueError(f"{flight.path.name} was flown without a map, and this needs one")
-    room, everyone = Room(**flight.start["room"]), torch.ones(n, dtype=torch.bool)
-    pipes = load([flight.start["circuit"]]) if flight.start.get("circuit") else None
-    # Older logs don't say where the joints were taken to be: where the plan has them.
-    marks = pipes.joints.expand(n, -1, -1) if pipes else None
-    if "joints" in start:
-        marks = torch.tensor(start["joints"]).expand(n, -1, -1)
-    gates = None if pipes else tracks_of(room, flight.maps[0]["gates"]).pick(torch.zeros(n).long())
-    # Older logs don't say how exact the plan was taken to be.
-    map_m = start.get("map_m", JOINT_OFF_M if pipes else MAP_M)
-    judge = Judge(n, room, guess, start["readout_s"], map_m)
+    everyone = torch.ones(n, dtype=torch.bool)
+    joints, map_m = joints_of(flight)
+    joints = joints.expand(n, -1, -1)
+    judge = Judge(n, guess, start["readout_s"], map_m)
 
-    began = _takes_off(flight)
+    began = takes_off(flight)
     first = next(frame for frame in flight.frames if frame["t"] >= began)
     place, attitude = (torch.tensor(first[k]).expand(n, -1) for k in ("position", "attitude"))
     charge = torch.full((n,), _full(first["volts"]))
@@ -214,7 +190,7 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
     for record in flight.records:
         if record.get("t", 0.0) < began:
             if record["kind"] == "frame":  # the last of these are in force after it was let go
-                sent = _newest_first(record["action"], sent)
+                sent = newest_first(record["action"], sent)
             continue
         if record.get("t", 0.0) > end:
             break
@@ -224,21 +200,12 @@ def how_likely(flight: Flight, guess: Guess, n: int) -> Tensor:
             continue
         judge.predict(sent, start["expected"], moving=everyone & (k > start["wait"]))
         if picture:
-            rows = torch.zeros(MOST_ANSWERS, 5)
-            corners = picture["corners"][:MOST_ANSWERS]
-            if corners:
-                rows[: len(corners)] = torch.tensor(corners)
-            rows = rows.expand(n, -1, -1)
-            found = Found(rows[..., :2], rows[..., 2:4], rows[..., 4])
-            if marks is not None:
-                judge.correct_by_points(found, marks, everyone)
-            else:
-                judge.correct(found, gates, everyone)
+            judge.correct_by_points(shown(picture, n), joints, everyone)
             picture = None
         if k % VOLTS_EVERY == 0 and judge.model.battery is not None:
             off = (judge.model.voltage - record["volts"]) / VOLTS_OFF
             judge.likely = judge.likely - 0.5 * off.square()
-        sent = _newest_first(record["action"], sent)
+        sent = newest_first(record["action"], sent)
         k += 1
     return judge.likely
 

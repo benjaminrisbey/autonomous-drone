@@ -9,7 +9,7 @@ import torch
 
 from air65.hardware.rates import to_paste
 from air65.hardware.settings import Settings
-from air65.tracks.course import Room
+from air65.tracks.room import Room
 from air65.training.labels import Labels
 from air65.vision.camera import HEIGHT, WIDTH
 from air65.vision.render import Corners

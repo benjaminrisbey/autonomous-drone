@@ -27,7 +27,7 @@ MOST_PIPES, MOST_JOINTS = 20, 24
 
 @dataclass(frozen=True)
 class Pipework:
-    """What stands in b rooms. The Renderer takes this in place of gates."""
+    """What stands in b rooms. The Renderer draws it."""
 
     pipes: Tensor  # (b, p, 2, 3), both ends
     joints: Tensor  # (b, j, 3), where some may be the same
@@ -196,7 +196,7 @@ def random_pipework(b: int, random: torch.Generator) -> Pipework:
 def find_joints(
     scene: Scene | RealScene | None, pipework: Pipework, view: View, lens: Lens
 ) -> Corners:
-    """Where the joints are in the pictures: like gates that have one corner each, in the middle."""
+    """Where the joints are in the pictures."""
     joints = pipework.joints
     spot, inside, time = view.find(joints, lens)
     start = view.position[:, None] + view.velocity[:, None] * time[..., None]

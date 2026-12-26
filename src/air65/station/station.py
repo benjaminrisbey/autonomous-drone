@@ -79,7 +79,7 @@ from air65.records.recorder import CAREFUL, PHASES
 from air65.tracks import circuit, layouts
 from air65.tracks.circuit import Circuits
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.course import FAR_BELOW_M, Tracks
+from air65.tracks.room import FAR_BELOW_M, Tracks
 from air65.tracks.race import Race
 from air65.trials.pipe_pilots import NEWEST, PipePilot
 from air65.vision.camera import HEIGHT, WIDTH, Lens

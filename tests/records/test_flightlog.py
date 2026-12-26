@@ -22,7 +22,7 @@ from air65.records.flightlog import FlightLog, read
 from air65.records.recorder import Recorder
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.course import Room, random_tracks
+from air65.tracks.room import Room, random_tracks
 from air65.tracks.race import Race
 
 CORNER = [1.0, 2.0, 3.0, 4.0, 0.9]

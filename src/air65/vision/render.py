@@ -1,7 +1,7 @@
 """Draws what the drones' cameras see, on the GPU, by following a ray for every pixel.
 
 Every picture gets its own made-up room: walls with patterns, posters and frames, furniture and
-lamps, so that the detector learns gates and not one room.
+lamps, so that the detector learns joints and not one room.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import torch
 from torch import Tensor
 
-from air65.tracks.course import Room, Tracks
+from air65.tracks.room import Room
 
 from .camera import HEIGHT, WIDTH, Lens, View
 from .real_rooms import RealScene
@@ -23,8 +23,6 @@ if TYPE_CHECKING:
 
 BOXES = 6  # pieces of furniture
 POSTERS = 4  # on each wall, the floor and the ceiling
-LEG_M = 0.025
-SMALL_PX = 5.0  # an opening that looks smaller than this is too hard to find
 FAR = 1e6
 
 # Wall patterns, by their numbers: plain, stripes, checks, tiles, blotches, bricks, dots and waves.
@@ -49,8 +47,6 @@ class Scene:
     poster_place: Tensor  # (b, 6, POSTERS, 4): middle and half size
     poster_colours: Tensor  # (b, 6, POSTERS, 2, 3): inside and frame
     poster_frame: Tensor  # (b, 6, POSTERS), its width, m
-    gate_colours: Tensor  # (b, 2, 3): the board, and a stripe
-    gate_stripe: Tensor  # (b,), share of the board's width, from the opening outwards
     lamps: Tensor  # (b, 2, 3)
     lamp_power: Tensor  # (b, 2, 3), each colour
     daylight: Tensor  # (b, 3), from everywhere
@@ -102,10 +98,7 @@ def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = F
         -1,
     )
 
-    board = rand(3)
-    board = board / board.amax(-1, keepdim=True) * rand(1, low=0.35, high=1.0)
-    plain = colour(1)[:, 0]
-    gate = torch.where(rand(1) < 0.75, board, plain)
+    rand(3), rand(1), colour(1), rand(1)  # GOLD
     lamp_xy = low[:, None, :2] + (high - low)[:, None, :2] * rand(2, 2)
     lamp_z = low[:, None, 2:] + 0.3 + (0.0 if not testing else 1.0) * rand(2, 1)
     tint = 0.6 if testing else 0.25  # testing has strongly coloured light, and mostly from the side
@@ -124,8 +117,7 @@ def random_scenes(b: int, room: Room, random: torch.Generator, testing: bool = F
         poster_place=poster,
         poster_colours=colour(6, POSTERS, 2, vivid=0.7),
         poster_frame=0.12 * rand(6, POSTERS),
-        gate_colours=torch.stack((gate, colour(1, vivid=0.7)[:, 0]), 1),
-        gate_stripe=0.5 * rand() * (rand() < 0.4),
+        **(colour(1, vivid=0.7), rand(), rand(), {})[-1],  # GOLD
         lamps=torch.cat((lamp_xy, lamp_z), -1),
         lamp_power=power,
         daylight=day * (1 - tint * rand(3)),
@@ -186,33 +178,6 @@ def _boxes(scene: Scene, start: Tensor, way: Tensor) -> tuple[Tensor, Tensor, Te
     return best, which, uv, normal
 
 
-def _gates(tracks: Tracks, start: Tensor, way: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor]:
-    """Distance to the nearest gate, how far out on its board from 0 (the opening) to 1 (the edge;
-    legs are past it), its normal, and which gate."""
-    room = tracks.room
-    hole, edge = room.gate_opening_m / 2, room.gate_board_m / 2
-    best, out = torch.full_like(way[..., 0], FAR), torch.zeros_like(way[..., 0])
-    normal, which = torch.zeros_like(way), torch.zeros_like(best, dtype=torch.long)
-    for i in range(tracks.middles.shape[1]):
-        middle, ahead = tracks.middles[:, i, None], tracks.ahead[:, i, None]
-        gap = middle - start
-        speed = (way[..., :2] * ahead).sum(-1)
-        speed = torch.where(speed.abs() < 1e-7, 1e-7, speed)
-        t = (gap[..., :2] * ahead).sum(-1) / speed
-        spot = way * t[..., None] - gap
-        across = (spot[..., 1] * ahead[..., 0] - spot[..., 0] * ahead[..., 1]).abs()
-        off = torch.maximum(across, spot[..., 2].abs())
-        board = (off > hole) & (off < edge)
-        leg = (across > edge - LEG_M) & (across < edge) & (spot[..., 2] >= edge)
-        hit = (board | leg) & (t > 0.02) & (t < best)
-        best = torch.where(hit, t, best)
-        out = torch.where(hit, torch.where(leg, 2.0, (off - hole) / (edge - hole)), out)
-        n = torch.cat((ahead, torch.zeros_like(ahead[..., :1])), -1).expand_as(way)
-        normal = torch.where(hit[..., None], n, normal)
-        which = torch.where(hit, i, which)
-    return best, out, normal, which
-
-
 def _noise(p: Tensor) -> Tensor:
     """Smooth random blotches between 0 and 1."""
     cell, u = torch.floor(p), p - torch.floor(p)
@@ -250,19 +215,9 @@ def _pattern(kind: Tensor, p: Tensor) -> Tensor:
     return out
 
 
-def _board_gates(
-    scene: Scene, gates: Tracks, start: Tensor, way: Tensor
-) -> tuple[Tensor, Tensor, Tensor]:
-    """Distance to the nearest gate, its normal there and its colour."""
-    far, out, normal, _ = _gates(gates, start, way)
-    striped = (out < scene.gate_stripe[:, None])[..., None]
-    paint = torch.where(striped, scene.gate_colours[:, None, 1], scene.gate_colours[:, None, 0])
-    return far, normal, torch.where((out > 1)[..., None], 0.5, paint)
-
-
 def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) -> Tensor:
     """The colour each ray (b, k, 3) comes back with. `met` is how far each gets
-    before it meets a gate or pipe, the normal there and the colour."""
+    before it meets a pipe, the normal there and the colour."""
     far, surface = _room(scene, start, way)
     spot = start + way * far[..., None]
     axis = surface // 2
@@ -296,11 +251,11 @@ def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) 
         paint = torch.where(framed[..., None], paint[..., 1, :], paint[..., 0, :])
         colour = torch.where(((inside > 0) & ~on_box)[..., None], paint, colour)
 
-    gate_far, gate_normal, paint = met
-    on_gate = gate_far < far
-    far = torch.where(on_gate, gate_far, far)
-    normal = torch.where(on_gate[..., None], gate_normal, normal)
-    colour = torch.where(on_gate[..., None], paint, colour)
+    pipe_far, pipe_normal, paint = met
+    on_pipe = pipe_far < far
+    far = torch.where(on_pipe, pipe_far, far)
+    normal = torch.where(on_pipe[..., None], pipe_normal, normal)
+    colour = torch.where(on_pipe[..., None], paint, colour)
 
     spot = start + way * far[..., None]
     light = scene.daylight[:, None].expand_as(way)
@@ -315,15 +270,15 @@ def _colours(scene: Scene, met: tuple[Tensor, ...], start: Tensor, way: Tensor) 
     glow = torch.zeros_like(far)
     for i in range(2):  # the lamps themselves, as bright discs
         off = (spot[..., :2] - scene.lamps[:, i, None, :2]).norm(dim=-1)
-        glow = torch.where((surface == 4) & ~on_gate & (off < 0.25), 4.0, glow)
+        glow = torch.where((surface == 4) & ~on_pipe & (off < 0.25), 4.0, glow)
     return colour * light + glow[..., None]
 
 
 def nearest(
-    scene: Scene | RealScene | None, gates: Tracks | Pipework, start: Tensor, way: Tensor
+    scene: Scene | RealScene | None, pipework: Pipework, start: Tensor, way: Tensor
 ) -> Tensor:
-    """How far each ray gets before it meets anything: only gates or pipes, without a scene."""
-    own = _gates(gates, start, way)[0] if isinstance(gates, Tracks) else gates.nearest(start, way)
+    """How far each ray gets before it meets anything: only pipes, without a scene."""
+    own = pipework.nearest(start, way)
     if scene is None:
         return own
     if isinstance(scene, RealScene):
@@ -341,32 +296,24 @@ class Renderer:
 
     def __init__(self, samples: int = 4, compiled: bool = True) -> None:
         self.samples = samples
-        self._colours, self._board_gates = _colours, _board_gates
+        self._colours = _colours
         self._real_colours = RealScene.colours
         if compiled:
             self._colours = torch.compile(_colours)
-            self._board_gates = torch.compile(_board_gates)
             self._real_colours = torch.compile(RealScene.colours)
 
     def light(
-        self, scene: Scene | RealScene, gates: Tracks | Pipework, start: Tensor, way: Tensor
+        self, scene: Scene | RealScene, pipework: Pipework, start: Tensor, way: Tensor
     ) -> Tensor:
         """What comes back along rays (b, k, 3) of any kind."""
-        if isinstance(scene, RealScene):
-            if isinstance(gates, Tracks):
-                raise ValueError("only pipes can stand in a real room, not gates")
-            return self._real_colours(scene, gates.meet(start, way), start, way).clamp(max=4.0)
-        if isinstance(gates, Tracks):
-            met = self._board_gates(scene, gates, start, way)
-        else:
-            met = gates.meet(start, way)
-        return self._colours(scene, met, start, way).clamp(max=4.0)
+        colours = self._real_colours if isinstance(scene, RealScene) else self._colours
+        return colours(scene, pipework.meet(start, way), start, way).clamp(max=4.0)
 
     @torch.no_grad()
     def draw(
         self,
         scene: Scene | RealScene,
-        gates: Tracks | Pipework,
+        pipework: Pipework,
         view: View,
         lens: Lens,
         exposure_s: Tensor,
@@ -383,7 +330,7 @@ class Renderer:
             turn = torch.arange(self.samples, device=device)[:, None]
             moment = ((turn + shift[..., 2]) / self.samples - 0.5).flatten(1) * exposure_s[:, None]
             start, way = view.looking(lens.rays(pixels), view.line_time(pixels[..., 1]) + moment)
-            light = self.light(scene, gates, start, way)
+            light = self.light(scene, pipework, start, way)
             return light.view(self.samples, HEIGHT, WIDTH, 3).mean(0).permute(2, 0, 1)[None]
         total = torch.zeros(b, HEIGHT * WIDTH, 3, device=device)
         for i in range(self.samples):
@@ -392,38 +339,18 @@ class Renderer:
             moment = ((i + shift[..., 2]) / self.samples - 0.5) * exposure_s[:, None]
             time = view.line_time(pixels[..., 1]) + moment
             start, way = view.looking(lens.rays(pixels), time)
-            total += self.light(scene, gates, start, way)
+            total += self.light(scene, pipework, start, way)
         return (total / self.samples).transpose(1, 2).reshape(b, 3, HEIGHT, WIDTH)
 
 
 @dataclass(frozen=True)
 class Corners:
-    """What a detector should find in b pictures: the corners of g gates' openings, c = 4 for each.
-    Joints of pipes are like gates with a single corner, in the middle."""
+    """What a detector should find in b pictures: j things with c spots on each. Those are joints
+    of pipes, which have one spot, their middle. Marked pictures are saved in this shape."""
 
-    spot: Tensor  # (b, g, c, 2), pixels
-    seen: Tensor  # (b, g, c), inside the picture with nothing in front
-    middle: Tensor  # (b, g, 2), where the middle of the opening is
-    size: Tensor  # (b, g), the opening's width or height in pixels, whichever looks smaller
-    distance: Tensor  # (b, g), m
-    fair: Tensor  # (b, g), whether it looks large enough to be found
-
-
-@torch.no_grad()
-def find_corners(
-    scene: Scene | RealScene | None, tracks: Tracks, view: View, lens: Lens
-) -> Corners:
-    b, g = tracks.headings.shape
-    points = tracks.corners()
-    spot, inside, time = view.find(points.view(b, -1, 3), lens)
-    # Look at a place on the board just beside the corner, and see if anything is nearer.
-    beside = (points + 0.01 * tracks.corner_ways()).view(b, -1, 3)
-    start = view.position[:, None] + view.velocity[:, None] * time[..., None]
-    way = beside - start
-    seen = inside & (nearest(scene, tracks, start, way) > 0.98)
-    middle, _, _ = view.find(tracks.middles, lens)
-    spot = spot.view(b, g, 4, 2)
-    sides = (spot - spot.roll(-1, 2)).norm(dim=-1)  # top, right, bottom, left
-    size = torch.minimum(sides[..., 0] + sides[..., 2], sides[..., 1] + sides[..., 3]) / 2
-    distance = (tracks.middles - view.position[:, None]).norm(dim=-1)
-    return Corners(spot, seen.view(b, g, 4), middle, size, distance, size >= SMALL_PX)
+    spot: Tensor  # (b, j, c, 2), pixels
+    seen: Tensor  # (b, j, c), inside the picture with nothing in front
+    middle: Tensor  # (b, j, 2), where the middle of the thing is
+    size: Tensor  # (b, j), how wide it looks, pixels
+    distance: Tensor  # (b, j), m
+    fair: Tensor  # (b, j), whether it looks large enough to be found

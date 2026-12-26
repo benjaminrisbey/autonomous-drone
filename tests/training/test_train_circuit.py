@@ -17,7 +17,7 @@ from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import PIPE_RADIUS_M, load
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.race import Outcome
+from air65.tracks.circuit_race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import ppo, train_circuit, train_detector
 from air65.training import train as train_gates

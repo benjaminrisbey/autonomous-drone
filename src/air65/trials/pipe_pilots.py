@@ -15,15 +15,12 @@ from pathlib import Path
 from typing import Any
 
 from air65.navigation.joint_sight import JointSight
-from air65.paths import SAVED
 from air65.physics.params import AIR65, ControllerParams, Drone, Value
-from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink
+from air65.pilots.circuit_link import CircuitLink
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, Conditions, MakesLink
-from air65.tracks.circuit_race import CircuitRace
 
 NEWEST = Path("runs/latest")
-PIPE_PILOT = SAVED / "pipes.pt"  # practised on the two real tracks
 
 
 @dataclass(frozen=True)
@@ -35,7 +32,7 @@ class PipePilot:
     by_camera: bool = False  # it knows only what can be worked out from the joints it sees
 
     @property
-    def link(self) -> MakesLink[CircuitRace]:
+    def link(self) -> MakesLink:
         """What stands between it and the drones."""
         return JointSight if self.by_camera else CircuitLink
 
@@ -53,7 +50,7 @@ class PipePilot:
             written = datetime.fromisoformat(told["written"]).astimezone()
             by_camera = told["by_camera"]
             return cls(
-                Policy.load(BytesIO(weights), CIRCUIT_LOOK),
+                Policy.load(BytesIO(weights)),
                 f"{told['name']} of {written.day} {written:%B}{', by camera' * by_camera}",
                 replace(AIR65, controller=ControllerParams(**_pairs(told["controller"]))),
                 Conditions(**_pairs(told["conditions"])),

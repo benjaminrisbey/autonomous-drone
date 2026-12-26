@@ -1,9 +1,10 @@
 """The learned pilot's network: what goes in, and how its answers become sticks.
 
-It is only told what a drone that has found its gates could work out: how it is moving and tilted,
-its height, its battery, and where the next gates are from its own point of view. It is never told
-where in the room it is. It also gets the last few actions it sent, because with a delay those are
-already on their way when it decides. real.py makes what it is told old and slightly wrong.
+It is only told what a drone that knows its track could work out: how it is moving and tilted, its
+height, its battery, and where the next gates and the nearest pipes are from its own point of view
+(circuit_link.py). It is never told where in the room it is. It also gets the last few actions it
+sent, because with a delay those are already on their way when it decides. real.py makes what it is
+told old and slightly wrong.
 """
 
 from dataclasses import dataclass
@@ -14,13 +15,8 @@ from typing import BinaryIO, Protocol
 import torch
 from torch import Tensor, nn
 
-from air65.physics import quat
-from air65.tracks.course import Tracks
+from .inputs import CIRCUIT_LOOK, ITSELF, MOTION
 
-from .inputs import ITSELF, MOTION
-
-GATES_SEEN = 3
-LOOK = MOTION + 6 * GATES_SEEN
 HISTORY = 8  # actions: 80 ms, a little longer than the longest delay
 HOVER_THROTTLE = 0.33
 
@@ -38,38 +34,6 @@ class Body(Protocol):
     def rate(self) -> Tensor: ...
     @property
     def voltage(self) -> Tensor: ...
-
-
-class Racing(Protocol):
-    """What look() needs of a race, or of what a drone believes about one."""
-
-    @property
-    def sim(self) -> Body: ...
-    @property
-    def next_gate(self) -> Tensor: ...
-
-
-def look(race: Racing, gates: Tracks) -> Tensor:
-    """(n, LOOK), each scaled to be roughly between -1 and 1. `gates` are where the policy is told
-    they are: race.mine for the truth."""
-    sim = race.sim
-    q = sim.attitude
-    up = torch.zeros_like(sim.position)
-    up[:, 2] = -1.0
-    parts = [
-        quat.rotate_inverse(q, sim.velocity) / 5.0,
-        quat.rotate_inverse(q, up),
-        sim.rate / 10.0,
-        -sim.position[:, 2:],
-        (sim.voltage[:, None] - 3.8) * 2.0,
-    ]
-    ahead = torch.cat((gates.ahead, torch.zeros_like(gates.middles[..., :1])), -1)
-    for i in range(GATES_SEEN):
-        gate = ((race.next_gate + i) % gates.count)[:, None, None].expand(-1, 1, 3)
-        middle, through = gates.middles.gather(1, gate)[:, 0], ahead.gather(1, gate)[:, 0]
-        parts.append(quat.rotate_inverse(q, middle - sim.position) / 5.0)
-        parts.append(quat.rotate_inverse(q, through))
-    return torch.cat(parts, -1)
 
 
 def policy_input(seen: Tensor, actions: Tensor) -> Tensor:
@@ -131,7 +95,7 @@ class Policy(nn.Module):
         self,
         history: int = HISTORY,
         judge_sees_truth: bool = True,
-        look: int = LOOK,
+        look: int = CIRCUIT_LOOK,
         knows_itself: bool = False,
     ) -> None:
         super().__init__()
@@ -144,14 +108,16 @@ class Policy(nn.Module):
         self.register_buffer("knows_itself", torch.tensor(knows_itself))
 
     @classmethod
-    def load(cls, path: Path | BinaryIO, look: int = LOOK) -> "Policy":
+    def load(cls, path: Path | BinaryIO, look: int = CIRCUIT_LOOK) -> "Policy":
         """Reads a saved policy that is told `look` numbers, working out the rest from the file."""
         saved = torch.load(path, map_location="cpu", weights_only=True)
         for name in ("looks_ahead", "knows_itself"):
             saved.setdefault(name, torch.tensor(False))  # older files don't say
         inputs, judged = saved["act.0.weight"].shape[1], saved["judge.0.weight"].shape[1]
         itself = bool(saved["knows_itself"])
-        policy = cls((inputs - look - ITSELF * itself) // 4, judged > inputs, look, itself)
+        if (sent := inputs - look - ITSELF * itself) < 4 or sent % 4:
+            raise ValueError(f"{path} is no pilot for pipes: it wants {inputs} numbers")
+        policy = cls(sent // 4, judged > inputs, look, itself)
         policy.load_state_dict(saved)
         return policy
 

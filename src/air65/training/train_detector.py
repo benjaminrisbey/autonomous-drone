@@ -23,9 +23,9 @@ from air65.physics.params import AIR65
 from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, GateLink, LearnedPilot, assorted
 from air65.tracks.circuit_race import CircuitRace
-from air65.tracks.course import Room, Tracks, random_tracks
+from air65.tracks.room import Room, Tracks, random_tracks
 from air65.tracks.race import Race
-from air65.trials.evaluate import UNSEEN
+from air65.trials.racers import UNSEEN
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import SURE, Detector, corners_in, loss, wanted
 from air65.vision.pipework import Pipework

@@ -8,8 +8,8 @@ from torch.nn.functional import pad
 
 # The errors it keeps track of, by their place in the covariance: position (m, world), velocity
 # (m/s, world), attitude (rad, body), rate (rad/s, body), log of the strength, stick delay (radio
-# frames), and log of the drag. From SIZE on come those of its map: the gates it has found, or the
-# points it was told of.
+# frames), and log of the drag. From SIZE on come those of its map: 3 for each point it was
+# told of.
 PLACE, SPEED, TILT, RATE = slice(0, 3), slice(3, 6), slice(6, 9), slice(9, 12)
 STRENGTH, DELAY, DRAG, SIZE = 12, 13, 14, 15
 
@@ -30,18 +30,14 @@ class Slopes(NamedTuple):
 
     place: Tensor  # (n, k, 2, 3), with where the drone is
     tilt: Tensor  # (n, k, 2, 3), with how it is turned
-    # And with the numbers that the map keeps for this point, or for the gate it is a corner of:
-    # (n, k, 2, how many). Nothing if it keeps none.
-    own: Tensor | None = None
+    own: Tensor | None = None  # (n, k, 2, 3), with where the point is, if it keeps track of that
 
     def times(self, x: Tensor) -> Tensor:
         """All the slopes, as a matrix (n, 2 k, size), times `x` (n, size, any)."""
         out = small(self.place.flatten(1, 2), x[:, PLACE])
         out = out + small(self.tilt.flatten(1, 2), x[:, TILT])
         if self.own is not None:
-            on_map = x[:, SIZE:].unflatten(1, (-1, self.own.shape[-1]))
-            points = self.own.shape[1] // on_map.shape[1]  # that each thing on the map has
-            out = out + small(self.own, on_map.repeat_interleave(points, 1)).flatten(1, 2)
+            out = out + small(self.own, x[:, SIZE:].unflatten(1, (-1, 3))).flatten(1, 2)
         return out
 
     def whole(self, size: int) -> Tensor:

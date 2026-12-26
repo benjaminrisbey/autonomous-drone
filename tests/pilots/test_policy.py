@@ -10,7 +10,7 @@ from air65.physics.params import AIR65
 from air65.physics.sim import Sim
 from air65.pilots.policy import LOOK, Policy, look, policy_input, to_sticks
 from air65.pilots.real import EXACT, REAL
-from air65.tracks.course import Room, Tracks, oval, random_tracks
+from air65.tracks.room import Room, Tracks, oval, random_tracks
 from air65.tracks.race import Race
 
 FIRST = SAVED / "first.pt"

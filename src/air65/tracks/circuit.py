@@ -30,7 +30,7 @@ import torch
 from torch import Tensor
 from torch.nn import functional
 
-from .course import FAR_BELOW_M, Room
+from .room import FAR_BELOW_M, Room
 from .layouts import Layout, layouts
 
 type Nested = Sequence[float] | Sequence[Nested]  # numbers in a list, or lists of those

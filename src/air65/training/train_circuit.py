@@ -39,9 +39,9 @@ from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, together
 from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Starts
 from air65.tracks.layouts import names, races
-from air65.tracks.race import Outcome
+from air65.tracks.circuit_race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
-from air65.trials.evaluate import UNSEEN
+from air65.trials.racers import UNSEEN
 from air65.trials.racers import Given, test, test_all
 from air65.vision.detector import SURE
 from air65.vision.real_rooms import RealRooms

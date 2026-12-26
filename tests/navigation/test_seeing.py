@@ -20,7 +20,7 @@ from air65.pilots.policy import ITSELF, Policy, Wants, to_action
 from air65.pilots.real import EXACT, REAL, GateLink, LearnedPilot
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace, Starts
-from air65.tracks.course import Room, random_tracks
+from air65.tracks.room import Room, random_tracks
 from air65.tracks.ground import stand
 from air65.tracks.race import Race
 from air65.trials.seeing import fly

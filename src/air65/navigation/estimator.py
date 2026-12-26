@@ -1,13 +1,11 @@
-"""Works out how each drone is moving, from the gate corners in its pictures and the sticks sent.
+"""Works out how each drone is moving, from the pipe joints in its pictures and the sticks sent.
 
 An extended Kalman filter for n drones at once. Between pictures it flies the simulator's own model
 of a typical Air65 with the sticks that were sent. Each picture then pulls that guess towards what
 was seen. It is not told how strong its drone is, how much the air slows it, nor how late its
 sticks arrive: it works those out on the way. Nothing here is learned.
 
-Given no map, it makes one: gates it finds join what it keeps track of, with their own errors, and
-every picture improves both the drone's place and theirs. Told where some points are, such as the
-joints of pipes, it also works out how far each one really is from there.
+It is told where the joints are, and also works out how far each one really is from there.
 """
 
 import math
@@ -22,7 +20,6 @@ from air65.physics.fast import FastSim
 from air65.physics.params import AIR65, GRAVITY, Drone, Value
 from air65.physics.sim import Sim
 from air65.pilots.policy import to_sticks
-from air65.tracks.course import FAR_BELOW_M, Room, Tracks
 from air65.vision.camera import Lens, View
 from air65.vision.detector import SURE, Found
 
@@ -51,27 +48,11 @@ TAKE_OFF_FRAMES, TAKE_OFF_SPEED, TAKE_OFF_TILT, TAKE_OFF_RATE = 60, 0.05, 0.02, 
 LOST = 0.5
 LOST_M, LOST_MPS, LOST_RAD = 0.08, 0.3, 0.05
 
-CORNER_PX = 0.8  # typical error of the detector
-MAP_M = 0.03  # typical error of the gate positions it is given
+ANSWER_PX = 0.8  # typical error of the detector
 # And what stays unknown about a point whose place it works out: the lens isn't quite as it thinks,
 # and a joint has a size.
 POINT_M = 0.003
-TRUST_PX = 5.0  # how far off an answer may be without cause, before it is taken for something else
-AIM_PX, AIM_SHARE = 2.5, 0.35  # and the same for the way to its gate's middle
-AIM_WEIGHT = 1.0
 NEAREST_M = 0.2  # anything nearer than this is too close to be of use
-
-# Making the map. Its zero is where the drone stands at the start, so that is known.
-FIRST = {PLACE: 0.002, SPEED: 0.01, TILT: 0.01, RATE: 0.05} | OF_THE_DRONE
-OWN_CORNER_PX, OWN_MAP_M = 1.0, 0.01  # larger as the lens is slightly wrong; the map is not
-FIND_PX = 10.0  # how large an opening has to look before it is put on the map
-MIRROR_PX, MIRRORED = 1.6, 8.0  # when to think that a gate faces the other way, see _mirror()
-APART_M = 1.0  # another gate can't be this near to one on the map
-# The detector now and then takes a poster or a spot on a wall for a gate. So a gate only counts
-# once FIRM more pictures showed it than failed to, and is dropped after DROP the other way.
-FIRM, MOST, DROP = 5.0, 15.0, -4.0
-MISSED = 1.0  # what a picture without it costs
-CLEAR_PX, CLEAR_WIDE_PX = 12.0, 6.0  # an opening of this size should be seen
 
 
 def _cross_matrix(v: Tensor) -> Tensor:
@@ -103,27 +84,7 @@ class _Beliefs(NamedTuple):
     drag: Tensor
     cov: Tensor
     unfit: Tensor
-    used: Tensor  # (n,), corners that an answer was paired with
-
-
-class _Taken(NamedTuple):
-    """What came of comparing a picture with where some points should be in it."""
-
-    beliefs: _Beliefs
-    move: Tensor  # (n, size), all the changes to what it keeps track of
-    paired: Tensor  # (n, k), the points that were seen
-    which: Tensor  # (n, k), and in which answers
-
-
-class _Correction(NamedTuple):
-    """What a picture makes of the filter's beliefs, and what it says about the map."""
-
-    beliefs: _Beliefs
-    middles: Tensor
-    headings: Tensor
-    spare: Tensor  # (n, answers), those that belong to nothing on the map
-    shown: Tensor  # (n, gates), those in the picture
-    clear: Tensor  # (n, gates), those that should be
+    used: Tensor  # (n,), points that an answer was paired with
 
 
 class Filter:
@@ -131,15 +92,14 @@ class Filter:
         self,
         n: int,
         device: str | torch.device,
-        room: Room | None,  # with the size of the gates, if there are any
         lens: Lens,
         readout_s: float,
         drone: Drone[Value] = AIR65,
-        own_map: int = 0,  # how many gates it can find by itself; 0 is flying by a given map
-        map_m: float = MAP_M,  # typical error of the places it is given
-        points: int = 0,  # how many single points it is told of, to work out where they really are
+        *,
+        map_m: float,  # typical error of the places it is given
+        points: int = 0,  # how many points it is told of, to work out where they really are too
     ) -> None:
-        self.n, self._room, self.lens, self.drone = n, room, lens, drone
+        self.n, self.lens, self.drone = n, lens, drone
         self.model = (FastSim if torch.device(device).type == "cuda" else Sim)(
             drone, n, device=device
         )
@@ -149,28 +109,19 @@ class Filter:
         self.strength = torch.zeros_like(self.mass)  # log of how much stronger than typical
         self.delay = torch.zeros_like(self.mass)  # frames more than expected
         self.drag = torch.zeros_like(self.mass)  # log of how much more than typical
-        size = SIZE + 4 * own_map + 3 * points  # each gate has a place and a heading
+        size = SIZE + 3 * points
         self.cov = torch.zeros(n, size, size).to(like)
         self.eye = torch.eye(size).to(like)
-        self.own_map, self.map_m = own_map, map_m
-        self.middles = torch.zeros(n, own_map, 3).to(like)
-        self.headings = torch.zeros(n, own_map).to(like)
-        self.known = torch.zeros(n, own_map, dtype=torch.bool, device=like.device)
-        self.score = torch.zeros(n, own_map).to(like)  # pictures that showed it, less those without
-        self.firm = torch.zeros_like(self.known)  # surely a gate
-        self.needed = torch.zeros_like(self.known)  # not to be dropped, as it was flown through
-        self.mirror = torch.zeros(n, own_map).to(like)  # how much speaks for its mirror image
-        self.points = points
+        self.map_m, self.points = map_m, points
         self.astray = torch.zeros(n, points, 3).to(like)  # how far they are from where it was told
-        self.whole = torch.zeros(n, dtype=torch.bool, device=like.device)  # has every gate
-        self.used = torch.zeros(n, dtype=torch.long, device=like.device)  # corners, last picture
+        self.used = torch.zeros(n, dtype=torch.long, device=like.device)  # points, last picture
         self.voltage = self.model.voltage.clone()  # as the drone last reported it
         self.unfit = torch.zeros_like(self.mass)  # share of late answers that fit nothing
         self.flown = torch.zeros_like(self.mass)  # frames since it left the floor
         self.drift, self.start = (torch.zeros(size).to(like) for _ in range(2))
         for part, v in DRIFT.items():
             self.drift[part] = v**2
-        for part, v in (FIRST if own_map else START).items():
+        for part, v in START.items():
             self.start[part] = v**2
         self.standing = torch.full_like(self.start, math.inf)  # the most, on the floor
         for part, v in STANDING.items():
@@ -181,24 +132,13 @@ class Filter:
             self._in_force = torch.compile(self._in_force)
             self._drift_on = torch.compile(self._drift_on)
             self._start_over = torch.compile(self._start_over)
-            self._correct = torch.compile(self._correct)
             self._correct_by_points = torch.compile(self._correct_by_points)
-            self._find_gate = torch.compile(self._find_gate)
-            self._mirror = torch.compile(self._mirror)
-            self._weigh = torch.compile(self._weigh)
 
-    # What it believes. look() in policy.py reads these like a simulator's.
+    # What it believes. circuit_look() reads these like a simulator's.
     position = property(lambda self: self.model.position)
     velocity = property(lambda self: self.model.velocity)
     attitude = property(lambda self: self.model.attitude)
     rate = property(lambda self: self.model.rate)
-
-    @property
-    def room(self) -> Room:
-        """The room, with the size of its gates. Only what deals with gates asks for it."""
-        if self._room is None:
-            raise ValueError("this filter was given no room: it flies by points, not by gates")
-        return self._room
 
     @property
     def doubt(self) -> Tensor:
@@ -230,25 +170,10 @@ class Filter:
             start[:, SIZE:] = self.map_m**2
         self.cov = torch.where(mask[:, None, None], torch.diag_embed(start), self.cov)
         self.astray = self.astray.masked_fill(mask[:, None, None], 0.0)
-        far = self.middles.new_tensor([0.0, 0.0, FAR_BELOW_M])
-        self.middles = torch.where(mask[:, None, None], far, self.middles)
-        self.headings = self.headings.masked_fill(mask[:, None], 0.0)
-        self.mirror = self.mirror.masked_fill(mask[:, None], 0.0)
-        self.score = self.score.masked_fill(mask[:, None], 0.0)
-        self.firm, self.needed = self.firm & ~mask[:, None], self.needed & ~mask[:, None]
-        self.known, self.whole = self.known & ~mask[:, None], self.whole & ~mask
 
     def read_voltage(self, voltage: Tensor) -> None:
         """Takes in the battery voltage (n,) that the drones report."""
         self.voltage = voltage
-
-    def keep(self, gates: Tensor) -> None:
-        """Never drops these gates (n, own_map) from the map, as they were flown through."""
-        self.needed = gates
-
-    def finish_map(self, mask: Tensor) -> None:
-        """Call for drones that have every gate on their map: no more are dropped."""
-        self.whole = self.whole | mask
 
     @torch.no_grad()
     def predict(self, sent: Tensor, expected: float, moving: Tensor | None = None) -> None:
@@ -346,40 +271,10 @@ class Filter:
         spot, inside, _ = view.find(places, self.lens)
         return spot, inside
 
-    def _expected(self, corners: Tensor, tracks: Tracks) -> tuple[Tensor, Tensor, Tensor]:
-        """Where the corners and the gates' middles should be in the picture, and inside it."""
-        spot, inside = self._in_picture(torch.cat((corners, tracks.middles), 1))
-        g = tracks.middles.shape[1]
-        return spot[:, :-g], spot[:, -g:], inside[:, :-g]
-
-    @torch.no_grad()
-    def correct(self, found: Found, tracks: Tracks | None, mask: Tensor) -> None:
-        """Takes in a picture. `tracks` is the map: where we think the gates are, unless it makes
-        its own. Drones outside `mask` have no new picture."""
-        if self.own_map:
-            self.headings, self.mirror, self.cov = self._mirror(found, mask)
-            tracks = Tracks(self.room, self.middles, self.headings, self.known.sum(-1))
-        elif tracks is None:
-            raise ValueError("a filter that makes no map of its own has to be given one")
-        c = self._correct(found, tracks.middles, tracks.headings, tracks.count, mask, self.whole)
-        self._believe(c.beliefs)
-        if self.own_map:
-            self.middles, self.headings = c.middles, c.headings
-            (
-                self.middles,
-                self.headings,
-                self.mirror,
-                self.score,
-                self.known,
-                self.firm,
-                self.cov,
-            ) = self._weigh(c.shown, c.clear)
-            self.middles, self.headings, self.known, self.cov = self._find_gate(found, c.spare)
-
     @torch.no_grad()
     def correct_by_points(self, found: Found, points: Tensor, mask: Tensor) -> None:
-        """Takes in a picture of single points (n, k, 3), such as the joints of pipes, which are
-        roughly where it is told."""
+        """Takes in a picture. `points` (n, k, 3), such as the joints of pipes, are roughly where it
+        is told. Drones outside `mask` have no new picture."""
         beliefs, self.astray = self._correct_by_points(found, points, mask)
         self._believe(beliefs)
 
@@ -406,47 +301,13 @@ class Filter:
         slopes = Slopes(place=-by_world, tilt=small(by_body, _cross_matrix(body)))
         return slopes, far, by_body.square().sum((-1, -2)) / 2
 
-    def _map_slopes(self, by_world: Tensor, tracks: Tracks) -> Tensor:
-        """The same for its own map: how corners would move if their gates were elsewhere or turned,
-        (n, k, 2, 4). `by_world` (n, k, 2, 3) is how they would if they themselves were."""
-        side = torch.cat((-tracks.ahead, torch.zeros_like(tracks.ahead[..., :1])), -1)
-        half = self.room.gate_opening_m / 2 * torch.tensor([-1.0, 1.0, 1.0, -1.0]).to(by_world)
-        side = (side[:, :, None] * half[:, None]).flatten(1, 2)  # how it moves as the gate turns
-        return torch.cat((by_world, small(by_world, side[..., None])), -1)
-
-    @staticmethod
-    def pair(
-        found: Found, spot: Tensor, own: Tensor, inside: Tensor, spread: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        """Which answer (n, k) belongs to which corner, and whether any does.
-
-        It has to be near the corner, and have its gate's middle the same way and as far off. That
-        second part hardly depends on where the drone thinks it is, and tells the corners of one
-        gate apart. `spread` is how far off the corner may be, in pixels."""
-        gap = (found.spot[:, :, None] - spot[:, None]).norm(dim=-1)
-        to_middle = own - spot
-        aim = ((found.middle - found.spot)[:, :, None] - to_middle[:, None]).norm(dim=-1)
-        reach = (TRUST_PX + 3 * spread).clamp(max=60.0)
-        aim_reach = AIM_PX + AIM_SHARE * to_middle.norm(dim=-1)
-        cost = gap / reach[:, None] + AIM_WEIGHT * aim / aim_reach[:, None]
-        never = (found.sure <= SURE)[..., None] | ~inside[:, None]
-        never = never | (gap > reach[:, None]) | (aim > aim_reach[:, None])
-        cost = cost.masked_fill(never, 1e9)
-        best, which = cost.min(1)  # for each corner
-        back = cost.argmin(2).gather(1, which)  # and that answer's own first choice
-        return which, (best < 1e8) & (back == torch.arange(spot.shape[1], device=back.device))
-
-    def _lose_trust(
-        self, found: Found, paired: Tensor, mask: Tensor, whole: Tensor
-    ) -> tuple[Tensor, Tensor]:
+    def _lose_trust(self, found: Found, paired: Tensor, mask: Tensor) -> tuple[Tensor, Tensor]:
         """The share of late answers that fit nothing, and what that adds to the variances of the
         beliefs about the drone (n, SIZE): one that has lost its way doubts itself more."""
         answers = (found.sure > SURE).sum(-1)
         fits = (paired.sum(-1) / answers.clamp(min=1)).clamp(max=1.0)
         telling = mask & (answers >= 3)
         unfit = torch.where(telling, 0.7 * self.unfit + 0.3 * (1 - fits), self.unfit)
-        if self.own_map:  # until it has them all, a gate that fits nothing is just a new one
-            telling = telling & whole
         lost = (telling & (unfit > LOST))[:, None]
         doubts = torch.zeros_like(self.cov[:, 0, :SIZE])
         doubts[:, PLACE], doubts[:, SPEED], doubts[:, TILT] = LOST_M**2, LOST_MPS**2, LOST_RAD**2
@@ -469,50 +330,6 @@ class Filter:
         fine = fine & new.isfinite().all(-1).all(-1)[:, None]
         return torch.where(fine, move, 0.0), torch.where(fine[..., None], new, self.cov)
 
-    @staticmethod
-    def _in_view(
-        spot: Tensor, inside: Tensor, paired: Tensor, mask: Tensor
-    ) -> tuple[Tensor, Tensor]:
-        """Which gates (n, g) this picture shows, and which it clearly should."""
-        shown = paired.unflatten(1, (-1, 4)).sum(-1) >= 3
-        four = spot.unflatten(1, (-1, 4))
-        wide = (four[:, :, 1] - four[:, :, 0]).norm(dim=-1)
-        high = (four[:, :, 3] - four[:, :, 0]).norm(dim=-1)
-        clear = inside.unflatten(1, (-1, 4)).all(-1) & mask[:, None]
-        return shown, clear & (wide > CLEAR_WIDE_PX) & (high > CLEAR_PX)
-
-    def _correct(
-        self,
-        found: Found,
-        middles: Tensor,
-        headings: Tensor,
-        count: Tensor,
-        mask: Tensor,
-        whole: Tensor,
-    ) -> _Correction:
-        tracks = Tracks(self.room, middles, headings, count)
-        corners = tracks.corners().flatten(1, 2)
-        spot, middle, inside = self._expected(corners, tracks)
-        slopes, far, blur = self._slopes(corners)
-        noise = CORNER_PX**2 + self.map_m**2 * blur
-        if self.own_map:
-            slopes = slopes._replace(own=self._map_slopes(-slopes.place, tracks))
-            noise = OWN_CORNER_PX**2 + OWN_MAP_M**2 * blur
-        errors = InPicture.by(slopes, self.cov)
-        spread = self._spread(errors.shared, noise)
-        pairs = self.pair(found, spot, middle.repeat_interleave(4, 1), inside, spread)
-        taken = self._take_in(found, spot, pairs, far, errors, noise, mask, whole)
-
-        spare = (found.sure > SURE) & mask[:, None]
-        if self.own_map:
-            step = taken.move[:, SIZE:].unflatten(-1, (-1, 4))
-            middles, headings = middles + step[..., :3], headings + step[..., 3]
-            used = torch.zeros_like(found.sure)
-            used = used.scatter_add(1, taken.which, taken.paired.to(found.sure))
-            spare = spare & (used == 0)
-        shown, clear = self._in_view(spot, inside, taken.paired, mask)
-        return _Correction(taken.beliefs, middles, headings, spare, shown, clear)
-
     def _correct_by_points(
         self, found: Found, points: Tensor, mask: Tensor
     ) -> tuple[_Beliefs, Tensor]:
@@ -520,14 +337,14 @@ class Filter:
             points = points + self.astray
         spot, _ = self._in_picture(points)
         slopes, far, blur = self._slopes(points)
-        noise = CORNER_PX**2 + self.map_m**2 * blur
+        noise = ANSWER_PX**2 + self.map_m**2 * blur
         if self.points:  # to move one is the same as to move the drone the other way
             slopes = slopes._replace(own=-slopes.place)
-            noise = CORNER_PX**2 + POINT_M**2 * blur
+            noise = ANSWER_PX**2 + POINT_M**2 * blur
         errors = InPicture.by(slopes, self.cov)
         pairs = self.whose(found, spot, far > NEAREST_M, errors.shared, noise)
-        taken = self._take_in(found, spot, pairs, far, errors, noise, mask, mask)
-        return taken.beliefs, self.astray + taken.move[:, SIZE:].unflatten(-1, (self.points, 3))
+        beliefs, move = self._take_in(found, spot, pairs, far, errors, noise, mask)
+        return beliefs, self.astray + move[:, SIZE:].unflatten(-1, (self.points, 3))
 
     def whose(
         self, found: Found, spot: Tensor, usable: Tensor, shared: Tensor, noise: Tensor
@@ -547,16 +364,17 @@ class Filter:
         self,
         found: Found,
         spot: Tensor,  # where the points should be in the picture
-        pairs: tuple[Tensor, Tensor],  # which answers are theirs, see pair()
+        pairs: tuple[Tensor, Tensor],  # which answers are theirs, see whose()
         far: Tensor,
         errors: InPicture,
         noise: Tensor,  # the squared error to expect in each, pixels^2
         mask: Tensor,
-        whole: Tensor,
-    ) -> _Taken:
+    ) -> tuple[_Beliefs, Tensor]:
+        """What comes of comparing a picture with where the points should be in it: the beliefs, and
+        all the changes (n, size) to what it keeps track of."""
         which, paired = pairs
         paired = paired & mask[:, None] & (far > NEAREST_M)
-        unfit, doubts = self._lose_trust(found, paired, mask, whole)
+        unfit, doubts = self._lose_trust(found, paired, mask)
 
         seen = found.spot.gather(1, which[..., None].expand(-1, -1, 2))
         off = torch.where(paired[..., None], seen - spot, 0.0)
@@ -581,140 +399,4 @@ class Filter:
             unfit=unfit,
             used=paired.sum(-1),
         )
-        return _Taken(beliefs, move, paired, which)
-
-    def _weigh(self, shown: Tensor, clear: Tensor) -> tuple[Tensor, ...]:
-        """Keeps count of how sure each gate is, and drops those that turn out not to be there."""
-        change = torch.where(shown, 1.0, torch.where(clear, -MISSED, 0.0))
-        score = torch.where(self.known, (self.score + change).clamp(max=MOST), 0.0)
-        drop = self.known & (score <= DROP) & ~self.needed & ~self.whole[:, None]
-        rows = drop.repeat_interleave(4, 1)
-        rows = torch.cat((torch.zeros_like(self.cov[:, 0, :SIZE], dtype=torch.bool), rows), 1)
-        far = self.middles.new_tensor([0.0, 0.0, FAR_BELOW_M])
-        return (
-            torch.where(drop[..., None], far, self.middles),
-            self.headings.masked_fill(drop, 0.0),
-            self.mirror.masked_fill(drop, 0.0),
-            score.masked_fill(drop, 0.0),
-            self.known & ~drop,
-            (self.firm | (score >= FIRM)) & ~drop,
-            self.cov.masked_fill(rows[:, :, None] | rows[:, None], 0.0),
-        )
-
-    def _mirror(self, found: Found, mask: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """Turns round gates that are on the map as their mirror image.
-
-        From far off, a gate turned a little to the left looks the same as one turned as much to the
-        right. Pictures from elsewhere tell which it is, but by then small corrections can't take it
-        from one to the other. So this keeps count of how well both fit."""
-        m, count = self.model, self.known.sum(-1)
-        way = self.middles - m.position[:, None]
-        other = 2 * torch.atan2(way[..., 1], way[..., 0]) - self.headings
-        misfit, whole = [], self.known & mask[:, None]
-        for headings in (self.headings, other):
-            tracks = Tracks(self.room, self.middles, headings, count)
-            spot, _, inside = self._expected(tracks.corners().flatten(1, 2), tracks)
-            gap = (found.spot[:, None] - spot[:, :, None]).norm(dim=-1)
-            gap = torch.where((found.sure > SURE)[:, None], gap, 1e6)
-            near, which = gap.min(-1)
-            off = found.spot.gather(1, which[..., None].expand(-1, -1, 2)) - spot
-            off = off.unflatten(1, (-1, 4))
-            whole = whole & ((near < 15.0) & inside).unflatten(1, (-1, 4)).all(-1)
-            off = off - off.mean(2, keepdim=True)  # it may be a little out itself
-            misfit.append((off.square().sum(-1) / (2 * MIRROR_PX**2)).clamp(max=4.0).sum(-1))
-        more = (misfit[0] - misfit[1]).clamp(-4.0, 4.0)
-        score = (self.mirror + torch.where(whole, more, 0.0)).clamp(min=-3 * MIRRORED)
-        turn = score > MIRRORED
-        rows = torch.zeros_like(self.cov[:, 0], dtype=torch.bool)
-        rows[:, SIZE + 3 :: 4] = turn
-        cov = self.cov.masked_fill(rows[:, :, None] | rows[:, None], 0.0)
-        cov = cov + torch.diag_embed(0.3**2 * rows.to(cov))
-        return torch.where(turn, other, self.headings), score.masked_fill(turn, 0.0), cov
-
-    def _find_gate(self, found: Found, spare: Tensor) -> tuple[Tensor, ...]:
-        """Puts a gate on each map if there are four spare corners that make one.
-
-        Gates stand upright and are all of one size, so the nearer edge of an opening looks taller.
-        That gives how far off each edge is, and so where the gate is and which way it faces."""
-        m = self.model
-        fine, pixels, size = self._spare_four(found, spare)
-        middle, heading, ok = self._gate_through(pixels)
-        fine = fine & ok & (size > FIND_PX) & ~self.known.all(-1)
-        fine = fine & ((self.middles - middle[:, None]).norm(dim=-1) > APART_M).all(-1)
-        slot = self.known.int().argmin(-1)
-        here = torch.nn.functional.one_hot(slot, self.own_map).bool() & fine[:, None]
-        return (
-            torch.where(here[..., None], middle[:, None], self.middles),
-            torch.where(here, heading[:, None], self.headings),
-            self.known | here,
-            self._with_new_gate(here, middle - m.position, size),
-        )
-
-    @staticmethod
-    def _spare_four(found: Found, spare: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """Four spare corners that point to the same middle: whether there are any, where they are
-        in the picture (n, 4, 2), and how large their gate looks, in pixels."""
-        away = found.middle - found.spot
-        reach = away.norm(dim=-1)
-        apart = (found.middle[:, :, None] - found.middle[:, None]).norm(dim=-1)
-        both = reach[:, :, None] + reach[:, None]
-        same = apart < 2.0 + 0.2 * both
-        same = same & (reach[:, :, None] < 2.5 * reach[:, None] + 2)
-        same = same & spare[:, :, None] & spare[:, None]
-        four = same.sum(-1) == 4
-        best = torch.where(four, reach, -1.0).argmax(-1)[:, None]
-        fine = four.gather(1, best)[:, 0]
-        members = same.gather(1, best[..., None].expand(-1, -1, same.shape[-1]))[:, 0]
-        members = members.float().topk(4).indices
-        pixels = found.spot.gather(1, members[..., None].expand(-1, -1, 2))
-        size = (2 * reach.gather(1, members).mean(-1) / 2**0.5).clamp(min=1.0)
-        return fine, pixels, size
-
-    def _gate_through(self, pixels: Tensor) -> tuple[Tensor, Tensor, Tensor]:
-        """The middle and heading of the gate with its corners at these places in the picture, and
-        whether that makes sense."""
-        m, opening = self.model, self.room.gate_opening_m
-        view = View(m.position, m.attitude, m.velocity, m.rate, self.readout)
-        start, way = view.looking(self.lens.rays(pixels), view.line_time(pixels[..., 1]))
-        level = way[..., :2].norm(dim=-1).clamp(min=1e-3)
-        middle_way = (way / level[..., None]).mean(1, keepdim=True)
-        sideways = middle_way[..., 0] * way[..., 1] - middle_way[..., 1] * way[..., 0]
-        order = (sideways / level).argsort(-1)  # the two on the left first
-        slope = (way[..., 2] / level).gather(1, order).view(-1, 2, 2)
-        flat = (way[..., :2] / level[..., None]).gather(1, order[..., None].expand(-1, -1, 2))
-        flat = flat.view(-1, 2, 2, 2).mean(2)
-        tall = (slope[..., 0] - slope[..., 1]).abs().clamp(min=1e-3)
-        off = opening / tall  # metres to each edge, along the floor
-        edge = start.mean(1, keepdim=True) + torch.cat(
-            (flat * off[..., None], (slope.mean(-1) * off)[..., None]), -1
-        )
-        middle, across = edge.mean(1), edge[:, 1] - edge[:, 0]
-        width = across[:, :2].norm(dim=-1)
-        heading = torch.atan2(-across[:, 0], across[:, 1])
-        fine = (off.amax(-1) < 8.0) & (middle[:, 2] < -0.3)
-        fine = fine & (width < 2 * opening) & (across[:, 2].abs() < opening)
-        return middle, heading, fine
-
-    def _with_new_gate(self, here: Tensor, rel: Tensor, size: Tensor) -> Tensor:
-        """The covariance with a new gate in the places `here` (n, own_map), `rel` from the drone.
-        Its errors come from the drone's own, and from the corners."""
-        m, far = self.model, rel.norm(dim=-1)
-        turned = _rotation(m.attitude)
-        rel_body = quat.rotate_inverse(m.attitude, rel)
-        j = torch.zeros(self.n, 4, len(self.eye)).to(rel)
-        j[:, :3, PLACE] = torch.eye(3).to(rel)
-        j[:, :3, TILT] = -turned @ _cross_matrix(rel_body)
-        j[:, 3, TILT] = turned[:, 2]
-        rows = here.repeat_interleave(4, 1)  # (n, 4 * gates)
-        rows = torch.cat((torch.zeros_like(self.cov[:, 0, :SIZE], dtype=torch.bool), rows), 1)
-        t = torch.where(rows[..., None], j[:, (torch.arange(len(self.eye)) - SIZE) % 4], self.eye)
-        ray = rel / far[:, None]
-        deep = (1.5 * far / size)[:, None, None]
-        new = torch.zeros(self.n, 4, 4).to(rel)
-        new[:, :3, :3] = deep**2 * ray[..., None] * ray[:, None]
-        new[:, :3, :3] += (0.02 + 0.01 * far)[:, None, None] ** 2 * torch.eye(3).to(rel)
-        new[:, 3, 3] = (3 * deep[:, 0, 0]).clamp(0.1, 0.8) ** 2
-        place = here[:, :, None, None, None] * here[:, None, :, None, None]  # (n, g, g, 1, 1)
-        blocks = (place * new[:, None, None]).permute(0, 1, 3, 2, 4).flatten(3).flatten(1, 2)
-        cov = t @ self.cov @ t.transpose(1, 2)
-        return cov + torch.nn.functional.pad(blocks, (SIZE, 0, SIZE, 0))
+        return beliefs, move

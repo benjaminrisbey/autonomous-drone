@@ -58,13 +58,3 @@ joint_off_m = 0.01
 # makes one from a video of the drone being carried once round the track, and a flight that has landed
 # leaves one beside its log.
 # measured = "track1.joints.toml"
-
-# Gates that stand in the room, 2 to 6 of them in the order they are flown, for flights without
-# --circuit. Each is a square board with a square hole: the middle of the hole, its height above the
-# floor, and the way the drone goes through it. The room can say gate_opening_m = 0.4 (the hole) and
-# gate_board_m = 0.6 (the board).
-# [[gates]]
-# north_m = 2.0
-# east_m = -1.5
-# height_m = 1.0
-# heading_deg = 45.0

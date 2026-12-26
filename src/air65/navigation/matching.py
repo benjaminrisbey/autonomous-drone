@@ -18,7 +18,7 @@ from .slopes import small
 
 STORIES = 8  # how many are followed up, from the likeliest pairs of an answer and a point
 SURELY = 0.99  # how sure a pair has to be
-# What the detector does, see joint_sight.py: the share of the points in the picture that it finds,
+# What the detector does, see eyes.py: the share of the points in the picture that it finds,
 # how many it makes up in each picture, and the few errors that are far larger, in pixels.
 FINDS, MAKES_UP, WILD, WILD_PX = 0.8, 0.47, 0.07, 3.1
 # What it says for a pair that the answer is there at all, and not made up.
@@ -86,6 +86,21 @@ def tell_apart(
     score = score + IN_VIEW * (told | _surely_in(here, spread, blur) & near).sum(-1)
     nothing = IN_VIEW * (_surely_in(spot, own, noise) & usable).sum(-1)
     return _agreed(score, nothing, whose, k)
+
+
+def nearest(
+    found: Found, spot: Tensor, usable: Tensor, spread: Tensor, trust_px: float = 5.0
+) -> tuple[Tensor, Tensor]:
+    """The same by nothing but which is nearest: a point gets the answer nearest to it if no other
+    point is nearer to that. `spread` (n, k) is how far off it may be, in pixels, and `trust_px` how
+    much further off an answer may be without cause, before it is taken for something else."""
+    gap = (found.spot[:, :, None] - spot[:, None]).norm(dim=-1)
+    reach = (trust_px + 3 * spread).clamp(max=60.0)
+    never = (found.sure <= SURE)[..., None] | ~usable[:, None] | (gap > reach[:, None])
+    cost = (gap / reach[:, None]).masked_fill(never, 1e9)
+    best, which = cost.min(1)  # for each point
+    back = cost.argmin(2).gather(1, which)  # and that answer's own first choice
+    return which, (best < 1e8) & (back == torch.arange(spot.shape[1], device=back.device))
 
 
 def _inverse(a: Tensor) -> Tensor:
