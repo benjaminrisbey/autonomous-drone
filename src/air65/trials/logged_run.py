@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from air65.records.debrief import GOING_ON, describe
+from air65.records.debrief import GOING_ON, describe, of_laps
 from air65.records.flightlog import Flight, read
 from air65.records.pair import Side
 from air65.tracks.circuit import load
@@ -39,12 +39,10 @@ def _late_s(side: Side) -> float:
 
 
 def _laps(side: Side) -> tuple[list[float], list[float]]:
-    """When each lap began, and how long they took. A lap runs from gate 1 to gate 1. Those that
-    were planned count: after them it may come through gate 1 once more on its way back."""
+    """When each lap began, and how long they took. A lap runs from gate 1 to gate 1."""
     late = _late_s(side)
     crossings = [max(0.0, t - late) for t, gate in side.passes.values() if gate == 0]
-    if planned := side.flight.start.get("laps"):
-        crossings = crossings[: planned + 1]
+    crossings = of_laps(crossings, side.flight)
     return crossings, [b - a for a, b in pairwise(crossings)]
 
 

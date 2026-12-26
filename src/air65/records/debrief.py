@@ -143,6 +143,13 @@ def _ended(flight: Flight) -> str:
     return f"hit {last['into']}" if "into" in last else last["what"]
 
 
+def of_laps(starts: list[float], flight: Flight) -> list[float]:
+    """Those of the times at gate 1 that begin or end a lap that was planned. After its laps a
+    drone may come through there once more on its way back."""
+    planned = flight.start.get("laps")
+    return starts[: planned + 1] if planned else starts
+
+
 def _laps(flight: Flight) -> list[float]:
     """Seconds for each lap: from the first gate passed to the same one again."""
     maps = flight.maps
@@ -154,7 +161,7 @@ def _laps(flight: Flight) -> list[float]:
     if not gates:
         return []
     passed = [e["t"] for e in flight.events if e["what"] == "gate"]
-    return [b - a for a, b in pairwise(passed[::gates])]
+    return [b - a for a, b in pairwise(of_laps(passed[::gates], flight))]
 
 
 def numbers(flight: Flight) -> dict[str, float | str]:
