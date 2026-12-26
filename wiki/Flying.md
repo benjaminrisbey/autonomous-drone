@@ -17,6 +17,10 @@ uv run air65 remote --setup my-drone.toml --video-only
 
 ## First flights, in this order
 
+These three come before a race track. All are made of the same cube of twelve pipes:
+
+![Orbit goes round the cube, box goes through it and back beside it, clover goes through it four times](pictures/first-tracks.png)
+
 Start the site on the computer that has the radio and the video, and open Fly. Practise there with a simulated drone until you know the keys.
 
 ```bash
@@ -38,6 +42,12 @@ Go on only when a step has gone well a few times. Put a net or a mattress under 
 3. Press `R` once nobody is near the track.
 4. Hold `Space` for a second.
 
+![Fly before take-off: on the right the checks, of which only the room is still red, and on the left the button that says that nobody is near](pictures/fly-before.png)
+
+In the air, the track from above shows where the drone thinks it is and which gate is next. Both pictures are of a practice flight, so there is no video in them.
+
+![Fly in the air: the drone as an arrow on the box track, the way it has flown in yellow, Stop motors and Land on the left](pictures/fly-in-the-air.png)
+
 | Key | What it does |
 | --- | --- |
 | `Esc` | Stops the motors at once. The drone drops |
@@ -58,7 +68,11 @@ Go on only when a step has gone well a few times. Put a net or a mattress under 
 
 ## Learn from the flight
 
-**Flights** plays it and gives it 0 to 100 points. The debrief says it in words:
+**Flights** plays it and gives it 0 to 100 points:
+
+![Flights: the drone seen from behind on Track 5, with its score, speed, motors, laps and what its camera found](pictures/a-flight.png)
+
+The debrief says it in words:
 
 ```bash
 uv run air65 debrief logs/THE-FLIGHT.jsonl

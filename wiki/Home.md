@@ -1,6 +1,22 @@
+A small drone, a BetaFPV Air65, that is to race round tracks of plastic pipes by itself. A computer on the ground watches its camera and moves its sticks. How to do that is learnt in a simulator, and this wiki says how to train it, what to change, and how to get from a training to a flight.
+
+![The simulated drone turning round a white pipe with pink joints, with its path behind it and the next gate marked in yellow](pictures/round-the-pipes.png)
+
+Most of it is watched on **the site**, which has three parts: Training, Flights and Fly. This opens it:
+
+```bash
+uv run --group real air65 dashboard
+```
+
 ## The whole way
 
 It is a circle: each flight shows what the next training should be about.
+
+```mermaid
+flowchart LR
+    A[Find what<br>goes wrong] --> B[Change<br>one thing] --> C[Train] --> D[Judge] --> E[Practise] --> F[Fly] --> A
+    D -- worse --> B
+```
 
 1. **Find what goes wrong.** Runs shows where a pilot's drones crash. Flights shows how one flew.
 2. **Change one thing.** Pick the [setting](Settings#which-one-to-change) that is about it, and leave the rest.
@@ -43,7 +59,7 @@ All commands are typed in the project's folder, on the computer that does the wo
 | File | What it is |
 | --- | --- |
 | `runs/NAME.pt` | The pilot. Saved every ten seconds. |
-| `runs/NAME.log` | What the training printed. This site reads it. |
+| `runs/NAME.log` | What the training printed. The site reads it. |
 | `runs/NAME.journal` | Its command and how the learning went. |
 | `runs/NAME.progress` | What it goes on from after a stop. |
 | `runs/latest/` | The standard pilot. |

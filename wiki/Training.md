@@ -1,3 +1,7 @@
+The five tracks it races on. The numbers are the gates in their order, and a lap goes from purple to yellow.
+
+![Tracks 1 to 5 of RaceGOW 6, drawn as white pipes with the way round them](pictures/race-tracks.png)
+
 ## Make a good pilot better
 
 This is the usual training. It goes on from the standard pilot, so it only has to learn what is new. The options here are the ones that pilot was trained with: change one, and give the run a new name in **both** places at the end.
@@ -35,7 +39,11 @@ uv run air65 train-circuit --circuits track1 track2 --tune air65-ii-racing \
 
 ## Is it going well?
 
-Look at the reward and the crashes on Now. In a training that goes on from a good pilot the reward may dip at first, then climbs slowly and levels off. The checks say the rest:
+Look at the reward and the crashes on Now. In a training that goes on from a good pilot the reward may dip at first, then climbs slowly and levels off. This is how that looked for **wild26**, with the two before it in grey:
+
+![The reward of wild26: it jumps up at once, sinks a little until the middle and then climbs to the end](pictures/reward.png)
+
+The checks say the rest:
 
 | Check that fails | What to do |
 | --- | --- |
@@ -53,6 +61,10 @@ Look at the reward and the crashes on Now. In a training that goes on from a goo
 2. Compare only pilots that were tested alike. Pilots puts them in groups, and Compare says when two are not.
 3. Mind the luck. With 1,000 drones a track, two equal pilots can be 27 flights apart. Less than that is no answer.
 4. Train the same again with another `--seed`. If both are better, it was the setting.
+
+Compare lays two runs over each other, and says what they were told differently and which is better. Here **wild27** had a speed limit and no extra practice on Tracks 3 and 4, and came out worse:
+
+![Compare with wild26 and wild27: their rewards, what differs, a red Worse for wild27, and their tests](pictures/compare.png)
 
 To test a pilot again, give it the conditions it is to be tested in:
 

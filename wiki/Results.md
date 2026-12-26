@@ -13,6 +13,10 @@
 > [!IMPORTANT]
 > All results in this wiki are from the simulator. The human's times are real ones.
 
+Pilots on the site has every pilot that was tested. Its numbers differ a little from these, as each test throws its own dice:
+
+![Pilots: the last three with their tests, a graph of speed against clean flights, and the standard pilot](pictures/pilots.png)
+
 ## What we tried
 
 | Change | What came of it | Keep |
