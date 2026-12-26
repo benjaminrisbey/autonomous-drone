@@ -24,6 +24,7 @@ from air65.clusters.modal_far import ModalFar, app_for
 from air65.clusters.modal_site import CARDS, ModalSite
 from air65.clusters.record import FINISHED, RUNNING, STOPPED, WAITING, Record
 from air65.clusters.site import RefusedError
+from air65.clusters.telling import HOST, KEY, PLACE, TO, Telling
 from air65.dashboard.runs import Runs
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -123,6 +124,7 @@ def account(tmp_path, monkeypatch) -> Account:
         SimpleNamespace(
             App=app,
             Image=modal.Image,
+            Secret=modal.Secret,
             Volume=SimpleNamespace(from_name=lambda *_, **__: ours.disk),
             Function=SimpleNamespace(from_name=lambda *_: SimpleNamespace(spawn=ours.spawn)),
             FunctionCall=SimpleNamespace(from_id=ours.call),
@@ -178,12 +180,19 @@ def test_a_batch_runs_there_and_comes_back(far, account, code, small, tmp_path):
     assert not send(far, batch.read(small), code).start  # it is all through
 
 
-def test_what_a_card_is_asked_for(far, account, code, small):
+def test_what_a_card_is_asked_for(far, account, code, small, tmp_path):
     send(far, batch.read(small), code)
     asked = account.apps["air65-a10"]
     assert (asked["gpu"], asked["max_containers"], asked["retries"]) == ("A10", 2, 0)
     assert asked["single_use_containers"]
     assert 3600 < asked["timeout"] < 24 * 3600
+    assert not asked["secrets"]
+    send(
+        ModalFar(ModalSite(card="L4", tells="air65-site")),
+        batch.read(small.rename(tmp_path / "other.toml"))[:1],
+        code,
+    )
+    assert len(account.apps["air65-l4"]["secrets"]) == 1
 
 
 def test_a_training_goes_on_when_modal_takes_its_machine_away(far, account, code, small, tmp_path):
@@ -212,6 +221,45 @@ def test_the_dashboard_shows_a_training_there_while_it_runs(far, account, code, 
     assert (there := runs["try-s1"].far) and there.name == "Modal"
     first.terminate()
     first.wait()
+
+
+def test_a_training_tells_the_site_of_itself(far, account, code, small, tmp_path, monkeypatch):
+    if not shutil.which("rsync"):
+        pytest.skip("rsync is not installed")
+    site = tmp_path / "site"
+    (there := site / "machines/modal").mkdir(parents=True)
+    for name, told in ((TO, f"{there}/"), (KEY, "a key"), (HOST, "a host"), (PLACE, "Modal")):
+        monkeypatch.setenv(name, told)
+    send(far, batch.read(small), code)
+    fetch(far, there.parent, 60.0)  # the last that the computer at home could bring
+    first = account.job("fc-1")
+    begun(account, "try-s1")
+    end = time.monotonic() + 30
+    while not (there / "try-s1/machine.json").exists():
+        assert time.monotonic() < end, "it has told nothing"
+        time.sleep(0.02)
+    runs = {run.name: run for run in Runs([site]).look(time.time() + 1.0, {})}
+    assert runs["try-s1"].queued == RUNNING and runs["try-s2"].queued == WAITING
+    first.wait()
+    later = time.time() + 3600.0
+    runs = {run.name: run for run in Runs([site]).look(later, {})}
+    assert runs["try-s1"].state(later) == "finished" and runs["try-s1"].log.steps
+    assert (there / "try-s1/try-s1.pt").exists() and (there / "try-s1/try-s1.progress").exists()
+    assert not {"key", "host"} & {path.name for path in site.rglob("*")}
+
+
+def test_a_site_that_cannot_be_reached_holds_nothing_up(far, account, code, small, monkeypatch):
+    for name, told in ((TO, "/no/where/"), (KEY, "a key"), (HOST, "a host"), (PLACE, "Modal")):
+        monkeypatch.setenv(name, told)
+    send(far, batch.read(small)[:1], code)
+    account.work()
+    assert far.look().state("try-s1")[0] == FINISHED
+
+
+def test_a_training_does_not_see_the_key(tmp_path):
+    told = {TO: "a", KEY: "b", HOST: "c", PLACE: "Modal", "PATH": "/bin"}
+    assert Telling.of("a", tmp_path, told) and told == {"PATH": "/bin"}
+    assert Telling.of("a", tmp_path, told) is None
 
 
 def test_a_training_that_takes_too_long_is_ended(far, account, code, small):

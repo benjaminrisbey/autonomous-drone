@@ -214,6 +214,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `send.py`, `fetch.py`, `far.py` | Code, packages and jobs to there, results to here, and the ssh and rsync that carry them |
 | `slurm.py` | All that is particular to Slurm: the job, the queue and its answers |
 | `cluster_job.py`, `record.py` | What a job there does with its training, and what it writes down about it |
+| `telling.py` | Sends a training's files from there to the site on the internet, while the computer at home may be off |
 | `modal.py`, `modal_site.py`, `modal_far.py` | The same on Modal: the program, its settings and prices, and all that is asked of Modal |
 
 | In `dashboard/` | What |
@@ -1105,6 +1106,21 @@ what was saved. What was ended goes on when its batch is sent again, with the co
 **To watch one**, leave `fetch --every 60` running: the dashboard shows it as running, a minute behind.
 What comes back is in `runs/machines/modal`. Without this computer, the app's log on Modal's own page has
 the lines that the training prints. A training goes on there whether or not anything here is on.
+
+**A training can tell your site on the internet of itself**, every two minutes, so that it can be watched there
+with this computer off. It gets a key of its own, which lets files into the site's folder for Modal and does
+nothing else, and which Modal keeps as a secret:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C modal -f ~/.ssh/air65-site-modal
+uv run modal secret create air65-site AIR65_SITE_TO="air65-files@drone.example.com:" \
+    AIR65_SITE_KEY="$(cat ~/.ssh/air65-site-modal)" AIR65_SITE_HOST="$(ssh-keyscan -t ed25519 drone.example.com)"
+# on the server, with what is in ~/.ssh/air65-site-modal.pub:
+sudo /opt/air65/hosting/key.sh runs/machines/modal "ssh-ed25519 AAAA..."
+```
+
+With `tells = "air65-site"` in `my-modal.toml`, whatever is sent from then on does it. A site that can't be
+reached never holds a training up.
 
 ## Flight logs
 

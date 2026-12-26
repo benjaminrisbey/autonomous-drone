@@ -35,6 +35,7 @@ class ModalSite:
     memory_gib: float = 8.0
     at_once: int = 2  # trainings that may run at the same time
     most_hours: float = 1.0  # that one training may take
+    tells: str = ""  # the secret in the account with which a training tells the site of itself
     most_dollars: float = 10.0  # that what is sent together may cost, if all of it takes that long
 
     def __post_init__(self) -> None:

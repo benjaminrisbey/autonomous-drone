@@ -587,11 +587,11 @@ WHY = {  # what a state means, where that is the same for every training
 def _there(run: Run, far: Fetched, now: float) -> str:
     """What is to be said of one on a machine that is out of touch."""
     did = "waited for its turn" if run.queued == WAITING else "was running"
-    if far.chips:  # it sends what is here by itself
-        return (
-            f"It {did} on {far.name} when last heard from, {when(far.came, now)}. {far.name} is "
-            "off, or has no network."
-        )
+    if far.itself:
+        why = "It has sent nothing since."
+        if far.chips:  # a computer of its own, that sends all that is on it
+            why = f"{far.name} is off, or has no network."
+        return f"It {did} on {far.name} when last heard from, {when(far.came, now)}. {why}"
     return (
         f"It {did} on {far.name} when last heard from, {when(far.came, now)}. The fetching here "
         f"has stopped, or {far.name} can't be reached. The training goes on without either."

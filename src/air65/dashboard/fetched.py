@@ -3,8 +3,10 @@
 Each such machine has a folder in runs/machines. In it is what its trainings wrote, as in any folder
 of runs, and machine.json: what the machine's queue knew of each of them when it was last asked.
 A computer that sends its trainings to a site on the internet leaves the same file there, with its
-own numbers in it (publish.py). All are shown as they were at that moment. The machine's own clock
-says how long a training had been silent then, and this computer's clock only how long ago that was.
+own numbers in it (publish.py). So does a training that tells the site of itself, in a folder of its
+own within that of its machine (clusters/telling.py). All are shown as they were at that moment. The
+machine's own clock says how long a training had been silent then, and this computer's clock only
+how long ago that was.
 """
 
 import json
@@ -50,6 +52,7 @@ class Fetched:
     ahead_s: float = 0.0  # by how much this computer's clock is ahead of the one there
     every_s: float | None = None  # between two fetches, if they go on by themselves
     jobs: Mapping[str, Job] = field(default_factory=dict)  # by the names of the trainings
+    itself: bool = False  # it sends what is here by itself, and nobody fetches it
     chips: Sequence[dict[str, Any]] = ()  # its numbers as gauges.told() words them, if it sent any
     sent_card: Card | None = None  # and its graphics card, on which all of its trainings are
 
@@ -78,10 +81,11 @@ def fetched(folder: Path) -> Fetched | None:
         ahead = came - at if abs(came - at) > CLOCKS_S else 0.0
         jobs = {name: _job(said, ahead) for name, said in told["runs"].items()}
         every_s = None if every is None else float(every)
+        itself = bool(told.get("itself"))
         chips, card = told.get("chips", []), told.get("card")
         sent = Card(**card) if card else None
         name = str(told["name"])
-        return Fetched(name, folder, at + ahead, came, ahead, every_s, jobs, chips, sent)
+        return Fetched(name, folder, at + ahead, came, ahead, every_s, jobs, itself, chips, sent)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 

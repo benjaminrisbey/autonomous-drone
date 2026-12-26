@@ -103,6 +103,7 @@ def _write_state(folder: Path, seen: Seen, name: str, to: Path) -> None:
         "name": name,
         "at": seen.at,
         "every_s": SITE_EVERY_S,
+        "itself": True,
         "runs": trains,
         # What this program costs is no news there.
         "chips": gauges.told(replace(seen, own=None), names),

@@ -24,6 +24,7 @@ from pathlib import Path
 from types import FrameType
 
 from .record import ENDING, FAILED, FINISHED, RUNNING, RUNS, STOPPED, WAITING, Record
+from .telling import telling
 
 AIR65 = (sys.executable, "-u", "-m", "air65")
 TIME_IS_UP = signal.SIGUSR1  # what the scheduler is asked to say so with
@@ -52,6 +53,11 @@ class Job:
         record.state, record.why, record.tries = RUNNING, "", record.tries + 1
         record.job, record.node, record.began = self.job, socket.gethostname(), time.time()
         record.save(self.runs)
+        with telling(self.name, self.runs):
+            return self._through(record)
+
+    def _through(self, record: Record) -> int:
+        """Trains, and writes down how that ended."""
         code, told = self._train(record)
         if code == 0:
             record.state = FINISHED

@@ -8,7 +8,7 @@ another machine are in a folder of its own in runs/machines, as fetched.py has i
 
 import re
 import statistics
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 from itertools import combinations
@@ -304,6 +304,21 @@ def each_once(runs: Sequence[Run]) -> list[Run]:
     return trainings
 
 
+def _latest(places: Iterable[Sequence[Run]]) -> list[Run]:
+    """The runs of other machines, each once. A training that was sent to one may be told of twice:
+    by whoever fetches it, and by itself. Then the later word counts."""
+    found: list[Run] = []
+    sent: dict[tuple[str, str], Run] = {}
+    for run in (run for some in places for run in some):
+        if run.far and run.job and run.job.asked is not None:
+            known = sent.get((run.far.name, run.name))
+            if known is None or (known.far and run.far.at > known.far.at):
+                sent[run.far.name, run.name] = run
+        else:
+            found.append(run)
+    return [*found, *sent.values()]
+
+
 class Runs:
     """The runs in some folders, read again whenever they are looked at. `copies` says that these
     are copies of what other computers write."""
@@ -342,8 +357,7 @@ class Runs:
                     runs.append(self._read(run, now))
                 elif run.log.tests:
                     elsewhere[run.name] = run.log.tests
-        for far in machines:
-            runs += [self._read(run, now) for run in self._there(far)]
+        runs += [self._read(run, now) for run in _latest(map(self._there, machines))]
         named: dict[str, list[Run]] = {}
         for run in runs:
             named.setdefault(run.name, []).append(run)
@@ -362,7 +376,11 @@ class Runs:
 
     def _machines(self) -> list[Fetched]:
         """The other machines whose trainings are fetched into these folders."""
-        places = [(folder, *sorted(folder.glob(f"{MACHINES.name}/*"))) for folder in self.folders]
+        within = (MACHINES.name + "/*", MACHINES.name + "/*/*")  # the second of a single training
+        places = [
+            (folder, *(place for some in within for place in sorted(folder.glob(some))))
+            for folder in self.folders
+        ]
         found = []
         for folder in dict.fromkeys(place for some in places for place in some):
             try:

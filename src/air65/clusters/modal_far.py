@@ -21,6 +21,7 @@ from .modal_site import ModalSite
 from .record import ENDING, RUNNING, RUNS, Record
 from .send import ROOT, UV, Code
 from .slurm import Queued
+from .telling import PLACE
 
 DISK = "air65"  # what Modal calls the disk
 MOUNTED = "/air65"  # where a training finds it
@@ -46,9 +47,11 @@ def _said() -> Generator[None]:
 def app_for(site: ModalSite, project: Path, python: str, disk: modal.Volume) -> modal.App:
     """The app that trains on this site's card, with the packages that `project` has locked."""
     app = modal.App(f"air65-{site.card.lower()}")
-    image = modal.Image.debian_slim(python_version=python).uv_sync(
-        str(project), extra_options="--no-dev", uv_version=UV
-    )
+    bare = modal.Image.debian_slim(python_version=python)
+    if site.tells:
+        bare = bare.apt_install("rsync", "openssh-client")
+    place = {PLACE: site.name} if site.tells else {}
+    image = bare.uv_sync(str(project), extra_options="--no-dev", uv_version=UV)
 
     # It is sent as it stands here, so it uses nothing from around it. The code of the training is
     # on the disk, in a folder for each commit.
@@ -61,6 +64,7 @@ def app_for(site: ModalSite, project: Path, python: str, disk: modal.Volume) -> 
         cpu=site.cores,
         memory=round(site.memory_gib * 1024),
         volumes={MOUNTED: disk},
+        secrets=[modal.Secret.from_name(site.tells)] if site.tells else [],
         max_containers=site.at_once,
         single_use_containers=True,  # so that no card waits for work, which costs as much
         startup_timeout=STARTS_S,
@@ -87,7 +91,7 @@ def app_for(site: ModalSite, project: Path, python: str, disk: modal.Volume) -> 
         job = subprocess.Popen(
             line,
             cwd=folder,
-            env={**os.environ, "PYTHONPATH": source, "XDG_CACHE_HOME": cache},
+            env={**os.environ, **place, "PYTHONPATH": source, "XDG_CACHE_HOME": cache},
             start_new_session=True,  # Modal's signals come to this program alone
         )
         try:
