@@ -1,5 +1,5 @@
 """Lets train-circuit learn on the processor, slowly, where there is no graphics card. Python runs
-this by itself when its folder is in PYTHONPATH, before it runs anything else."""
+this by itself, before anything else, where both files here are among the installed packages."""
 
 import sys
 

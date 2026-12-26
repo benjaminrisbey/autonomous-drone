@@ -7,6 +7,7 @@ STAND_IN_SLURM names.
 import json
 import os
 import re
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,13 @@ def sbatch(place: Path, options: list[str]) -> None:
     (parsable, script) = options
     assert parsable == "--parsable"
     text = Path(script).read_text(encoding="utf-8")
-    asked = dict(re.findall(r"^#SBATCH --([a-z-]+)=(.+)$", text, re.MULTILINE))
+    # Each line as sbatch reads it: words, with quotes round what is one, and # begins a comment.
+    lines = re.findall(r"^#SBATCH (.+)$", text, re.MULTILINE)
+    words = [word for line in lines for word in shlex.split(line, comments=True)]
+    asked: dict[str, str] = {}
+    for word in words:
+        option, _, value = word.removeprefix("--").partition("=")
+        asked[option] = value
     first, last, _at_once = map(int, re.split("[-%]", asked["array"]))
     jobs, counter = read(place), place / "counter"
     number = int(counter.read_text() if counter.exists() else 1000) + 1
@@ -41,6 +48,7 @@ def sbatch(place: Path, options: list[str]) -> None:
             "script": str(kept),
             "folder": asked["chdir"],
             "output": asked["output"].replace("%a", str(task)),
+            "called": asked["job-name"],
         }
     write(place, jobs)
     print(f"{number};a-cluster")
@@ -48,11 +56,11 @@ def sbatch(place: Path, options: list[str]) -> None:
 
 def squeue(place: Path, options: list[str]) -> None:
     (told,) = (option for option in options if option.startswith("--format="))
-    assert told == "--format=queue %i|%T|%L|%N|%r"
+    assert told == "--format=queue %i|%T|%L|%N|%r|%j"
     for name, job in read(place).items():
         runs = job["state"] == "RUNNING"
         more = ("3:00:00", "gpu01", "None") if runs else ("4:00:00", "", job["why"])
-        print("queue " + "|".join((name, job["state"], *more)))
+        print("queue " + "|".join((name, job["state"], *more, job["called"])))
 
 
 def scontrol(place: Path, options: list[str]) -> None:

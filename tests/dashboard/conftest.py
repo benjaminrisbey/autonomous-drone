@@ -32,7 +32,8 @@ from air65.dashboard.runs import Run, Runs
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.training.journal import NUMBERS, Journal
-from air65.training.ppo import FRAMES, Progress, line_of_progress, save_policy, save_progress
+from air65.training.ppo import FRAMES, Progress, line_of_progress, save_progress
+from air65.training.saving import save_weights
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Raced
 
@@ -96,7 +97,7 @@ class Left:
         """What a training saves beside its log: its pilot, and what it goes on from."""
         pilot = self.folder / f"{name}.pt"
         policy = Policy(look=CIRCUIT_LOOK)
-        save_policy(policy, pilot)
+        save_weights(policy, pilot)
         adam = torch.optim.Adam(policy.parameters())
         for table in policy.parameters():
             table.grad = torch.zeros_like(table)

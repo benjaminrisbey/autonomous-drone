@@ -81,4 +81,7 @@ def main() -> None:
         sys.exit(f"air65 has no command called {name}.\n\n{listed()}")
     # Each program reads its options from here, and names itself by the first in its messages.
     sys.argv = [f"air65 {name}", *options]
-    importlib.import_module(COMMANDS[name]).main()
+    try:
+        importlib.import_module(COMMANDS[name]).main()
+    except KeyboardInterrupt:  # Ctrl-C is how a training is stopped, and no error
+        sys.exit("stopped")

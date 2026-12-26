@@ -37,7 +37,7 @@ from air65.vision.render import Corners, Renderer, Scene, random_scenes
 from air65.vision.video import analog
 
 from .labels import RealPictures, picked, together
-from .saving import new_name, write_whole
+from .saving import alone, new_name, save_weights, write_whole
 
 PILOT = SAVED / "pipes.pt"
 RACING = Starts(standing=0.05, fastest_mps=8.0)
@@ -390,7 +390,7 @@ def train(
     marked = RealPictures(real, round(b * REAL_SHARE), student.updates, "cuda") if real else None
 
     def keep(elapsed: float) -> None:
-        write_whole({k: v.cpu() for k, v in student.steady.state_dict().items()}, out)
+        save_weights(student.steady, out)
         now = {"settings": settings, "updates": student.updates, "elapsed_s": elapsed}
         write_whole(now | {"student": student.state()}, progress)
 
@@ -414,8 +414,6 @@ def train(
                 f"  loss {total.item() / since:.3f}",
                 flush=True,
             )
-            if not total.isfinite():
-                raise FloatingPointError(f"the training broke down; {out} is from before that")
             total.zero_()
             since = 0
             keep(shown - start)
@@ -423,8 +421,12 @@ def train(
     return student.steady
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n", maxsplit=1)[0])
+def options(line: Sequence[str] | None = None) -> argparse.Namespace:
+    """What this command line says, or the program's own."""
+    # Whole names only: a batch for another computer looks its options up by them.
+    parser = argparse.ArgumentParser(
+        description=__doc__.split("\n", maxsplit=1)[0], allow_abbrev=False
+    )
     parser.add_argument("--minutes", type=float, default=15.0)
     parser.add_argument("--batch", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
@@ -438,13 +440,18 @@ def main() -> None:
     parser.add_argument(
         "--rooms", type=Path, help="the folder that air65 rooms made: draw pipes in those, too"
     )
-    args = parser.parse_args()
+    return parser.parse_args(line)
+
+
+def main() -> None:
+    args = options()
     if args.test:
         report(Detector.load(args.test).cuda(), args.real, args.rooms)
         return
     how = args.minutes, args.batch, args.seed, args.out, args.resume, args.carry_on
     try:
-        detector = train(*how, args.real, args.rooms)
+        with alone(args.out):
+            detector = train(*how, args.real, args.rooms)
     except FileExistsError as error:
         sys.exit(str(error))
     report(detector, args.real, args.rooms)

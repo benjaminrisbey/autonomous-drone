@@ -9,7 +9,7 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import Policy
 from air65.tracks.circuit import load
 from air65.tracks.layouts import about
-from air65.training.ppo import save_policy
+from air65.training.saving import save_weights
 from air65.trials import racers
 from air65.trials.places import FRAMES, Ending, Flown, fly
 from air65.trials.racers import Given, Racers
@@ -56,7 +56,7 @@ def test_it_says_how_far_it_is_and_never_less_than_before(flown):
 
 def test_no_drone_of_a_pilot_that_has_learnt_nothing_finishes(tmp_path):
     torch.manual_seed(0)
-    save_policy(Policy(look=CIRCUIT_LOOK), tmp_path / "new.pt")
+    save_weights(Policy(look=CIRCUIT_LOOK), tmp_path / "new.pt")
     told = fly(Racers(tmp_path / "new.pt", load(["track1"]), DRONES, ON_THE_PROCESSOR), LAPS)
     assert (told.finished, len(told.endings)) == (0, DRONES)
     assert {ending.lap for ending in told.endings} == {0}

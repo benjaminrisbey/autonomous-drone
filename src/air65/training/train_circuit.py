@@ -20,6 +20,7 @@ go on getting faster, and if it is interrupted, run the same command again with 
 
 import argparse
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
@@ -61,7 +62,7 @@ from .figures import (
 )
 from .ppo import Budget, Env, Learner, load_progress
 from .rival import FellBehind, Rival
-from .saving import new_name
+from .saving import alone, new_name
 
 NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
@@ -271,7 +272,8 @@ def in_real_rooms(
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    # Whole names only: a batch for another computer looks its options up by them.
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
     usual = Lesson(tuple(races()))
     parser.add_argument("--circuits", nargs="+", choices=names(), default=usual.circuits)
     parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
@@ -406,9 +408,10 @@ def _lesson(args: argparse.Namespace) -> Lesson:
     )
 
 
-def main() -> None:
+def options(line: Sequence[str] | None = None) -> argparse.Namespace:
+    """What this command line says, or the program's own. Refuses what doesn't go together."""
     parser = _parser()
-    args = parser.parse_args()
+    args = parser.parse_args(line)
     if args.unsure and not args.by_camera:
         parser.error("--unsure needs --by-camera: else it is told where it is")
     if args.guarded and not (args.by_camera and args.missed):
@@ -418,13 +421,20 @@ def main() -> None:
     if args.rooms and not args.draw:
         parser.error("--rooms needs --draw: only drawn pictures show a room")
     try:
-        rival = Rival(args.rival) if args.rival else None
+        _ = args.rival and Rival(args.rival)
     except (OSError, ValueError) as error:
         parser.error(f"--rival: {error}")
+    return args
+
+
+def main() -> None:
+    args = options()
+    rival = Rival(args.rival) if args.rival else None
     lesson = _lesson(args)
     if not args.test:
         try:
-            train(lesson, args.out, args.resume, rival)
+            with alone(args.out):
+                train(lesson, args.out, args.resume, rival)
         except FileExistsError as error:
             sys.exit(str(error))
         except FellBehind as why:
@@ -439,8 +449,8 @@ def main() -> None:
             rooms = RealRooms.load(args.rooms, given.device)
             given = replace(given, link=partial(in_real_rooms, rooms=rooms))
     # Drawn pictures take too much of a GPU's memory to have them all at once.
-    alone = [[name] for name in lesson.circuits] if args.draw else [lesson.circuits]
-    for circuits in alone:
+    lots = [[name] for name in lesson.circuits] if args.draw else [lesson.circuits]
+    for circuits in lots:
         for raced in test_all(path, circuits, n, given=given):
             print(raced, raced.details, sep="\n", flush=True)
     if lesson.made_up:

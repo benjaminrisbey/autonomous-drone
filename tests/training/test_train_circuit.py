@@ -25,9 +25,9 @@ from air65.training.ppo import (
     Learner,
     load_progress,
     most_spread,
-    save_policy,
     save_progress,
 )
+from air65.training.saving import save_weights
 from air65.training.train_circuit import (
     ENOUGH_AIR_M,
     MISSED_S,
@@ -84,7 +84,7 @@ def test_made_up_tracks_can_be_hard():
 
 def test_goes_on_from_a_saved_policy_and_can_remember_more(tmp_path):
     saved = Policy(look=CIRCUIT_LOOK)
-    save_policy(saved, tmp_path / "p.pt")
+    save_weights(saved, tmp_path / "p.pt")
     same = Lesson(("track1",), carry_on=tmp_path / "p.pt").policy()
     torch.testing.assert_close(same.state_dict(), saved.state_dict())
     assert Lesson(("track1",), carry_on=tmp_path / "p.pt", remember=12).policy().history == 12

@@ -14,7 +14,9 @@ from .site import RefusedError, Site
 _BEGINS = "=== air65 begins ==="  # whatever a login prints before this is not an answer
 _SSH = ("-T", "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=30")
 _UNATTENDED = ("-o", "BatchMode=yes")  # fail rather than ask for a password
-_SOME_LEFT_OUT = (23, 24)  # rsync's codes when a file was gone by the time its turn came
+# Once nobody is there to notice that no answer comes: seconds for one, and for silence in a copy.
+ANSWER_S, SILENT_S = 300, 120
+_VANISHED = 24  # rsync's code when a file was gone by the time its turn came
 
 
 class UnreachableError(RuntimeError):
@@ -58,17 +60,26 @@ echo "{_BEGINS}"
 exit
 }} < /dev/null
 """
-        done = subprocess.run(
-            [*self._ssh, self.site.ssh, "bash -l -s"],
-            input=whole,
-            stdout=subprocess.PIPE,
-            stderr=None if heard else subprocess.PIPE,
-            text=True,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                [*self._ssh, self.site.ssh, "bash -l -s"],
+                input=whole.encode(),
+                stdout=subprocess.PIPE,
+                stderr=None if heard else subprocess.PIPE,
+                check=False,
+                timeout=ANSWER_S if self.unattended else None,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise UnreachableError(f"{self.site.name}: no answer in {ANSWER_S} s") from error
+        _, begun, answer = done.stdout.decode(errors="replace").partition(f"{_BEGINS}\n")
         if done.returncode:
             raise UnreachableError(f"{self.site.name}: {_last(done.stderr) or 'that failed there'}")
-        return done.stdout.partition(f"{_BEGINS}\n")[2]
+        if not begun:
+            raise UnreachableError(
+                f"{self.site.name}: a login file there, or a line of `before`, ended the shell or "
+                "read what was meant for it"
+            )
+        return answer
 
     def folder(self) -> str:
         """The site's folder in full."""
@@ -89,21 +100,24 @@ exit
         the time it was last changed there."""
         if names:
             here.mkdir(parents=True, exist_ok=True)
-            self._rsync(["-t", "--files-from=-", f"{self.site.ssh}:{folder}/", f"{here}/"], names)
+            there = f"{self.site.ssh}:{folder}/"
+            line = ["-t", "--ignore-missing-args", "--files-from=-", there, f"{here}/"]
+            self._rsync(line, names)
 
     def _rsync(self, line: Sequence[str], names: Sequence[str] = ()) -> None:
+        silent = (f"--timeout={SILENT_S}",) if self.unattended else ()
         done = subprocess.run(
-            [found("rsync"), "-e", " ".join(self._ssh), *line],
-            input="".join(f"{name}\n" for name in names),
+            [found("rsync"), *silent, "-e", " ".join(self._ssh), *line],
+            input="".join(f"{name}\n" for name in names).encode(),
             capture_output=True,
-            text=True,
             check=False,
         )
-        if done.returncode and not (names and done.returncode in _SOME_LEFT_OUT):
+        if done.returncode not in (0, _VANISHED):
             raise UnreachableError(f"{self.site.name}: {_last(done.stderr)}")
 
 
-def _last(said: str | None) -> str:
+def _last(said: bytes | None) -> str:
     """The last few lines of an error, on one."""
-    lines = [line.strip() for line in (said or "").splitlines() if line.strip()]
+    told = (said or b"").decode(errors="replace").splitlines()
+    lines = [line.strip() for line in told if line.strip()]
     return " / ".join(lines[-3:])

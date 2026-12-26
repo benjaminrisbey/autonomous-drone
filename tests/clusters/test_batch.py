@@ -47,10 +47,10 @@ def test_every_run_with_every_seed(read):
         "try-calm-s0", "try-calm-s7", "try-dear-s0", "try-dear-s7",
     ]  # fmt: skip
     assert wanted[1].command == (
-        *("train-circuit", "--circuits", "track1", "track2"),
-        *("--entropy=1e-05", "--by-camera", "--seed=7"),
+        *("train-circuit", "--by-camera", "--circuits", "track1", "track2"),
+        *("--entropy=1e-05", "--seed=7"),
     )
-    assert wanted[2].command[-2:] == ("--crash=-20.0", "--seed=0")
+    assert wanted[2].command[-3:] == ("--crash=-20.0", "--entropy=0.01", "--seed=0")
 
 
 def test_one_run_needs_no_name(read):
@@ -77,6 +77,9 @@ def test_a_program_is_only_asked_to_read_its_options(program):
         ),
         ('program = "train-joints"\noptions = { minutes = "x" }', "invalid float"),
         ('program = "train-circuit"\noptions = { circuits = ["track9"] }', "invalid choice"),
+        ('program = "train-circuit"\noptions = { guarded = true }', "needs --by-camera"),
+        ('program = "train-joints"\noptions = { minute = 3 }', "unrecognized"),
+        ('program = "train-joints"\noptions = { help = true }', "leave out help"),
         ('program = "train-circuit"\noptions = { tune = "nobody" }', "no name or settings file"),
         ('program = "train-joints"\noptions = { out = "x.pt" }', "leave out out"),
         ('program = "train-joints"\nseeds = [1]\noptions = { seed = 3 }', "a seed of its own"),
@@ -106,7 +109,7 @@ def test_a_file_goes_along_under_the_fingerprint_of_what_is_in_it(read, tmp_path
     pilot.write_bytes(b"one")
     before = read(text)
     (given,) = before[0].given
-    assert given.files[0].read_bytes() == b"one"
+    assert given.files == (("told.pt", b"one"),)
     assert before[0].command[1] == f"--carry-on={given.there}"
     assert given.there == f"{given.folder}/told.pt"
     assert before[1].given == before[0].given
@@ -119,8 +122,8 @@ def test_a_drone_goes_along_with_its_settings(read, tmp_path):
     (tmp_path / "my-drone.txt").write_text(DIFF)
     (tmp_path / "my-drone.toml").write_text('settings = "my-drone.txt"')
     (one,) = read('program = "train-circuit"\noptions = { tune = "my-drone.toml" }')
-    assert [file.name for file in one.given[0].files] == ["my-drone.toml", "my-drone.txt"]
+    assert [name for name, _ in one.given[0].files] == ["my-drone.toml", "my-drone.txt"]
     (other,) = read('program = "train-circuit"\noptions = { tune = "my-drone.txt" }')
-    assert [file.name for file in other.given[0].files] == ["my-drone.txt"]
+    assert [name for name, _ in other.given[0].files] == ["my-drone.txt"]
     (named,) = read('program = "train-circuit"\noptions = { tune = "air65-ii-racing" }')
     assert (named.given, named.command[1]) == ((), "--tune=air65-ii-racing")

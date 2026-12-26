@@ -49,8 +49,8 @@ class Journal:
     def begin(self, update: int, **told: Any) -> None:
         """Says where the training starts from. One that starts from its first update starts its
         journal anew; one that goes on after a stop adds to what it had."""
-        if update == 0:
-            self._write("", "w")
+        # What it was writing when it was stopped may have been cut short: that line ends here.
+        self._write(*(("", "w") if update == 0 else ("\n", "a")))
         self.add("start", at=time.time(), update=update, **told)
 
     def add(self, kind: str, **told: Any) -> None:

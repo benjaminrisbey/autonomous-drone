@@ -69,7 +69,7 @@ class Job:
         elif told == TIME_IS_UP:
             return self._go_on_later(record)
         elif told is not None:
-            record.state, record.why = STOPPED, "the cluster ended it"
+            record.state, record.why = STOPPED, "it was ended there"
         else:
             record.state, record.why = FAILED, _why(code)
         record.save(self.runs)
@@ -124,8 +124,10 @@ class Job:
             try:
                 yield
             finally:
-                asking.terminate()
-                asking.wait()
+                # A card that has failed can hold it so that nothing ends it. The job goes on.
+                asking.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    asking.wait(5)
 
     def _go_on_later(self, record: Record) -> int:
         """Back into the queue, unless it has been there too often."""
@@ -137,6 +139,9 @@ class Job:
         # Written first: the scheduler may end this job as soon as it is asked.
         record.state, record.why = WAITING, "its time was up, so it goes on in another job"
         record.save(self.runs)
+        # What is asked for ends every program of this job, and so also the one that asks. Both of
+        # them hold out until it has its answer.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         asked = subprocess.run(self.again, capture_output=True, text=True, check=False)
         if asked.returncode == 0:
             return 0

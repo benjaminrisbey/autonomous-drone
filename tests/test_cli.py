@@ -55,6 +55,18 @@ def test_a_program_gets_its_options_and_its_name(monkeypatch, capsys):
     assert capsys.readouterr().out.startswith("usage: air65 rates ")
 
 
+def test_ctrl_c_ends_a_command_without_an_error(monkeypatch):
+    class Program:
+        @staticmethod
+        def main() -> None:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(sys, "argv", ["air65", "train-circuit"])
+    monkeypatch.setattr("importlib.import_module", lambda _: Program)
+    with pytest.raises(SystemExit, match="stopped"):
+        cli.main()
+
+
 def test_the_package_itself_runs_as_the_command(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["python -m air65"])
     runpy.run_module("air65", run_name="__main__")

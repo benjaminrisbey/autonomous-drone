@@ -2,6 +2,7 @@
 JSON. It is made when the training is sent, and its job keeps it up to date."""
 
 import json
+import shlex
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -54,4 +55,12 @@ class Record:
 
     def save(self, runs: Path) -> None:
         """Whole or not at all, so that nobody reads half of it."""
-        write_whole(json.dumps(asdict(self)) + "\n", runs / f"{self.name}{ENDING}")
+        write_whole(self._line() + "\n", runs / f"{self.name}{ENDING}")
+
+    def saving(self) -> str:
+        """The same as lines of bash, for the cluster's folder."""
+        path = f"{RUNS}/{self.name}{ENDING}"
+        return f"printf '%s\\n' {shlex.quote(self._line())} > {path}.part\nmv {path}.part {path}"
+
+    def _line(self) -> str:
+        return json.dumps(asdict(self))

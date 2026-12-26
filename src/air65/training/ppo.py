@@ -40,7 +40,7 @@ from .figures import (
 from .journal import NUMBERS, Journal, where_from
 from .logs import Log
 from .rival import Rival
-from .saving import write_whole
+from .saving import save_weights, write_whole
 
 
 class Env(ABC):
@@ -124,10 +124,6 @@ class Progress:
     rate: float
     updates: int
     elapsed_s: float
-
-
-def save_policy(policy: Policy, out: Path) -> None:
-    write_whole({k: v.cpu() for k, v in policy.state_dict().items()}, out)
 
 
 def save_progress(out: Path, progress: Progress) -> None:
@@ -246,9 +242,7 @@ class Learner:
         self.save()
 
     def save(self) -> None:
-        if not all(weights.isfinite().all() for weights in self.policy.parameters()):
-            raise FloatingPointError(f"the training broke down; {self.out} is from before that")
-        save_policy(self.policy, self.out)
+        save_weights(self.policy, self.out)
         state = self.policy.state_dict(), self.adam.state_dict()
         progress = Progress(self.settings, *state, self.rate, self.updates, self.elapsed_s)
         save_progress(self.out, progress)

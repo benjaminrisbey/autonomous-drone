@@ -27,9 +27,8 @@ def real(ssh) -> Far:
     """That cluster. Its jobs may take three minutes, and are told a minute or two before."""
     assert (ssh / "ssh").exists()
     job = {"time": "00:03:00", "gres": "gpu:1", "cpus-per-task": 1}
-    before = (f"export PYTHONPATH={ON_THE_PROCESSOR}",)
     folder = "$HOME/scratch/air65"  # which its own shell has to fill in
-    return Far(Site("Real", "somewhere", folder, job, before, at_once=2, warn_s=60))
+    return Far(Site("Real", "somewhere", folder, job, at_once=2, warn_s=60))
 
 
 def fetched(far: Far, tmp_path, patience_s: float) -> tuple[Seen, set[str]]:
@@ -64,7 +63,7 @@ def test_a_job_that_runs_out_of_time_goes_on_in_the_next(real, code, tmp_path):
     assert (here / "long.log").read_text(encoding="utf-8").count("resuming after") == 1
 
 
-def test_real_trainings_with_all_that_they_need(real, tmp_path):
+def test_real_trainings_with_all_that_they_need(real, tmp_path, monkeypatch):
     """This checkout's own code, installed there from nothing, and trainings of a few updates."""
     # Four processors for two trainings take minutes, and a job that is ended starts its test over.
     real = Far(replace(real.site, job=real.site.job | {"time": "00:20:00"}))
@@ -73,6 +72,13 @@ def test_real_trainings_with_all_that_they_need(real, tmp_path):
         'program = "train-circuit"\nseeds = [1, 2]\n'
         f'options = {{ drones = 32, updates = 4, carry-on = "{ROOT / "policies/pipes.pt"}" }}'
     )
+    usual = Code.installing
+
+    def installing(self: Code, site: Site) -> str:
+        there = f"envs/{self.environment(site.torch)}/lib/python3*/site-packages"
+        return f"{usual(self, site)}cp {ON_THE_PROCESSOR}/* {there}\n"
+
+    monkeypatch.setattr(Code, "installing", installing)
     folder = real.folder()
     cache = subprocess.run(["uv", "cache", "dir"], capture_output=True, text=True, check=True)
     real.run(f"mkdir -p cache\nln -s '{cache.stdout.strip()}' cache/uv")  # torch is large

@@ -386,7 +386,8 @@ def test_a_drone_that_hangs_in_a_gate_stops_its_motors(alone):
 
     # Two other rules may notice it first, depending on where it hangs. Without them it may take
     # longer, as in its imagination it may get through a few more gates.
-    only = Limits(unsure_s=math.inf, outside_m=math.inf) if alone else Limits()
+    never = math.inf
+    only = Limits(unsure_s=never, unsure_slowly_s=never, outside_m=never) if alone else Limits()
     why = fly(aircraft, pilot, limits=only, asked_to_stop=hangs, circuit="track1")
     if alone:
         assert why == "lost: it gets through no more gates"

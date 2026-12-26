@@ -714,7 +714,8 @@ graphics card of its own, `at_once` of them at a time.
 and put in the queue again, and the next job goes on from what it had saved, which is at most a few
 seconds old. If a cluster doesn't allow that, or something else ends a training, send the same batch
 again: it starts whatever isn't through, not running and not waiting. A training that ended with an
-error is not tried again by itself.
+error is not tried again by itself. One that has learned something goes on with the code it began
+with; `--new-code` gives it this commit's.
 
 **What comes back** is in `runs/machines/NAME`: the same files as from a training here, and
 `machine.json` with what the cluster says of each. Logs come every time, and pilots at the start and

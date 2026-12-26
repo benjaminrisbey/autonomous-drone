@@ -12,37 +12,47 @@ from air65.vision.render import Corners
 
 from .saving import write_whole
 
-TESTED = 0.2  # the last share of every video is never learned from
+TESTED = 0.2  # the last share of every video is never learned from,
+APART = 60  # nor so many pictures before that, a second: they look much the same
 
 
 @dataclass(frozen=True)
 class Labels:
-    """Pictures (n, 3, HEIGHT, WIDTH) as bytes, in the order they came, and what is in them."""
+    """Pictures (n, 3, HEIGHT, WIDTH) of a video as bytes, in the order they came, and what is in
+    them."""
 
     pictures: Tensor
     corners: Corners
-    numbers: Tensor  # (n,), what the page to check them calls them
+    numbers: Tensor  # (n,), which of the video's pictures they are
+    video: int  # how many pictures that has
 
     def __len__(self) -> int:
         return len(self.pictures)
 
     def __getitem__(self, some: Tensor | slice) -> "Labels":
-        return Labels(self.pictures[some], picked(self.corners, some), self.numbers[some])
+        corners, numbers = picked(self.corners, some), self.numbers[some]
+        return Labels(self.pictures[some], corners, numbers, self.video)
 
     def without(self, numbers: list[int]) -> "Labels":
-        unknown = set(numbers) - set(self.numbers.tolist())
-        if unknown:
-            raise ValueError(f"there are no pictures {sorted(unknown)}")
         return self[~torch.isin(self.numbers, torch.tensor(numbers, dtype=torch.long))]
+
+    # By the video, so that a picture that is left out moves no other from one to the other.
+    def learned(self) -> "Labels":
+        return self[self.numbers < (1 - TESTED) * self.video - APART]
+
+    def tested(self) -> "Labels":
+        return self[self.numbers >= (1 - TESTED) * self.video]
 
     def save(self, path: Path) -> None:
         corners = {f.name: getattr(self.corners, f.name) for f in fields(Corners)}
-        write_whole({"pictures": self.pictures, "numbers": self.numbers, "corners": corners}, path)
+        write_whole(vars(self) | {"corners": corners}, path)
 
     @classmethod
     def load(cls, path: Path) -> "Labels":
         told = torch.load(path, map_location="cpu", weights_only=True)
-        return cls(told["pictures"], Corners(**told["corners"]), told["numbers"])
+        numbers = told["numbers"]
+        video = told.get("video", int(numbers.max()) + 1 if len(numbers) else 0)  # older ones
+        return cls(told["pictures"], Corners(**told["corners"]), numbers, video)
 
 
 def picked(corners: Corners, some: Tensor | slice) -> Corners:
@@ -71,12 +81,11 @@ class RealPictures:
         parts = []
         for path in paths:
             labels = Labels.load(path)
-            learned = round(len(labels) * (1 - TESTED))
-            parts.append(labels[learned:] if testing else labels[:learned])
+            parts.append(labels.tested() if testing else labels.learned())
         self.pictures = torch.cat([p.pictures for p in parts])
         self.corners = together([p.corners for p in parts])
         if not len(self.pictures):
-            raise ValueError("there are no pictures in these files")
+            raise ValueError("there is too little in these videos to learn from and to test with")
 
     def next(self, _badness: float | None = None) -> tuple[Tensor, Corners]:
         """They have a real radio link's faults already. To learn from, they are also shown the

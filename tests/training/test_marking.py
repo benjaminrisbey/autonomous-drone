@@ -3,12 +3,16 @@
 import json
 import math
 import re
+import shlex
 import shutil
+import sys
 from dataclasses import fields, replace
+from typing import Any
 
 import pytest
 import torch
 
+from air65.cli import COMMANDS
 from air65.hardware.receiver import Picture
 from air65.hardware.setup import Setup
 from air65.navigation.eyes import READOUT_S
@@ -134,9 +138,10 @@ def replace_fits(trace, fits):
     return type(trace)(trace.pictures, trace.poses, trace.cov, trace.which, fits)
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg does the encoding")
-def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
-    times, found, true, eyes = flown
+@pytest.fixture
+def filmed(flown, tmp_path, monkeypatch):
+    """The log of that flight, with a grey video of it. What was found in it isn't asked again."""
+    times, found, _, _ = flown
     monkeypatch.setattr(footage, "KEPT", len(times))  # all at once, and not 60 a second
     log = FlightLog.new(tmp_path, "by-hand", filmed=True, source="by hand")
     video = Footage(log.path.with_suffix(FILM_ENDING), log.filmed)
@@ -145,8 +150,56 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
         video.add(Picture(0.0, grey), when)
     assert video.close() is None
     log.close()
-    flight = read(log.path)
-    monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))  # so no detector is asked
+    monkeypatch.setattr(marking, "seen_in", lambda *_: (times, found))
+    return log.path
+
+
+NEEDS_FFMPEG = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg does the encoding")
+
+
+def told_in(page_: str) -> dict[str, Any]:
+    in_page = re.search(r"const told = (.*);\n", page_)
+    assert in_page
+    return json.loads(in_page[1])
+
+
+@NEEDS_FFMPEG
+def test_the_whole_command_and_the_one_its_page_gives(filmed, tmp_path, monkeypatch, capsys):
+    """A log that can't be read doesn't keep the others from being marked, and what someone has
+    looked through isn't marked again."""
+    other = tmp_path / "other.jsonl"
+    other.write_text("")
+    out = tmp_path / "it's mine"
+    how = ["--setup", str(EXAMPLE_SETUP), "--device", "cpu", "--out", str(out)]
+    monkeypatch.setattr(sys, "argv", ["marking", str(other), str(filmed), *how])
+    with pytest.raises(SystemExit, match="1"):
+        marking.main()
+    said = capsys.readouterr()
+    assert said.err.startswith("other.jsonl: ")
+    assert "Look through them" in said.out
+
+    [file], [page_] = out.glob("*.pt"), out.glob("*.html")
+    labels = Labels.load(file)
+    told = told_in(page_.read_text(encoding="utf-8"))
+    uv, run, name, program, *words = shlex.split(told["command"])
+    assert [uv, run, name] == ["uv", "run", "air65"]
+    assert COMMANDS[program] == marking.__name__
+    monkeypatch.setattr(sys, "argv", [program, *words, str(told["pictures"][2][0])])
+    marking.main()
+    left = Labels.load(file)
+    assert len(left) == len(labels) - 1
+    assert labels.numbers[2] not in left.numbers
+
+    monkeypatch.setattr(sys, "argv", ["marking", str(filmed), *how])
+    with pytest.raises(SystemExit, match="0"):
+        marking.main()
+    assert len(Labels.load(file)) == len(left)
+
+
+@NEEDS_FFMPEG
+def test_a_video_becomes_marked_pictures(flown, filmed, tmp_path):
+    times, _, true, eyes = flown
+    flight = read(filmed)
     setup = Setup.read(EXAMPLE_SETUP)
     setup = replace(setup, place=None)
     _, _, traces, marks = mark(flight, setup, Scenery.of(load(["track1"])), Detector(), "cpu")
@@ -163,14 +216,7 @@ def test_a_video_becomes_marked_pictures(flown, tmp_path, monkeypatch):
     # The stand-in misses about a fifth of joints this small.
     assert 0 < states.count(MISSED) < 0.4 * states.count(FOUND)
 
-    file = tmp_path / "labels.pt"
-    labels.save(file)
-    marking.drop([str(file), str(labels.numbers[2].item())])
-    assert labels.numbers[2] not in Labels.load(file).numbers
-    html = page(flight, times, marks, file)
-    in_page = re.search(r"const told = (.*);\n", html)
-    assert in_page
-    told = json.loads(in_page[1])
+    told = told_in(page(flight, times, marks, tmp_path / "labels.pt"))
     assert len(told["pictures"]) == len(labels)
     assert told["pictures"][0][2].startswith("data:image/jpeg;base64,/9j/")
 
@@ -180,22 +226,32 @@ def test_pictures_can_be_left_out(tmp_path):
     labels.save(tmp_path / "a.pt")
     back = Labels.load(tmp_path / "a.pt").without([6, 24])
     assert back.numbers.tolist() == [0, 12, 18]
+    assert back.video == labels.video
     assert torch.equal(back.corners.spot, labels.corners.spot[[0, 2, 3]])
-    with pytest.raises(ValueError, match=r"no pictures \[7\]"):
-        labels.without([7])
+    assert back.without([6, 12]).numbers.tolist() == [0, 18]  # one of them had gone before
 
 
 def test_what_is_tested_with_is_never_learned_from(tmp_path):
-    some_labels(20, 3).save(tmp_path / "a.pt")
-    learn = RealPictures([tmp_path / "a.pt"], 64, 0, "cpu")
-    test = RealPictures([tmp_path / "a.pt"], 64, 0, "cpu", testing=True)
-    assert len(test.pictures) == round(20 * TESTED)
-    first = {tuple(s) for s in learn.corners.spot[:, 0, 0].tolist()}
-    assert not first & {tuple(s) for s in test.corners.spot[:, 0, 0].tolist()}
+    """Nor anything within a second of it, nor once some pictures of the video are left out."""
+    labels = some_labels(100, 3)  # one in 6 of 600 pictures
+    fewer = labels.without(labels.numbers[:50].tolist())
+    for some in (labels, fewer):
+        some.save(tmp_path / "a.pt")
+        back = Labels.load(tmp_path / "a.pt")
+        assert back.tested().numbers.min() == (1 - TESTED) * 600
+        assert back.learned().numbers.max() < (1 - TESTED) * 600 - 60
+        test = RealPictures([tmp_path / "a.pt"], 64, 0, "cpu", testing=True)
+        assert torch.equal(test.corners.spot, labels.corners.spot[80:])
+
+
+def test_a_video_too_short_to_learn_from_is_refused(tmp_path):
+    some_labels(5, 3).save(tmp_path / "a.pt")
+    with pytest.raises(ValueError, match="too little"):
+        RealPictures([tmp_path / "a.pt"], 4, 0, "cpu")
 
 
 def test_marks_stay_on_their_pictures_when_those_are_turned_round(tmp_path):
-    some_labels(20, 3).save(tmp_path / "a.pt")
+    some_labels(100, 3).save(tmp_path / "a.pt")
     x, corners = RealPictures([tmp_path / "a.pt"], 32, 0, "cpu").next()
     brightest = x.sum(1).flatten(1).argmax(-1)
     spot = torch.stack((brightest % WIDTH, brightest // WIDTH), -1) + 0.5
@@ -204,7 +260,7 @@ def test_marks_stay_on_their_pictures_when_those_are_turned_round(tmp_path):
 
 
 def test_real_pictures_join_a_batch(tmp_path):
-    some_labels(10, 3).save(tmp_path / "a.pt")
+    some_labels(100, 3).save(tmp_path / "a.pt")
     marked = RealPictures([tmp_path / "a.pt"], 2, 0, "cpu")
     made_up = some_labels(6, 5)
     video, corners = with_real(made_up.pictures.float(), made_up.corners, marked)
