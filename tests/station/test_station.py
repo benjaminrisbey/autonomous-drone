@@ -21,7 +21,7 @@ import torch
 from air65.dashboard.flying import AFAR, LOOKS, ORDERS, SITE
 from air65.flight import preflight
 from air65.flight.rehearsal import Rehearsal
-from air65.flight.remote import Limits
+from air65.flight.remote import FALLEN, Limits
 from air65.flight.stand_in import SimulatedAir65
 from air65.hardware.radio import STALE_S, StoppedByHandError
 from air65.records import fit
@@ -131,7 +131,7 @@ def test_the_wait_that_ends_a_flight_counts(seconds, video_until, longest_ms, tm
 
 
 def test_every_way_a_flight_ends_has_something_to_say():
-    for why in ("landed", "no video", "crashed, by its tilt", "the drone doesn't answer"):
+    for why in ("landed", "no video", "crashed, by its tilt", FALLEN, "the drone doesn't answer"):
         state, happened, _ = st.ending(why)
         assert state in (st.LANDED, st.STOPPED, st.LINK_LOST, st.FAILED)
         assert happened

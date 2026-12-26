@@ -47,6 +47,7 @@ class Lander:
     def __init__(self, n: int, like: Tensor) -> None:
         self.down = torch.zeros(n, dtype=torch.bool, device=like.device)  # is landing, or has
         self.off = self.down.clone()  # has stopped its motors
+        self.fallen = self.down.clone()  # it doesn't notice that; see careful.py
         self.phase, self.stop, self.brake, self.left, self.height = (
             torch.zeros(n).to(like) for _ in range(5)
         )

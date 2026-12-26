@@ -376,6 +376,24 @@ def test_it_turns_back_soon_after_the_last_lap(name):
     assert back.home.along.item() - BEFORE_M < 7.0
 
 
+@pytest.mark.parametrize("height", [0.0, 0.3])
+def test_it_stops_its_motors_when_it_lies_on_the_floor(height):
+    """And not when it flies as it should."""
+    course = load(["track4"])
+    f = Filter(1, course.guide.device, None, Lens(), READOUT_S)
+    everyone = torch.ones(1, dtype=torch.bool)
+    place = course.on_guide(course.slow_from[:, None])[:, 0]
+    place[:, 2] = -height
+    f.reset(everyone, place, torch.zeros(1, 3), quat.from_heading(torch.zeros(1)), torch.ones(1))
+    pilot = Careful(1, place)
+    pilot.begin(everyone, f, course, course.slow_from)
+    for _ in range(80):
+        sticks = pilot.action(f, torch.zeros(1, 8, 4), 2.0)
+    assert pilot.fallen.item() == (height == 0.0)
+    assert torch.equal(sticks, to_action(torch.zeros(1, 4))) == (height == 0.0)
+    assert not pilot.off.any()
+
+
 def test_a_race_that_ends_low_and_on_the_way_down_does_not_end_on_the_floor():
     """As on Track 4, where one in ten touched it when braking came first."""
     course = load(["track4"])
