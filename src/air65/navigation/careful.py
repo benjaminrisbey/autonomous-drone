@@ -32,6 +32,7 @@ SLOW_MPS = 1.3
 SPEED_UP_MPS2, STOP_MPS2 = 0.8, 1.2
 ASIDE_MPS2 = 5.0  # in a bend
 BRAKE_MPS2 = 8.0  # from racing speed
+EASE_S = 0.2  # until it brakes that hard: it first has to stop sinking, and to tilt back
 SINK_MPS = 0.3
 RISE_S, SETTLE_S = 1.5, 0.6
 HOME_S = 1.5  # to settle over the spot where it started, and to turn there
@@ -41,7 +42,9 @@ LANDS_BY, LIES_M = 3, 0.1  # joints it lands by, and those lower than this it do
 FREE_M = 0.25  # from the drone's middle to the nearest pipe, all the way down
 PASS_M, MOVES = 0.3, 200  # how near its line passes a pipe, and steps to move it so far away
 GATE_FREE_M = 0.6  # and to the middle of a gate, seen from above
-CALM = 4.0  # 1/s: how quickly it gets onto its line
+# 1/s: how quickly it gets onto its line, and to its height. A race can end 0.2 m above the floor
+# and on the way down.
+CALM = 4.0, 4.0, 10.0
 # After a race it may face away from the pipes, and half as quickly it saw none for over a second.
 TURN_RPS = 5.0
 POINTS = 512  # in a lap
@@ -483,7 +486,7 @@ class Careful:
         here, way, _ = line.motion(along)
         pace = (f.velocity * way).sum(-1).clamp(min=0.3)
         needs = (pace**2 - SLOW_MPS**2).clamp(min=0.0) / (2 * BRAKE_MPS2)
-        needs = needs + SLOW_MPS**2 / (2 * STOP_MPS2) + 0.2
+        needs = needs + pace * EASE_S / 2 + SLOW_MPS**2 / (2 * STOP_MPS2) + 0.2
         off_by = f.position - here
         homing = near is not None and line.home is not None
         goal = line.landing_after(along + needs)
@@ -502,7 +505,7 @@ class Careful:
             pace=pace,
             on_line=True,
             off_by=off_by,
-            off_pace=f.velocity - way * pace[:, None] + CALM * off_by,
+            off_pace=f.velocity - way * pace[:, None] + off_by.new_tensor(CALM) * off_by,
             facing=self._heading(f),
             down=True,
         )
@@ -516,18 +519,20 @@ class Careful:
         # Along the line: slower if it is too fast, and to a stop at the goal.
         left = (self.goal - self.along).clamp(min=0.0)
         most = torch.minimum(self.pace + SPEED_UP_MPS2 * dt, (2 * STOP_MPS2 * left).sqrt())
-        slower = torch.where(self.pace > SLOW_MPS, self.pace - BRAKE_MPS2 * dt, 0.0)
+        brake = BRAKE_MPS2 * (self.time / EASE_S).clamp(max=1.0)
+        slower = torch.where(self.pace > SLOW_MPS, self.pace - brake * dt, 0.0)
         pace = torch.maximum(torch.minimum(most, self.line.pace_at(self.along)), slower)
         speeding = (pace - self.pace) / dt
         self.pace = torch.where(flying, pace, self.pace)
         self.along = self.along + self.pace * dt * flying
         here, way, bend = self.line.motion(self.along)
         # And onto it, from wherever it was when it began.
-        fade = torch.exp(-CALM * self.time)[:, None]
+        calm = self.off_by.new_tensor(CALM)
+        fade = torch.exp(-calm * self.time[:, None])
         ramp = self.off_pace * self.time[:, None]
         aside = (self.off_by + ramp) * fade
-        aside_pace = (self.off_pace - CALM * (self.off_by + ramp)) * fade
-        aside_accel = (CALM**2 * (self.off_by + ramp) - 2 * CALM * self.off_pace) * fade
+        aside_pace = (self.off_pace - calm * (self.off_by + ramp)) * fade
+        aside_accel = (calm**2 * (self.off_by + ramp) - 2 * calm * self.off_pace) * fade
         flat_out = self.pace[:, None]
 
         # On the spot.
@@ -584,10 +589,10 @@ class Careful:
             over = torch.cat((self.line.home.spot[:, :2], position[:, 2:]), -1)
             off_by = position - over
             home = there & self.homing
-            self._put(home, spot=over, off_by=off_by, off_pace=CALM * off_by)
+            self._put(home, spot=over, off_by=off_by, off_pace=off_by.new_tensor(CALM) * off_by)
         here, _, _ = self.line.motion(self.along)
         off_by = self.spot - here
-        self._put(leave, off_by=off_by, off_pace=CALM * off_by)
+        self._put(leave, off_by=off_by, off_pace=off_by.new_tensor(CALM) * off_by)
         for now, then in (
             (hover, HOVERING), (leave, FLYING), (there, SETTLING), (sink, SINKING), (stop, OFF)
         ):  # fmt: skip

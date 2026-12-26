@@ -1418,25 +1418,29 @@ simulated one with a real one. The mark to put it on is `[start]` in the setup f
 `circuits.json` without one. If a drone with a policy finds itself more than 15 cm or 15° off the mark, it
 lands where it really stood, unless a pipe is above that, and its log says so.
 
-After a race `careful.py` takes over from the policy for that. On `track1` to `track5` it leaves the
-racing line and flies straight back, at the height of the line and bent round pipes that are near. Where it
-slows down (`slow_from_m`) and leaves the line (`leave_at_m`) was found for each track, by flights from all
-over the lap and by what the camera sees on the way: with fewer than three joints in view for about a second
-it loses its place. Flying up and back over the pipes was worse, because a camera that is tilted up sees
-no joints from there. Without `leave_at_m`, as on the small tracks, and without a policy it flies on round
-the lap instead, and lands on the mark. Of about 965 simulated drones that had flown three laps, joints
-1 cm off, weak motors and a video that freezes now and then, so many landed:
+After a race `careful.py` takes over from the policy for that. It brakes right after the last lap, turns
+round and flies straight back, at the height of the line and bent round pipes that are near. Only `track3`
+flies 1.7 m on first: braking at once there, 95 % landed. Lap times end at the first gate as before.
+Where it slows down (`slow_from_m`) and leaves the line (`leave_at_m`) was found for each track by flights.
+Some places that look as good are not: it needs three joints in view, and room to turn beside the next
+gate. A race can also end 0.2 m above the floor and on the way down, so it first stops sinking and brakes
+hard a fifth of a second later. Flying up and back over the pipes was worse, because a camera that is
+tilted up sees no joints from there. Without a policy it flies on round the lap and lands on the mark.
 
-| | `track1` | `track2` | `track3` | `track4` | `track5` |
-|---|---|---|---|---|---|
-| Straight back | 98.7 % | 100 % | 99.9 % | 98.9 % | 100 % |
-| Seconds from the last lap to the floor | 6.9 | 6.4 | 8.0 | 8.6 | 6.1 |
-| Round the lap | 99.1 % | 100 % | 98.8 % | 99.3 % | 99.3 % |
-| Seconds from the last lap to the floor | 10.7 | 8.6 | 10.6 | 10.4 | 11.3 |
+Of 950 to 985 simulated drones a track that had flown three laps, with joints 1 cm off, weak motors and a
+video that freezes now and then, so many landed. The three small tracks had a policy that flies 3 m/s:
 
-The first two figures for `track1` are of 1,930. They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm. A real drone, with a worse camera,
-will be further off. Asked to land at once, as with `L` at the ground station, it doesn't fly back, but
-lands where nothing is under it and it sees three joints or more all the way down.
+| | `track1` | `track2` | `track3` | `track4` | `track5` | `box` | `orbit` | `clover` |
+|---|---|---|---|---|---|---|---|---|
+| Straight back | 99.1 % | 100 % | 99.8 % | 99.9 % | 100 % | 99.6 % | 99.6 % | 99.7 % |
+| Seconds from the last lap to the floor | 6.0 | 5.7 | 6.8 | 4.5 | 5.7 | 5.7 | 7.0 | 5.7 |
+| Round the lap | 99.1 % | 100 % | 98.8 % | 99.3 % | 99.3 % | 99.8 % | 97.8 % | 99.7 % |
+| Seconds from the last lap to the floor | 10.7 | 8.6 | 10.6 | 10.4 | 11.3 | 5.0 | 6.5 | 6.5 |
+
+They stood 1 to 2 cm from the start, typically, and 19 of 20 within 3 cm, or 5 cm on the small tracks. A
+real drone, with a worse camera, will be further off. Asked to land at once, as with `L` at the ground
+station, it doesn't fly back, but lands where nothing is under it and it sees three joints or more all the
+way down.
 
 The ground station's stand-in was also put down beside the mark, with the pilot told only where the mark
 is: 50 flights a row, ten on each of the five tracks, without the few that would have stood in a pipe.
@@ -1446,10 +1450,10 @@ is: 50 flights a row, ten on each of the five tracks, without the few that would
 | on the mark | 50 | 0 | 0 |
 | 10 cm off | 50 | 0 | 0 |
 | 25 cm off | 33 | 9 | 8 |
-| 25 cm off, turned by 20° | 30 | 11 | 9 |
-| 50 cm off | 19 of 48 | 11 | 18 |
-| 1 m off | 18 of 49 | 15 | 16 |
-| turned by 45° | 27 | 21 | 2 |
+| 25 cm off, turned by 20° | 31 | 11 | 8 |
+| 50 cm off | 23 of 48 | 11 | 14 |
+| 1 m off | 20 of 49 | 15 | 14 |
+| turned by 45° | 29 | 21 | 0 |
 | turned by 90° | 16 | 32 | 2 |
 
 None of the 397 took off while more than 15 cm or 10° wrong about where they were: those that got lost knew
