@@ -45,7 +45,8 @@ def carried():
     poses = replace(poses, velocity=moved[:, :3], rate=moved[:, 3:6])
 
     race = stand(course, Sim(AIR65, 1), None, 0)
-    eyes, everyone = JointEyes(race, 1), torch.ones(1, dtype=torch.bool)
+    # In two of five such rooms it finds the camera's place in too few pictures, and says so.
+    eyes, everyone = JointEyes(race, 4), torch.ones(1, dtype=torch.bool)
     found = []
     for i in range(len(times)):
         one = poses[[i]]

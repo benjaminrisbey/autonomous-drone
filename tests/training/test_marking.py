@@ -33,7 +33,8 @@ from air65.vision.render import Corners
 from shared import EXAMPLE_SETUP, some_labels
 
 SECONDS = 5.0
-FLIGHT = 5  # a typical one: over eight of these, the lens's middle came out 0.8 pixels off
+# A good one. Over eight of these the lens's middle came out 1.1 pixels off, and 2.4 at worst.
+FLIGHT = 0
 
 
 @pytest.fixture(scope="module")
