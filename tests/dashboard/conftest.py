@@ -18,6 +18,7 @@ from urllib.request import urlopen
 
 import numpy as np
 import pytest
+import torch
 
 from air65.clusters.fetch import STATE, File, Seen
 from air65.clusters.record import GONE, RUNNING, WAITING, Record
@@ -96,9 +97,15 @@ class Left:
     ) -> Path:
         """What a training saves beside its log: its pilot, and what it goes on from."""
         pilot = self.folder / f"{name}.pt"
-        save_policy(Policy(look=CIRCUIT_LOOK), pilot)
+        policy = Policy(look=CIRCUIT_LOOK)
+        save_policy(policy, pilot)
+        adam = torch.optim.Adam(policy.parameters())
+        for table in policy.parameters():
+            table.grad = torch.zeros_like(table)
+        adam.step()  # so that it has something to go on from
         took = 2.0 * updates if elapsed_s is None else elapsed_s
-        save_progress(pilot, Progress(repr(lesson), {}, {}, 1e-4, updates, took))
+        learned = policy.state_dict(), adam.state_dict()
+        save_progress(pilot, Progress(repr(lesson), *learned, 1e-4, updates, took))
         return pilot
 
     def journal(

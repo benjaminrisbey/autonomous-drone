@@ -8,6 +8,7 @@ a small server.
 import hashlib
 import pickle
 import zipfile
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple, override
@@ -56,7 +57,7 @@ class _Words(pickle.Unpickler):
     no file can have any other code run."""
 
     KNOWN = {  # noqa: RUF012
-        ("collections", "OrderedDict"): dict,
+        ("collections", "OrderedDict"): OrderedDict,  # a dict could not hold what torch adds
         ("torch._utils", "_rebuild_tensor_v2"): _table,
         ("torch._utils", "_rebuild_parameter"): _parameter,
         ("torch", "Size"): tuple,
