@@ -55,6 +55,7 @@ MARKS |= {"menu"}  # of the machine's numbers
 MARKS |= {"show", "sort"}  # of the list of runs
 MARKS |= {"more", "read"}  # of a number that has details, and of curves that are read
 CHOICE = r'<option value="([\w ]*)"( selected)?>([^<]+)</option>'  # of a drop-down
+SHEETS = ("site", "style", "fly", "wiki")
 KEEPS = "keep"  # and what a list that scrolls is marked with, for patch.js to know it again
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
 LEADS = """
@@ -317,8 +318,8 @@ def test_the_menu_leads_to_every_part_of_the_site_and_back_to_where_it_was_left(
     links = r'<a class="part( on)?" href="([^"]+)" data-part="(\w+)"[^>]*>(\w+)</a>'
     for i, menu in enumerate(asked["menus"]):
         found = re.findall(links, menu)
-        assert [name for *_, name in found] == ["Training", "Flights", "Fly"]
-        assert [bool(on) for on, *_ in found] == [j == i for j in range(3)]
+        assert [name for *_, name in found] == ["Training", "Flights", "Fly", "Wiki"]
+        assert [bool(on) for on, *_ in found] == [j == i for j in range(4)]
         assert menu.count('aria-current="page"') == 1
     # The block of Training holds the names of its screens, with the open one marked.
     assert tuple(name for name, _ in asked["tabs"]) == TABS
@@ -1040,7 +1041,7 @@ def test_the_mark_of_the_race_windows_pilot_shows_where_the_top_bar_has_no_room_
 
 
 def test_the_style_sheets_have_rules_only_for_what_the_page_has():
-    sheet = "".join((PAGE / f"{name}.css").read_text("utf-8") for name in ("site", "style", "fly"))
+    sheet = "".join((PAGE / f"{name}.css").read_text("utf-8") for name in SHEETS)
     heads = re.findall(r"([^{}]+)\{", re.sub(r"/\*.*?\*/", "", sheet, flags=re.DOTALL))
     classes = {
         name

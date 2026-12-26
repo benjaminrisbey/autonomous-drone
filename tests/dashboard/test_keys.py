@@ -242,13 +242,13 @@ def test_every_key_is_told_of(pressed):
       found.air = help.hidden;
     """)
     assert found["open"] is False
-    assert found["names"] == ["Everywhere", "Training", "Flights", "Fly"]
+    assert found["names"] == ["Everywhere", "Training", "Flights", "Fly", "Wiki"]
     assert found["on"] == ["Training"]
     assert found["keys"] == [
         *("j k", "g g", "G", "Enter", "/", "Esc", "?", "1 to 4"),
         *("Space", "\u2190 \u2192", "Shift + \u2190 \u2192", "Alt + \u2190 \u2192"),
         *("Ctrl + \u2190 \u2192", "Home", "1 to 6", "o", "W A S D", "Q E", "t"),
-        *("Esc", "L", "Space", "R", "Enter", "1 2"),
+        *("Esc", "L", "Space", "R", "Enter", "1 2", "1 to 5"),
     ]
     assert found["shut"]
     assert found["left"] == [True, ["key Escape"]]
