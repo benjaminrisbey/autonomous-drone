@@ -273,16 +273,20 @@ def jobs(stand_in: StandIn, tmp_path: Path) -> Iterator[Jobs]:
 def station(tmp_path: Path) -> Iterator[Station]:
     """The ground station of a dashboard, at a port that nothing listens at, until a test starts
     the stand-in for its program."""
-    with socket.create_server(("127.0.0.1", 0)) as free:
-        port = free.getsockname()[1]
-    program = (sys.executable, str(Path(__file__).with_name("stand_in_station.py")))
-    station = Station(
-        tmp_path / "kept", port, env=os.environ | {"SAID_BY": "test"}, program=program
-    )
-    yield station
-    # Now and then a port that nothing listens at answers itself, and up() is true all the same.
-    with contextlib.suppress(URLError):
-        urlopen(f"http://127.0.0.1:{port}/end", timeout=PATIENCE_S).close()
+    with socket.socket() as ours:
+        # Bound and not listened at until the test is over. The stand-in can take it, for both say
+        # that they share, and the system gives it to nobody else: to no other test's server, and
+        # to no connection from here, which would then reach itself.
+        ours.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        ours.bind(("127.0.0.1", 0))
+        port = ours.getsockname()[1]
+        program = (sys.executable, str(Path(__file__).with_name("stand_in_station.py")))
+        station = Station(
+            tmp_path / "kept", port, env=os.environ | {"SAID_BY": "test"}, program=program
+        )
+        yield station
+        with contextlib.suppress(URLError):  # nothing was started
+            urlopen(f"http://127.0.0.1:{port}/end", timeout=PATIENCE_S).close()
 
 
 @pytest.fixture
