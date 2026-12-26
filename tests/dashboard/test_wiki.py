@@ -21,7 +21,6 @@ pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the pag
 
 ROOT = Path(cli.__file__).parents[2]
 PAGES = ("workflow", "train", "settings", "results", "flying")
-LEFT_OUT = {"keep_history"}  # what the wiki need not tell of
 # Asks the page's own code for the wiki's words, for each of its pages, and for what a search finds.
 ASKS = """
 import {pathToFileURL} from "node:url";
@@ -133,7 +132,7 @@ def test_every_command_is_one_that_its_program_takes(told, taken):
 def test_every_setting_of_a_training_is_told_of_with_what_is_usual(told):
     said = settings(told)
     usual = {name: alike(value) for name, value in vars(parser().parse_args([])).items()}
-    assert said.keys() == usual.keys() - LEFT_OUT
+    assert said.keys() == usual.keys()
     assert {name: one["usual"] for name, one in said.items()} == {
         name: value for name, value in usual.items() if name in said
     }
