@@ -17,6 +17,9 @@
   --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
   --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
 
+/* A drop-down looks the same in every browser. Safari's own is grey and round. The places that have
+   one keep room for the arrow at its right. */
+select{appearance:none;border-radius:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23F2F4F6' stroke-width='2'/%3E%3C/svg%3E") right 5px center/12px no-repeat}
 /* Whatever scrolls has a slim bar of our own, without a track or arrows, and lighter under the
    mouse. Chromium and Safari let every part of it be drawn. Firefox has its own slim bar, whose
    colours alone can be said. The standard's two properties would switch the drawn one off, so only

@@ -220,7 +220,8 @@ def test_a_page_that_is_open_is_told_when_there_is_a_newer_one(ask, monkeypatch,
 
 
 def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
-    named = set(re.findall(r"url\(([^)]+)\)", (PAGE / "site.css").read_text(encoding="utf-8")))
+    # In quotes stands a picture itself, not the name of a file.
+    named = set(re.findall(r"url\(([^)\"]+)\)", (PAGE / "site.css").read_text(encoding="utf-8")))
     for file in PAGE.glob("*.js"):
         named |= set(re.findall(r'from "\./([^"]+)"', file.read_text(encoding="utf-8")))
     for file in PAGE.glob("*.html"):  # each with the icons for a browser's tab

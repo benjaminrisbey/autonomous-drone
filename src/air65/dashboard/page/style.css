@@ -11,17 +11,17 @@
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{font-family:Archivo,sans-serif;color:var(--ink);background:var(--page);font-size:15px;line-height:20px;font-weight:500}
-button,select{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button,select{font:inherit;color:inherit;border:0;cursor:pointer} button{background:none}
 a{color:inherit;text-decoration:none}
 b{font-weight:700}
 i{font-style:normal}
-:is(button,select,a,[role=link]):focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
+:is(button,select,a,[role=link]):focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px} :is(.meta,.slot) select:focus-visible{outline-width:2px;outline-offset:1px}
 .scr{--high:calc(100vh/var(--larger,1) - var(--head));--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);display:flex;flex-direction:column;min-height:var(--high);zoom:var(--larger,1)}
 @supports (height:100dvh){.scr{--high:calc(100dvh/var(--larger,1) - var(--head))}}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .b{background:var(--blue);color:var(--white)} .n{background:var(--off);color:var(--ink)} .w{background:var(--panel);color:var(--ink)}
 
 /* The run that is watched and the machine's numbers, in the readings under the menu. */
-.meta select{min-width:0;max-width:240px;margin-left:-4px} .meta option{background:var(--panel);color:var(--ink)}
+.meta select{min-width:0;max-width:240px;padding:0 22px 0 0} .meta option{background:var(--panel);color:var(--ink)}
 .gauge .chip{width:100%}
 .readings:has(.news):not(:has(.chips))>*{flex:1 1 0}
 @media (max-width:899px){.readings:has(.news):not(:has(.chips))>*{flex-basis:34%} .readings:has(.news)>.watch{flex-basis:100%!important} .readings:has(.news):has(.chips) :is(.gauge,.news){flex:1 1 30%} .readings:has(.news) .gauge{order:1}}
@@ -157,7 +157,7 @@ i{font-style:normal}
 /* Compare */
 .slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .slot{display:flex;gap:12px;min-width:0;border:1px solid var(--line)} .slot>i{flex:none;width:8px} .slot>div{flex:1 1 0;min-width:0;padding:8px 10px 8px 0;display:flex;flex-direction:column;gap:4px}
-.slot select{align-self:flex-start;max-width:100%;margin-left:-4px;font-weight:800;font-size:24px;line-height:28px} .is{display:flex;align-items:center;gap:8px}
+.slot select{align-self:flex-start;max-width:100%;padding:0 28px 0 0;font-weight:800;font-size:24px;line-height:28px} .is{display:flex;align-items:center;gap:8px}
 .ways{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:0 24px} .ways>.seg{margin:2px 0 10px}
 .curves>.note{margin:6px 0 8px}
 .stands{display:grid;grid-template-columns:minmax(110px,200px) minmax(120px,1.5fr) repeat(var(--numbers),minmax(0,1fr))}

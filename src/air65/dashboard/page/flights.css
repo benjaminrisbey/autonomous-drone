@@ -4,7 +4,7 @@
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;background:var(--page)}
 body{font-family:Archivo,sans-serif;color:var(--ink);font-size:15px;line-height:20px;font-weight:500}
-button,select{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button,select{font:inherit;color:inherit;border:0;cursor:pointer} button{background:none}
 svg text{font-family:Archivo}
 :focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
 .scr{width:1920px;height:1000px;background:var(--page);display:flex;flex-direction:column;overflow:hidden;position:absolute;left:0;top:var(--head);transform-origin:0 0}
@@ -43,7 +43,7 @@ h2{font-weight:800;font-size:16px;line-height:20px;display:flex;justify-content:
 .tracks .pic{width:36px;height:36px} .pic{width:40px;height:40px;flex:none;display:block}
 .heads{display:flex;gap:6px;flex:none} .heads button{flex:1}
 .side{flex:1;min-height:0;display:flex;flex-direction:column;margin-top:12px}
-.asks{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none;margin-bottom:10px} .asks select{height:32px;padding:0 8px;background:var(--ground);border:1px solid var(--line);font-weight:600;font-size:14px;width:100%;min-width:0} .asks option{background:var(--panel)} .asks input{height:32px;padding:0 8px;background:var(--ground);border:1px solid var(--line);font:inherit;font-weight:600;font-size:14px;color:inherit;width:100%;min-width:0} .asks>:is(#f-find,#from-file){grid-column:1/-1}
+.asks{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:none;margin-bottom:10px} .asks select{height:32px;padding:0 22px 0 8px;background-color:var(--ground);border:1px solid var(--line);font-weight:600;font-size:14px;width:100%;min-width:0} .asks option{background:var(--panel)} .asks input{height:32px;padding:0 8px;background:var(--ground);border:1px solid var(--line);font:inherit;font-weight:600;font-size:14px;color:inherit;width:100%;min-width:0} .asks>:is(#f-find,#from-file){grid-column:1/-1}
 .scroll{flex:1;min-height:0;overflow:auto;margin:0 -16px -14px}
 details.track>summary{padding:8px 16px;font-weight:800;border-top:1px solid var(--line);cursor:pointer;list-style:none;display:flex;justify-content:space-between} details.track>summary span{color:var(--quiet);font-weight:500;font-size:13px} summary::-webkit-details-marker{display:none} summary::before{content:"";width:8px;height:8px;margin:5px 9px 0 0;border:solid var(--quiet);border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none} details[open]>summary::before{transform:rotate(45deg);margin-top:3px} summary b{flex:1}
 .folder{padding:4px 16px;font-size:13px;line-height:16px;font-weight:700} .folder.good{color:var(--green-text)} .folder.bad{color:var(--red-text)}
