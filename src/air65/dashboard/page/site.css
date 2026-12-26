@@ -19,7 +19,9 @@
 
 /* A drop-down looks the same in every browser. Safari's own is grey and round. The places that have
    one keep room for the arrow at its right. */
-select{appearance:none;border-radius:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23F2F4F6' stroke-width='2'/%3E%3C/svg%3E") right 5px center/12px no-repeat}
+/* The arrow of a drop-down stands as far from the right edge of its box as the words from the left one.
+   Where the box around it has a name as well, that is what is pressed, and the arrow is the box's. */
+:root{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23F2F4F6' stroke-width='2'/%3E%3C/svg%3E")} select,.meta:has(>select){--side:12px;background:var(--arrow) right calc(var(--side) - 2px) center/12px no-repeat} select{appearance:none;border-radius:0;padding:0 calc(var(--side) + 18px) 0 var(--side)}
 /* Whatever scrolls has a bar of our own: a box as dark as the page behind the boxes, with a thin
    line round it, so that it is seen on the page itself too. Chromium and Safari let every part of it
    be drawn. Firefox has its own slim bar, whose colours alone can be said: there the bar is as dark,
@@ -67,6 +69,7 @@ select{appearance:none;border-radius:0;background:url("data:image/svg+xml,%3Csvg
 .readings{position:relative;z-index:9;flex:none;display:flex;flex-wrap:wrap;gap:1px;margin:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));font-variant-numeric:tabular-nums}
 .readings>div:not(.meta){display:contents}
 .meta,.chip{display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:46px;padding:4px 14px;box-shadow:0 0 0 1px var(--line);background:var(--panel);color:var(--ink);font-size:15px;line-height:18px;text-align:left;white-space:nowrap} .meta,.chip,.gauge{flex:1 1 auto}
+.meta:has(>select){--side:14px;padding-right:36px;background-color:var(--panel);cursor:pointer} .meta>select{max-width:240px;padding:0;background:none} .meta:has(>select:focus-visible){outline:3px solid var(--blue-text);outline-offset:-3px} .meta>select:focus-visible{outline:0}
 :is(.meta,.chip) span{font-size:13px;line-height:16px;color:var(--quiet)} .meta :is(b,select,input),.chip b{font-weight:800;overflow:hidden;text-overflow:ellipsis}
 .chip:is(.g,.n){background:var(--panel);color:var(--ink)} .chip.y{background:var(--yellow);color:var(--black)} .chip.r{background:var(--red);color:var(--white)} .chip:is(.y,.r) span{color:inherit}
 /* In a narrow window the boxes are alike and small, and what one holds stands in a row under all. */
@@ -78,7 +81,7 @@ select{appearance:none;border-radius:0;background:url("data:image/svg+xml,%3Csvg
   .inside{grid-column:1/-1;order:1;align-self:stretch;overflow-x:auto;scrollbar-width:none} .inside::-webkit-scrollbar{display:none}
   .inside .tab{flex:1 0 auto;min-height:40px;padding:0 8px;border-color:var(--ink);background:none;color:var(--ink)} .inside .tab.on{background:var(--ink);color:var(--black)}
   .keys{grid-column:1/-1;grid-row:auto;order:2;display:grid;grid-template-columns:1fr 2fr} .held:not(:has(>.inside)) .keys{grid-row:auto} .keys .f-do{width:100%;min-height:54px}
-  .readings{margin-top:8px} .meta,.chip{padding:4px 9px}
+  .readings{margin-top:8px} .meta,.chip{padding:4px 9px} .meta:has(>select){--side:9px;padding-right:27px}
 }
 /* What is dragged to make a box larger: boxes.js lays it over the gap or the corner that the pointer is on. */
 .grip{position:fixed;z-index:11;touch-action:none} .grip[hidden],.put-back[hidden]{display:none} .grip.wide{cursor:col-resize} .grip.high{cursor:row-resize} .grip.both{cursor:nwse-resize} .grip.both:is(.low.left,.top.right){cursor:nesw-resize}
