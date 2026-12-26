@@ -47,6 +47,7 @@ import numpy as np
 from air65.paths import SMALL_MODEL
 from air65.records.drive import Drive, DriveError
 from air65.records.store import trainings
+from air65.tracks import layouts
 from air65.trials.ready import MOST_LOG, Ready
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
@@ -326,6 +327,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._file(PAGE / "flights.html")
             case "/flights/list":
                 self._json(board.played.listed())
+            case "/flights/tracks":
+                self._json(layouts.drawn())
             case "/flights/drive":
                 self._json(board.played.in_drive())
             case "/flights/run":

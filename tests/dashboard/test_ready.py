@@ -106,7 +106,9 @@ def test_the_site_shows_the_same_without_torch(left, played, keep, tmp_path, unt
             keys = [run["key"] for run in state["runs"]]
             pages = [f"/{page}?name={key}" for page in ("run", "guide") for key in keys]
             pages += ["/", "/flights", "/pilots", "/guide", f"/compare?runs={','.join(keys)}"]
-            pages += [f"/flights/{part}" for part in ("room", "room.bin", "drone", "drive")]
+            pages += [
+                f"/flights/{part}" for part in ("tracks", "room", "room.bin", "drone", "drive")
+            ]
             for page in pages:
                 assert ask(page)[0] == 200, page
             (run,) = json.loads(ask("/flights/list")[2])

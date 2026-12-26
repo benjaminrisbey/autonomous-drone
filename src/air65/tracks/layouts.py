@@ -35,3 +35,12 @@ def about(name: str) -> dict[str, Any]:
         "gates": len(layout["gates"]),
         "records": layout["records"],
     }
+
+
+def drawn() -> dict[str, Layout]:
+    """What a drawing of each circuit needs, by its title: the pipes and the guide, as the layout
+    has them, in pipe lengths with z up."""
+    return {
+        layout["title"]: {"pipes": layout["pipes"], "guide": layout["guide"]}
+        for layout in layouts().values()
+    }
