@@ -12,7 +12,7 @@ from typing import Any
 
 from air65.records.drive import Drive, DriveError, SignedOutError
 from air65.trials import noted
-from air65.trials.backdrop import backdrop
+from air65.trials.backdrop import backdrop, room_in
 from air65.trials.playable import (
     PLAYED,
     Made,
@@ -21,6 +21,7 @@ from air65.trials.playable import (
     boxes,
     flights,
     newest,
+    standing,
     verdict,
 )
 from air65.trials.ready import LIST, MOST_LOG, Backdrop, body_of, sheet_of
@@ -131,7 +132,19 @@ class Played:
         return self._sheets.one(self._of(key), number)
 
     def room(self) -> Backdrop:
-        return backdrop(list(self._folders))
+        return backdrop(self._folders)
+
+    def undrawn(self) -> list[Playable]:
+        """The simulated flights whose pictures are still to be drawn: of each track only the best
+        one and the newest, as it takes a while. None without a room to draw them in."""
+        if room_in(self._folders) is None:
+            return []
+        return [run for run in standing(self.playable()) if self._sheets.lacks(run)]
+
+    def draw(self, run: Playable) -> None:
+        """Draws what the network saw in that flight."""
+        if room := room_in(self._folders):
+            self._sheets.draw(run, room)
 
     def open(self, name: str, data: bytes) -> str:
         """Takes a log that was chosen on the page, and says by which key it plays."""

@@ -178,6 +178,23 @@ def sorted_out(runs: Iterable[Playable], order: Order) -> list[Playable]:
     return [run for _, run in known] + [run for run in there if value(run) is None]
 
 
+def standing(runs: Iterable[Playable]) -> list[Playable]:
+    """The newest flight on each track and the one with the best score there, as order.js of the
+    page has them: of equal scores the later one."""
+    by_track: dict[str, list[Playable]] = {}
+    for run in runs:
+        if run.track != NO_TRACK:
+            by_track.setdefault(run.track, []).append(run)
+    found: dict[str, Playable] = {}
+    for those in by_track.values():
+        last = max(those, key=lambda run: run.listed["written"])
+        judged = [(verdict(run), run) for run in those]
+        scored = [(v.points, run.listed["written"], run.key, run) for v, run in judged if v.most]
+        for run in (last, *(max(scored)[3:] if scored else ())):
+            found[run.key] = run
+    return list(found.values())
+
+
 def counted(runs: Iterable[Playable]) -> dict[str, tuple[int, int]]:
     """For each track how many passed and failed, by name, and at the end what has no track."""
     out: dict[str, tuple[int, int]] = {}

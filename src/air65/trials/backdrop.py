@@ -13,6 +13,7 @@ the pipes of its light.
 import json
 import math
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -25,6 +26,7 @@ from torch.nn import functional
 from air65.records.footage import RAW, ffmpeg_with
 from air65.tracks.circuit import load
 from air65.tracks.layouts import names
+from air65.vision.real_rooms import RealRooms, RealScene
 
 from .best_run import track_of
 from .ready import Backdrop
@@ -117,6 +119,25 @@ def _stand(room: Walls, scene: dict[str, Any] | None) -> Stand:
     middle, size = (places.min(0) + places.max(0)) / 2, SIZES[-1]
     most = Stand(np.array([*middle[:2], -room.height_m * size]), 0.0, size)
     return fit(room, places) or most
+
+
+def scene(path: Path) -> RealScene:
+    """The room in that file as the simulated camera sees it, standing as the page shows it."""
+    kept = torch.load(path, map_location="cpu", weights_only=True, mmap=True)
+    file, said = kept.get("rooms", kept), kept.get("scene")
+    which = int(said["which"][0]) if said else 0
+    parts = ("light", "near", "height_m", "free_m", "shade")
+    room = RealRooms(
+        (file["names"][which],), *(file[part][which : which + 1].float() for part in parts)
+    )
+    at = _stand(walls(room.near[0], float(room.height_m[0])), said)
+    return RealScene(
+        room,
+        torch.zeros(1, dtype=torch.long),
+        torch.tensor(at.spot, dtype=torch.float32)[None],
+        torch.tensor([at.turn], dtype=torch.float32),
+        torch.tensor([at.size], dtype=torch.float32),
+    )
 
 
 def corners(near: np.ndarray) -> np.ndarray:
@@ -236,10 +257,12 @@ def _made(path: Path | None, _changed: int) -> Backdrop:
     return Backdrop(json.dumps(said).encode(), shine + numbers, jpeg(developed(light.numpy())))
 
 
-def backdrop(folders: list[Path]) -> Backdrop:
+def room_in(folders: Iterable[Path]) -> Path | None:
+    """The file of the room, in the first of these folders that has one."""
+    return next((path for folder in folders if (path := folder / BACKDROP).is_file()), None)
+
+
+def backdrop(folders: Iterable[Path]) -> Backdrop:
     """The room beside the first of these folders that has one, or only light."""
-    for folder in folders:
-        path = folder / BACKDROP
-        if path.is_file():
-            return _made(path, path.stat().st_mtime_ns)
-    return _made(None, 0)
+    path = room_in(folders)
+    return _made(path, path.stat().st_mtime_ns if path else 0)

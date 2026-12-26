@@ -155,7 +155,7 @@ function still() {
   say("really", real ? told.hall[0].toUpperCase() + told.hall.slice(1).replaceAll("_", " ") : "");
   $("seen").getContext("2d").clearRect(0, 0, 320, 240);
   $("unseen").hidden = Boolean(told.sheets);
-  say("unseen", "The pictures of this flight were not kept.");
+  say("unseen", run.logged && !real ? "Drawn only for the best and the newest flight of a track." : "The pictures of this flight were not kept.");
 }
 
 const when = written => new Date(written * 1000).toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});

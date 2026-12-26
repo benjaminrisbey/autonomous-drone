@@ -2,12 +2,14 @@
 row after the other, so that a browser can show any of them at once and in either direction.
 
 Those of a run that `air65 best-run` kept are beside it. Those of a logged flight are in the video
-that was saved beside the log, if there is one, and are taken from that once.
+that was saved beside the log, if there is one, and are taken from that once. Those of a simulated
+flight without a video can be drawn afterwards: see redrawn.py.
 """
 
 import subprocess
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,9 @@ from air65.vision.camera import HEIGHT, WIDTH
 
 from .backdrop import jpeg
 from .best_run import SEEN
+from .logged_run import told
 from .playable import Playable
+from .redrawn import redrawn
 
 ACROSS, DOWN = 6, 6
 EACH = ACROSS * DOWN  # pictures on a sheet, but for the last one
@@ -56,8 +60,18 @@ def _from_video(path: Path) -> Iterator[np.ndarray]:
         decoder.kill()  # what comes after the last picture that was wanted is not needed
 
 
+def _write(pictures: Iterable[np.ndarray], out: Path) -> None:
+    """Writes the sheets of these pictures into a folder that is there only once all are."""
+    unfinished = out.with_suffix(".unfinished")
+    unfinished.mkdir(parents=True, exist_ok=True)
+    for number, some in enumerate(batched(pictures, EACH)):
+        (unfinished / f"{number}.jpg").write_bytes(sheet(np.stack(some)))
+    unfinished.replace(out)
+
+
 class Sheets:
-    """The sheets of every flight. What is made of a video is kept in a folder of its own."""
+    """The sheets of every flight. What is made of a video, or drawn, is kept in a folder of its
+    own."""
 
     def __init__(self, kept: Path) -> None:
         self._kept, self._making = kept, threading.Lock()
@@ -67,11 +81,25 @@ class Sheets:
         were not kept. Only with `may_make` are those of a video made ready."""
         if run.kind == "run":
             there = (run.path / SEEN).is_file()
-        elif run.kind == "log" and count and _video(run.path).is_file():
-            there = self._folder(run, may_make=may_make) is not None
         else:
-            there = False
+            there = bool(count) and self._folder(run, may_make=may_make) is not None
         return {"count": count, "across": ACROSS, "down": DOWN} if there else None
+
+    def lacks(self, run: Playable) -> bool:
+        """Whether it was simulated, and there is neither a video nor a drawing of it."""
+        return (
+            run.kind == "log"
+            and run.listed["simulated"]
+            and not _video(run.path).is_file()
+            and not self._drawn(run).is_dir()
+        )
+
+    def draw(self, run: Playable, room: Path) -> None:
+        """Draws the pictures of a simulated flight, which takes a minute or two."""
+        _write(redrawn(told(run.path), room), self._drawn(run))
+
+    def _drawn(self, run: Playable) -> Path:
+        return self._kept / f"drawn-{run.key}"
 
     def one(self, run: Playable, number: int) -> bytes:
         """The sheet of that number, from 0. FileNotFoundError if there is none."""
@@ -79,27 +107,20 @@ class Sheets:
             seen = np.load(run.path / SEEN, mmap_mode="r")
             if 0 <= number * EACH < len(seen):
                 return sheet(seen[number * EACH : (number + 1) * EACH])
-        elif run.kind == "log" and (folder := self._folder(run, may_make=False)):
+        elif folder := (self._folder(run, may_make=False)):
             return (folder / f"{number}.jpg").read_bytes()
         raise FileNotFoundError(f"there is no sheet {number}")
 
     def _folder(self, run: Playable, *, may_make: bool) -> Path | None:
+        if run.kind != "log":
+            return None
         video = _video(run.path)
+        if not video.is_file():
+            return out if (out := self._drawn(run)).is_dir() else None
         out = self._kept / f"sheets-{run.key}-{video.stat().st_mtime_ns}"
         if out.is_dir() or not may_make:
             return out if out.is_dir() else None
         with self._making:
             if not out.is_dir():
-                unfinished = out.with_suffix(".unfinished")
-                unfinished.mkdir(parents=True, exist_ok=True)
-                some: list[np.ndarray] = []
-                made = 0
-                for picture in _from_video(run.path):
-                    some.append(picture)
-                    if len(some) == EACH:
-                        (unfinished / f"{made}.jpg").write_bytes(sheet(np.stack(some)))
-                        some, made = [], made + 1
-                if some:
-                    (unfinished / f"{made}.jpg").write_bytes(sheet(np.stack(some)))
-                unfinished.replace(out)
+                _write(_from_video(run.path), out)
         return out

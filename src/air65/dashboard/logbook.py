@@ -8,7 +8,8 @@ it was tested on once more, from the floor to the landing, on the processor and 
 logs of all flights that are over go into folders by track, passed and failed, and a copy of each
 goes to the same folders in Google Drive, once somebody has signed in there, with its video. So does
 what is new of the other files that git doesn't have, such as trainings: see store.py. A site on the
-internet is sent what it shows every few minutes: see publish.py.
+internet is sent what it shows every few minutes: see publish.py. When there is nothing else to do,
+it draws what the network saw in the best and the newest simulated flight of each track.
 
 Nothing is ever deleted, here or in Drive. What was copied once isn't copied again, also if somebody
 deleted it there. Without a network the copies wait.
@@ -35,6 +36,7 @@ from air65.trials.playable import OURS, log_of, verdict
 
 from .dashboard import kept
 from .flights import pilot_of
+from .played import Played
 from .publish import PublishError, publish, site
 from .runs import Run, Runs
 from .saved import fingerprint
@@ -188,10 +190,32 @@ class Publishing:
         self._at = time.monotonic()
 
 
+class Drawing:
+    """Draws the pictures of the best and the newest simulated flight of each track."""
+
+    def __init__(self, played: Played) -> None:
+        self._played, self._failed = played, set[Path]()
+
+    def look(self) -> bool:
+        """Draws those of one flight, if any are still to be drawn. True if it tried."""
+        run = next((run for run in self._played.undrawn() if run.path not in self._failed), None)
+        if run is None:
+            return False
+        began = time.monotonic()
+        try:
+            self._played.draw(run)
+            _say(f"drew the pictures of {run.path.name} in {time.monotonic() - began:.0f} s")
+        except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as error:
+            self._failed.add(run.path)  # once is enough until it is started again
+            _say(f"can't draw the pictures of {run.path.name}: {error}")
+        return True
+
+
 def keep_on(
     runs: Runs,
     logs: Path,
     flying: Flying | None,
+    drawing: Drawing,
     copying: Copying,
     files: Store,
     publishing: Publishing,
@@ -217,7 +241,7 @@ def keep_on(
         due = flying.due(runs.look(time.time()), time.time()) if flying else []
         if flying and due:
             flying.fly(*due[0])
-        else:
+        elif not drawing.look():
             time.sleep(every)
 
 
@@ -270,6 +294,7 @@ def main() -> None:
             Runs(args.runs or trainings()),
             logs,
             flying,
+            Drawing(Played(trainings(), args.kept, copying.drive)),
             copying,
             files,
             Publishing(args.kept),

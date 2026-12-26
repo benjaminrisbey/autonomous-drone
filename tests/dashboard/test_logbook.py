@@ -7,18 +7,24 @@ import sys
 import threading
 import time
 
+import numpy as np
 import pytest
 
 from air65.dashboard.dashboard import Dashboard, Server
-from air65.dashboard.logbook import Copying, Flying
+from air65.dashboard.logbook import Copying, Drawing, Flying
 from air65.dashboard.machine import Machine
+from air65.dashboard.played import Played
 from air65.dashboard.runs import Runs
 from air65.pilots.real import REAL
 from air65.records.drive import Drive, DriveError
 from air65.records.flightlog import FlightLog, logs_in
 from air65.training.train_circuit import Lesson
+from air65.trials import playable, sheets
+from air65.trials.backdrop import BACKDROP
 from air65.trials.filing import file_away, put_back
 from air65.trials.playable import flights
+from air65.trials.score import Part, Verdict
+from air65.vision.camera import HEIGHT, WIDTH
 from google_drive import Google
 
 NAME = "2026-12-25_14000{}_000_stand-in_drone0"
@@ -143,6 +149,58 @@ def test_only_the_newest_pilot_and_later_ones_fly_and_each_track_once(tmp_path, 
     assert "new.pt --simulate --circuit track1" in told
     again = Flying(logs, tmp_path / "kept")
     assert [circuit for _, circuit in again.due(runs.look(now), now)] == ["track2"]
+
+
+def test_only_the_best_and_the_newest_flight_of_a_track_are_drawn_and_only_once(
+    tmp_path, left, logs, fly, monkeypatch, capsys
+):
+    points = {1: 80.0, 2: 80.0, 3: 10.0, 4: 0.0, 5: 0.0, 6: 0.0}  # the first two are as good
+
+    def judged(run):
+        number = int(run.path.stem.split("_")[1][-1])
+        return Verdict(True, "", (Part("Speed", "", points[number], 100),))
+
+    monkeypatch.setattr(playable, "verdict", judged)
+    for number in (1, 2, 3):
+        fly(number)
+    fly(4, source="real")
+    fly(5, "crash", circuit="track2", source="real")  # nobody may make up what a real one saw
+    for film in logs.glob("*.mkv"):
+        film.unlink()
+    for i in range(1, 6):  # as if a minute lay between each two
+        path = logs / f"{NAME.format(i)}.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        start = json.loads(lines[0]) | {"written": f"2026-12-25T14:0{i}:00.000+00:00"}
+        path.write_text("".join([json.dumps(start) + "\n", *lines[1:]]), encoding="utf-8")
+    drawn = []
+
+    def pictures(told, _room):
+        drawn.append(told["written"])
+        yield from np.zeros((40, HEIGHT, WIDTH, 3), np.uint8)
+
+    monkeypatch.setattr(sheets, "redrawn", pictures)
+    played = Played([left.folder], tmp_path / "kept", Drive(tmp_path / "none"))
+    drawing = Drawing(played)
+    assert not drawing.look()  # there is no room to draw them in
+    (left.folder / BACKDROP).write_bytes(b"a room")
+    (logs / f"{NAME.format(4)}.jsonl").unlink()
+    while drawing.look():
+        pass
+    minutes = [time.gmtime(written).tm_min for written in drawn]
+    assert sorted(minutes) == [2, 3]
+    assert not Drawing(played).look()
+    # One that can't be drawn is tried once.
+    fly(6)
+    (logs / f"{NAME.format(6)}.mkv").unlink()
+    monkeypatch.setattr(sheets, "jpeg", failing)
+    monkeypatch.setattr(sheets, "sheet", failing)
+    assert drawing.look()
+    assert not drawing.look()
+    assert "can't draw" in capsys.readouterr().out
+
+
+def failing(*_: object):
+    raise OSError("the disk is full")
 
 
 @pytest.fixture

@@ -14,18 +14,21 @@ from typing import Any
 import numpy as np
 import torch
 
+from air65.navigation.eyes import READOUT_S
 from air65.records.debrief import GOING_ON, describe, of_laps
 from air65.records.flightlog import Flight, read
 from air65.records.pair import Side
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import LAPS_TIMED
-from air65.vision.camera import Lens
+from air65.vision.camera import Lens, View
 from air65.vision.detector import SURE
 
 from .best_run import FOUND, air_between, track_of
 
 SIMULATED = ("stand-in", "simulated")  # flights in the simulator, by what their logs call it
 DT = 0.01  # s, from one row to the next
+TILTS = [x / 2 for x in range(2 * 20, 2 * 50 + 1)]  # degrees that a camera may look up
+FEWEST_ASKED, MOST_ASKED = 100, 200  # pictures that are asked how far it did
 
 
 def _rounded(rows: np.ndarray) -> list[Any]:
@@ -65,6 +68,32 @@ def _pictures(side: Side) -> list[dict[str, Any]]:
         out.append(dict(zip(("at", "came"), frames, strict=True)))
         out[-1] |= {"marks": marks, "fitted": picture["fitted"]}
     return out
+
+
+def lens_by(
+    rows: dict[str, list[Any]], pictures: list[dict[str, Any]], joints: list[list[float]]
+) -> Lens:
+    """The lens, looking up as far as the joints that were found show. No log says how far, and with
+    3 degrees too few a joint is 7 pixels off."""
+    seen = [p for p in pictures if p["marks"] and p["at"] < len(rows["position"])]
+    seen = seen[:: max(1, len(seen) // MOST_ASKED)]
+    if len(seen) < FEWEST_ASKED:
+        return Lens()
+    at = [p["at"] for p in seen]
+    state = (
+        torch.tensor(np.array(rows[name])[at], dtype=torch.float32)
+        for name in ("position", "attitude", "velocity", "rate")
+    )
+    view = View(*state, torch.full((len(at),), READOUT_S))
+    places = torch.tensor(joints, dtype=torch.float32).expand(len(at), -1, 3)
+    which = torch.tensor([i for i, p in enumerate(seen) for _ in p["marks"]])
+    marks = torch.tensor([mark[:2] for p in seen for mark in p["marks"]])
+
+    def off(tilt: float) -> float:
+        spots = view.find(places, Lens(tilt_deg=tilt))[0]
+        return float((spots[which] - marks[:, None]).norm(dim=-1).amin(1).median())
+
+    return Lens(tilt_deg=min(TILTS, key=off))
 
 
 def summary(path: Path) -> dict[str, Any]:
@@ -128,6 +157,7 @@ def _summary(side: Side) -> dict[str, Any]:
     slow = policy == "none"
     return {
         "source": side.name,
+        "simulated": start.get("source") in SIMULATED,
         "pilot": policy if policy != "none" else f"none, a {plan}" if plan else "none",
         "track": track["title"],
         "seconds": round(side.end, 1),
@@ -179,10 +209,11 @@ def told(path: Path) -> dict[str, Any]:
     if all("truth" in frame for frame in frames):  # only a simulator knows it
         rows["believed"] = rows["position"]
         rows["was"] = _rounded(np.array([f["truth"]["position"] for f in beliefs]))
+    track = track_of(circuits, start["circuit"])
     return about | {
         "kind": "log",
         "circuit": start["circuit"],
-        "track": track_of(circuits, start["circuit"]),
+        "track": track,
         "best_s": best_s,
         "best_laps": best_laps,
         "laps": [round(lap, 3) for lap in laps],
@@ -196,7 +227,7 @@ def told(path: Path) -> dict[str, Any]:
         "hall": _hall(start),
         "blind_s": round(sum(until - since for since, until in side.without_video()), 2),
         "dt": DT,
-        "lens": vars(Lens()),
+        "lens": vars(lens_by(rows, pictures, track["joints"])),
         "rows": rows,
         "pictures": pictures,
     }
