@@ -1,0 +1,35 @@
+name: Wiki
+
+# Puts wiki/ on the repository's wiki. That is a repository of its own, which GitHub makes when somebody
+# saves its first page in the browser. What is changed there and not here is lost the next time.
+on:
+  push:
+    branches: [main]
+    paths: [wiki/**, .github/workflows/wiki.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: wiki
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: published
+      - run: |
+          rsync --archive --delete --exclude .git wiki/ published/
+          cd published
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git diff --cached --quiet || git commit --message "As of ${GITHUB_SHA::7}"
+          git push
