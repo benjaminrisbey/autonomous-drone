@@ -53,7 +53,7 @@ def test_a_policy_of_another_shape_is_refused(left_behind):
     told = json.loads((folder / "pipes.json").read_text(encoding="utf-8"))
     told["policy_sha256"] = hashlib.sha256((folder / "pipes.pt").read_bytes()).hexdigest()
     (folder / "pipes.json").write_text(json.dumps(told), encoding="utf-8")
-    with pytest.raises(ValueError, match="another kind of policy"):
+    with pytest.raises(ValueError, match="no pilot for pipes"):
         PipePilot.newest(TRACKS, folder)
 
 

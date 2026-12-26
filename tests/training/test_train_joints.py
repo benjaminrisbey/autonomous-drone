@@ -7,8 +7,8 @@ from typing import override
 import torch
 from torch import Tensor
 
+from air65.training import train_joints
 from air65.training.labels import RealPictures
-from air65.training.train_joints import KIND, JointPictures, test
 from air65.vision.camera import HEIGHT, WIDTH
 from air65.vision.detector import CELL, Detector, wanted
 from air65.vision.real_rooms import HIGH, WIDE, RealRooms
@@ -18,7 +18,7 @@ from shared import some_labels
 def test_a_progress_file_calls_the_pictures_what_it_always_has():
     """A training is only resumed with the kind of pictures it began with, and the dashboard shows
     which. Both go by this name, so it stays when the class gets another."""
-    assert KIND == "JointPictures"
+    assert train_joints.KIND == "JointPictures"
 
 
 class Blind(Detector):
@@ -36,7 +36,7 @@ def test_a_detector_that_finds_nothing_is_scored_as_that(tmp_path):
     what it had: nothing found is nothing to take the distances of."""
     some_labels(20, 3).save(tmp_path / "a.pt")
     marked = RealPictures([tmp_path / "a.pt"], 4, 0, "cpu", testing=True)
-    score = test(Blind(), marked, batches=2)
+    score = train_joints.test(Blind(), marked, batches=2)
     assert score.pictures == 8
     assert score.found == 0 and score.real == 0
     assert math.isnan(score.middle_px) and math.isnan(score.worst_px)
@@ -48,7 +48,7 @@ def test_every_other_picture_is_of_pipes_in_a_real_room():
     green = torch.tensor([0.02, 1.0, 0.02]).expand(HIGH, WIDE, 3)
     room = RealRooms.of("green", green, torch.full((HIGH, WIDE), 30.0), 1.5)
     room = replace(room, shade=RealRooms.of("", green * 0 + 1, 1 / room.near[0], 1.5).shade)
-    pictures = JointPictures(8, 3, flying=16, rooms=room, device="cpu")
+    pictures = train_joints.JointPictures(8, 3, flying=16, rooms=room, device="cpu")
     light, corners = pictures.light()
     assert light.shape == (8, 3, HEIGHT, WIDTH) and len(corners.seen) == 8
     greens = (light[:, 1] > 5 * light[:, 0]).float().mean((1, 2))

@@ -116,7 +116,8 @@ class Policy(nn.Module):
         inputs, judged = saved["act.0.weight"].shape[1], saved["judge.0.weight"].shape[1]
         itself = bool(saved["knows_itself"])
         if (sent := inputs - look - ITSELF * itself) < 4 or sent % 4:
-            raise ValueError(f"{path} is no pilot for pipes: it wants {inputs} numbers")
+            name = path if isinstance(path, Path) else "this"
+            raise ValueError(f"{name} is no pilot for pipes: it is told {inputs} numbers")
         policy = cls(sent // 4, judged > inputs, look, itself)
         policy.load_state_dict(saved)
         return policy
