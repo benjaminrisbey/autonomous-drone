@@ -52,7 +52,8 @@ export function choices(off) {
   function open(select) {
     field = select;
     field.focus({preventScroll: true});
-    const r = field.getBoundingClientRect(), larger = r.width / field.offsetWidth || 1;
+    // Under the whole box, where the drop-down has one around it.
+    const around = field.closest("label.meta") || field, r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1;
     box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger}px;min-width:${r.width}px`;
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
     box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
