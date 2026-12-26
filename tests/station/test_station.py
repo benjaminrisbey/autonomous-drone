@@ -258,9 +258,10 @@ def test_a_slow_lap_can_be_told_to_land_early(tmp_path):
         station.close()
 
 
-def flying_back(tmp_path, plan):
-    """A station whose drone has flown its laps. The saved pilot may get lost in its race, by no
-    more than a rounding error, so there are three drones for that."""
+def flown_back(tmp_path, plan, told_to_land):
+    """A station whose drone has flown its laps and landed after them, the folder of its log, and
+    what the station said on the way back and at the end. The saved pilot may get lost, by no more
+    than a rounding error, so there are three drones for that."""
     for number in (3, 4, 2):
         folder = tmp_path / str(number)
         folder.mkdir()
@@ -271,7 +272,11 @@ def flying_back(tmp_path, plan):
             station.order("room")
             wait_for(station, st.READY)
             station.order("start")
-            return station, folder, wait_for(station, st.FLYING_BACK, seconds=60.0)
+            back = wait_for(station, st.FLYING_BACK, seconds=60.0)
+            if told_to_land:
+                station.order("land")
+            over = wait_for(station, st.LANDED, 60.0, lambda v: v.get("ended"))
+            return station, folder, back, over
         except AssertionError as error:
             station.close()
             why = error
@@ -284,13 +289,10 @@ def test_after_its_laps_it_flies_back_which_is_no_lap_and_can_be_cut_short(
     tmp_path, monkeypatch, plan, told_to_land
 ):
     monkeypatch.setattr(st, "NEWEST_PILOT", tmp_path / "none")  # the saved one is always there
-    station, folder, back = flying_back(tmp_path, plan)
+    station, folder, back, over = flown_back(tmp_path, plan, told_to_land)
     try:
         assert "land" in back["can"]
         assert "back to where it started" in back["why"]
-        if told_to_land:
-            station.order("land")
-        over = wait_for(station, st.LANDED, and_also=lambda v: v.get("ended"))
         said = [e["what"] for e in over["events"]]
         assert "Slow lap" not in said[: said.index("Flying back")]  # the newest comes first
         assert over["passed"] == back["passed"] <= over["gates"] + 1  # though it flew through more
