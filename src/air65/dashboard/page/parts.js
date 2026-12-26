@@ -3,15 +3,15 @@
 // open holds that part's own screens, and the one of Fly holds Land and Stop while the drone is in
 // the air. Its look is in site.css, and heading.js puts it on the page.
 //
-// Training, Fly and the wiki are one page, so going from one to the other loads nothing anew, and a
-// drone in the air keeps its page. Flights is a page of its own.
+// Training and Fly are one page, so going from one to the other loads nothing anew, and a drone
+// in the air keeps its page. Flights is a page of its own.
 //
 // Each part is come back to as it was left, with the menu as with the browser's own button. For
 // that a page keeps what it shows, such as the run that is open, in its address after the #.
 
 import {esc} from "./draw.js";
 
-export const PARTS = [["training", "Training", "/#tab=now"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"], ["wiki", "Wiki", "/#tab=wiki"]];
+export const PARTS = [["training", "Training", "/#tab=now"], ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
 
 const large = words => words ? words[0].toUpperCase() + words.slice(1) : "";
 
@@ -53,7 +53,7 @@ function flying(state, station, gone) {
   return state.station?.starting || state.station?.up ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: ""};
 }
 
-// What each block says, by the name of its part. That of the wiki has nothing to say.
+// What each block says, by the name of its part.
 export const tells = ({state = null, station = null, gone = false}) => ({training: training(state), flights: flights(state), fly: flying(state, station, gone)});
 
 // The menu, on the part of that name. `told` is what the blocks say, `inside` what the open one
