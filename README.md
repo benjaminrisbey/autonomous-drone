@@ -905,6 +905,9 @@ uv run air65 store --fetch 'runs/rooms/*'    # and those that are needed, by the
 uv run air65 dashboard                       # shows the trainings, and Drive's flights in "Open a log"
 ```
 
+On Arch Linux, `laptop/set-up.sh` does it all, brings it up to date when it is run again, and starts the site
+at each sign-in, with "Air65" in the app menu.
+
 Programs work with the files on their own computer, since Drive is far too slow for a training.
 `air65 store` alone says how much is here and in Drive, and `--send` copies what is new to Drive, which
 the logbook does by itself while it runs. The state of a running training is sent every half an hour. If a file differs, the newer
