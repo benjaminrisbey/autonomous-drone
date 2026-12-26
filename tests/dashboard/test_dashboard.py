@@ -191,6 +191,7 @@ def test_the_page_and_every_file_of_it_are_served(ask):
         "/page/site.css",
         "/page/style.css",
         "/page/fly.css",
+        "/page/wiki.css",
         "/page/main.js",
     ]
     files = [file for file in sorted(PAGE.iterdir()) if file.suffix in KINDS]
