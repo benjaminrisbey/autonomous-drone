@@ -1,10 +1,11 @@
 """How long the simulated drones have flown: those of a run, and of all runs together."""
 
 import time
+from dataclasses import replace
 
 import pytest
 
-from air65.dashboard.airtime import Airtime, flown, together
+from air65.dashboard.airtime import Airtime, flown, flying, together
 from air65.dashboard.runs import Runs
 from air65.physics.sim import STICK_HZ
 from air65.training.ppo import FRAMES
@@ -42,6 +43,15 @@ def test_one_that_is_silent_or_tests_its_pilot_adds_nothing(left):
     left.run("p", LESSON)
     run, now = left.one("p", alive=True)
     assert (run.state(now), flown(run, now)) == ("testing", Airtime(100 * AN_UPDATE_S))
+
+
+def test_the_drones_that_fly_now_are_as_many_as_that_training_was_given(left):
+    left.run("p", replace(LESSON, drones=4096), upto=50)
+    run, now = left.one("p", alive=True)
+    assert flying(run, now) == 4096
+    assert flying(run, now + 3600) is None  # it is silent
+    left.run("p", LESSON)
+    assert flying(*left.one("p", alive=True)) is None  # its pilot is tested, with others
 
 
 def test_a_run_without_drones_or_that_does_not_say_how_many_is_left_out(left):

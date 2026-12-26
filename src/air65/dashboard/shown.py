@@ -15,7 +15,7 @@ from air65.training.figures import CLIP, FADES_FROM, KL_TARGET, Crashes
 from air65.training.logs import Step
 
 from . import gauges, lessons, pilots
-from .airtime import flown
+from .airtime import flown, flying
 from .fetched import Fetched
 from .flights import Flights
 from .runs import (
@@ -721,6 +721,7 @@ def summary(run: Run, now: float) -> dict[str, Any]:
         "heard_at": run.written,
         "flown": roughly(airtime.s) if airtime else None,
         "flown_s": airtime.s if airtime else None,
+        "flying": flying(run, now),
         "now": (run.journal.now | last.values | {"speed": last.speed}) if last else {},
         "tries": _tries(run),
         "parent": parent(run),

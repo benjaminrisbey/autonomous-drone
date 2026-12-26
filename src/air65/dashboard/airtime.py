@@ -40,6 +40,11 @@ def flown(run: Run, now: float) -> Airtime | None:
     return Airtime(done * an_update, pace * an_update if since < left else 0.0)
 
 
+def flying(run: Run, now: float) -> int | None:
+    """How many drones a run flies at once at this moment. None for one that isn't learning."""
+    return run.settings["drones"] if flown(run, now) and run.state(now) in LEARNING else None
+
+
 def together(runs: Sequence[Run], now: float) -> dict[str, Any] | None:
     """That of all runs, with what the Runs screen says beside it: how many drones are flying, and
     how long the runs trained for it. None as long as nothing has flown."""

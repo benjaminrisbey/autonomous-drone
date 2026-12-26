@@ -41,6 +41,7 @@ def test_a_learning_training_in_a_few_words(left):
     assert (told["left"], told["left_s"]) == ("1 h 7 min", pytest.approx(4010))
     assert (told["now"]["reward"], told["now"]["speed"]) == (5.0, 0.5)
     assert (told["tests"], told["parent"], told["tries"]) == ([], None, [])
+    assert told["flying"] == LESSON.drones
 
 
 def test_a_training_that_is_over_in_a_few_words(left):
@@ -56,6 +57,7 @@ def test_a_training_that_is_over_in_a_few_words(left):
     assert (told["through"]["left"], told["through"]["left_s"]) == (None, None)
     assert told["untested"]["tag"] == "3,000 updates, not tested"
     assert told["untested"]["why"] == "Its log has no tests."
+    assert {one["flying"] for one in told.values()} == {None}
     assert (told["cut_short"]["banner"], told["cut_short"]["look"]) == ("Stopped early", "w")
     assert told["cut_short"]["line"].startswith("Stopped early ")
     assert told["cut_short"]["line"].endswith(" at update 495 of 3,000")

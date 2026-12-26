@@ -7,7 +7,7 @@ import {big, little} from "./reading.js";
 
 export function banner(run) {
   const long = run.banner.length > 11 ? " m" : "";
-  return `<div class="ban ${run.look}"><div><div class="st${long}">${esc(run.banner)}</div><div class="tag">${esc(run.tag)}</div></div>${run.why ? `<div class="d">${esc(run.why)}</div>` : ""}</div>`;
+  return `<div class="ban ${run.look}"><div><div class="st${long}">${esc(run.banner)}</div><div class="tag">${esc(run.tag)}</div>${run.flying ? `<div class="fleet"><b>${count(run.flying)}</b> drones flying</div>` : ""}</div>${run.why ? `<div class="d">${esc(run.why)}</div>` : ""}</div>`;
 }
 
 export const percent = share => real(share) ? Math.floor(100 * share + 1e-9) + " %" : "–";

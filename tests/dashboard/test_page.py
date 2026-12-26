@@ -512,6 +512,8 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
 
 def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
     learning, over = screens["now wild"], screens["runs sure10"]
+    assert re.search(r"<b>[\d,]+</b> drones flying</div>", learning)
+    assert "drones flying</div>" not in over
     # The curves to choose from are of two groups: what it prints, and the numbers of its learning.
     flying, inner = '<optgroup label="Flying">', '<optgroup label="Learning">'
     assert f'{flying}<option value="reward" selected>Reward</option>' in learning
