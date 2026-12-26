@@ -906,7 +906,8 @@ motors or how fast it turns, and the joints that were found, missed or made up i
 **The list**, under "Flights" beside "Score", has every flight there is, the best score first, with a small
 drawing of its track. The same drawings above the list choose the tracks: press one to see only that, and others to add
 them. It can be searched, filtered by result and pilot, and put in order by score, time or date. It is read
-again whenever it is opened. It shows the logs in the folder `logs`
+again whenever it is opened. On every track the flight with the best score stands on yellow, and the newest on blue.
+One that is both has half of each. It shows the logs in the folder `logs`
 beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's blackbox files.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot

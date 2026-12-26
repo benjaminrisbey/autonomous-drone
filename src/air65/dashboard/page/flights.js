@@ -9,7 +9,7 @@ import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ASKED, DRONE, SIMULATED, compared, curves, most, motors} from "./motion.js";
-import {ordered, picked} from "./order.js";
+import {ordered, picked, standing} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
 import {NO_3D, Scene} from "./scene.js";
@@ -420,15 +420,17 @@ function lit() {
   for (const button of document.querySelectorAll("[data-track]")) button.setAttribute("aria-pressed", String(!SHOWN.tracks.length || SHOWN.tracks.includes(button.dataset.track)));
 }
 
-function entry(r) {
+function entry(r, {best, newest}) {
+  const marks = [best.has(r.key) && "Best", newest.has(r.key) && "Newest"].filter(Boolean), stands = marks.map(word => ` ${word.toLowerCase()}`).join("");
   const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], took = r.kind === "blackbox" ? "" : r.best_s ? `${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
   const about = [r.pilot, r.written, r.kind === "blackbox" && `${r.file}, flight ${r.number}`, r.kind === "run" && "laps only"].filter(Boolean).join(", ");
-  return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
+  return `<button class="run${stands}${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}${marks.map(word => `<em>${word}</em>`).join("")}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
 }
 
 function list() {
   const marked = document.activeElement?.closest("#flights .run")?.dataset.run;  // by the keys, which go on from there
-  $("flights").innerHTML = ordered(runs, SHOWN).map(entry).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
+  const marks = standing(runs.filter(r => r.track !== LAST));  // whatever is filtered out
+  $("flights").innerHTML = ordered(runs, SHOWN).map(r => entry(r, marks)).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
   if (marked) [...document.querySelectorAll("#flights .run")].find(row => row.dataset.run === marked)?.focus({preventScroll: true});
 }
 
