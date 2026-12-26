@@ -27,7 +27,6 @@ flown. What it shows are copies: `air65 publish` sends them there.
 """
 
 import argparse
-import contextlib
 import gzip
 import hashlib
 import json
@@ -40,31 +39,19 @@ from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
-import torch
 
 from air65.paths import SMALL_MODEL
-from air65.records.drive import Drive, DriveError, SignedOutError
+from air65.records.drive import Drive, DriveError
 from air65.records.store import trainings
-from air65.trials.backdrop import backdrop
-from air65.trials.noted import keep_in
-from air65.trials.playable import (
-    PLAYED,
-    Made,
-    Playable,
-    best_runs,
-    boxes,
-    flights,
-    newest,
-    verdict,
-)
-from air65.trials.sheets import Sheets
+from air65.tracks import layouts
+from air65.trials.ready import MOST_LOG, Ready
 
 from . import airtime, gauges, guide, lessons, pilots, saved, shown
-from .answers import Answers, hung_up
+from .answers import hung_up
 from .door import COOKIE, STAYS_S, Door, RefusedError
 from .flights import Flights, pilot_of
 from .flying import (
@@ -84,7 +71,10 @@ from .jobs import Jobs
 from .machine import Machine, at_work, rows
 from .replays import keyed, replays
 from .runs import Run, Runs, in_order
-from .words import clean, clock
+from .words import as_json, clock
+
+if TYPE_CHECKING:
+    from .played import Played
 
 PAGE = Path(__file__).with_name("page")
 KINDS = {
@@ -103,8 +93,6 @@ SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
 MOST_COMPARED = 3
 NUMBERS = "application/octet-stream"
-# What a program adds to a request that it hands on from another device. A browser adds none.
-MOST_LOG = 64 << 20  # bytes: the drone's memory for logs has 16 MB
 MOST_SAID = 4096  # bytes that come with a password
 ICONS = {"favicon.ico", "icon-192.png", "apple-touch-icon.png"}
 AT_THE_DOOR = ICONS | {"site.css", "door.js", "Archivo.woff2"}
@@ -129,10 +117,6 @@ def version(now: float) -> str | None:
     return hashlib.sha256(repr(marks).encode()).hexdigest()[:16]
 
 
-def as_json(told: Any) -> bytes:
-    return json.dumps(clean(told), separators=(",", ":"), allow_nan=False).encode()
-
-
 class Dashboard:
     """Everything the page can ask for."""
 
@@ -145,12 +129,16 @@ class Dashboard:
         drive: Drive | None = None,
         copies: bool = False,
     ) -> None:
-        self.station, self.drive = station, drive or Drive()
-        self.book, self.machine, self.jobs = Runs(folders, copies), machine, jobs
-        self.made, self.sheets = Made(jobs.kept), Sheets(jobs.kept)
-        self.answers = Answers()
-        keep_in(jobs.kept)
-        self._lock, self._listing = threading.Lock(), threading.Lock()
+        self.station, self.book = station, Runs(folders, copies)
+        self.machine, self.jobs = machine, jobs
+        self.played: Played | Ready
+        if copies:  # on a server that has neither torch nor the memory for it
+            self.played = Ready(folders[0])
+        else:
+            from . import played
+
+            self.played = played.Played(self.book.folders, jobs.kept, drive or Drive())
+        self._lock = threading.Lock()
         self._runs: list[Run] = []
         self._at = 0.0
 
@@ -205,7 +193,7 @@ class Dashboard:
             "lead": lead and lead.key,
             "runs": [shown.summary(run, now) for run in runs],
             "flown": airtime.together(runs, now),
-            "latest": self.latest(),
+            "latest": self.played.latest(),
             "events": shown.events(runs, now),
             "folders": [str(folder) for folder in self.book.folders],
             "here": here,
@@ -235,73 +223,6 @@ class Dashboard:
     def replay(self, key: str) -> Path | None:
         """The replay page that a screen links to by that key, if there is one."""
         return keyed(key, replays(self.book.folders, self.jobs.kept))
-
-    def playable(self) -> list[Playable]:
-        """What the page of flights can play: the kept runs, the logged flights and
-        those from blackbox files."""
-        folders = self.book.folders
-        logs = [*folders, self.made.opened, self.made.fetched]
-        return best_runs(folders) + flights(logs) + boxes(logs)
-
-    def _here(self) -> dict[tuple[str, int], str]:
-        """By which key each log plays that is on this machine, by its name and size."""
-        there: dict[tuple[str, int], str] = {}
-        for run in self.playable():
-            if run.kind != "run":
-                with contextlib.suppress(FileNotFoundError):  # it is just being filed
-                    there.setdefault((run.path.name, run.path.stat().st_size), run.key)
-        return there
-
-    def in_drive(self) -> dict[str, Any]:
-        """The logs in Google Drive, or why they can't be told. Those that are on this machine
-        too have the key by which they play."""
-        try:
-            kept = self.drive.files()
-        except DriveError as error:
-            return {"why": str(error), "signed_in": not isinstance(error, SignedOutError)}
-        here = self._here()
-        return {
-            "flights": [
-                {
-                    "id": one.id,
-                    "name": one.name,
-                    "folders": one.folders,
-                    "about": one.about,
-                    "key": here.get((one.name, one.size)),
-                }
-                for one in kept
-                if Path(one.name).suffix.lower() in PLAYED
-            ]
-        }
-
-    def fetch(self, id_: str) -> str:
-        """Has a log from Drive here, and says by which key it plays. DriveError or ValueError if
-        it can't be had or played."""
-        one = next((one for one in self.drive.files() if one.id == id_), None)
-        if one is None:
-            raise DriveError("it is no longer in Google Drive")
-        if key := self._here().get((one.name, one.size)):
-            return key
-        if one.size > MOST_LOG:
-            raise ValueError(f"it has more than {MOST_LOG >> 20} MB")
-        return self.made.open(one.name, self.drive.get(id_), self.made.fetched)
-
-    def listed(self) -> list[dict[str, Any]]:
-        """What the list of flights says of each. The first time it reads every log, which takes
-        a few seconds, and after that only the new ones. Who asks meanwhile waits for that,
-        instead of reading them all as well."""
-        with self._listing:
-            return [run.told() | verdict(run).summary() for run in self.playable()]
-
-    def latest(self) -> dict[str, Any] | None:
-        """What the menu says of the flight that was written last on this machine, if any was."""
-        last = newest(self.book.folders)
-        if last is None:
-            return None
-        return {name: last.listed.get(name) for name in ("pilot", "track", "best_s")}
-
-    def to_play(self, key: str) -> Playable | None:
-        return next((run for run in self.playable() if run.key == key), None)
 
     def make(self, kind: str, key: str, circuit: str, now: float) -> bool:
         """Has a flight made of a run's pilot on a track, unless there is one. False if there is
@@ -405,19 +326,21 @@ class Handler(BaseHTTPRequestHandler):
             case "/flights":
                 self._file(PAGE / "flights.html")
             case "/flights/list":
-                self._json(board.listed())
+                self._json(board.played.listed())
+            case "/flights/tracks":
+                self._json(layouts.drawn())
             case "/flights/drive":
-                self._json(board.in_drive())
+                self._json(board.played.in_drive())
             case "/flights/run":
-                self._flight(board.to_play(asked.get("run", "")))
+                self._flight(asked.get("run", ""))
             case "/flights/sheet":
-                self._sheet(board.to_play(asked.get("run", "")), asked.get("n", ""))
+                self._sheet(asked.get("run", ""), asked.get("n", ""))
             case "/flights/room":
-                self._send(backdrop(board.book.folders).told, "application/json")
+                self._room("told", "application/json")
             case "/flights/room.bin":
-                self._send(backdrop(board.book.folders).numbers, NUMBERS)
+                self._room("numbers", NUMBERS)
             case "/flights/room.jpg":
-                self._send(backdrop(board.book.folders).picture, JPEG)
+                self._room("picture", JPEG)
             case "/flights/drone":
                 self._send(np.load(SMALL_MODEL).astype("<f4").tobytes(), NUMBERS)
             case path if path.startswith("/station/"):
@@ -559,14 +482,14 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"why": f"a log can have {MOST_LOG >> 20} MB at the most, and not nothing"})
             return
         try:
-            self._json({"key": self.serving.dashboard.made.open(name, self.rfile.read(size))})
+            self._json({"key": self.serving.dashboard.played.open(name, self.rfile.read(size))})
         except ValueError as error:
             self._json({"why": str(error)})
 
     def _fetch(self, id_: str) -> None:
         """Brings a log from Google Drive, or says why it can't."""
         try:
-            self._json({"key": self.serving.dashboard.fetch(id_)})
+            self._json({"key": self.serving.dashboard.played.fetch(id_)})
         except (DriveError, ValueError, OSError) as error:
             self._json({"why": str(error)})
 
@@ -608,40 +531,39 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(path.read_bytes(), KINDS[path.suffix])
 
-    def _flight(self, run: Playable | None) -> None:
+    def _flight(self, key: str) -> None:
         """All that is told of a flight, with its score. Only a page on this machine has the video
         of a logged one made ready, as with every other thing that takes work."""
-        if run is None:
-            self.send_error(HTTPStatus.NOT_FOUND)
-            return
-        board, here = self.serving.dashboard, self._here()
-
-        def work_out() -> bytes:
-            told = board.made.told(run)
-            sheets = board.sheets.layout(run, len(told.get("pictures", [])), may_make=here)
-            return as_json(told | {"sheets": sheets, "verdict": verdict(run).told()})
-
+        played = self.serving.dashboard.played
         try:
-            body = board.answers.one((run.key, here), work_out, lambda: hung_up(self.connection))
+            if isinstance(played, Ready):
+                body = played.flight(key)
+            else:
+                body = played.flight(key, self._here(), lambda: hung_up(self.connection))
         except (OSError, ValueError):  # a file of the drone's can be damaged
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         if body is None:
             self.close_connection = True  # nobody is there to be answered
         else:
-            self._send(body, "application/json")
+            self._send(body, "application/json", packed=True)
 
-    def _sheet(self, run: Playable | None, number: str) -> None:
+    def _sheet(self, key: str, number: str) -> None:
         """Some of the pictures that the network got in a flight."""
         try:
-            if run:
-                picture = self.serving.dashboard.sheets.one(run, int(number))
-                # The page asks for it with when the flight was written, so it stays as it is.
-                self._send(picture, JPEG, keep=True)
-                return
+            picture = self.serving.dashboard.played.sheet(key, int(number))
         except (OSError, ValueError):
-            pass
-        self.send_error(HTTPStatus.NOT_FOUND)
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        # The page asks for it with when the flight was written, so it stays as it is.
+        self._send(picture, JPEG, keep=True)
+
+    def _room(self, part: str, kind: str) -> None:
+        """A part of the room that every flight is shown in."""
+        try:
+            self._send(getattr(self.serving.dashboard.played.room(), part), kind)
+        except FileNotFoundError:  # none was sent here yet
+            self.send_error(HTTPStatus.NOT_FOUND)
 
     def _send(
         self,
@@ -651,13 +573,18 @@ class Handler(BaseHTTPRequestHandler):
         *,
         keep: bool = False,
         cookie: str = "",
+        packed: bool = False,
     ) -> None:
+        """Answers with this body, which may be `packed` with gzip already."""
         self.send_response(status)
         self.send_header("Content-Type", kind)
         # A look at many runs is long, and a phone may pay for each: packed it is a tenth.
         taken = "gzip" in self.headers.get("Accept-Encoding", "")
-        if taken and len(body) >= WORTH_PACKING and kind not in PACKED:
-            body = gzip.compress(body, compresslevel=1)
+        if packed and not taken:
+            body, packed = gzip.decompress(body), False
+        elif taken and not packed and len(body) >= WORTH_PACKING and kind not in PACKED:
+            body, packed = gzip.compress(body, compresslevel=1), True
+        if packed:
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "private, max-age=86400" if keep else "no-store")
@@ -725,11 +652,14 @@ def main() -> None:
         parser.error("--door needs --also-as with the name that the site has on the internet")
     # The ground station looks at the drone's pictures on the card, so it gets things as they are.
     station = Station(args.kept, args.station_port, env=dict(os.environ))
-    # The card belongs to the trainings. Nothing here asks torch for it, and with this torch
-    # could not have it either.
+    # The card belongs to the trainings. Nothing here asks torch for it, and with this torch could
+    # not have it either.
     os.environ["CUDA_VISIBLE_DEVICES"] = ""
-    # Every request has a thread of its own, and each of those would start one more for each core.
-    torch.set_num_threads(1)
+    if not args.door:  # which has no torch, and works nothing out
+        import torch
+
+        # Every request has a thread of its own, and each would start one more for each core.
+        torch.set_num_threads(1)
     door = Door(args.door) if args.door else None
     try:
         server = serve(args.runs or trainings(), args.port, args.kept, args.also_as, station, door)
@@ -747,7 +677,7 @@ def main() -> None:
             told = f"Whoever knows the password may look at it under these names: {names}"
         print(told, flush=True)
     # So that whoever looks at the flights first needn't wait for it.
-    threading.Thread(target=server.dashboard.listed, daemon=True).start()
+    threading.Thread(target=server.dashboard.played.listed, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

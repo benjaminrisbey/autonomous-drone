@@ -26,7 +26,8 @@ from air65.navigation.eyes import Draw
 from air65.navigation.joint_sight import JointSight
 from air65.pilots.options import tuned
 from air65.pilots.real import Conditions
-from air65.tracks.circuit import about, load, names
+from air65.tracks.circuit import load
+from air65.tracks.layouts import about, names
 from air65.trials.places import fly
 from air65.trials.racers import Given, Racers
 from air65.trials.replay import replay

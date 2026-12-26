@@ -20,24 +20,29 @@ from air65.pilots.real import GoBetween
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.race import Outcome, Race
 
+from .figures import (
+    BATCHES,
+    CLIP,
+    DISCOUNT,
+    ENTROPY,
+    FADES_FROM,
+    FIRST_STEP,
+    FRAMES,
+    KL_TARGET,
+    LAST_SPREAD,
+    LEAST_STEP,
+    MAX_STEP,
+    PASSES,
+    SHOW_EVERY_S,
+    SPREADS,
+    TRACE,
+    Crashes,
+)
 from .history import KEEP_AFTER, History
 from .journal import NUMBERS, Journal, where_from
 from .logs import Log
 from .rival import Rival
 from .saving import write_whole
-
-FRAMES = 32  # flown between updates
-PASSES = 4  # over those frames, each update
-BATCHES = 4  # in each pass
-DISCOUNT, TRACE = 0.99, 0.95  # what a reward is worth a frame later, so it looks a second ahead
-CLIP = 0.2
-KL_TARGET = 0.02
-ENTROPY = 0.01  # reward for trying things out; fades to nothing by the end, as does the step size
-FADES_FROM = 0.5  # share of the training
-FIRST_STEP, LEAST_STEP, MAX_STEP = 1e-3, 1e-5, 2e-3
-SPREADS = (-2.3, 0.0)  # logarithms of the least and the most it may try things out
-LAST_SPREAD = 1.0  # the most by the end, not as a logarithm: as much as at any other time
-SHOW_EVERY_S = 10.0
 
 
 class Env[R: (Race, CircuitRace)](ABC):
@@ -107,25 +112,6 @@ class Budget:
     def spent(self, elapsed_s: float, updates: int) -> float:
         """The share that is used up; 1 or more at the end."""
         return max(elapsed_s / 60 / self.minutes, updates / self.updates)
-
-
-@dataclass(frozen=True)
-class Crashes:
-    """The reward for a crash. If it costs a lot from the start, the policy learns to hover and
-    never dares to move, so it grows between two shares of the training."""
-
-    first: float = -1.0
-    last: float = -10.0
-    grows: tuple[float, float] = (0.3, 0.7)
-
-    def at(self, spent: float) -> float:
-        start, end = self.grows
-        share = min(max((spent - start) / (end - start), 0.0), 1.0)
-        return self.first + (self.last - self.first) * share
-
-    def settled(self, spent: float) -> bool:
-        """Whether a crash costs as much by then as it will at the end."""
-        return self.first == self.last or spent >= self.grows[1]
 
 
 @dataclass

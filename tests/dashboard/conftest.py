@@ -11,8 +11,10 @@ import sys
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 from urllib.request import urlopen
 
+import numpy as np
 import pytest
 
 from air65.clusters.fetch import STATE, File, Seen
@@ -308,3 +310,18 @@ def until() -> Callable[..., None]:
             time.sleep(0.01)
 
     return wait
+
+
+@pytest.fixture
+def keep(left: Left) -> Callable[..., Path]:
+    """Keeps a run as `air65 best-run` does."""
+
+    def kept(name: str, told: dict[str, Any], seen: np.ndarray | None = None) -> Path:
+        folder = left.folder / "best" / name
+        folder.mkdir(parents=True)
+        (folder / "run.json").write_text(json.dumps(told), encoding="utf-8")
+        if seen is not None:
+            np.save(folder / "seen.npy", seen)
+        return folder
+
+    return kept

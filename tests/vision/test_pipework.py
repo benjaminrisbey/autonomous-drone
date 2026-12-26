@@ -2,8 +2,9 @@
 
 import torch
 
-from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_M, PIPE_RADIUS_M, load, names
+from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_M, PIPE_RADIUS_M, load
 from air65.tracks.course import Room
+from air65.tracks.layouts import names
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.pipework import Pipework, _round, find_joints, of_circuits, random_pipework
 from air65.vision.render import FAR, random_scenes

@@ -17,8 +17,8 @@ from torch import Tensor
 from . import quat
 from .controller import FORWARD, RIGHT, RateController, spin
 from .params import AIR_DENSITY, GRAVITY, BatteryParams, Drone, Value, to_tensors
+from .timing import STICK_HZ
 
-STICK_HZ = 100.0  # new sticks a second, over the radio
 VORTEX_RING_SINK_MPS = 3.0
 
 # Resting voltage of one LiHV cell against the charge left. A typical shape, not a measurement.

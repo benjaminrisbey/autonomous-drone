@@ -46,7 +46,7 @@ def test_a_damaged_note_and_one_of_other_code_count_for_nothing(made, tmp_path, 
     note.write_text("{", encoding="utf-8")
     assert ask()["score"] == 97
     assert len(times) == 2
-    monkeypatch.setattr(module, "_version", lambda: "another")
+    monkeypatch.setattr(module, "version", lambda: "another")
     keep_in(tmp_path)
     ask()
     assert len(times) == 3

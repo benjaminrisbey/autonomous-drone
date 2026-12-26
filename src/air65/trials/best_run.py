@@ -31,9 +31,16 @@ from air65.navigation.eyes import DRAWN_BADNESS, Draw
 from air65.navigation.joint_sight import JointEyes, JointSight
 from air65.pilots.policy import Wants, to_sticks
 from air65.pilots.real import Conditions
-from air65.tracks.circuit import JOINT_RADIUS_M, PIPE_RADIUS_M, Circuits, about, load, nearest_on
-from air65.tracks.circuit import names as circuit_names
+from air65.tracks.circuit import (
+    JOINT_RADIUS_M,
+    PIPE_RADIUS_M,
+    Circuits,
+    load,
+    nearest_on,
+)
 from air65.tracks.circuit_race import LAPS_TIMED, CircuitRace
+from air65.tracks.layouts import about
+from air65.tracks.layouts import names as circuit_names
 from air65.vision.camera import HEIGHT, WIDTH, View
 from air65.vision.detector import SURE, Found, corners_in
 from air65.vision.pipework import find_joints

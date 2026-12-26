@@ -1,14 +1,15 @@
 // The page that plays flights: it draws one in its room, live, and round that what was so at the
-// moment that is shown. Beside it are all flights there are, in folders by track, passed and failed.
+// moment that is shown. Beside it are all flights there are, in one list.
 
 import {Flown} from "./blackbox.js";
 import {resizable} from "./boxes.js";
 import {esc} from "./draw.js";
+import {drawing, drawings} from "./drawings.js";
 import {moving} from "./keys.js";
 import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ASKED, DRONE, SIMULATED, compared, curves, most, motors} from "./motion.js";
-import {ordered} from "./order.js";
+import {ordered, picked} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
 import {NO_3D, Scene} from "./scene.js";
@@ -395,34 +396,56 @@ function text(i, {position, velocity}) {
   if (all[at] && !box.matches(":hover")) box.scrollTop = all[at].offsetTop - box.offsetTop - box.clientHeight / 2;
 }
 
-// ---- Which flight: the folders, and what of them is shown.
+// ---- Which flight: all there are in one list, and what of them is shown.
 
-const SHOWN = {track: "", passed: "", pilot: "", by: "score", turned: false, find: ""};
-const TURNS = {score: ["Best first", "Worst first"], time: ["Quickest first", "Slowest first"], date: ["Newest first", "Oldest first"]};
-const shut = new Set();
+const SHOWN = {tracks: [], passed: "", pilot: "", by: "score", turned: false, find: ""};
+const LAST = "No track";  // what a blackbox file has instead of one
+let drawn = {};  // what the drawings of the tracks are made of, by their titles
+const shortly = track => track.split(", ").pop();
+
+// The tracks that there are flights of, the known ones in their own order.
+function tracks() {
+  const known = Object.keys(drawn), place = track => track === LAST ? Infinity : known.includes(track) ? known.indexOf(track) : known.length;
+  return [...new Set(runs.map(r => r.track))].sort((a, b) => place(a) - place(b) || a.localeCompare(b));
+}
 
 function filters() {
-  const options = (id, all, names) => { $(id).innerHTML = `<option value="">${all}</option>` + names.map(name => `<option${name === SHOWN[id.slice(2)] ? " selected" : ""}>${esc(name)}</option>`).join(""); };
-  options("f-track", "Every track", [...new Set(runs.map(r => r.track))].sort());
-  options("f-pilot", "Every pilot", [...new Set(runs.map(r => r.pilot).filter(Boolean))].sort());
+  const names = [...new Set(runs.map(r => r.pilot).filter(Boolean))].sort();
+  $("f-pilot").innerHTML = `<option value="">Every pilot</option>${names.map(name => `<option${name === SHOWN.pilot ? " selected" : ""}>${esc(name)}</option>`).join("")}`;
+  fill("f-tracks", tracks().map(track => `<button data-track="${esc(track)}" title="${esc(track)}">${drawing(track)}<b>${esc(shortly(track))}</b></button>`).join(""));
+  lit();
 }
 
-function folders() {
-  const there = ordered(runs, SHOWN), tracks = [...new Set(there.map(r => r.track))].sort((a, b) => (a === "No track") - (b === "No track") || a.localeCompare(b));
-  $("f-turn").textContent = TURNS[SHOWN.by][+SHOWN.turned];
-  const entry = r => {
-    const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], what = r.kind === "blackbox" ? `${r.file}, flight ${r.number}` : r.best_s ? `Three laps in ${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
-    return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}"><span class="pts ${look}">${points}</span><span class="what"><b>${esc(what)}</b><span>${esc([r.written, r.pilot, r.kind === "run" && "laps only, no take-off"].filter(Boolean).join(", "))}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span></button>`;
-  };
-  const folder = (name, look, some) => some.length ? `<div class="folder ${look}">${name}, ${some.length}</div>${some.map(entry).join("")}` : "";
-  $("folders").innerHTML = tracks.map(track => {
-    const some = there.filter(r => r.track === track);
-    return `<details class="track" data-track="${esc(track)}"${shut.has(track) ? "" : " open"}><summary><b>${esc(track)}</b><span>${some.length}</span></summary>${folder("Passed", "good", some.filter(r => r.passed))}${folder("Failed", "bad", some.filter(r => r.passed === false))}${folder("Without a score", "", some.filter(r => r.passed === null))}</details>`;
-  }).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
+function lit() {
+  for (const button of document.querySelectorAll("[data-track]")) button.setAttribute("aria-pressed", String(!SHOWN.tracks.length || SHOWN.tracks.includes(button.dataset.track)));
 }
+
+function entry(r) {
+  const [points, look] = r.most ? [r.points, r.passed ? "g" : "r"] : ["\u2013", "n"], took = r.kind === "blackbox" ? "" : r.best_s ? `${r.best_s.toFixed(2)} s` : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "No whole lap";
+  const about = [r.pilot, r.written, r.kind === "blackbox" && `${r.file}, flight ${r.number}`, r.kind === "run" && "laps only"].filter(Boolean).join(", ");
+  return `<button class="run${r.key === key ? " on" : ""}" data-run="${esc(r.key)}">${drawing(r.track)}<span class="what"><b title="${esc(r.track)}">${esc(shortly(r.track))}<i>${esc(took)}</i></b><span>${esc(about)}</span>${r.passed || !r.reason ? "" : `<span class="why">${esc(r.reason[0].toUpperCase() + r.reason.slice(1))}</span>`}</span><span class="pts ${look}">${points}</span></button>`;
+}
+
+function list() {
+  const marked = document.activeElement?.closest("#flights .run")?.dataset.run;  // by the keys, which go on from there
+  $("flights").innerHTML = ordered(runs, SHOWN).map(entry).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
+  if (marked) [...document.querySelectorAll("#flights .run")].find(row => row.dataset.run === marked)?.focus({preventScroll: true});
+}
+
+// Asks which flights there are now. What is chosen, and the flight that plays, stay as they are.
+async function reread() {
+  const now = await ask("/flights/list");
+  if (JSON.stringify(now) === JSON.stringify(runs)) return;
+  runs = now;
+  filters();
+  list();
+}
+const listing = () => $("scr").classList.contains("listing");
+const again = () => { reread().catch(() => {}); };  // without an answer the list stays as it was
 
 // The column at the left has two sides: how the flight went, and which flights there are.
 function show(tab) {
+  if (tab === "list" && !listing()) again();  // one may have been flown since
   $("scr").classList.toggle("listing", tab === "list");
   for (const button of document.querySelectorAll("[data-tab]")) {
     button.classList.toggle("on", button.dataset.tab === tab);
@@ -474,7 +497,7 @@ async function open(chosen, at = 0) {
   point.inside = place => run.box || !scene ? place : scene.inside(place);
   views();
   lines();
-  folders();
+  list();
   fit();
   address();
 }
@@ -562,6 +585,7 @@ function fit() {
 const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing)};
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
+  if (at("track")) { SHOWN.tracks = picked(SHOWN.tracks, at("track"), tracks()); lit(); return list(); }
   if (at("tab")) return show(at("tab"));
   if (at("motion")) return showMotion(at("motion"));
   if (at("side")) return turnTo(side === at("side") ? "flights" : at("side"));
@@ -583,10 +607,9 @@ $("from-file").addEventListener("click", () => $("file").click());
 $("file").addEventListener("change", () => { take($("file").files[0]); $("file").value = ""; });
 $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) ** Number($("pace").value)));
 $("usual").addEventListener("click", () => pace(1));
-for (const name of ["track", "passed", "pilot", "by"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); folders(); });
-$("f-find").addEventListener("input", event => { SHOWN.find = event.target.value.trim(); folders(); });
-$("f-turn").addEventListener("click", () => { SHOWN.turned = !SHOWN.turned; $("f-turn").setAttribute("aria-pressed", String(SHOWN.turned)); folders(); });
-$("folders").addEventListener("toggle", event => { const {track} = event.target.dataset; event.target.open ? shut.delete(track) : shut.add(track); }, true);
+for (const name of ["passed", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
+$("f-by").addEventListener("change", event => { const [by, turned] = event.target.value.split(" "); Object.assign(SHOWN, {by, turned: Boolean(turned)}); event.target.blur(); list(); });
+for (const name of ["input", "search"]) $("f-find").addEventListener(name, event => { SHOWN.find = event.target.value.trim(); list(); });  // Esc empties it with only the second
 addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });
 addEventListener("dragleave", event => { if (!event.relatedTarget) $("scr").classList.remove("drop"); });
 addEventListener("drop", event => { event.preventDefault(); $("scr").classList.remove("drop"); take(event.dataTransfer.files[0]); });
@@ -633,7 +656,7 @@ function listed() {
   if (side === "text") return [];
   if (side !== "drive") turnTo("flights");
   show("list");
-  return [...document.querySelectorAll("#folders .run,#drive .run")].filter(row => row.offsetParent);
+  return [...document.querySelectorAll("#flights .run,#drive .run")].filter(row => row.offsetParent);
 }
 const flying = does => () => { if (!run) return false; does(); };
 const held_on = way => (event, n) => {
@@ -665,6 +688,7 @@ moving({
 });
 addEventListener("blur", () => { keys.clear(); letGo(); });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
+document.addEventListener("visibilitychange", () => { if (!document.hidden && listing()) again(); });
 addEventListener("resize", fit);
 addEventListener("pagehide", address);
 addEventListener("hashchange", () => { const to = asked(); if (to.run && to.run !== key) open(to.run, to.t).catch(trouble); else if (run) go(to.t); });
@@ -703,10 +727,11 @@ async function start() {
   play(false);
   resizable(fit);
   requestAnimationFrame(tick);
-  $("folders").innerHTML = '<div class="nothing">Reading the flights.</div>';
-  [runs] = await Promise.all([ask("/flights/list"), furnish().catch(without)]);
+  $("flights").innerHTML = '<div class="nothing">Reading the flights.</div>';
+  [runs, drawn] = await Promise.all([ask("/flights/list"), ask("/flights/tracks").catch(() => ({})), furnish().catch(without)]);
+  $("drawings").innerHTML = drawings(drawn);
   filters();
-  folders();
+  list();
   const to = asked(), first = runs.find(r => r.key === to.run) || ordered(runs, SHOWN)[0];
   if (first) { await open(first.key, first.key === to.run ? to.t : 0); return play(true); }
   $("none").hidden = false;

@@ -36,8 +36,9 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.options import add_drone_options, conditions_from, tuned
 from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import REAL, Conditions, fleet
-from air65.tracks.circuit import Circuits, built, names, races, together
+from air65.tracks.circuit import Circuits, built, together
 from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Starts
+from air65.tracks.layouts import names, races
 from air65.tracks.race import Outcome
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.evaluate import UNSEEN
@@ -45,25 +46,27 @@ from air65.trials.racers import Given, test, test_all
 from air65.vision.detector import SURE
 from air65.vision.real_rooms import RealRooms
 
-from .ppo import DISCOUNT, ENTROPY, LAST_SPREAD, Budget, Crashes, Env, Learner, load_progress
+from .figures import (
+    DISCOUNT,
+    DRONES,
+    ENOUGH_AIR_M,
+    ENTROPY,
+    GATE,
+    JERKY,
+    LAST_CRASH,
+    LAST_SPREAD,
+    MISSED_S,
+    MOST_DOUBT_M,
+    SPIN,
+    TOO_FAST,
+    Crashes,
+)
+from .ppo import Budget, Env, Learner, load_progress
 from .rival import FellBehind, Rival
 from .saving import new_name
 
-# Rewards. Metres flown along the guide earn one each, so that whoever is quicker earns more.
-GATE = 0.5
-SPIN = -0.00002  # per (rad/s)^2, each frame: enough against needless spinning, little against flips
-JERKY = -0.002  # per unit^2 the action changes, each frame
-MOST_DOUBT_M = 0.5  # being unsure of its position costs no more than this much doubt does
-TOO_FAST = -3.0  # a second, for each m/s above its pace. Each m/s quicker earns about 1.5
-ENOUGH_AIR_M = 0.12  # a pipe that is further away than this costs nothing
-# The longest a gate may take where missing one costs something: steady pilots take longer for fewer
-# than one gate in a thousand. The sooner a flight ends after its mistake, the more it learns from
-# it. With the usual discount a point counts a third as much a second earlier, and 5 % three seconds
-# earlier.
-MISSED_S = 1.0
 NEVER_UNSURE = "only a policy that flies by camera is unsure of its position: else it is told it"
 FLIGHT_S = 8.0
-LAST_CRASH = -5.0
 
 
 class CircuitEnv(Env[CircuitRace]):
@@ -171,7 +174,7 @@ class Lesson:
     made_up: int = 0  # random circuits to add
     hard: bool = False  # and those as hard as real ones
     updates: int = 3000
-    drones: int = 16384
+    drones: int = DRONES
     seed: int = 0
     carry_on: Path | None = None  # a saved policy to start from, with the full cost for a crash
     remember: int | None = None  # of its last actions, if not as many as it did or HISTORY

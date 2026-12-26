@@ -13,6 +13,7 @@ where it was told, if that is one of them, or else it can't know.
 """
 
 import math
+from collections.abc import Generator
 
 import torch
 from torch import Tensor
@@ -41,7 +42,10 @@ APART_M, APART_DEG = 0.3, 15.0  # nearer places are the same one
 CLEAR = 5.5  # by how much the others must be less likely
 AS_TOLD = 5.0  # but by the mark is right if it is no less likely than this
 NEEDS = 4  # things in the picture, to be sure of any other place
-FITS, FITS_BY_MARK = 2.2, 2.5  # for each thing: what fits worse than this is no place at all
+FITS = 2.2  # for each thing: what fits worse than this is no place at all
+# By the mark it may fit worse, as pipes hide some things. But two things alone could be many
+# others, so they have to fit well there too.
+FITS_BY_MARK, LESS_BY_MARK = 3.5, 2.0
 LOW_M = 0.1  # a camera on the floor doesn't see things that lie on it
 OUTSIDE_M = 2.0  # how far beyond the pipes it may stand
 AT_ONCE = 128  # drones
@@ -76,25 +80,7 @@ def put_together(spots: Tensor, sure: Tensor) -> Found:
     return Found(middles, middles, often)
 
 
-@torch.no_grad()
-def find_place(
-    found: Found, marks: Tensor, lens: Lens, position: Tensor, attitude: Tensor
-) -> tuple[Tensor, Tensor, Tensor]:
-    """The position and attitude that fit the picture best for each of n drones that stand level,
-    and whether no other place does. `marks` (n, k, 3) are the things it can see; `position` and
-    `attitude` are where it was told that it stands."""
-    parts = [
-        _find(
-            Found(found.spot[some], found.middle[some], found.sure[some]),
-            marks[some],
-            lens_of(lens, some, len(marks)),
-            position[some],
-            attitude[some],
-        )
-        for some in torch.arange(len(marks), device=marks.device).split(AT_ONCE)
-    ]
-    place, way, clear = (torch.cat(part) for part in zip(*parts, strict=True))
-    return place, way, clear
+type Place = tuple[Tensor, Tensor, Tensor]  # position, attitude, and whether that is clear
 
 
 def lens_of(lens: Lens, some: Tensor, n: int) -> Lens:
@@ -103,9 +89,16 @@ def lens_of(lens: Lens, some: Tensor, n: int) -> Lens:
     return lens if one or n == len(some) else lens.pick(some)
 
 
-def _find(
+@torch.no_grad()
+def search(
     found: Found, marks: Tensor, lens: Lens, position: Tensor, attitude: Tensor
-) -> tuple[Tensor, Tensor, Tensor]:
+) -> Generator[Place | None]:
+    """The position and attitude that fit the picture best for each of n drones that stand level,
+    and whether no other place does. `marks` (n, k, 3) are the things it can see; `position` and
+    `attitude` are where it was told that it stands.
+
+    All of it takes longer than a drone may be without sticks. So it comes in steps, one for each
+    frame: nothing until the last, and then the place."""
     n, rows = len(position), torch.arange(len(position), device=position.device)
     lies = marks[..., 2] > position[:, 2:] - LOW_M
     marks = marks.masked_fill(lies[..., None], math.nan)
@@ -118,7 +111,10 @@ def _find(
         best = fit.argmin(1)
         chosen.append((places[rows, best], headings[rows, best]))
 
-    ends = [_finely(found, marks, lens, *one, by_hand=i == 0) for i, one in enumerate(chosen)]
+    ends = []
+    for i, one in enumerate(chosen):
+        yield None
+        ends.append(_finely(found, marks, lens, *one, by_hand=i == 0))
     spots, ways, costs = (torch.stack(part, 1) for part in zip(*ends, strict=True))
     costs = costs.masked_fill(~costs.isfinite(), math.inf)
     lowest, best = costs.min(1)
@@ -129,13 +125,13 @@ def _find(
     spot, way = spots[rows, best], ways[rows, best]
     others = good & ~_same(spots, ways, spot, way)
     seen = (found.sure > SURE).sum(-1)
-    fits = torch.where(told, FITS_BY_MARK, FITS)
-    clear = (costs[rows, best] < fits * seen) & (told | (~others.any(1) & (seen >= NEEDS)))
+    fits = torch.where(told, FITS_BY_MARK * seen - LESS_BY_MARK, FITS * seen)
+    clear = (costs[rows, best] < fits) & (told | (~others.any(1) & (seen >= NEEDS)))
     place = torch.where(clear[:, None], spot, position)
     half = way / 2
     zero = torch.zeros_like(half)
     turned = torch.stack((half.cos(), zero, zero, half.sin()), -1)
-    return place, torch.where(clear[:, None], turned.view(n, 4), attitude), clear
+    yield place, torch.where(clear[:, None], turned.view(n, 4), attitude), clear
 
 
 def _heading(attitude: Tensor) -> Tensor:

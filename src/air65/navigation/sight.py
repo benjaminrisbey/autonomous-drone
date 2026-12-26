@@ -2,6 +2,7 @@
 
 import math
 from abc import ABC, abstractmethod
+from collections.abc import Generator
 from dataclasses import dataclass, replace
 from typing import override
 
@@ -26,7 +27,7 @@ from .eyes import INVENTED, READOUT_S, Draw, Eyes, GateEyes, State, filmed
 from .landing import Lander
 from .mapping import GATES, Explorer
 from .slopes import PLACE, SPEED
-from .standing import PICTURES, SEEN, find_place, lens_of, put_together
+from .standing import AT_ONCE, PICTURES, SEEN, Place, lens_of, put_together, search
 
 VOLTAGE_ERROR_V = 0.02  # typical error of the battery reading
 FROZEN_S = (0.05, 0.25)  # how long video stands still: a flight without any for 0.3 s is stopped
@@ -98,6 +99,9 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         self.placed = torch.zeros(sim.n, dtype=torch.bool, device=sim.device)
         self.pictures = torch.zeros(sim.n, dtype=torch.long, device=sim.device)  # seen until then
         self.first: tuple[Tensor, Tensor] | None = None  # the last PICTURES of those
+        # For which drones it is looking for a place in those, and which of them haven't been put
+        # back since.
+        self.searches: list[tuple[Tensor, Tensor, Generator[Place | None]]] = []
         self._set_up()
         self.wait, self.expected = wait, expected
         self._keep_sent(latest)
@@ -192,14 +196,14 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         self.fresh = self.fresh | mask
         self.placed = self.placed & ~mask
         self.pictures = self.pictures * ~mask
+        self.searches = [(rows, still & ~mask[rows], on) for rows, still, on in self.searches]
 
     def _place(self, found: Found, marks: Tensor, taken: Tensor) -> None:
         """Puts a drone that hasn't left the floor yet where its first pictures say it is, once
         there are enough of them. If they don't say so clearly, it waits for as many again."""
-        f = self.filter
-        self.placed = self.placed | ~f.model.on_ground
+        self.placed = self.placed | ~self.filter.model.on_ground
         if self.first is None:
-            many = f.n, PICTURES, SEEN
+            many = self.filter.n, PICTURES, SEEN
             self.first = found.spot.new_zeros(*many, 2), found.sure.new_zeros(many)
         new = ~self.placed & taken
         if not new.any():
@@ -212,21 +216,48 @@ class Sight[R: (Race, CircuitRace), M: (Tracks, Circuits)](ABC):
         sure[rows, slot, :count] = found.sure[rows, :count].to(sure)
         self.pictures = self.pictures + new
         rows = (new & (self.pictures % PICTURES == 0)).nonzero()[:, 0]
-        if not len(rows):
-            return
+        for some in rows.split(AT_ONCE) if len(rows) else ():
+            still = torch.ones_like(some, dtype=torch.bool)
+            self.searches.append((some, still, self._search(some, marks)))
+
+    def _search(self, rows: Tensor, marks: Tensor) -> Generator[Place | None]:
+        """Looks for the place of these drones, a little in each frame."""
+        if self.first is None:
+            raise ValueError("there are no pictures to search yet")
+        spots, sure = self.first
         both = put_together(spots[rows], sure[rows])
-        lens = lens_of(self.lens, rows, f.n)
-        floor = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
-        there, way, clear = find_place(both, marks[rows], lens, floor[rows], f.attitude[rows])
-        place, attitude = floor.clone(), f.attitude.clone()
-        place[rows], attitude[rows] = there, way
-        sees = (both.sure > SURE).any(-1)
-        placed = torch.zeros_like(self.placed)
-        placed[rows] = clear & sees
-        known = f.delay
-        f.reset(placed, place, torch.zeros_like(place), attitude, f.model.charge.clone())
-        f.delay = known
-        self.placed = self.placed | placed
+        # Where it was told that it stands. By now the filter may believe something else, because it
+        # takes one joint for another as long as it isn't placed.
+        told, _, facing, _ = self.began
+        floor = told[rows] * told.new_tensor([1.0, 1.0, 0.0])
+        lens, facing, marks = lens_of(self.lens, rows, len(told)), facing[rows], marks[rows]
+        yield None
+        for found in search(both, marks, lens, floor, facing):
+            if not found:
+                yield None
+                continue
+            place, attitude, clear = found
+            yield place, attitude, clear & (both.sure > SURE).any(-1)
+
+    def _search_on(self) -> None:
+        """Does the next step of each search, and puts the drones there that one has ended for.
+        Call it in each frame, whether or not a picture has come."""
+        f, going = self.filter, []
+        for rows, still, steps in self.searches:
+            if not (found := next(steps)):
+                going.append((rows, still, steps))
+                continue
+            there, way, clear = found
+            place, attitude = f.position.clone(), f.attitude.clone()
+            place[rows], attitude[rows] = there, way
+            placed = torch.zeros_like(self.placed)
+            placed[rows] = clear & still
+            placed = placed & ~self.placed
+            known = f.delay
+            f.reset(placed, place, torch.zeros_like(place), attitude, f.model.charge.clone())
+            f.delay = known
+            self.placed = self.placed | placed
+        self.searches = going
 
     def itself(self) -> Tensor:
         """What the filter has worked out about its drone (n, ITSELF): how much stronger than usual
@@ -451,6 +482,7 @@ class Simulated[R: (Race, CircuitRace), M: (Tracks, Circuits), L: AnyLink, E: An
         if taken.any():
             self.found = self.eyes.picture(truth, taken), taken
             self._take_in(self.found[0], gates, taken)
+        self._search_on()
         self._count(before, gates)
 
         noise = torch.randn(self.race.sim.n, generator=self.eyes.random, device=before.device)

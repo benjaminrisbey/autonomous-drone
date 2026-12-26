@@ -18,8 +18,8 @@ from typing import Any
 from air65.clusters.fetch import MACHINES, STATE
 from air65.clusters.record import FAILED, FINISHED, RUNNING, WAITING
 from air65.training import journal as journals
+from air65.training.figures import Crashes
 from air65.training.logs import Log, Reader, Step, Tested
-from air65.training.ppo import Crashes
 
 from . import lessons, saved
 from .fetched import Fetched, Job, fetched

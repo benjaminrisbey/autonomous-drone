@@ -9,7 +9,7 @@ from air65.dashboard.runs import STATES
 from air65.physics.sim import STICK_HZ
 from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.policy import HISTORY, ITSELF, Policy
-from air65.training import ppo, train_circuit
+from air65.training import figures
 from air65.training.ppo import save_policy
 from air65.training.train_circuit import Lesson
 from shared import there
@@ -75,8 +75,10 @@ def test_one_update_is_told_at_the_trainings_own_size(left):
         "Judge",
         "Nudge",
     ]
-    assert fly["does"] == f"4,096 drones fly for {ppo.FRAMES / STICK_HZ:g} s"
-    assert nudge["does"].startswith(f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps")
+    assert fly["does"] == f"4,096 drones fly for {figures.FRAMES / STICK_HZ:g} s"
+    assert nudge["does"].startswith(
+        f"The pilot moves {figures.PASSES * figures.BATCHES} small steps"
+    )
     assert guide.update(None)[0]["does"].startswith(f"{Lesson(()).drones:,} drones fly for ")
 
 
@@ -87,17 +89,17 @@ def test_what_earns_points_is_told_at_the_trainings_own_prices(left, monkeypatch
     metre, gate, crash, little = guide.earns(by["from_scratch"])
     assert [row["points"] for row in (metre, gate, crash, little)] == [
         "+1",
-        f"+{train_circuit.GATE:g}",
+        f"+{figures.GATE:g}",
         f"{words.MINUS}8",
         "a little",
     ]
-    first, (start, end) = ppo.Crashes().first, ppo.Crashes().grows
+    first, (start, end) = figures.Crashes().first, figures.Crashes().grows
     grows = f"{words.percent(start)} to {words.percent(end)} of the training"
     assert crash["says"] == f"{-first:g} at first, and more from {grows}"
     assert guide.earns(by["went_on"])[2]["says"] == ""
-    assert guide.earns(None)[2]["points"] == f"{words.MINUS}{-train_circuit.LAST_CRASH:g}"
+    assert guide.earns(None)[2]["points"] == f"{words.MINUS}{-figures.LAST_CRASH:g}"
 
-    monkeypatch.setattr(train_circuit, "GATE", 0.75)  # the page follows the code that trains
+    monkeypatch.setattr(figures, "GATE", 0.75)  # the page follows the code that trains
     assert guide.earns(None)[1]["points"] == "+0.75"
 
 
@@ -109,7 +111,7 @@ def test_flying_close_to_pipes_costs_points_only_in_a_training_that_says_so(left
     assert [(row["points"], row["what"]) for row in added] == [
         (f"{words.MINUS}2", "for every metre right beside a pipe")
     ]
-    assert f"nothing from {100 * train_circuit.ENOUGH_AIR_M:g} cm on" in added[0]["says"]
+    assert f"nothing from {100 * figures.ENOUGH_AIR_M:g} cm on" in added[0]["says"]
 
 
 def test_a_missed_gate_costs_points_only_in_a_training_that_says_so(left):
@@ -127,7 +129,7 @@ def test_flying_fast_costs_points_only_in_a_training_that_was_given_a_pace(left)
     assert slow[0]["says"] == "Up to 4.5 m/s"
     assert free[0]["says"] == ""
     assert (slow[1]["points"], slow[1]["what"]) == (
-        f"{words.MINUS}{-train_circuit.TOO_FAST:g}",
+        f"{words.MINUS}{-figures.TOO_FAST:g}",
         "a second for each m/s above 4.5",
     )
     assert slow[2:] == free[1:]
@@ -140,7 +142,7 @@ def test_doubt_costs_points_only_in_a_training_that_says_so(left):
         f"{words.MINUS}3",
         "a second for each metre of doubt",
     )
-    assert f"up to {train_circuit.MOST_DOUBT_M:g} m" in doubt["says"]
+    assert f"up to {figures.MOST_DOUBT_M:g} m" in doubt["says"]
     assert len(guide.earns(None)) == 4
 
 
@@ -157,7 +159,7 @@ def test_how_a_training_goes_from_start_to_end(left):
         ("Finished", "g"),
     ]
     assert stages[1]["says"] == "100 updates, from nothing."
-    assert stages[2]["says"].startswith(f"From {words.percent(ppo.FADES_FROM)} on its steps")
+    assert stages[2]["says"].startswith(f"From {words.percent(figures.FADES_FROM)} on its steps")
     assert guide.stages(by["went_on"])[1]["says"] == (
         "100 updates, from a pilot that can already fly."
     )
@@ -188,7 +190,7 @@ def test_the_numbers_of_a_journal_are_explained_only_for_a_run_that_keeps_one(le
         "Pull",
     ]
     assert told[len(plain)]["says"] == (
-        f"How far an update moved the pilot's choices. It aims at {ppo.KL_TARGET:g}."
+        f"How far an update moved the pilot's choices. It aims at {figures.KL_TARGET:g}."
     )
 
 

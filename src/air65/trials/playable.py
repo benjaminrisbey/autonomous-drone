@@ -52,6 +52,11 @@ class Playable:
         return self.listed["kind"]
 
     @property
+    def file(self) -> Path:
+        """What is read of it."""
+        return self.path / RUN if self.kind == "run" else self.path
+
+    @property
     def track(self) -> str:
         return self.listed.get("track", NO_TRACK)
 
@@ -118,25 +123,21 @@ def _boxes(path: Path, changed: int) -> tuple[Playable, ...]:
 def _verdict(run: Playable, changed: int) -> Verdict:
     if run.kind == "blackbox":
         return judge(run.listed)
-    found = noted("score", _file(run), changed, lambda: judge(_told(run)).told())
+    found = noted("score", run.file, changed, lambda: judge(_told(run)).told())
     parts = tuple(Part(**part) for part in found["parts"])
     return Verdict(found["passed"], found["reason"], parts)
-
-
-def _file(run: Playable) -> Path:
-    return run.path / RUN if run.kind == "run" else run.path
 
 
 def _told(run: Playable) -> dict[str, Any]:
     """What is written down of a run or a logged flight."""
     if run.kind == "log":
         return logged_run.told(run.path)
-    return json.loads(_file(run).read_text(encoding="utf-8")) | {"kind": "run"}
+    return json.loads(run.file.read_text(encoding="utf-8")) | {"kind": "run"}
 
 
 def verdict(run: Playable) -> Verdict:
     """How well it went. The first time this reads the whole flight, which takes a moment."""
-    return _verdict(run, _mark(_file(run)) or 0)
+    return _verdict(run, _mark(run.file) or 0)
 
 
 @dataclass(frozen=True)
@@ -298,7 +299,7 @@ class Made:
         """All that is known of a flight. ValueError or OSError if it can't be read."""
         if run.kind == "blackbox":
             return json.loads(self._box(run))
-        path = _file(run)
+        path = run.file
         changed, told = _mark(path) or 0, _told(run)
         rows = told["rows"]
         return told | {

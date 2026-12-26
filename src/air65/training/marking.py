@@ -31,7 +31,8 @@ from air65.paths import DETECTOR
 from air65.records.flightlog import Flight, read
 from air65.records.footage import RAW, ffmpeg_with, pictures
 from air65.records.pages import filled
-from air65.tracks.circuit import load, names
+from air65.tracks.circuit import load
+from air65.tracks.layouts import names
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Detector, Found, corners_in, wanted
 

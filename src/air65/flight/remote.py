@@ -58,10 +58,11 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK
 from air65.pilots.options import add_tune, tuned
 from air65.pilots.policy import LOOK, Policy, Wants, to_sticks
 from air65.records.recorder import Recorder
-from air65.tracks.circuit import Circuits, load, names
+from air65.tracks.circuit import Circuits, load
 from air65.tracks.circuit_race import CircuitRace
 from air65.tracks.course import Tracks
 from air65.tracks.ground import Place, stand
+from air65.tracks.layouts import names
 from air65.tracks.race import Race
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from air65.vision.detector import SURE, Detector, Found, corners_in
@@ -271,6 +272,7 @@ class Live[R: (Race, CircuitRace), M: (Tracks, Circuits)](Sight[R, M], ABC):
             all_of_it = torch.ones(1, dtype=torch.bool, device=before.device)
             self.found, self.taken_at = (self._find(picture), all_of_it), picture.taken - self.start
             self._take_in(self.found[0], gates, all_of_it)
+        self._search_on()
         self._count(before, gates)
         if math.isfinite(self.volts):
             f.read_voltage(torch.full_like(f.voltage, self.volts))

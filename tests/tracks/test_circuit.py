@@ -14,20 +14,17 @@ from air65.pilots.circuit_link import CIRCUIT_LOOK, CircuitLink, circuit_look
 from air65.pilots.policy import Wants
 from air65.pilots.real import REAL
 from air65.tracks.circuit import (
-    LAYOUTS,
     PIPE_M,
     PIPE_RADIUS_M,
     Circuits,
-    about,
     build,
     load,
-    names,
     nearest_on,
-    races,
     together,
 )
 from air65.tracks.circuit_race import CircuitRace, Starts, apart
 from air65.tracks.ground import stand
+from air65.tracks.layouts import LAYOUTS, about, names, races
 from air65.vision.camera import Lens
 
 BALL_M = 0.05

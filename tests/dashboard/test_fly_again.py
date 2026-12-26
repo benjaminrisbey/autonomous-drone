@@ -19,7 +19,7 @@ from air65.physics.params import AIR65
 from air65.pilots.circuit_link import CircuitLink
 from air65.pilots.options import tuned
 from air65.pilots.real import REAL, Conditions
-from air65.tracks.circuit import about
+from air65.tracks.layouts import about
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Given

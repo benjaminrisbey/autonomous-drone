@@ -7,10 +7,16 @@ The numbers are taken from the code that trains, so that the page cannot drift a
 from math import prod
 from typing import Any
 
-from air65.physics.sim import STICK_HZ
-from air65.pilots.circuit_link import CIRCUIT_LOOK, GATES_TOLD, GUIDE_TOLD_M, PIPES_TOLD
-from air65.pilots.policy import ITSELF, MOTION
-from air65.training import ppo, train_circuit
+from air65.physics.timing import STICK_HZ
+from air65.pilots.inputs import (
+    CIRCUIT_LOOK,
+    GATES_TOLD,
+    GUIDE_TOLD_M,
+    ITSELF,
+    MOTION,
+    PIPES_TOLD,
+)
+from air65.training import figures
 
 from .runs import LEVEL_LINES, QUIET_S, STATES, Run
 from .shown import inner, measure
@@ -72,13 +78,13 @@ def network(shapes: Shapes | None) -> dict[str, Any] | None:
 
 def update(run: Run | None) -> list[dict[str, str]]:
     """What one update does, in four steps."""
-    drones = (run.settings.get("drones") if run else None) or train_circuit.Lesson(()).drones
-    flown = ppo.FRAMES / STICK_HZ
+    drones = (run.settings.get("drones") if run else None) or figures.DRONES
+    flown = figures.FRAMES / STICK_HZ
     rows = (
         ("Fly", f"{drones:,} drones fly for {flown:g} s"),
         ("Score", "Every moment gets its points"),
         ("Judge", "Which sticks did better than expected?"),
-        ("Nudge", f"The pilot moves {ppo.PASSES * ppo.BATCHES} small steps towards those"),
+        ("Nudge", f"The pilot moves {figures.PASSES * figures.BATCHES} small steps towards those"),
     )
     return [{"name": name, "does": does} for name, does in rows]
 
@@ -86,7 +92,7 @@ def update(run: Run | None) -> list[dict[str, str]]:
 def earns(run: Run | None) -> list[dict[str, str]]:
     """What earns a drone points and what costs it points, at this training's prices."""
     settings = run.settings if run else {}
-    crash, grows = ppo.Crashes(), ""
+    crash, grows = figures.Crashes(), ""
     if not settings.get("carry_on"):
         start, end = crash.grows
         when = f"from {percent(start)} to {percent(end)} of the training"
@@ -94,28 +100,28 @@ def earns(run: Run | None) -> list[dict[str, str]]:
     pace = settings.get("pace")
     rows = [
         ("+1", "for every metre along the line", "" if pace is None else f"Up to {pace:g} m/s"),
-        (f"+{train_circuit.GATE:g}", "for every gate", ""),
+        (f"+{figures.GATE:g}", "for every gate", ""),
         (
-            f"{MINUS}{-settings.get('last_crash', train_circuit.LAST_CRASH):g}",
+            f"{MINUS}{-settings.get('last_crash', figures.LAST_CRASH):g}",
             "for a crash",
             grows,
         ),
         ("a little", "off for spinning and jerky sticks", ""),
     ]
     if pace is not None:
-        too_fast = f"{MINUS}{-train_circuit.TOO_FAST:g}"
+        too_fast = f"{MINUS}{-figures.TOO_FAST:g}"
         # Right after what its speed earns.
         rows.insert(1, (too_fast, f"a second for each m/s above {pace:g}", ""))
     if settings.get("missed"):
-        late = f"Or none within {train_circuit.MISSED_S:g} s"
+        late = f"Or none within {figures.MISSED_S:g} s"
         rows.append((f"{MINUS}{-settings['missed']:g}", "for a missed gate", late))
     if settings.get("close"):
-        close = f"Less with more air, nothing from {100 * train_circuit.ENOUGH_AIR_M:g} cm on"
+        close = f"Less with more air, nothing from {100 * figures.ENOUGH_AIR_M:g} cm on"
         rows.append(
             (f"{MINUS}{-settings['close']:g}", "for every metre right beside a pipe", close)
         )
     if settings.get("unsure"):
-        doubt = f"About where it is, for up to {train_circuit.MOST_DOUBT_M:g} m of it"
+        doubt = f"About where it is, for up to {figures.MOST_DOUBT_M:g} m of it"
         rows.append((f"{MINUS}{-settings['unsure']:g}", "a second for each metre of doubt", doubt))
     return [{"points": points, "what": what, "says": says} for points, what, says in rows]
 
@@ -129,7 +135,7 @@ def stages(run: Run | None) -> list[dict[str, str]]:
     rows = (
         ("Starting", "n", "Builds its simulator, for a minute or two."),
         ("Learning", "y", f"{much}, from {start}."),
-        ("Settling", "y", f"From {percent(ppo.FADES_FROM)} on its steps shrink to nothing."),
+        ("Settling", "y", f"From {percent(figures.FADES_FROM)} on its steps shrink to nothing."),
         ("Testing", "b", "1,000 new drones fly ten laps on each track."),
         ("Finished", "g", "The pilot can be raced, replayed or trained on."),
     )
@@ -138,7 +144,7 @@ def stages(run: Run | None) -> list[dict[str, str]]:
 
 def otherwise() -> list[dict[str, str]]:
     """The states of a training that does not go from start to end, each with what to do."""
-    minutes = LEVEL_LINES * ppo.SHOW_EVERY_S / 60
+    minutes = LEVEL_LINES * figures.SHOW_EVERY_S / 60
     rows = (
         ("levelling off", f"No better than {minutes:g} minutes ago. Early on, it is stuck."),
         ("stalled", f"Nothing printed for {QUIET_S:g} s."),

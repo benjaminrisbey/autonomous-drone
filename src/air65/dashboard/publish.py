@@ -8,8 +8,10 @@ as `to = "air65-files@drone.example.com:"`, which rsync reaches over SSH. That s
 way back: its key only lets files in, and only into one folder. "On the internet" in the README sets
 it up.
 
-What only this computer needs stays here: the saved states, but for the settings in them, the rooms
-that detectors are trained in, and the videos of flights. Nothing is ever deleted there.
+The site stands on a small server, so what takes torch or time is worked out here: all that the page
+of flights shows, and the room round them (ready.py). What only this computer needs stays here: the
+logs of flights and their videos, the saved states, but for the settings in them, and the rooms that
+detectors are trained in. Nothing is ever deleted there.
 """
 
 import argparse
@@ -27,13 +29,14 @@ from pathlib import Path
 import torch
 
 from air65.clusters.fetch import MACHINES, STATE
-from air65.records import blackbox
-from air65.records.flightlog import logs_in
+from air65.records.drive import Drive
 from air65.records.store import ELSEWHERE, RUNS, trainings
-from air65.trials.backdrop import BACKDROP, READY, keep
-from air65.trials.playable import KEPT, LOGS, OURS
+from air65.trials.backdrop import BACKDROP
+from air65.trials.ready import READY, ROOM
 
+from .dashboard import kept
 from .pilots import RACE_WINDOW
+from .played import MARKS, Played
 from .replays import SHOWN
 from .saved import Progress, progress
 
@@ -72,19 +75,15 @@ def _of_runs(folder: Path) -> Iterator[Path]:
     """What the site shows of a folder of runs."""
     for log in folder.glob("*.log"):
         yield from (path for ending in BESIDE if (path := log.with_suffix(ending)).is_file())
-    yield from folder.glob(f"{KEPT}/*/*")
     yield from folder.glob(f"{SHOWN}/*.html")
     yield from (folder / RACE_WINDOW).parent.glob("*")
     yield from folder.glob(STATE)
 
 
-def _of_logs(folder: Path) -> Iterator[Path]:
-    yield from logs_in(folder, OURS, ".toml", *blackbox.ENDINGS)
-
-
-def gathered(folders: Iterable[Path], into: Path) -> int:
+def gathered(folders: Sequence[Path], into: Path, notes: Path) -> int:
     """Lays out in `into` all that the site shows of these folders of runs, as it is to lie there:
-    links to what goes as it is, and the few files that are made for it. Says how many."""
+    links to what goes as it is, and what is made for it. The flights are made ready in `notes`,
+    where each is worked out only once. Says how many files that are."""
     count = 0
 
     def add(path: Path, to: Path) -> bool:
@@ -111,15 +110,24 @@ def gathered(folders: Iterable[Path], into: Path) -> int:
             for log in part.glob("*.log"):
                 there = into / at / log.relative_to(folder).with_suffix(".progress")
                 count += _settings(log.with_suffix(".progress"), there)
-        for path in _of_logs(folder.parent / LOGS):
-            add(path, into / LOGS / path.relative_to(folder.parent / LOGS))
-        room = folder / BACKDROP
-        if room.is_file() and not (into / RUNS / READY).exists():
-            (into / RUNS).mkdir(parents=True, exist_ok=True)
-            keep(folder, into / RUNS / READY)
-            _as_old_as(room, into / RUNS / READY)
-            count += 1
+    played, ready = Played(folders, notes, Drive()), notes / READY
+    played.make_ready(ready)
+    for path in ready.iterdir():
+        if path.name != MARKS:
+            add(path, into / RUNS / READY / path.name)
+    room = ready.with_name(ROOM)
+    _furnish(played, folders, room)
+    add(room, into / RUNS / ROOM)
     return count
+
+
+def _furnish(played: Played, folders: Iterable[Path], to: Path) -> None:
+    """Writes the room that the flights are shown in, unless it is there and as new as its file."""
+    kept_in = (path for folder in folders if (path := folder / BACKDROP).is_file())
+    changed = next((path.stat().st_mtime_ns for path in kept_in), 0)
+    if not to.is_file() or to.stat().st_mtime_ns != changed:
+        played.room().save(to)
+        os.utime(to, ns=(changed, changed))
 
 
 @lru_cache(maxsize=2000)
@@ -157,10 +165,10 @@ def command(there: Site, folder: Path) -> list[str]:
     return ["rsync", *how, "-e", " ".join(ssh), f"{folder}/", there.to]
 
 
-def publish(there: Site, folders: Sequence[Path]) -> int:
+def publish(there: Site, folders: Sequence[Path], notes: Path) -> int:
     """Sends what is new, and says how many files that were."""
     with tempfile.TemporaryDirectory(prefix="air65-site-") as made:
-        gathered(folders, Path(made))
+        gathered(folders, Path(made), notes)
         try:
             done = subprocess.run(
                 command(there, Path(made)),
@@ -186,11 +194,13 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--list", action="store_true", help="only say what would be sent")
+    parser.add_argument("--kept", type=Path, default=kept(), help="where it notes what it made")
     args = parser.parse_args()
+    torch.set_num_threads(1)  # the trainings come first
     folders = trainings()
     if args.list:
         with tempfile.TemporaryDirectory(prefix="air65-site-") as made:
-            gathered(folders, Path(made))
+            gathered(folders, Path(made), args.kept)
             files = sorted(path for path in Path(made).rglob("*") if path.is_file())
             for path in files:
                 print(f"{path.stat().st_size:12,}  {path.relative_to(made)}")
@@ -200,7 +210,7 @@ def main() -> None:
         there = site()
         if there is None:
             sys.exit("~/.config/air65/site.toml doesn't say where the site is: see --help")
-        print(f"Sent {publish(there, folders)} files")
+        print(f"Sent {publish(there, folders, args.kept)} files")
     except PublishError as error:
         sys.exit(str(error))
 

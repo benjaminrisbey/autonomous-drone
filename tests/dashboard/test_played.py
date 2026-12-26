@@ -17,17 +17,17 @@ import numpy as np
 import pytest
 import torch
 
+from a_run import a_run
 from air65.dashboard.dashboard import PAGE, Server
 from air65.physics import quat
 from air65.records.debrief import _laps
 from air65.records.flightlog import FlightLog, read
-from air65.tracks.circuit import load
 from air65.trials import logged_run
-from air65.trials.best_run import track_of
 from air65.trials.playable import best_runs
 from air65.trials.sheets import EACH
 from air65.vision.camera import HEIGHT, WIDTH, Lens
 from betaflight_writer import FIELDS, NAMES, OVER, headers, packed
+from drawn import answer, faults
 
 NODE = shutil.which("node")
 needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -90,51 +90,6 @@ const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
 }));
 console.log(JSON.stringify({views, known: told.pictures.map((_, i) => run.known(i))}));
 """
-
-
-def a_run(best_s: float | None = 8.1, **changed) -> dict[str, Any]:
-    """Two laps of two gates, a second each, along a line."""
-    k = 260
-    gate = [0 if i < 10 or 60 <= i < 110 or i >= 160 else 1 for i in range(k)]
-    return {
-        "pilot": "swift",
-        "track": track_of(load(["track1"]), "track1") | {"gates": 2},
-        "best_s": best_s,
-        "laps": [1.0, 0.5],
-        "drones": 1000,
-        "finished": 900,
-        "written": 1_800_000_000.0,
-        "crossings": [0.1, 1.1, 1.6],
-        "dt": 0.01,
-        "lens": vars(Lens()),
-        "rows": {
-            "position": [[i / 100, 0, -1] for i in range(k)],
-            "attitude": [[1, 0, 0, 0] if i % 2 else [-1, 0, 0, 0] for i in range(k)],
-            "velocity": [[1, 0, 0]] * k,
-            "rate": [[0, 0, 1]] * k,
-            "sticks": [[0, 0, 0, 0.5]] * k,
-            "volts": [4.0] * k,
-            "air": [0.2] * k,
-            "gate": gate,
-            "picture": [-1 if i < 5 else 0 for i in range(k)],
-        },
-        "pictures": [{"at": 1, "came": 5, "marks": [[1, 2, 0], [3, 4, 1], [5, 6, 2]]}],
-    } | changed
-
-
-@pytest.fixture
-def keep(left):
-    """Keeps a run as `air65 best-run` does."""
-
-    def kept(name: str, told: dict[str, Any], seen: np.ndarray | None = None):
-        folder = left.folder / "best" / name
-        folder.mkdir(parents=True)
-        (folder / "run.json").write_text(json.dumps(told), encoding="utf-8")
-        if seen is not None:
-            np.save(folder / "seen.npy", seen)
-        return folder
-
-    return kept
 
 
 @pytest.fixture
@@ -443,20 +398,62 @@ def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
         flight("c", 20, 8.0, 3, passed=False),
         flight("d", None, None, 4, passed=None),
     ]
-    all_of_them = {"track": "", "passed": "", "pilot": "", "by": "score", "turned": False}
+    all_of_them = {"tracks": [], "passed": "", "pilot": "", "by": "score", "turned": False}
     asked = [
         all_of_them,
         all_of_them | {"turned": True},
         all_of_them | {"by": "time"},
         all_of_them | {"by": "date"},
         all_of_them | {"passed": "no"},
-        all_of_them | {"track": "two"},
+        all_of_them | {"tracks": ["two"]},
+        all_of_them | {"tracks": ["two", "one"]},
         all_of_them | {"find": "TWO"},
     ]
     told = work_out(told=a_run(), times=[], points=[], pose=LOOKING, list=flights, asked=asked)
     # What has no score or time comes last, however the list is turned.
     listed = ["".join(keys) for keys in told["listed"]]
-    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b", "b"]
+    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b", "bacd", "b"]
+
+
+@needs_node
+def test_a_track_that_is_pressed_is_shown_alone_and_the_next_one_with_it(tmp_path):
+    asks = """
+const {picked} = await import("file://" + process.argv[2] + "/order.js");
+const all = ["one", "two", "three"];
+let chosen = [];
+const pressed = process.argv.slice(3);
+console.log(JSON.stringify(pressed.map(track => chosen = picked(chosen, track, all))));
+"""
+    pressed = ["two", "one", "two", "one", "one", "two", "three"]
+    # None is every one: after the last that was chosen is let go, and after all were chosen.
+    expected = [["two"], ["two", "one"], ["one"], [], ["one"], ["one", "two"], []]
+    assert answer(tmp_path, asks, *pressed) == expected
+
+
+@needs_node
+def test_every_track_has_a_drawing_of_its_own(tmp_path, ask):
+    asks = """
+import {readFileSync} from "node:fs";
+const {lines, drawings, drawing} = await import("file://" + process.argv[2] + "/drawings.js");
+const tracks = JSON.parse(readFileSync(process.argv[3], "utf8"));
+console.log(JSON.stringify({
+  drawn: drawings(tracks), used: Object.keys(tracks).map(drawing),
+  lines: Object.values(tracks).map(track => lines(track, true)),
+}));
+"""
+    tracks = ask("/flights/tracks")[2]
+    (tmp_path / "tracks.json").write_bytes(tracks)
+    told = answer(tmp_path, asks, str(tmp_path / "tracks.json"))
+    assert faults(told["drawn"]) == []
+    symbols = re.findall(r'<symbol id="([^"]+)".*?</symbol>', told["drawn"])
+    assert symbols == [re.findall(r'href="#([^"]+)"', used)[0] for used in told["used"]]
+    pictures = re.findall(r"<path.*?(?=</symbol>)", told["drawn"])
+    assert len(set(pictures)) == len(json.loads(tracks)) == len(symbols) == len(set(symbols))
+    # Only the tracks round the same box show the way that is flown.
+    assert told["drawn"].count("--yellow") == 3
+    for drawn in told["lines"]:
+        places = [float(x) for x in re.findall(r"-?[\d.]+", drawn["pipes"] + drawn["way"])]
+        assert (min(places) >= 3, max(places) <= 37) == (True, True)
 
 
 @needs_node
@@ -484,7 +481,7 @@ def test_the_pages_style_has_rules_only_for_what_it_has():
     sheet = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
     heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
     classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
-    files = ("flights.html", "flights.js", "motion.js", "parts.js", "heading.js")
+    files = ("flights.html", "flights.js", "drawings.js", "motion.js", "parts.js", "heading.js")
     used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
     assert classes - used == set()
 

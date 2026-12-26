@@ -8,8 +8,9 @@ from typing import Any
 
 import numpy as np
 
-from air65.tracks.circuit import about, load, together
+from air65.tracks.circuit import load, together
 from air65.tracks.course import Room, random_tracks
+from air65.tracks.layouts import about
 from air65.tracks.random_circuits import random_built
 from air65.training.history import Copy
 from air65.trials.evaluate import UNSEEN  # training never uses these seeds

@@ -19,7 +19,8 @@ import torch
 from air65.records import debrief
 from air65.records.flightlog import read
 from air65.records.pair import Pair, Side, alike, newest
-from air65.tracks.circuit import load, names
+from air65.tracks.circuit import load
+from air65.tracks.layouts import names
 from air65.vision.camera import HEIGHT, WIDTH
 
 from . import insight

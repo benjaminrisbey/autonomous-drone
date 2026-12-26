@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from air65.tracks.circuit import about, names
+from air65.tracks.layouts import about, names
 
 from . import replays
 from .jobs import Jobs
