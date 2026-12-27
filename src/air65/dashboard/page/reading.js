@@ -1,7 +1,7 @@
 // Reads the numbers off the curves where the pointer is: a line down at that place, a dot on each
 // curve, and beside it what they were there. On a phone a finger does the same.
 
-import {esc, count, kv, nearest, scales, small, shown} from "./draw.js";
+import {esc, count, nearest, scales, small, shown} from "./draw.js";
 
 // The curves of the screens, by what their boxes are marked with as data-read. Each has
 //   group   what is read together: the small curves of a box all show the same moment
@@ -34,7 +34,7 @@ const GAP_PX = 14;  // between the line and what is said beside it
 export function reading(plots) {
   const marks = document.createElement("div"), says = document.createElement("div");
   marks.className = "read-marks";
-  says.className = "details";
+  says.className = "details pops";
   marks.hidden = says.hidden = true;
   document.body.append(marks, says);
   let pointer = null;  // where it is, while it reads
@@ -56,10 +56,10 @@ export function reading(plots) {
       const r = its.getBoundingClientRect(), place = one.place({w: its.clientWidth, h: its.clientHeight}), x = r.left + k * place.x(first.at), read = there(one, first.at);
       drawn += `<i style="left:${x}px;top:${r.top + k * place.top}px;height:${k * place.high}px"></i>`;
       drawn += read.map(p => `<b style="left:${r.left + k * place.x(p.at)}px;top:${r.top + k * place.y(p.value)}px;background:${p.colour}"></b>`).reverse().join("");
-      rows = rows.concat(read.map(p => ({name: p.name, value: p.says})));
+      rows = rows.concat(read);
     }
     marks.innerHTML = drawn;
-    says.innerHTML = `<div><strong>${esc(plot.says(first.at))}</strong>${kv(rows)}</div>`;
+    says.innerHTML = `<div><strong>${esc(plot.says(first.at))}</strong>${rows.map(p => `<div class="kv"><span><i class="dot" style="background:${p.colour}"></i>${esc(p.name)}</span><b>${p.says}</b></div>`).join("")}</div>`;
     marks.hidden = says.hidden = false;
     const line = own.left + k * plot.place({w: wide, h: box.clientHeight}).x(first.at), room = document.documentElement.clientWidth;
     const right = line + GAP_PX + says.offsetWidth <= room;

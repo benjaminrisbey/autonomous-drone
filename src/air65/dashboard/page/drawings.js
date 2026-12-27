@@ -1,5 +1,5 @@
 // A small drawing of each track, from its pipes, for the list of flights. Tracks that stand on the
-// same pipes also have the way that is flown, in yellow, since that alone tells them apart.
+// same pipes also have the way that is flown, in a colour, since that alone tells them apart.
 
 const SIZE = 40, EDGE = 3;  // of a drawing, and what stays free round it
 const NEARER = .55;  // the way is drawn so much nearer to the pipes than it is, or they would be tiny
@@ -26,7 +26,7 @@ export function drawings(tracks) {
   const pipes = Object.values(tracks).map(track => JSON.stringify(track.pipes)), shared = own => pipes.filter(others => others === own).length > 1;
   return Object.entries(tracks).map(([title, track], i) => {
     const drawn = lines(track, shared(pipes[i]));
-    return `<symbol id="${named(title)}" viewBox="0 0 ${SIZE} ${SIZE}"><path d="${drawn.pipes}" fill="none" stroke="currentColor" stroke-width="1.6"/>${drawn.way ? `<path d="${drawn.way}" fill="none" stroke="var(--yellow)" stroke-width="1.6"/>` : ""}</symbol>`;
+    return `<symbol id="${named(title)}" viewBox="0 0 ${SIZE} ${SIZE}"><path d="${drawn.pipes}" fill="none" stroke="currentColor" stroke-width="1.6"/>${drawn.way ? `<path d="${drawn.way}" fill="none" stroke="var(--accent)" stroke-width="1.6"/>` : ""}</symbol>`;
   }).join("");
 }
 

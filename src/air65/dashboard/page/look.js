@@ -81,6 +81,7 @@ export class Viewpoint {
     this.away = {Chase: .55, Around: 1.6};  // m
     [this.eye, this.middle] = [[-2, 1.5, 0], [0, 0, 0]];
     this.jumps = true;  // to its place, instead of gliding there
+    this.shown = false;  // whether it was ever told what to watch
   }
 
   go(view) {
@@ -91,8 +92,12 @@ export class Viewpoint {
     [this.view, this.jumps] = [view, true];
   }
 
-  // The track and all of the flight.
-  watch(places) { this.spots = places.map(up); }
+  // The track and all of the flight. A free one that begins with it has no place of its own yet.
+  watch(places) {
+    this.spots = places.map(up);
+    if (this.view === "Free" && !this.shown) this.all();
+    this.shown = true;
+  }
 
   ends() { return [Math.min, Math.max].map(f => [0, 1, 2].map(i => this.spots.reduce((a, p) => f(a, p[i]), this.spots[0][i]))); }
 

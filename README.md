@@ -449,18 +449,17 @@ uv run air65 dashboard                        # then open http://localhost:8780
 uv run air65 dashboard --runs runs ../other/runs --port 8781
 ```
 
-The page fills the window it is open in. In a large window a whole screen is in sight, and a list
-that is longer than its panel scrolls inside it. In a smaller one the panels stand in two columns or
-in one, and on a phone the names of the screens are a row under the menu.
+At the left of every page is its menu: Training with its four screens, Flights, Fly, what the computer
+that is worked on has to say, and the search over everything. In a window under 1,100 pixels across the
+menu is a row of pictures there, and on a phone it is at the foot. In a large window a whole screen is
+in sight, and what is longer than its part scrolls inside it. In a smaller one the parts stand in two
+columns or in one.
 
-**The boxes of all three parts can be made larger or smaller.** At a corner of a box the pointer turns
-into the arrow for that: drag it, and the box gets wider or narrower and higher or lower at once. The
-gap between two boxes can be dragged as well. The neighbours make room, and what a box has no room for
-scrolls in it. A double click on the corner puts it back, and so does the button that shows after a
-drag, for the whole screen. Each browser keeps its own sizes, for each width of window that has a
+**The parts of every page can be made larger or smaller**: drag the line between two of them. The
+neighbours make room. A double click on the line puts it back, and so does the button that shows after
+a drag, for the whole screen. Each browser keeps its own sizes, for each width of window that has a
 layout of its own. On Fly the buttons that stop and land the drone stay where they are, whatever is
-dragged. In a window under 900 pixels across, or 1,000 on Flights, as on a phone, the boxes stand
-under each other and can't be dragged.
+dragged. In a window under 1,100 pixels across nothing is dragged.
 
 ### Keys
 
@@ -470,9 +469,9 @@ under each other and can't be dragged.
 | --- | --- |
 | `j` `k` | Down and up the runs, the pilots, the flights or the tracks to fly, and from the first of them up to the buttons and drop-downs over the list. Also along an open drop-down. Where there is no list, the page scrolls |
 | `gg` `G` | To the first and the last |
-| `/` | Search the runs or the flights |
+| `/` | Search the runs, the pilots, the flights, the tracks and the screens |
 | `Enter` | Open what is marked, or choose it |
-| `1` to `6` | The screens of Training, the views of Flights, the two tabs of Fly |
+| `1` to `6` | The screens of Training, the views of Flights, the two pictures of Fly |
 | On Flights | `Space` plays, the arrows go a frame, with `Shift` a lap and with `Alt` a millisecond, `Ctrl` and an arrow change the speed, `Home` goes to the start, `o` shows the whole track, `t` turns from motors to movement, and `W` `A` `S` `D` `Q` `E` fly the camera |
 | On Fly | `Space` starts, `L` lands, `Esc` stops, `R` says that nobody is near the track, `Enter` clears a flight that is over |
 
@@ -484,7 +483,8 @@ There is room for a batch of fifty trainings and more. On Now each has a line, t
 first, and a run is shown with the twelve of its sister runs that were told most like it. All of them
 are in the table on Runs. A press on the name of a column puts the runs in the order of that column, and
 a second press puts them back; the buttons show only those that are running, waiting, finished or cut
-short; and the field finds the runs of which all the words typed into it are said. The address of the
+short; and the field finds the runs of which all the words typed into it are said. Up to three can be ticked, and
+the button that shows then compares them. The address of the
 page keeps what was asked for, so that a bookmark brings it back.
 
 Over that table a clock says how long the simulated drones have flown in all, counted as if they flew
@@ -496,10 +496,9 @@ The site is dark, and the browser extension Dark Reader is asked to leave it as 
 left open starts anew by itself once there is a newer version of it, and shows what it showed before.
 It waits with that while a drone is in the air.
 
-The boxes at the top are the machine's numbers. There is more to each, under its box while the mouse
-is on it, or once it is pressed: how it went through the last hour, the highest it was,
-and why its box is yellow or red. For the graphics card that takes in its fans, its power, and how
-many degrees are left before it slows itself down.
+The computer's numbers are at the foot of the menu, and a press on them opens the rest: how each went
+through the last hour, the highest it was, and why it is yellow or red. For the graphics card that takes
+in its fans, its power, and how many degrees are left before it slows itself down.
 
 It shows the runs in `runs/`, or in the folders after `--runs`. A run is what a training leaves there
 under one name, its log and the files it saves:
@@ -516,7 +515,7 @@ run that was copied from one of these folders into another is still one run, and
 there may still go on, and why it waits or was ended, and Runs can show those of one machine only. They
 are shown as they were when they were last fetched, and the page says how long ago that was. If no word
 has come for longer than two fetches should take, a training is out of touch: whether it still runs
-can't be told from here. The boxes at the top stay with this machine.
+can't be told from here. The numbers at the foot of the menu stay with this machine.
 
 A training also keeps a journal beside its pilot, `runs/both.journal`: the commit of the code it was
 started from, its command, and with every line it prints five numbers of the learning itself, which
@@ -569,16 +568,15 @@ worse.
 
 The dashboard's page "Flights" plays any flight again, live and in 3D. Beside it stands what the drone
 did, saw and believed at every moment: its laps, its tilt and sticks, the air to the nearest pipe, its
-motors or how fast it turns, and the joints that were found, missed or made up in the network's picture.
+motors, how fast it turns, and the joints that were found, missed or made up in the network's picture.
 
-**The list**, under "Flights" beside "Score", has every flight there is, the best score first, with a small
-drawing of its track. The same drawings above the list choose the tracks: press one to see only that, and others to add
-them. Over them they are filtered by who made them and by season, as on Fly, and the list with them. It can be searched, filtered by result, by pilot and to only the real flights or the simulated ones, and
-put in order by score, time or date. It is read again whenever it is opened. On every track the flight with the
-best score is marked "Best", and the newest "Newest". One that is both has both words. If only the real flights
-are shown, they are the best and the newest of those, and it is the same with the simulated ones. The list shows
-the logs in the folder `logs` beside each folder of runs, the runs that `air65 best-run` kept, and Betaflight's
-blackbox files.
+**The list** has every flight there is, the best score first, with a small drawing of its track. It can be
+searched, put in order by score, time or date, and filtered: by track, by who made it and its season as
+on Fly, by result, by pilot, and to only the real flights or the simulated ones. It is read again
+whenever it is opened. On every track the flight with the best score is marked "Best", and the newest
+"Newest". If only the real flights are shown, they are the best and the newest of those, and it is the
+same with the simulated ones. The list shows the logs in the folder `logs` beside each folder of runs,
+the runs that `air65 best-run` kept, and Betaflight's blackbox files.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot
 tell is not counted. A crash, also one while landing, is a failed flight, and so is one
@@ -592,7 +590,7 @@ left and right arrow keys go exactly one picture of the drone's camera back or o
 whole lap, with Alt a single millisecond, and with Ctrl the flight is played slower or faster. While a
 key is held it runs on, and ever quicker. Things were written down only every 10 ms, so the page says whether the moment shown was
 recorded or filled in between.
-**Motors and movement** share a box, with the gates of the lap under both. A log has the sticks but not
+**Motors and movement** are tabs under the picture. A log has the sticks but not
 the motors, so the simulator's drone is flown with the same sticks to work them out.
 
 "As text" shows what the log says, in step. All [keys](#keys) are listed on `?`.
@@ -1442,12 +1440,12 @@ What it adds is the time on the ground. It can be started before anything is plu
   drone that answers in acro mode with its motors off, the battery, the rehearsal, and your word that
   nobody is near (`R`). Whatever is missing says what to do about it. `R` comes last: it counts only when
   nothing else is missing, for two minutes, and not over a battery that is swapped.
-- **Track**, at the top, opens all the tracks as pictures, with the gates of a lap and the best
+- **Next flight** has the track at its top. It opens all the tracks as pictures, with the gates of a lap and the best
   human's three laps. They can be filtered: all, RaceGOW's or our own, and RaceGOW's by season.
-- **Next flight**, beside it, is a hover, slow laps or a race, in the order the first flights should
-  go. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
+- Under it are a hover, slow laps and a race, in the order the first flights should go, and for a race
+  its pilot. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
   being started. `L` lands. `Enter` clears a flight that is over.
-- After a flight, **Why it ended** says what stopped it and what to look at, with the last two
+- After a flight, **What to look at** says what stopped it and why, with the last two
   seconds in numbers: pictures a second, the longest wait for one, how much of what it saw fitted its
   map, where it believed it was, the battery. After a hover it works out how late the drone obeys, as
   `air65 fit --delay` does, and can write that into the setup file (the file as you wrote it is kept). With a simulated drone it doesn't.
@@ -1457,12 +1455,11 @@ What it adds is the time on the ground. It can be started before anything is plu
   or came too late to use.
 - **Copy report** puts all of that into the clipboard as text, with the list before take-off and
   what happened. The same lines are kept in `station.log` beside the flight logs.
-- **The large picture** shows what the drone's camera sees, or the track from above and from the side:
+- **The large picture** shows what the drone's camera sees, or the track from above:
   two tabs, on the keys `1` and `2`. Every flight begins with the camera. The gates are under it on both.
-- **Past flights** reads the log folder: how each flight ended and why, its laps, and speed, position error
-  and battery over the whole flight.
-- **Flight settings** has the pilot for a race, the limits, what the setup file says of this drone, the
-  keys, and the button that closes the ground station.
+- **Play it** opens the flight that has just ended in Flights, where every older one is too.
+- **Settings** has the limits, what the setup file says of this drone, and the button that closes the
+  ground station.
 
 The ground station is a program of its own, so nothing of the dashboard is between `Esc` and the motors,
 and a flight goes on if the dashboard ends. It can also be started without the button, and the page
@@ -1475,10 +1472,9 @@ uv run air65 station --simulate --setup my-drone.toml   # a stand-in of that ver
 ```
 
 Round pipes, a race is flown by the newest pilot in `runs/latest/`, on the tracks it has practised, and
-otherwise by `policies/pipes.pt`. The flight settings can choose another.
+otherwise by `policies/pipes.pt`. Fly can choose another.
 
-Training can be looked at during a flight. The block of Fly in the menu then says how the
-flight goes and has the buttons to land and to stop it, and `L` and `Esc` work too. Flights is another page, which would leave the drone alone,
+Training can be looked at during a flight. The menu then has the buttons to land and to stop it, and `L` and `Esc` work too. Flights is another page, which would leave the drone alone,
 so the menu doesn't open it while the motors run. Another device that may look at the dashboard, such
 as a phone, can watch every flight.
 

@@ -527,7 +527,7 @@ console.log(JSON.stringify({
     pictures = re.findall(r"<path.*?(?=</symbol>)", told["drawn"])
     assert len(set(pictures)) == len(json.loads(tracks)) == len(symbols) == len(set(symbols))
     # Only the tracks round the same box show the way that is flown.
-    assert told["drawn"].count("--yellow") == 3
+    assert told["drawn"].count("--accent") == 3
     for drawn in told["lines"]:
         places = [float(x) for x in re.findall(r"-?[\d.]+", drawn["pipes"] + drawn["way"])]
         assert (min(places) >= 3, max(places) <= 37) == (True, True)
@@ -550,18 +550,18 @@ def test_the_page_has_every_part_that_its_code_asks_for():
     assert len(asked) > 30
     assert asked <= ids
     assert '<meta name="darkreader-lock">' in page
-    assert asked >= {"found", "really"}  # what a flight can't be debugged without
+    assert asked >= {"found", "motors", "thinks"}  # what a flight can't be debugged without
 
 
-def test_the_pages_style_has_rules_only_for_what_it_has():
-    style = (PAGE / "flights.css").read_text(encoding="utf-8")
-    sheet = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+def test_the_style_has_rules_only_for_what_the_site_has():
+    sheets = "".join(sheet.read_text("utf-8") for sheet in PAGE.glob("*.css"))
+    sheet = re.sub(r"/\*.*?\*/", "", sheets, flags=re.DOTALL)
     heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
-    classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
-    files = ("flights.html", "flights.js", "drawings.js", "motion.js", "parts.js", "heading.js")
-    files += ("tracks.js",)
-    used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
-    assert classes - used == set()
+    classes = {name for head in heads for name in re.findall(r"\.([a-z][\w-]*)", head)}
+    files = [*PAGE.glob("*.html"), *PAGE.glob("*.js")]
+    used = set(re.findall(r"[\w-]+", "".join(file.read_text("utf-8") for file in files)))
+    # A column of the runs has its number's name behind this.
+    assert {name for name in classes - used if not name.startswith("c-")} == set()
 
 
 @pytest.fixture

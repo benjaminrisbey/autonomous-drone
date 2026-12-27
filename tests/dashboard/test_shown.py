@@ -196,7 +196,12 @@ def test_a_number_that_has_run_away_fails_its_check(left):
     )
     run, now = left.one("p", alive=True)
     sound = next(c for c in shown.checks(run, now) if c["name"] == "Numbers are sound")
-    assert sound == {"name": "Numbers are sound", "ok": False, "says": "Reward is not a number"}
+    assert sound == {
+        "name": "Numbers are sound",
+        "ok": False,
+        "says": "Reward is not a number",
+        "value": "",
+    }
 
 
 def test_a_training_that_keeps_a_journal_has_the_numbers_of_its_learning_too(left):

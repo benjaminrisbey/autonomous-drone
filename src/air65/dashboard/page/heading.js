@@ -2,25 +2,41 @@
 // and, ten times a second, the ground station. Each tells what it knows, and only what is another
 // than before is changed on the page, so that a press on Land or Stop is never lost.
 
+import {computer, opened} from "./computer.js";
 import {esc} from "./draw.js";
+import {icon} from "./icons.js";
 import {parts, tells} from "./parts.js";
 import {show} from "./patch.js";
 
 export const heading = document.getElementById("heading");
-const model = {on: "training", state: null, station: null, gone: false, own: {}, inside: "", keys: "", shut: false, note: "", urgent: false};
+const model = {on: "training", tab: "", state: null, station: null, gone: false, keys: "", shut: false, note: "", urgent: false};
+let seek = () => {}, list = () => {};  // what the search and the keys at the foot do
 
-// `on` is the part that is open, `state` the dashboard's answer to /state, `station` and `gone` the
-// ground station's and whether its answers stay away, and `own` what the page itself knows better
-// of a part. `note` is a word to whoever pressed what can't be done now, or,
-// where it is `urgent`, a warning. The rest is as in parts.js.
+// `on` is the part that is open and `tab` the screen of Training, `state` the dashboard's answer to
+// /state, `station` and `gone` the ground station's and whether its answers stay away. `note` is a
+// word to whoever pressed what can't be done now, or, where it is `urgent`, a warning. The rest is
+// as in parts.js.
 export function tell(changes) {
   Object.assign(model, changes);
-  document.documentElement.classList.toggle("only-shows", !!model.state?.only_shows);
-  const told = tells(model);
-  for (const id in model.own) told[id] = {...told[id], ...model.own[id]};
-  const html = parts(model.on, {...model, told, flies: !model.state?.only_shows}) + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${esc(model.note)}</p>` : "");
-  show(heading, html);
+  const {state} = model;
+  document.documentElement.classList.toggle("only-shows", !!state?.only_shows);
+  show(heading, `<div class="side"><button class="it seek" data-seek>${icon("search")}<span>Search</span><em>/</em></button>${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
+<div class="foot">${computer(state)}<button class="it keys-it" data-keys>${icon("more")}<span>Keys</span><em>?</em></button></div></div>`
+    + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${icon("warn")}${esc(model.note)}</p>` : ""));
+  opened(state);
 }
+
+// The dashboard's last answer to /state.
+export const state = () => model.state;
+
+// Has the search and the keys open what the page opens for "/" and "?", wherever they stand.
+export function opens(does) {
+  ({seek, list} = does);
+}
+document.addEventListener("click", event => {
+  if (event.target.closest("[data-seek]")) seek();
+  else if (event.target.closest("[data-keys]")) list();
+});
 
 // For a page that asks nothing of the two programs itself: has the menu say what goes on. A page
 // that is out of sight asks only once, and again as soon as it is looked at.
@@ -41,6 +57,3 @@ export async function attendTo(on, everyMs = 5000) {
     });
   }
 }
-
-// What stands still under the menu while the page scrolls has to know how high it is.
-new ResizeObserver(() => document.documentElement.style.setProperty("--head", `${heading.offsetHeight}px`)).observe(heading);

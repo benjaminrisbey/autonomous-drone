@@ -16,8 +16,10 @@ export function known(node) {
   return node.nodeName + (mark ? ` ${mark.name}=${mark.value}` : "");
 }
 
+// Whether a <details> is open is up to whoever looks at the page.
+const theirs = (node, name) => node.nodeName === "DETAILS" && name === "open";
 function attributes(old, now) {
-  for (const {name} of [...old.attributes]) if (!now.hasAttribute(name)) old.removeAttribute(name);
+  for (const {name} of [...old.attributes]) if (!now.hasAttribute(name) && !theirs(old, name)) old.removeAttribute(name);
   for (const {name, value} of [...now.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
 }
 
@@ -46,7 +48,8 @@ export function patch(old, now) {
     if (chosen && same === same.ownerDocument.activeElement) continue;
     attributes(same, node);
     patch(same, node);
-    if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed
+    if (node.type === "checkbox") same.checked = node.hasAttribute("checked");
+    else if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed
   }
 }
 

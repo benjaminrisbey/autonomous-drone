@@ -65,6 +65,17 @@ export function details(t) {
 const BACK_H = 1 / 6;  // ten minutes of training
 const RIVALS = 3;  // other runs at most that a number is held against
 
+// How far a number has gone in the last ten minutes of training, and whether that is good: {by, good},
+// or null where that is not known yet.
+export function gone(run, key) {
+  const m = run.measures.find(x => x.key === key), {hours = []} = run.series, values = run.series[key] || [];
+  const known = values.map((_, i) => i).filter(i => real(values[i])), end = known.at(-1), before = known.filter(i => hours[i] <= hours[end] - BACK_H).pop();
+  if (!m || before == null) return null;
+  const by = values[end] - values[before], says = shown(Math.abs(by), m.digits);
+  if (!Number(says)) return {by: "level", good: null};
+  return {by: `${by < 0 ? "−" : "+"}${says}`, good: m.better ? by > 0 === (m.better === "higher") : null};
+}
+
 // What stands behind one of the numbers of this moment: what it means, how it was before, and how
 // the runs that are shown beside this one stood at the same update.
 export function lately(run, key) {
@@ -99,7 +110,7 @@ const GAP_PX = 6;  // between a box and what is shown of it, and from there to t
 
 export function detailed() {
   const shows = document.createElement("div");
-  shows.className = "details";
+  shows.className = "details pops";
   shows.hidden = true;
   document.body.append(shows);
   let box = null, tapped = false;
@@ -130,7 +141,8 @@ export function detailed() {
   addEventListener("pointerdown", event => { tapped = event.pointerType !== "mouse"; }, true);
   addEventListener("click", event => {
     if (!tapped) return;
-    if (at(event) && at(event) !== box) open(at(event)); else shut();
+    // A tap on a number that isn't in the chart yet puts it there, and only the next one says more of it.
+    if (at(event) && at(event) !== box && at(event).ariaPressed !== "false") open(at(event)); else shut();
   });
   addEventListener("focusin", event => { if (at(event)?.matches(":focus-visible") && !tapped) open(at(event)); });
   addEventListener("focusout", shut);

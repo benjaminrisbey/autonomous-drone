@@ -228,7 +228,7 @@ def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
         needs = re.findall(r'(?:href|src)="/page/([^"]+)"', file.read_text(encoding="utf-8"))
         assert {"favicon.ico", "icon-192.png", "apple-touch-icon.png"} <= set(needs), file.name
         named |= set(needs)
-    assert {"Archivo.woff2", "screen.js", "draw.js"} <= named
+    assert {"Inter.woff2", "screen.js", "draw.js"} <= named
     for name in sorted(named):
         assert ask(f"/page/{name}").status == 200, name
 
@@ -427,7 +427,7 @@ def test_a_long_answer_is_packed_for_whoever_takes_it_so(ask, left):
     script = ask("/page/draw.js", **takes)
     assert gzip.decompress(script.body) == (PAGE / "draw.js").read_bytes()
     # A short one gains nothing by it, and a font is packed already.
-    for address in ("/nowhere", "/page/Archivo.woff2"):
+    for address in ("/nowhere", "/page/Inter.woff2"):
         assert ask(address, **takes).headers["Content-Encoding"] is None
 
 

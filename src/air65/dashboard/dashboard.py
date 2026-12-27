@@ -81,10 +81,17 @@ KINDS = {
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",
     ".png": "image/png",
+    ".webp": "image/webp",
     ".txt": "text/plain; charset=utf-8",
 }
 JPEG = "image/jpeg"
-PACKED = KINDS[".woff2"], KINDS[".ico"], KINDS[".png"], JPEG  # what is as small as it gets already
+PACKED = (
+    KINDS[".woff2"],
+    KINDS[".ico"],
+    KINDS[".png"],
+    KINDS[".webp"],
+    JPEG,
+)  # what is as small as it gets already
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
@@ -92,7 +99,7 @@ MOST_COMPARED = 3
 NUMBERS = "application/octet-stream"
 MOST_SAID = 4096  # bytes that come with a password
 ICONS = {"favicon.ico", "icon-192.png", "apple-touch-icon.png"}
-AT_THE_DOOR = ICONS | {"site.css", "door.js", "Archivo.woff2"}
+AT_THE_DOOR = ICONS | {"site.css", "door.js", "icons.js", "Inter.woff2"}
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 
 

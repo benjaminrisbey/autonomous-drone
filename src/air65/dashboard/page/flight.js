@@ -163,6 +163,8 @@ export class Run {
   // How far what it believes is from the truth, m, north and east and down.
   error(i) { return !this.knows ? null : add(this.rows.believed[i], this.rows.was[i], -1); }
 
+  off(i) { return length(this.error(i)); }
+
   // Its tilt in degrees: roll to the right, and pitch up.
   tilt(t) {
     const [w, x, y, z] = this.state(t).attitude, deg = 180 / Math.PI;

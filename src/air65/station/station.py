@@ -496,31 +496,30 @@ def diagnosis(flight: Flight, limits: Limits | None = None) -> dict[str, Any]:
     else:
         rate = len(last) / min(LAST_S, max(end, DT))
         find(
-            f"Pictures in the last {LAST_S:.0f} s: {len(last)}, which is {rate:.0f} a second.",
+            f"{rate:.0f} pictures a second at the end.",
             rate < ENOUGH_HZ,
         )
         find(
-            f"Longest wait for a picture in the whole flight: {1000 * longest:.0f} ms.",
+            f"Longest wait for a picture: {1000 * longest:.0f} ms.",
             longest > GAP_S,
         )
         if last:
             find(
-                f"In those pictures it found {median(seen):.0f} things typically, and "
-                f"{median(fitted):.0f} of them were where its map has them. "
-                f"{blind} of {len(last)} pictures had fewer than two that fitted.",
+                f"{median(seen):.0f} joints in view, {median(fitted):.0f} of them where its map "
+                f"has them. {blind} of {len(last)} pictures had fewer than two that fitted.",
                 blind > len(last) / 2,
             )
         if final:
             doubt, height = 100 * final["doubt"], -final["position"][2]
             find(
-                f"At the end it was {final['phase']}, {height:.2f} m up by its own reckoning, at "
+                f"At the end: {final['phase']}, {height:.2f} m up, "
                 f"{math.hypot(*final['velocity']):.1f} m/s, sure of its place to {doubt:.0f} cm, "
-                f"with {final['passed']} gates behind it.",
+                f"{final['passed']} gates passed.",
                 doubt > 30,
             )
         if volts:
             find(
-                f"Battery in the last {LAST_S:.0f} s: down to {min(volts):.2f} V.",
+                f"Battery down to {min(volts):.2f} V at the end.",
                 min(volts) < limits.volts + 0.15,
             )
     told = [
@@ -1266,8 +1265,8 @@ class Station:
             Row(
                 "Room",
                 time.monotonic() - self.room_at < ROOM_S,
-                "You have checked that nobody is near the track",
-                "Check that nobody is near the track, then say so (R).",
+                "Nobody is near the track",
+                "Nobody near the track?",
             )
         )
         free_gb = shutil.disk_usage(self.logs).free / 1e9
@@ -1534,10 +1533,10 @@ class Station:
                 "setup file when it appears here, then fly a slow lap."
             )
         if plan == HOVER:
-            return "Next: a slow lap. Choose it under Next flight, at the top."
+            return "A slow lap."
         if plan == SLOW:
-            return "Next: a race. Choose it under Next flight, at the top."
-        return "Next: more laps, or another pilot."
+            return "A race."
+        return "More laps, or another pilot."
 
     def measure_delay(self, setup: Setup, log: Path) -> None:
         """Works out from a hover how late the drone obeys, which fit.py calls loop_s."""

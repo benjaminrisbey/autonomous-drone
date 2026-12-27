@@ -3,76 +3,56 @@
 // How a screen is laid out is in style.css, by the classes of what is made here. Only what a
 // number decides is written on an element itself: how far a bar is filled, where a mark stands.
 
-// Each colour is named here by its name in site.css, which has its value. A block of ink has text
-// of PANEL on it; a block of red, green or blue has WHITE, and yellow has BLACK.
-export const INK = "var(--ink)", PANEL = "var(--panel)", YEL = "var(--yellow)", RED = "var(--red)", GRN = "var(--green)", BLU = "var(--blue)", MAG = "var(--magenta)";
-export const LINE = "var(--line)", SOFT = "var(--quiet)", FAINT = "var(--line-faint)", GREY = "var(--grey)", GROUND = "var(--ground)", OFF = "var(--off)";
-export const WHITE = "var(--white)", BLACK = "var(--black)";
-// A state's colour where it is text or a thin line on a panel: it is lighter than the
-// block of that state, which would not stand out there.
-export const RED_TEXT = "var(--red-text)", GRN_TEXT = "var(--green-text)", BLU_TEXT = "var(--blue-text)";
-// A state's colour where it is a small mark and not a block. White and grey would not show.
-export const MARK = {g: GRN, y: YEL, r: RED, b: BLU, n: GREY, w: INK};
+// Each colour is named here by its name in site.css, which has its value.
+export const INK = "var(--ink)", QUIET = "var(--quiet)", FAINT = "var(--faint)", LINE = "var(--line)", PANEL = "var(--panel)";
+export const YEL = "var(--yellow)", RED = "var(--red)", GRN = "var(--green)", ACCENT = "var(--accent)", SECOND = "var(--second)", THIRD = "var(--third)";
+// A state's colour where it is a small mark.
+const MARK = {g: GRN, y: YEL, r: RED, b: ACCENT, n: FAINT, w: INK};
 
 export const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 export const real = v => v != null && Number.isFinite(v);
 export const fix = (v, d = 1) => real(v) ? v.toFixed(d) : "–";
 export const count = v => real(v) ? Math.round(v).toLocaleString("en-GB") : "–";
+export const percent = share => real(share) ? Math.floor(100 * share + 1e-9) + " %" : "–";
+// When something was: of today, the time alone.
+export const brief = when => String(when ?? "").replace(/^today /, "");
 // A number as its training prints it: with its digits, or like 1e-05 where it has none.
 export const shown = (v, digits) => !real(v) ? "–" : digits == null ? v.toExponential(0) : v.toFixed(digits);
 
-export const TICK = `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M2 7.5L5.5 11L12 3.5" stroke="${WHITE}" stroke-width="2.6" fill="none"/></svg>`;
-export const CROSS = `<svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3L11 11M11 3L3 11" stroke="${WHITE}" stroke-width="2.6" fill="none"/></svg>`;
-export const box = ok => `<div class="box ${ok ? "g" : "r"}">${ok ? TICK : CROSS}</div>`;
-export const dot = look => `<div class="dot" style="background:${MARK[look] || GREY}"></div>`;
+export const dot = look => `<i class="dot" style="background:${MARK[look] || FAINT}"></i>`;
 // A small block that names a state, in the colour of its look. `more` is what else the element
 // is to carry, as text that starts with a space.
-export const flag = (look, says, more = "") => `<div class="flag ${look}"${more}>${esc(says)}</div>`;
+export const flag = (look, says, more = "") => `<span class="flag ${look}"${more}>${esc(says)}</span>`;
 // Rows of a name and its value. A row that is `tried` is marked: its run was told otherwise
 // there than its sister runs.
-export const kv = rows => rows.map(r => `<div class="kv"><span>${r.tried ? `<i class="tried"></i>` : ""}${esc(r.name)}</span><b>${esc(r.value)}</b></div>`).join("");
+export const kv = rows => rows.map(r => `<div class="kv${r.tried ? " tried" : ""}"><span>${esc(r.name)}</span><b>${esc(r.value)}</b></div>`).join("");
 // A flight that is not made yet: a button that asks for it, or how far it is. `told` is what the
 // server says of it. `here` is whether the page is open on the dashboard's own computer: only there
 // is a flight asked for, so another device is shown no button.
 export function asking(circuit, told, here) {
-  if (told.state === "making") return `<div class="asked">${flag("y", "Being flown")}<span>${real(told.share) ? Math.floor(100 * told.share) + " % of its laps, " : ""}for ${esc(told.for || "a moment")}</span></div>`;
-  if (told.state === "waiting") return flag("n", "Waiting its turn");
+  if (told.state === "making") return `<div class="asked">${flag("y", "Being flown")}<span class="q">${real(told.share) ? Math.floor(100 * told.share) + " % of its laps, " : ""}for ${esc(told.for || "a moment")}</span></div>`;
+  if (told.state === "waiting") return `<div class="asked">${flag("n", "Waiting its turn")}</div>`;
   const failed = told.state === "failed" ? flag("r", "Failed", ` title="${esc(told.error)}"`) : "";
-  if (!here) return failed || `<span class="k">Not made yet</span>`;
-  return `<div class="asked">${failed}<button class="mk" data-make="${esc(circuit)}">${failed ? "Try again" : "Find where they crash"}</button></div>`;
+  if (!here) return `<div class="asked">${failed || `<span class="q">Not made yet</span>`}</div>`;
+  return `<div class="asked">${failed}<button class="btn" data-make="${esc(circuit)}">${failed ? "Try again" : "Find where they crash"}</button></div>`;
 }
 // What tells a run from the others in a list: the machine it is on, if that is not this one, and
 // what it tries that its sister runs do not.
 export const apart = run => [run.machine ? "on " + run.machine : "", ...run.tries].filter(Boolean).join(", ");
-// A line of a list of runs, to choose that run by: the mark of its state, `name` with what tells
-// it apart, what it last said, and at the right what it comes to, with `under` below that.
-// `what` is what a click on it chooses: the run that is watched, or the run that is looked into.
-// `cells` are what else there is to show of it where its list has the room, or has none to spare.
-export function pick(run, on, what, name, comes, under = "", cells = "") {
-  const says = apart(run);
-  return `<button class="pick${on ? " on" : ""}" data-${what}="${esc(run.key)}">${dot(run.look)}<div class="who"><div class="cut"><b class="nm">${esc(name)}</b>${says ? " &nbsp;" + esc(says) : ""}</div><div class="cut last">${esc(run.line)}</div></div>${cells}`
-    + `<div class="comes"><div class="mid">${comes}</div>${under ? `<div class="k">${under}</div>` : ""}</div></button>`;
-}
-// A share of a whole as a small bar, with what it is beside it.
-export const part = (share, says) => `<div class="clean"><s><u style="width:${(100 * (share || 0)).toFixed(0)}%"></u></s><span>${says}</span></div>`;
-// Under a verdict stands what each track says of it. Where two pilots cannot be judged against
-// each other, it is why not, and that may take more than a line.
-export const reasons = judged => (judged.why || judged.tracks).map(t => `<div class="${judged.why ? "why" : "cut"}"><span class="q">${esc(t.title)}:</span> ${esc(t.says)}</div>`).join("");
+// A share of a whole as a small bar, with what it is beside it. `look` is its colour.
+export const part = (share, says, look = "") => `<div class="part-of"><div class="bar ${look}"><i style="width:${(100 * (share || 0)).toFixed(0)}%"></i></div><span>${says}</span></div>`;
+// How good it is that so large a share of a test's drones flew clean.
+export const sure = share => share >= .9 ? "g" : share >= .85 ? "y" : "r";
 
-// Which way a number is going: a triangle up or down, or a bar for level. Green where that is
-// good, red where it is bad, grey where neither.
-export function trend(way, good) {
-  const colour = good == null ? GREY : good ? GRN_TEXT : RED_TEXT;
-  const shape = way === "up" ? "M7 2L13 12H1Z" : way === "down" ? "M7 12L13 2H1Z" : "M1 5H13V9H1Z";
-  return `<svg width="14" height="14" viewBox="0 0 14 14"><path d="${shape}" fill="${colour}"/></svg>`;
-}
+// The names of a few things to choose from, as buttons in one box. `what` is what a press on one chooses.
+export const seg = (kinds, chosen, what, says) => `<div class="seg" role="group" aria-label="${says}">${kinds.map(([key, name]) => `<button data-${what}="${esc(key)}" aria-pressed="${key === chosen}">${esc(name)}</button>`).join("")}</div>`;
 
 // The size of the drawing that stands in the box marked data-fit by this name: the room that
 // main.js measured there. Where nothing has measured it, as in a test, and where the box has
 // too little room to draw in, it is the size the drawing was designed at.
 export function sized(sizes, name, w, h) {
   const room = sizes && sizes[name];
-  return room && room.w >= 120 && room.h >= 80 ? room : {w, h};
+  return room && room.w >= 120 && room.h >= 60 ? room : {w, h};
 }
 
 // Round numbers for the lines of a chart that shows lo to hi: about `about` of them.
@@ -111,40 +91,19 @@ const passing = (curves, from, to) => curves.flatMap(curve => curve.flatMap((b, 
 // About how wide words are as a label, in px: a little more than they are.
 const breadth = says => [...says].reduce((sum, c) => sum + (/[ fijlrtI.,:;'()|\/-]/.test(c) ? 4.4 : /[mwGMOQW%]/.test(c) ? 12 : 7.8), 0);
 
-// A chart of curves over one horizontal measure, `w` by `h`. `lines` are {xs, ys, colour, width,
-// name}: the first is drawn on top. It is the one being watched and has a dot at its end, unless
-// `equals` says that the curves are of equal standing: then each ends in a dot of its own colour.
-// Each has its name at its end, but where there are more than NAMED only the watched one has: all
-// of them stand under the chart.
-// `marks` are {x, says}: places along the bottom where something changes. With `whole` the chart
-// reaches down to nothing, so that a small change looks as small as it is. The words are laid
-// over the drawing, so that they are text of the page's own kind, clear of its curves if they can.
-// A chart with little room across keeps it for its curves: it leaves out the names at their ends,
-// what the marks say and the name of what runs along the bottom, all of which its screen says
-// beside it.
-const NAMED = 8, ROW = 17;  // how high a line of words is
-const NEAR = Array.from({length: 6 * ROW + 1}, (_, i) => Math.ceil(i / 2) * (i % 2 ? -1 : 1));  // 0, -1, 1, -2, 2 and on to three lines away
+// How much is left free around the curves, for the numbers at the left and along the bottom.
+const ROW = 17;  // how high a line of words is
+const SPARE = .06;  // of what the curves span, over and under them
+const LEFT = 48, RIGHT = 14, TOP = 12, BOTTOM = 30;
 const all = lines => lines.flatMap(l => l.ys.filter(real));
-// How much is left free at the right of a chart, of `wide`: as much as the names at the ends of its
-// curves need, which is nothing while they end far from its edge, and always enough for what is
-// counted along the bottom.
-const LEAST_RIGHT = 90, MOST_RIGHT = 150;
-function beside(lines, xMax, wide) {
-  const needs = lines.slice(0, NAMED).map(l => {
-    const end = last(l.xs, l.ys), room = wide - 16 - breadth(l.name || "");
-    return end && end[0] ? wide - room * xMax / end[0] : 0;
-  });
-  return Math.min(MOST_RIGHT, Math.max(LEAST_RIGHT, ...needs));
-}
 // Where a chart of that size draws what: px and py lead from its numbers to its places, and back
 // from a place across to the number there. reading.js reads the curves by it.
 export function scales({w, h, lines, xMax, whole = false}) {
-  const narrow = w < 560, left = narrow ? 50 : 56, right = narrow ? 20 : beside(lines, xMax, w - left), top = 12, bottom = 28;
-  const pw = w - left - right, ph = h - top - bottom, values = all(lines), least = Math.min(...values);
-  const ys = ticks(whole ? Math.min(least, 0) : least, Math.max(...values), ph < 150 ? 3 : 5);
-  const lo = ys[0], hi = ys[ys.length - 1] === lo ? lo + 1 : ys[ys.length - 1];
-  const back = x => x < left || x > left + pw ? null : (x - left) / pw * xMax;
-  return {narrow, left, right, top, bottom, pw, ph, ys, px: x => left + x / xMax * pw, py: y => top + ph - (y - lo) / (hi - lo) * ph, back};
+  const pw = w - LEFT - RIGHT, ph = h - TOP - BOTTOM, values = all(lines), least = Math.min(...values), most = Math.max(...values);
+  const spare = (most - least || Math.abs(most) || 1) * SPARE, lo = whole ? Math.min(least, 0) : least - spare, hi = most + spare;
+  const ys = ticks(lo, hi, ph < 150 ? 3 : 5).filter(y => y >= lo && y <= hi);
+  const back = x => x < LEFT || x > LEFT + pw ? null : (x - LEFT) / pw * xMax;
+  return {left: LEFT, top: TOP, pw, ph, ys, px: x => LEFT + x / xMax * pw, py: y => TOP + ph - (y - lo) / (hi - lo) * ph, back};
 }
 // Which of a curve's points is nearest to a place along the bottom, or -1 if it isn't there yet or
 // has ended.
@@ -154,74 +113,70 @@ export function nearest(xs, ys, at) {
   const apart = xs.length > 1 ? (xs[xs.length - 1] - xs[0]) / (xs.length - 1) : 0;
   return best >= 0 && Math.abs(xs[best] - at) <= 3 * apart ? best : -1;
 }
+// A chart of curves over one horizontal measure, `w` by `h`. `lines` are {xs, ys, colour, width,
+// name}: the first is drawn on top. It is the one being watched, with the ground under it filled and
+// a dot at its end, unless `equals` says that the curves are of equal standing. Whose each is stands
+// over the chart. `marks` are {x, says}: places along the bottom where something changes. With `whole`
+// the chart reaches down to nothing, so that a small change looks as small as it is. The words are laid
+// over the drawing, so that they are text of the page's own kind. One with little room across leaves
+// out what the marks say.
+const NARROW = 460;
 export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false}) {
   if (!all(lines).length) return `<div class="chart none" style="width:${w}px;height:${h}px">No numbers yet</div>`;
-  const {narrow, left, top, pw, ph, ys, px, py} = scales({w, h, lines, xMax, whole});
-  const xs = ticks(0, xMax, narrow ? 3 : 4).filter(v => v <= xMax * 1.0001);
-  let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="${left}" y="${top}" width="${pw}" height="${ph}" fill="${GROUND}"/>`;
-  let words = "";
+  const {left, top, pw, ph, ys, px, py} = scales({w, h, lines, xMax, whole}), narrow = w < NARROW, foot = top + ph;
+  const xs = ticks(0, xMax, narrow ? 3 : 5).filter(v => v <= xMax * 1.0001);
+  let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`, words = "";
   for (const y of ys) {
-    svg += `<path d="M${left} ${py(y).toFixed(1)}H${left + pw}" stroke="${y === 0 ? GREY : FAINT}" fill="none"/>`;
-    words += `<div class="lab" style="right:${w - left + 8}px;top:${(py(y) - 8).toFixed(0)}px">${tick(y)}</div>`;
+    svg += `<path d="M${left} ${py(y).toFixed(1)}H${left + pw}" stroke="${LINE}" fill="none"/>`;
+    words += `<div class="lab" style="left:0;top:${(py(y) - 8).toFixed(0)}px">${tick(y)}</div>`;
   }
+  svg += `<path d="M${left} ${foot}H${left + pw}" stroke="${LINE}" fill="none"/>`;
+  // What is counted along the bottom is named with the last of its numbers. One that it would cover is
+  // left out.
+  const named = `${tick(xs.at(-1))} ${xName}`, room = Math.min(px(xs.at(-1)) - breadth(named) / 2, w - breadth(named));
   for (const x of xs) {
-    svg += `<path d="M${px(x).toFixed(1)} ${top + ph}v5" stroke="${GREY}" fill="none"/>`;
-    words += `<div class="lab c" style="left:${px(x).toFixed(0)}px;top:${top + ph + 8}px">${tick(x)}</div>`;
+    const ends = x === xs.at(-1), says = ends ? esc(named) : tick(x), over = ends && px(x) + breadth(named) / 2 > w;
+    if (!ends && px(x) + breadth(says) / 2 > room) continue;
+    words += `<div class="lab${over ? "" : " c"}" style="${over ? "right:0" : `left:${px(x).toFixed(0)}px`};top:${foot + 9}px">${says}</div>`;
   }
-  if (!narrow) words += `<div class="lab" style="left:${left + pw + 38}px;top:${top + ph + 8}px">${esc(xName)}</div>`;
-  for (const m of marks) svg += `<path d="M${px(m.x).toFixed(1)} ${top}V${top + ph}" stroke="${SOFT}" stroke-dasharray="4 4" fill="none"/>`;
-  const ends = [];
+  for (const m of marks) svg += `<path d="M${px(m.x).toFixed(1)} ${top}V${foot}" stroke="${FAINT}" stroke-dasharray="3 4" fill="none"/>`;
   for (const [i, l] of [...lines.entries()].reverse()) {
-    svg += `<path d="${line(l.xs, l.ys, px, py)}" stroke="${l.colour}" stroke-width="${l.width || 2}" stroke-linejoin="round" fill="none"/>`;
-    const end = last(l.xs, l.ys);
-    if (end && (i === 0 || lines.length <= NAMED)) ends.push({x: px(end[0]), y: py(end[1]), name: l.name, first: i === 0, colour: l.colour, value: end[1]});
+    const d = line(l.xs, l.ys, px, py), end = last(l.xs, l.ys);
+    if (!i && !equals && end) svg += `<path d="${filled(d, foot)}" fill="${l.colour}" fill-opacity=".1"/>`;
+    svg += `<path d="${d}" stroke="${l.colour}" stroke-width="${l.width || 2}" stroke-linejoin="round" fill="none"/>`;
+    if (!i && !equals && end) svg += `<circle cx="${px(end[0]).toFixed(1)}" cy="${py(end[1]).toFixed(1)}" r="5" fill="${l.colour}" stroke="${PANEL}" stroke-width="2"/>`;
   }
-  const dots = ends.filter(e => equals || e.first);
-  for (const e of dots) svg += `<circle cx="${e.x.toFixed(1)}" cy="${e.y.toFixed(1)}" r="6" fill="${equals ? e.colour : YEL}" stroke="${equals ? PANEL : INK}" stroke-width="2"/>`;
-  if (narrow) return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
-  // How many pieces of the curves run through words that reach from `from` to `to`, with their top
-  // at `y`. A dot is taken for a line from one of its corners to the other.
   const curves = lines.map(l => l.xs.map((x, i) => real(l.ys[i]) ? {x: px(x), y: py(l.ys[i])} : null));
-  curves.push(...dots.map(e => [{x: e.x - 7, y: e.y - 7}, {x: e.x + 7, y: e.y + 7}]));
-  const crossing = (from, to) => {
-    const there = passing(curves, from - 4, to + 4);
-    return y => there.filter(([high, low]) => low >= y - 4 && high <= y + 20).length;
-  };
-  // The names at the ends of the curves, the watched one's first: each as near its end as it can
-  // stand without covering another or a curve. One that begins among the curves stays between the
-  // chart's top and bottom. One that would stand far from its end is left out, but for the watched
-  // one's.
-  const named = [], edge = left + pw;
-  for (const e of ends.reverse()) {
-    const from = e.x + 12, wide = breadth(e.name), crossed = crossing(from, from + wide), off = from < edge + 3 ? 9 : 0;
-    const beside = named.filter(n => n.x < e.x + wide && e.x < n.x + n.wide);
-    const free = y => y >= top + off && y <= top + ph - off && beside.every(n => Math.abs(n.y - y) > ROW - 1);
-    const at = Math.min(Math.max(e.y, top + off), top + ph - off);
-    const y = NEAR.map(d => at + d).find(y => free(y) && !crossed(y - 8)) ?? (e.first ? at : null);
-    if (y != null) named.push({...e, y, wide});
-  }
-  for (const e of named) words += `<div class="lab e${e.first || equals ? " s" : ""}" style="left:${(e.x + 12).toFixed(0)}px;top:${(e.y - 8).toFixed(0)}px;--room:${(edge - e.x - 9).toFixed(0)}px;color:${e.colour === GREY ? SOFT : e.colour}">${esc(e.name)}</div>`;
-  // What a mark says stands beside its line, right of it or else left, and as near the top as it
-  // can without covering a name, what another mark says or a curve. If a curve is in its way
-  // everywhere, it stands where the least of them is.
+  if (!narrow) words += beside(marks, curves, {px, left, top, ph, w});
+  return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
+}
+// What each mark says stands beside its line, right of it or else left, and as near the top as it
+// can without covering what another mark says or a curve. If a curve is in its way everywhere, it
+// stands where the least of them is, and if neither side has the room, on the one with more.
+function beside(marks, curves, {px, left, top, ph, w}) {
   const said = [], rows = Array.from({length: Math.max(1, Math.floor((ph - 4) / ROW))}, (_, i) => top + 4 + ROW * i);
-  for (const m of marks) {
-    const x = px(m.x), wide = breadth(m.says);
-    const free = ({from, y}) => !named.some(e => e.y - 8 < y + 18 && e.y + 9 > y && e.x + 12 < from + wide && e.x + 12 + e.wide > from)
-      && !said.some(s => s.y === y && s.from < from + wide + 8 && from < s.from + s.wide + 8);
-    const sides = [x + 6, x - 6 - wide].filter(from => from > left && from + wide < w).map(from => [from, crossing(from, from + wide)]);
+  // How many pieces of the curves run through words that reach from `from` to `to`, with their top at `y`.
+  const crossing = (from, to) => { const there = passing(curves, from - 4, to + 4); return y => there.filter(([high, low]) => low >= y - 4 && high <= y + 20).length; };
+  return marks.map(m => {
+    const x = px(m.x), wide = breadth(m.says), free = ({from, y}) => !said.some(s => s.y === y && s.from < from + wide + 8 && from < s.from + s.wide + 8);
+    const both = [x + 6, x - 6 - wide], roomy = both.filter(from => from > left && from + wide < w), more = w - x > x - left ? 0 : 1;
+    const sides = (roomy.length ? roomy : [both[more]]).map(from => [from, crossing(from, from + wide)]);
     const places = rows.flatMap(y => sides.map(([from, crossed]) => ({from, wide, y, crossed: crossed(y)}))).filter(free);
     const at = places.reduce((best, p) => p.crossed < best.crossed ? p : best, places[0]) || {from: x + 6, wide, y: rows[0]};
     said.push(at);
-    const side = at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px;--room:${(edge - x - 3).toFixed(0)}px`;
-    words += `<div class="lab over" style="${side};top:${at.y}px">${esc(m.says)}</div>`;
-  }
-  return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
+    return `<div class="lab over" style="${at.from < x ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${at.y}px">${esc(m.says)}</div>`;
+  }).join("");
 }
+// The ground under a curve, piece by piece where it has gaps, down to `foot`.
+const filled = (d, foot) => d.split("M").filter(Boolean).map(piece => {
+  const [from, to] = [piece.split("L")[0], piece.split("L").at(-1)].map(at => at.split(" ")[0]);
+  return `M${piece}L${to} ${foot}L${from} ${foot}Z`;
+}).join("");
 
 // The start of a small drawing, `h` high and as wide as the room it is given: `w` is the width it
 // is drawn at, which the page stretches.
-const ground = (w, h) => `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px"><rect width="${w}" height="${h}" fill="${GROUND}"/>`;
+const ground = (w, h) => `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="height:${h}px">`;
+const THIN = `vector-effect="non-scaling-stroke"`;  // a line stays as thick as it is, however far it is stretched
 
 // Where a small curve draws the one at `i` of its values and how high a value is, and back from a
 // place across to the `i` there.
@@ -234,46 +189,46 @@ export function small(values, w, h, share = 1, whole = false) {
 // far across: the rest is still to come. `marks` are shares of the width where something
 // changes. With `whole` it reaches down to nothing, as a chart does.
 export function spark(values, w, h, colour, marks = [], share = 1, whole = false) {
-  const ok = values.filter(real), thin = `vector-effect="non-scaling-stroke"`;  // a line stays as thick as it is, however far it is stretched
-  const lines = marks.map(m => `<path d="M${(m * w).toFixed(1)} 0V${h}" stroke="${GREY}" stroke-dasharray="3 3" fill="none" ${thin}/>`).join("");
+  const ok = values.filter(real), lines = marks.map(m => `<path d="M${(m * w).toFixed(1)} 0V${h}" stroke="${FAINT}" stroke-dasharray="3 3" fill="none" ${THIN}/>`).join("");
   const open = `${ground(w, h)}${lines}`;
   if (ok.length < 2) return `${open}</svg>`;
   const {px, py} = small(values, w, h, share, whole), d = line(values.map((_, i) => i), values, px, py);
-  return `${open}<path d="${d}" fill="none" stroke="${colour}" stroke-width="2" ${thin}/></svg>`;
+  return `${open}<path d="${filled(d, h)}" fill="${colour}" fill-opacity=".1"/><path d="${d}" fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round" ${THIN}/></svg>`;
 }
 
-// How a number went, `h` high and as wide as the room it is given. `shares` say how far up its
-// scale it was at each time, one after the other. The scale stays as it is, so that a small change
-// looks as small as it is. Where nothing is known the curve has a gap.
-export function past(shares, h) {
-  const w = 300, d = line(shares.map((_, i) => i), shares, i => i * w / (shares.length - 1), v => h - 2 - v * (h - 4));
-  return `${ground(w, h)}<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+// How the last hour of the graphics card went, as high and wide as the room it is given: a bar for
+// each minute that says how busy it was, and over them a line for how warm. Both are shares of their
+// scales, which stay as they are, so that a small change looks as small as it is. Where nothing is
+// known there is no bar, and the line has a gap.
+export function hour(busy, warm = []) {
+  const w = 300, h = 100, step = w / busy.length;
+  const bars = busy.map((v, i) => real(v) ? `<path d="M${(step * (i + .5)).toFixed(1)} ${h}V${(h - 1 - v * (h - 1)).toFixed(1)}"/>` : "").join("");
+  const d = line(warm.map((_, i) => i), warm, i => step * (i + .5), v => h - 1 - v * (h - 2));
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><g stroke="${ACCENT}" stroke-opacity=".36" stroke-width="${(step * .72).toFixed(2)}" fill="none">${bars}</g><path d="${d}" fill="none" stroke="${YEL}" stroke-width="2" stroke-linejoin="round" ${THIN}/></svg>`;
 }
 
 // How many of something there were at each gate of a track: a bar for each gate, numbered from
-// 1, with its count above it. It is `h` high and as wide as the room it is given.
-export function strip(counts, h) {
-  const most = Math.max(...counts, 1), tall = h - 36;
-  const gates = counts.map((n, i) => `<div class="gate">${n ? `<b>${n}</b>` : "0"}<i style="height:${(n / most * tall).toFixed(1)}px"></i><span>${i + 1}</span></div>`).join("");
-  return `<div class="strip" style="height:${h}px">${gates}</div>`;
+// 1, with its count above it, and the most of them in red. It is as large as the room it is given.
+export function strip(counts) {
+  const most = Math.max(...counts, 1);
+  return `<div class="strip">${counts.map((n, i) => `<div class="gate${n === most ? " most" : ""}"><b>${n || ""}</b><i style="flex-grow:${(n / most).toFixed(3)}"></i><span>${i + 1}</span></div>`).join("")}</div>`;
 }
 
 // Dots on two measures, `w` by `h`: `dots` are {x, y, colour, ring, name}. `lines` are {x,
-// says}: times to beat, drawn upright.
+// says}: times to beat, drawn upright. What the two measures are stands under it.
 export function scatter({w, h, dots, lines = [], xName, yName}) {
-  const left = 56, right = 20, top = 28, bottom = 44, pw = w - left - right, ph = h - top - bottom;
+  const left = 40, right = 14, top = 12, bottom = 52, pw = w - left - right, ph = h - top - bottom;
   const xsAll = [...dots.map(d => d.x), ...lines.map(l => l.x)].filter(real), ysAll = dots.map(d => d.y).filter(real);
   if (!xsAll.length || !ysAll.length) return `<div class="chart none" style="width:${w}px;height:${h}px"></div>`;
   const xs = ticks(Math.min(...xsAll), Math.max(...xsAll), pw < 300 ? 3 : 5), ys = ticks(Math.min(...ysAll), Math.max(...ysAll), ph < 150 ? 3 : 5);
   const x0 = xs[0], x1 = xs[xs.length - 1], y0 = ys[0], y1 = ys[ys.length - 1];
   const px = x => left + (x - x0) / (x1 - x0 || 1) * pw, py = y => top + ph - (y - y0) / (y1 - y0 || 1) * ph;
-  let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect x="${left}" y="${top}" width="${pw}" height="${ph}" fill="${GROUND}"/>`, words = "";
+  let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`, words = "";
   for (const y of ys) {
-    svg += `<path d="M${left} ${py(y).toFixed(1)}H${left + pw}" stroke="${FAINT}" fill="none"/>`;
-    words += `<div class="lab" style="right:${w - left + 8}px;top:${(py(y) - 8).toFixed(0)}px">${tick(y)}</div>`;
+    svg += `<path d="M${left} ${py(y).toFixed(1)}H${left + pw}" stroke="${LINE}" fill="none"/>`;
+    words += `<div class="lab" style="left:0;top:${(py(y) - 8).toFixed(0)}px">${tick(y)}</div>`;
   }
   for (const x of xs) {
-    svg += `<path d="M${px(x).toFixed(1)} ${top}V${top + ph}" stroke="${FAINT}" fill="none"/>`;
     words += `<div class="lab c" style="left:${px(x).toFixed(0)}px;top:${top + ph + 6}px">${tick(x)}</div>`;
   }
   const marks = dots.filter(d => real(d.x) && real(d.y)).map(d => ({...d, cx: px(d.x), cy: py(d.y)}));
@@ -289,11 +244,11 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     const x = px(l.x), wide = breadth(l.says), toLeft = x + 6 + wide > left + pw && x > left + pw / 2;
     const boxes = rows.map(y => ({x: toLeft ? x - 6 - wide : x + 6, y, w: wide})), bare = boxes.filter(b => !written(b));
     const box = bare.find(b => !dotted(b)) || bare[0] || boxes[0];
-    svg += `<path d="M${x.toFixed(1)} ${top}V${top + ph}" stroke="${INK}" stroke-width="2" stroke-dasharray="6 4" fill="none"/>`;
+    svg += `<path d="M${x.toFixed(1)} ${top}V${top + ph}" stroke="${GRN}" stroke-width="1.5" stroke-dasharray="3 4" fill="none"/>`;
     taken.push(box);
-    words += `<div class="lab s over" style="${toLeft ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${box.y}px">${esc(l.says)}</div>`;
+    words += `<div class="lab good over" style="${toLeft ? `right:${(w - x + 6).toFixed(0)}px` : `left:${(x + 6).toFixed(0)}px`};top:${box.y}px">${esc(l.says)}</div>`;
   }
-  for (const m of marks) svg += `<circle cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.ring ? 8 : 6}" fill="${m.colour}" stroke="${m.ring ? MAG : PANEL}" stroke-width="${m.ring ? 4 : 1.5}"/>`;
+  for (const m of [...marks].sort((a, b) => !!a.ring - !!b.ring)) svg += `<circle cx="${m.cx.toFixed(1)}" cy="${m.cy.toFixed(1)}" r="${m.ring ? 7 : 5}" fill="${m.colour}" stroke="${m.ring ? INK : PANEL}" stroke-width="2"/>`;
   // A name goes where it covers no dot, no other words and no line to beat, and where no dot beside
   // it is nearer than its own, as if it were the name of that: right of its dot, left of it, above
   // it, below it, or off one of its corners, whichever is free first. If none is, where least is
@@ -315,9 +270,8 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     const box = within.reduce((best, b) => wrong(b, m) < wrong(best, m) ? b : best, within[0] || places[0]);
     if (written(box) || !m.ring && dotted(box)) continue;
     taken.push(box);
-    words += `<div class="lab ${dotted(box) ? "" : "e "}s" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
+    words += `<div class="lab${m.ring ? " own" : ""}" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
   }
-  words += `<div class="lab c" style="left:${(left + pw / 2).toFixed(0)}px;top:${top + ph + 24}px">${esc(xName)}</div>`;
-  words += `<div class="lab" style="left:${left}px;top:6px">${esc(yName)}</div>`;
+  words += `<div class="lab" style="left:0;bottom:4px">${esc(yName)}</div><div class="lab" style="right:0;bottom:4px">${esc(xName)}</div>`;
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
 }

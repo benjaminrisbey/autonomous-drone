@@ -1,9 +1,6 @@
 """The keys that move about the site, pressed in a real browser on the page's own code."""
 
-import json
-import re
 import shutil
-import subprocess
 from collections.abc import Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -14,8 +11,8 @@ from typing import Any, override
 import pytest
 
 from air65.dashboard.dashboard import PAGE
+from drawn import BROWSER, titled
 
-BROWSER = next(filter(None, map(shutil.which, ("google-chrome", "chromium", "chrome"))), None)
 pytestmark = pytest.mark.skipif(BROWSER is None, reason="needs Chrome, to press keys in it")
 
 # A page with a list, what stands over it, a field, and buttons that would fly a drone. What is
@@ -29,7 +26,7 @@ ASKS = """<!doctype html><title></title><link rel="stylesheet" href="site.css">
 <div id="rows"><button data-run="a">a</button><button data-run="b">b</button>
 <button data-run="c">c</button></div><input type="search" id="find">
 <script type="module">
-import {along, moving} from "./keys.js";
+import {moving, stepped} from "./keys.js";
 import {lettered} from "./choices.js";
 const did = [], found = {}, state = {off: false, on: "training"};
 const $ = id => document.getElementById(id);
@@ -39,7 +36,7 @@ for (const name of ["click", "keydown"]) document.addEventListener(name, event =
 });
 $("some").addEventListener("change", event => did.push(`chose ${event.target.value}`));
 moving({off: () => state.off, on: () => state.on, rows: () => [...$("rows").children],
-  above: () => [...$("over").children], find: () => $("find"),
+  above: () => [...$("over").children], seek: () => $("find").focus(),
   own: () => state.on === "fly" ? {} : {1: () => { did.push("one"); }}});
 const press = (key, more = {}) => (document.activeElement || document.body).dispatchEvent(
   new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...more}));
@@ -86,17 +83,12 @@ def pressed(folder: Path, address: str, tmp_path: Path):
 
     def asked(script: str) -> dict[str, Any]:
         (folder / "asks.html").write_text(ASKS.replace("SCRIPT", script), encoding="utf-8")
-        command = [str(BROWSER), "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom"]
-        command += [f"--user-data-dir={tmp_path / 'browser'}", "--window-size=1200,800"]
         # Without a window it has no mouse either, unless it is told that it has one.
         mouse = (
             "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
         )
-        command += [f"--blink-settings={mouse}", "--virtual-time-budget=9000", address]
-        told = subprocess.run(command, capture_output=True, text=True, check=True, timeout=60)
-        title = re.search(r"<title>(.+?)</title>", told.stdout)
-        assert title, told.stderr
-        return json.loads(title[1])
+        flags = (f"--blink-settings={mouse}", "--virtual-time-budget=9000")
+        return titled(tmp_path, address, "1200,800", *flags)
 
     return asked
 
@@ -118,8 +110,8 @@ def test_a_list_is_gone_along_and_its_row_opened(pressed):
       found.typed = [press("j"), press("g"), taken()];
       press("Enter");
       found.first = marked();
-      found.ends = [along(-1, 1, 3), along(-1, -1, 3), along(2, 1, 3), along(0, -1, 3)];
-      found.from = [along(-1, 1, 5, 2), along(-1, 1, 2, 2)];
+      found.ends = [stepped(-1, 1, 3), stepped(-1, -1, 3), stepped(2, 1, 3), stepped(0, -1, 3)];
+      found.from = [stepped(-1, 1, 5, 2), stepped(-1, 1, 2, 2)];
     """)
     assert found["gone"] == ["a", "b", "c", "b", "a", "c"]
     assert found["opened"] == ["b"]
@@ -206,26 +198,20 @@ def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pre
     assert found["off"] == [False, None, True]  # in the air, as on a phone, it is the browser's
 
 
-def test_the_arrow_and_the_list_belong_to_the_box_around_a_drop_down(pressed):
+def test_the_list_is_as_wide_as_the_box_around_a_drop_down(pressed):
     found = pressed("""
-      const box = document.createElement("label"), side = "background-position-x";
-      box.className = "meta";
-      box.style.width = "500px";
+      const box = document.createElement("label");
+      box.className = "slot";
+      box.style.cssText = "display:block;width:500px;height:52px";
       $("over").append(box);
       const alone = getComputedStyle($("some"));
-      found.alone = [alone.backgroundImage !== "none", alone[side], alone.paddingLeft];
+      found.alone = [alone.backgroundImage !== "none", alone.backgroundPositionX];
       box.append($("some"));
-      const [around, inside] = [box, $("some")].map(node => getComputedStyle(node));
-      found.box = [around.backgroundImage !== "none", around[side], around.paddingLeft];
-      found.inside = inside.backgroundImage;
       mouse(box, "mousedown");
       const [open, its] = [list, box].map(node => node.getBoundingClientRect());
       found.list = [open.left - its.left, open.width - its.width, open.top > its.bottom];
     """)
-    # As far from the right edge as the words from the left one, but for the arrow's own margin.
-    assert found["alone"] == [True, "calc(100% - 10px)", "12px"]
-    assert found["box"] == [True, "calc(100% - 12px)", "14px"]
-    assert found["inside"] == "none"
+    assert found["alone"] == [True, "calc(100% - 10px)"]  # its arrow
     assert found["list"] == [0, 0, True]
 
 
@@ -252,21 +238,21 @@ def test_the_groups_of_a_drop_down_are_named_in_its_list_and_passed_over(pressed
 def test_every_key_is_told_of(pressed):
     found = pressed("""
       press("?");
-      found.open = help.hidden;
-      found.names = [...help.querySelectorAll("h2")].map(h => h.textContent);
+      found.open = help.open;
+      found.names = [...help.querySelectorAll("section h2")].map(h => h.textContent);
       found.on = [...help.querySelectorAll(".on h2")].map(h => h.textContent);
       found.keys = [...help.querySelectorAll("dl > div")].map(row =>
         [...row.querySelectorAll("dt > *")].map(key => key.textContent).join(" "));
       press("?");
-      found.shut = help.hidden;
-      press("?"); taken(); press("Escape");
-      found.left = [help.hidden, taken()];
-      press("?"); press("j");
-      found.goes = [help.hidden, marked()];
-      press("?"); state.off = true; await later(200);
-      found.air = help.hidden;
+      found.shut = help.open;
+      press("?"); taken();
+      found.left = [press("Escape"), taken()];  // the browser itself shuts a dialog on Esc
+      press("j"); press("Enter"); press("1");
+      found.goes = [help.open, marked(), taken().includes("one")];
+      state.off = true; await later(200);
+      found.air = help.open;
     """)
-    assert found["open"] is False
+    assert found["open"]
     assert found["names"] == ["Everywhere", "Training", "Flights", "Fly"]
     assert found["on"] == ["Training"]
     assert found["keys"] == [
@@ -275,10 +261,10 @@ def test_every_key_is_told_of(pressed):
         *("Ctrl + \u2190 \u2192", "Home", "1 to 6", "o", "W A S D", "Q E", "t"),
         *("Esc", "L", "Space", "R", "Enter", "1 2"),
     ]
-    assert found["shut"]
+    assert not found["shut"]
     assert found["left"] == [True, ["key Escape"]]
-    assert found["goes"] == [True, "a"]
-    assert found["air"]
+    assert found["goes"] == [True, None, False], "the page under it has no keys"
+    assert not found["air"]
 
 
 def test_no_key_does_anything_in_the_air(pressed):
@@ -288,10 +274,10 @@ def test_no_key_does_anything_in_the_air(pressed):
       found.left = all.map(key => press(key));
       found.did = taken();
       found.keys = all.map(key => `key ${key}`);
-      found.shown = [help.hidden, list.hidden, marked()];
+      found.shown = [!help.open, list.hidden, marked()];
       // And on the ground, Fly keeps the keys that it has itself.
       Object.assign(state, {off: false, on: "fly"});
-      found.fly = ["l", "r", " ", "Enter", "1", "2", "h", "/"].map(key => press(key));
+      found.fly = ["l", "r", " ", "Enter", "1", "2", "h"].map(key => press(key));
     """)
     assert all(found["left"])
     assert found["did"] == found["keys"], "each reaches the page, and does nothing else"
