@@ -39,7 +39,7 @@ from air65.pilots.policy import HISTORY, Policy, Wants, to_action
 from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, together
 from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Outcome, Starts
-from air65.tracks.layouts import names, races
+from air65.tracks.layouts import PRACTISED, names
 from air65.tracks.random_circuits import HARD, PLAIN, Kind, random_built, random_circuits
 from air65.trials.racers import UNSEEN, Given, test, test_all
 from air65.vision.detector import SURE
@@ -296,7 +296,7 @@ def in_real_rooms(
 def _parser() -> argparse.ArgumentParser:
     # Whole names only: a batch for another computer looks its options up by them.
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0], allow_abbrev=False)
-    usual = Lesson(tuple(races()))
+    usual = Lesson(PRACTISED)
     parser.add_argument("--circuits", nargs="+", choices=names(), default=usual.circuits)
     parser.add_argument("--random", type=int, default=0, help="made-up circuits to add")
     parser.add_argument("--hard", action="store_true", help="make those as hard as real ones")

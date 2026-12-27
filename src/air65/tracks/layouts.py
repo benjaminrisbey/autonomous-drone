@@ -9,6 +9,9 @@ from typing import Any
 type Layout = dict[str, Any]  # one circuit, as circuits.json has it
 
 LAYOUTS = Path(__file__).with_name("circuits.json")
+OWN = "own"  # the maker of the circuits to start with, which nobody races on
+# What a training is on unless it is told otherwise. A new circuit doesn't change that by itself.
+PRACTISED = ("track1", "track2", "track3", "track4", "track5")
 
 
 @cache
@@ -23,15 +26,19 @@ def names() -> list[str]:
 
 def races() -> list[str]:
     """The names of the real race tracks, without the ones to start with."""
-    return [name for name, layout in layouts().items() if layout["records"]]
+    return [name for name, layout in layouts().items() if layout["maker"] != OWN]
 
 
 def about(name: str) -> dict[str, Any]:
-    """Its title, how many gates a lap has, and its records: the best human's time for three
-    laps in a row, s, by who flew it."""
+    """Its title, who made it, the season it was raced in and its number there, how many gates a
+    lap has, and its records: the best human's time for three laps in a row, s, by who flew it. Our
+    own have no season or number, and nobody has a time yet on some of the others."""
     layout = layouts()[name]
     return {
         "title": layout["title"],
+        "maker": layout["maker"],
+        "season": layout.get("season"),
+        "number": layout.get("number"),
         "gates": len(layout["gates"]),
         "records": layout["records"],
     }

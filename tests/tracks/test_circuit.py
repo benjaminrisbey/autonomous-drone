@@ -24,7 +24,7 @@ from air65.tracks.circuit import (
 )
 from air65.tracks.circuit_race import CircuitRace, Starts, apart
 from air65.tracks.ground import stand
-from air65.tracks.layouts import LAYOUTS, about, names, races
+from air65.tracks.layouts import LAYOUTS, PRACTISED, about, names, races
 from air65.vision.camera import Lens
 
 BALL_M = 0.05
@@ -90,9 +90,19 @@ def test_what_is_said_of_a_track_is_as_it_is_built(name):
     told = about(name)
     assert told["gates"] == int(load([name]).gates[0])
     assert told["title"]
-    # The times to beat over three laps, by who flew them. Nobody races on those to start with.
-    assert bool(told["records"]) is (name in races())
+    # Nobody races on those to start with.
+    raced = name in races()
+    assert raced is (told["maker"] == "RaceGOW")
+    assert raced is (told["season"] is not None) is (told["number"] is not None)
+    if raced:
+        assert told["title"] == f"RaceGOW {told['season']}, Track {told['number']}"
+    # The times to beat over three laps, by who flew them.
+    assert raced or not told["records"]
     assert all(seconds > 0 for seconds in told["records"].values())
+
+
+def test_a_usual_training_is_on_race_tracks():
+    assert set(PRACTISED) <= set(races())
 
 
 def test_the_layouts_are_not_mirrored():
