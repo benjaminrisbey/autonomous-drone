@@ -203,9 +203,11 @@ let playhead = null;
 function line() {
   const wide = $("line").clientWidth || 1000, high = $("line").clientHeight || 54, x = t => t / run.seconds * wide, y = v => high - 8 - v / run.fastest * (high - 28);
   const curve = run.speeds.map((v, i) => i % 3 ? "" : `${x(i * run.told.dt).toFixed(1)} ${y(Math.min(v, run.fastest)).toFixed(1)}`).filter(Boolean).join("L");
-  const n = run.told.laps.length, [from, to] = run.told.best_laps || [], short = wide / (n + 1) < 60;
+  const n = run.told.laps.length, [from, to] = run.told.best_laps || [], lines = run.crossings.slice(0, n + 1);
+  const room = Math.min(...lines.slice(1).map((t, i) => x(t) - x(lines[i])));  // of the shortest lap
+  const called = i => i >= n || room < 18 ? "" : room < 44 ? `${i + 1}` : `Lap ${i + 1}`;
   const at = (t, says, more = "") => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--edge)"/>${says && `<text${more} x="${(x(t) + 6).toFixed(1)}" y="12" font-size="12" fill="var(--quiet)">${says}</text>`}`;
-  const laps = run.crossings.slice(0, n + 1).map((t, i) => at(t, i < n ? `${short ? "" : "Lap "}${i + 1}` : "", ` data-lap="${i + 1}"`)).join("");
+  const laps = lines.map((t, i) => at(t, called(i), ` data-lap="${i + 1}"`)).join("");
   const back = run.homeward === null ? "" : at(run.homeward, wide - x(run.homeward) > 34 ? "Back" : "");
   const best = !from ? "" : `<rect x="${x(run.crossings[from - 1]).toFixed(1)}" y="${high - 3}" width="${(x(run.crossings[to]) - x(run.crossings[from - 1])).toFixed(1)}" height="3" rx="1.5" fill="var(--accent)" fill-opacity=".5"/>`;
   $("line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
