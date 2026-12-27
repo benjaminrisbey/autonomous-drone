@@ -24,7 +24,7 @@ from air65.tracks.circuit import (
 )
 from air65.tracks.circuit_race import CircuitRace, Starts, apart
 from air65.tracks.ground import stand
-from air65.tracks.layouts import LAYOUTS, PRACTISED, about, names, races
+from air65.tracks.layouts import LAYOUTS, PRACTISED, about, drawn, names, races, short
 from air65.vision.camera import Lens
 
 BALL_M = 0.05
@@ -312,3 +312,9 @@ def test_a_circuit_as_it_really_stands(name):
     assert (one_moved.middle - plan.middle).norm(dim=-1).max() < by.norm()
     with pytest.raises(ValueError, match="don't belong"):
         plan.standing(joints[:, 1:])
+
+
+def test_no_two_tracks_have_a_name_alike_where_there_is_little_room():
+    assert (short("track2"), short("box")) == ("S6 Track 2", "Box")
+    assert len({short(name) for name in names()}) == len(names())
+    assert [told["name"] for told in drawn().values()] == names()
