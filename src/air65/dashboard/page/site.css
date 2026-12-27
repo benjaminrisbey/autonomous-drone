@@ -145,7 +145,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 }
 /* On a phone it is at the foot, and the page reaches the edges. */
 @media (max-width:699px){
-  .gates{gap:3px} .gates span{font-size:11px;letter-spacing:-.2px}
+  .gates{display:grid;grid-template-columns:repeat(auto-fit,minmax(26px,1fr));gap:2px} .gates span{font-size:11px;letter-spacing:-.2px}
   :root{--side:0px;--panel:#0E0F11} body{padding:0 var(--right) calc(72px + var(--foot)) var(--left);font-size:15px}
   #heading{top:auto;left:0;right:0;width:auto} .side{flex-direction:row;height:calc(72px + var(--foot));padding:0 0 var(--foot);gap:0;overflow:visible;border-top:1px solid #282A2F;background:#17181B} .side>nav{flex:1 1 0;display:flex} .side>nav>.it{flex:1 1 0;height:71px;border-radius:0;font-size:14px;line-height:18px} .side .it.on:has(+.inside),.side .it.on{background:none!important} .side .it .icon{width:23px;height:23px} .side .it.live{color:var(--yellow)}
   .side>.seek,.side .foot>.it{display:none} .side .foot{width:auto;padding:0}

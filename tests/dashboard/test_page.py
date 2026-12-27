@@ -1252,7 +1252,7 @@ def test_behind_each_number_of_a_test_stands_more_of_it(left, tmp_path):
     assert [t["standard"] for t in there(shown.result(easier, runs, race))["tracks"]] == [None] * 2
 
 
-# Which parts of each screen print over each other.
+# Which parts of each screen print over each other, and which rows hold more than they are high.
 OVERLAPS = """
 const app = document.getElementById("app"), found = {};
 for (const [name, screen] of Object.entries(SCREENS)) {
@@ -1263,14 +1263,17 @@ for (const [name, screen] of Object.entries(SCREENS)) {
       && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
       && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
     .map(([other]) => `${one.className} and ${other.className}`));
+  const over = row => [...row.children].some(cell => cell.scrollHeight > row.clientHeight + 1);
+  found[name].push(...[...app.querySelectorAll(".tr")].filter(over).map(row => row.textContent));
 }
 document.title = JSON.stringify(found);
 """
 
 
 @pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the screens out")
-@pytest.mark.parametrize("window", ["500,844", "834,1112", "1366,768", "1920,1080"])
+@pytest.mark.parametrize("window", ["500,844", "834,1112", "1200,768", "1920,1080"])
 def test_no_part_of_a_screen_prints_over_another(screens, tmp_path, window):
-    script = OVERLAPS.replace("SCREENS", json.dumps(screens).replace("</", "<\\/"))
+    long = json.dumps(screens).replace("sure", "overnight1-tilted-weaker-motor-late-video-sure")
+    script = OVERLAPS.replace("SCREENS", long.replace("</", "<\\/"))
     found = measured(tmp_path, window, '<main class="scr" id="app"></main>', script)
-    assert found == {name: [] for name in screens}
+    assert found == {name: [] for name in json.loads(long)}
