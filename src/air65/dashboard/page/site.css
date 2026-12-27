@@ -11,7 +11,7 @@
    --green --yellow --red   how something is doing. --stop is the ground of a button that ends something
    --second --third         the other two of up to three runs that are held side by side
    --dark        text on the accent and on a state's colour */
-@font-face{font-family:Inter;font-weight:400 700;src:url(Inter.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Plex;font-weight:400 700;src:url(Plex.woff2) format("woff2");font-display:swap}
 :root{color-scheme:dark;--page:#0E0F11;--panel:#17181B;--raised:#222428;--over:#1C1D21;--over-line:#30323A;--line:#282A2F;--edge:#2A2C31;
   --ink:#ECEDEF;--quiet:#989CA5;--faint:#5C6068;--dark:#101114;--white:#FFFFFF;
   --accent:#8E96FF;--green:#4CC38A;--yellow:#E8B44C;--red:#E5685E;--stop:#C93F36;--second:#5AC8D8;--third:#E88FC4;
@@ -20,7 +20,7 @@
   --left:env(safe-area-inset-left);--right:env(safe-area-inset-right);--foot:env(safe-area-inset-bottom)}
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{font-family:Inter,sans-serif;font-size:14px;line-height:20px;color:var(--ink);background:var(--page);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+body{font-family:Plex,sans-serif;font-size:14px;line-height:20px;color:var(--ink);background:var(--page);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 button,select,input{font:inherit;color:inherit} button{border:0;background:none;text-align:inherit;cursor:pointer}
 a{color:inherit;text-decoration:none} b{font-weight:600} i{font-style:normal} h1,h2,h3{font:inherit;font-weight:600} svg{display:block;flex:none}
 [hidden]{display:none!important}
@@ -39,7 +39,7 @@ a{color:inherit;text-decoration:none} b{font-weight:600} i{font-style:normal} h1
 .btn:is(:disabled,[aria-disabled=true]){border-color:var(--line);background:none;color:var(--faint);cursor:default}
 .link{color:var(--accent);font-weight:500} 
 @media (hover:hover){.btn:hover:not(:disabled,[aria-disabled=true],:active){background:#2C2E33} .btn.bare:hover:not(:disabled){color:var(--ink)} .btn.main:hover:not(:disabled,:active){background:#A3A9FF} .btn.stop:hover:not(:disabled,:active){background:#D94F45} .btn.go:hover:not(:disabled,[aria-disabled=true],:active){background:#62D59F} .link:hover{text-decoration:underline}}
-kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--faint);border-radius:5px;font:500 12px/16px Inter,sans-serif;color:var(--quiet);white-space:nowrap} .btn:is(.main,.go,.stop) kbd{border-color:rgba(0,0,0,.35);color:inherit}
+kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--faint);border-radius:5px;font:500 12px/16px Plex,sans-serif;color:var(--quiet);white-space:nowrap} .btn:is(.main,.go,.stop) kbd{border-color:rgba(0,0,0,.35);color:inherit}
 
 /* Fields and drop-downs. A drop-down looks the same in every browser; the list it opens is that of
    choices.js. A few choices are a row of buttons in one box instead. */

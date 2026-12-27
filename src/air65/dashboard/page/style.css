@@ -13,7 +13,8 @@
 .list .group{padding:16px 8px 8px} .list .group:first-child{padding-top:8px}
 .pick{display:flex;align-items:center;gap:12px;width:100%;min-height:36px;padding:2px 8px;border-radius:8px;color:var(--quiet)} .pick .long{min-width:0} .pick b{font-weight:500;color:var(--ink)} .pick .comes{margin-left:auto;padding-left:8px;white-space:nowrap} .pick.on{background:var(--raised)} .pick.on b{font-weight:600}
 @media (hover:hover){.pick:hover:not(.on){background:#1D1E22}}
-.now .top-of h1{font-size:18px} .now .top-of>[data-pick]{display:none} .now .top-of .mark{width:20px;height:20px}
+.now .top-of{height:auto;min-height:52px;flex-wrap:wrap;gap:8px 12px;padding:8px 20px} .now .top-of h1{flex-shrink:0;max-width:100%;font-size:18px} .now .top-of [data-pick]{display:none} .now .top-of .mark{width:20px;height:20px}
+.whose-it,.to-do{display:flex;align-items:center;gap:12px;min-width:0} .whose-it{flex:1 1 auto}
 .far{padding-bottom:14px} .far .bar{height:8px;border-radius:4px} .far .bar i{border-radius:4px 0 0 4px;transition:width .4s} .far .bar s{position:absolute;top:0;width:2px;height:100%;background:var(--panel)}
 .far .under{display:flex;justify-content:space-between;gap:16px;margin-top:8px;font-size:13px;line-height:18px;color:var(--quiet);white-space:nowrap} .far .why{margin-top:8px;font-size:13px;line-height:18px;color:var(--quiet)} .far .why.bad{color:var(--red)}
 .now .mid>*+.p,.now .low{border-top:1px solid var(--line)} .now .mid>.hh+.p{border-top:0}
@@ -80,7 +81,7 @@
 /* ---- Where there is less room. */
 @media (min-width:1100px) and (max-width:1300px){.now{grid-template-columns:200px minmax(0,1fr) 256px} .pilots{grid-template-columns:minmax(0,1fr) 320px} .compare{grid-template-columns:minmax(0,1fr) 340px}}
 @media (max-width:1099px){
-  .now .list{display:none} .now .top-of h1{display:none} .now .top-of>[data-pick]{display:block;font-weight:600;width:auto;max-width:240px}
+  .now .list{display:none} .now .top-of h1{display:none} .now .top-of [data-pick]{display:block;font-weight:600;width:auto;max-width:240px}
   .fit{flex:none;height:min(44vh,420px)} .now .low{flex:none;height:auto;min-height:224px} .now .low:has(.through){flex:none;height:520px} .now .low:has(.crashes){min-height:380px} .now .low .scroll{max-height:320px}
   .now .rail,.compare .rail,.pilots .rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-content:start} .rail>.p+.p{padding-top:16px} .now .rail>.p:nth-child(2){border-left:1px solid var(--line)} .now .rail>.p:nth-child(n+3){border-top:1px solid var(--line)}
   .pilots .rail>.p+.p,.compare .rail>.p+.p{border-top:0} .pilots .rail>.fast,.compare .rail>.theirs{border-left:1px solid var(--line)} :is(.others,.differs){grid-column:1/-1;border-top:1px solid var(--line)!important}
@@ -90,7 +91,7 @@
   .computer{margin:auto auto 12px 84px}
 }
 @media (max-width:699px){
-  .now .top-of{height:auto;min-height:56px;flex-wrap:wrap;gap:4px 10px;padding:8px 16px;border:0} .now .top-of>[data-pick]{max-width:200px} .now .top-of>.cut{flex:1 1 auto} .now .top-of .grow{display:none} .now .top-of .seg{flex:1 0 auto}
+  .now .top-of{min-height:56px;gap:8px 10px;padding:8px 16px;border:0} .now .top-of [data-pick]{max-width:calc(100% - 32px)} .whose-it{flex-wrap:wrap;gap:4px 12px} .to-do .btn .icon{display:none}
   .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .tile:nth-child(n+3){border-top:1px solid var(--line)} .tile:nth-child(3){border-left:0}
   .ways{flex-wrap:wrap} .ways>span:last-child:not(.grow){display:none} .now .legend{flex:1 1 0}
   .now .low,.now .low:has(.through),.now .rail,.compare .rail,.pilots .rail{display:block;height:auto;min-height:0!important} .low>*+*,.rail>.p+.p{border-left:0!important;border-top:1px solid var(--line)!important} .hour{height:110px} .strip{height:200px;gap:3px}

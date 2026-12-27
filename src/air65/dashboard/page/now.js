@@ -35,7 +35,7 @@ function head(state, run, tab) {
   const right = left ? `<b>${esc(left.replace(/^about /, ""))} left</b><span class="q">Ends ${esc(ends)}</span>`
     : over ? `${run.result ? seg([["", "Tests"], ["curves", "Curves"]], tab, "view", "What is shown of it") : ""}${run.result ? `<a class="btn" href="/flights#pilot=${encodeURIComponent(run.name)}">${icon("flights", "small")}Flights</a>` : ""}<a class="btn${run.result ? " main" : ""}" href="#tab=compare&compare=${encodeURIComponent([run.key, state.race?.made_by].filter((key, i, all) => key && all.indexOf(key) === i).join(","))}">${icon("compare", "small")}Compare</a>` : "";
   const place = run.place ? `<span class="q cut">on ${esc(run.place.name)}, ${esc(run.place.heard)}</span>` : "";
-  return `<div class="hh top-of">${standing(run)}${named(state.runs, run)}<span class="cut ${LOOKS[run.look] && run.look !== "g" && run.look !== "y" ? LOOKS[run.look] : "q"}">${esc(says)}</span>${place}<span class="grow"></span>${right}</div>`;
+  return `<div class="hh top-of"><div class="whose-it">${standing(run)}${named(state.runs, run)}<span class="cut ${LOOKS[run.look] && run.look !== "g" && run.look !== "y" ? LOOKS[run.look] : "q"}">${esc(says)}</span>${place}</div><div class="to-do">${right}</div></div>`;
 }
 
 // ---- A run that learns, or was ended before its tests.

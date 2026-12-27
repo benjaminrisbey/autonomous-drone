@@ -14,7 +14,7 @@ SEEN_BY_ALL = (
     "site.css",
     "door.js",
     "icons.js",
-    "Inter.woff2",
+    "Plex.woff2",
     "favicon.ico",
     "apple-touch-icon.png",
 )
