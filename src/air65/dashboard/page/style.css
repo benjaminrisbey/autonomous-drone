@@ -15,7 +15,7 @@ button,select{font:inherit;color:inherit;border:0;cursor:pointer} button{backgro
 a{color:inherit;text-decoration:none}
 b{font-weight:700}
 i{font-style:normal}
-:is(button,select,a,[role=link]):focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px} .slot select:focus-visible{outline-width:2px;outline-offset:1px}
+:is(button,select,a,[role=link]):focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px} .slot:has(select:focus-visible){outline:3px solid var(--blue-text);outline-offset:-3px} .slot select:focus-visible{outline:0}
 .scr{--high:calc(100vh/var(--larger,1) - var(--head));--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);display:flex;flex-direction:column;min-height:var(--high);zoom:var(--larger,1)}
 @supports (height:100dvh){.scr{--high:calc(100dvh/var(--larger,1) - var(--head))}}
 .g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .b{background:var(--blue);color:var(--white)} .n{background:var(--off);color:var(--ink)} .w{background:var(--panel);color:var(--ink)}
@@ -161,7 +161,7 @@ i{font-style:normal}
 
 /* Compare */
 .slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.slot{display:flex;gap:12px;min-width:0;border:1px solid var(--line)} .slot>i{flex:none;width:8px} .slot>div{flex:1 1 0;min-width:0;padding:8px 10px 8px 0;display:flex;flex-direction:column;gap:4px}
+.slot{display:flex;gap:12px;min-width:0;border:1px solid var(--line)} .slot:has(select){cursor:pointer} .slot>i{flex:none;width:8px} .slot>div{flex:1 1 0;min-width:0;padding:8px 10px 8px 0;display:flex;flex-direction:column;gap:4px}
 .slot select{--side:2px;width:100%;padding-left:0;font-weight:800;font-size:24px;line-height:28px} .is{display:flex;align-items:center;gap:8px}
 .ways{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:0 24px} .ways>.seg{margin:2px 0 10px}
 .curves>.note{margin:6px 0 8px}

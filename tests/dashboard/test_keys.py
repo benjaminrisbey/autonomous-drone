@@ -192,7 +192,9 @@ def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pre
       });
       found.other = [mouse($("laps"), ...kinds), mouse($("other"), ...kinds), at()];
       state.off = true;
-      found.off = [mouse($("name"), ...kinds), at()];
+      taken();
+      $("some").showPicker = () => did.push("the browser's list");
+      found.off = [mouse($("name"), ...kinds)[2], at(), taken().includes("the browser's list")];
     """)
     # The drop-down itself has only its mousedown taken: nothing opens at its click.
     assert found["pressed"] == [
@@ -201,7 +203,7 @@ def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pre
         [True, "Alpha", None],
     ]
     assert found["other"] == [[True] * 3, [True] * 3, None]
-    assert found["off"] == [[True] * 3, None]
+    assert found["off"] == [False, None, True]  # in the air, as on a phone, it is the browser's
 
 
 def test_the_arrow_and_the_list_belong_to_the_box_around_a_drop_down(pressed):

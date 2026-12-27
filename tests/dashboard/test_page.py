@@ -505,6 +505,7 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
 
     three = screens["compare three"]
     assert three.count('<select data-slot="') == 3
+    assert three.count('<label class="slot">') == 3  # so that the whole box opens its list
     assert "They were told" in three
     assert "Is it better?" in three
     assert "than sure10" in three

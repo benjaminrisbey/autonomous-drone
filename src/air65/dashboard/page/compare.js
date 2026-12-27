@@ -21,7 +21,8 @@ function slots(model) {
       : `<select data-slot="${i}" aria-label="${says}">${i ? `<option value="">none</option>` : ""}${all.map(option).join("")}</select>`;
     const tries = run && (apart(run) || run.line);
     const about = run ? `<div class="is">${flag(run.look, run.banner)}<div class="cut" title="${esc(tries)}">${esc(tries)}</div></div>` : `<div class="k">Choose a run.</div>`;
-    return `<div class="slot"><i style="background:${COLOURS[i]}"></i><div><div class="k">${says}</div>${name}${about}</div></div>`;
+    // A label, so that a press anywhere in the box is one on its drop-down.
+    return `<label class="slot"><i style="background:${COLOURS[i]}"></i><div><div class="k">${says}</div>${name}${about}</div></label>`;
   };
   return `<div class="p chosen"><div class="h">Compared</div><div class="slots">${[0, 1, 2].map(slot).join("")}</div></div>`;
 }

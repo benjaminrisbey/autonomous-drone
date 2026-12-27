@@ -53,7 +53,7 @@ export function choices(off) {
     field = select;
     field.focus({preventScroll: true});
     // Under the whole box, where the drop-down has one around it.
-    const around = field.closest("label.meta") || field, r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1;
+    const around = field.closest("label:is(.meta,.slot)") || field, r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1;
     box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger}px;min-width:${r.width}px`;
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
     box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
@@ -78,8 +78,11 @@ export function choices(off) {
   box.addEventListener("pointermove", event => { if (at(event)) mark(+at(event).dataset.i); });
   // Before the page hears of it, to which that is a press beside what is open.
   addEventListener("click", event => {
-    // The browser passes a press on the box on to the drop-down, and would open its own list.
-    if (event.target.nodeName !== "SELECT" && ours(meant(event.target))) event.preventDefault();
+    // A press on the box beside the drop-down: the browser would only pass it on, and then open
+    // its own list or, on a phone, none. Where the list is to be the browser's, it is asked for.
+    const select = event.target.nodeName !== "SELECT" && meant(event.target);
+    if (ours(select)) event.preventDefault();
+    else if (select && !select.disabled && select.showPicker) { event.preventDefault(); select.focus(); select.showPicker(); }
     if (!box.contains(event.target)) return;
     event.stopPropagation();
     if (field && at(event)) choose(+at(event).dataset.i);
