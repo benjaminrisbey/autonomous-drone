@@ -48,6 +48,17 @@ def test_the_slow_line_goes_through_every_gate_with_room_to_spare(name):
     assert apart.max() < 1.05 * apart.min()
 
 
+@pytest.mark.parametrize("name", names())
+def test_it_joins_the_line_where_a_lap_begins(name):
+    """On tight tracks a later part of the lap comes past right over the start."""
+    course = load([name])
+    line = Line.through(course, Lens())
+    assert line.shorter(line.home.along).abs() < 0.3
+    for north, east in ((0.0, 0.0), (0.1, 0.1), (0.1, -0.1), (-0.1, 0.1), (-0.1, -0.1)):
+        joins = line.joined(course.start + torch.tensor([[north, east, 0.0]]))
+        assert line.shorter(joins - line.home.along).abs() < 0.3
+
+
 def test_it_never_turns_quickly_to_look():
     look = Line.through(load(["track1"]), Lens()).look[0]
     turn = torch.remainder(look.roll(-1) - look + math.pi, 2 * math.pi) - math.pi
