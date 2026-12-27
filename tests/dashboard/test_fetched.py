@@ -192,6 +192,33 @@ def test_a_training_there_that_was_also_copied_here_is_one_run_and_still_there(l
     assert run.copies == [left.folder]
 
 
+def test_a_training_sent_to_a_queue_on_this_very_computer_is_one_run(left, cluster):
+    # It is written in the queue's own folder, and the dashboard fetches it from there as well.
+    queue = left.elsewhere("queue")
+    queue.run("p", LESSON, upto=60)
+    shutil.copy(queue.folder / "p.log", cluster.folder)
+    queue.run("p", LESSON, upto=100)
+    now = cluster.fetched({"p": RUNNING, "q": WAITING})
+    began = there(look(left, now)["p"].began)
+    book, writing = Runs([left.folder, queue.folder]), {queue.folder / "p.log": began + 2.0}
+
+    def listed() -> list[tuple[str, Path, bool]]:
+        return [(run.key, run.folder, run.alive) for run in book.look(now, writing)]
+
+    once = [("p", queue.folder, True), ("q", cluster.folder, False)]
+    assert listed() == once
+    shutil.copy(queue.folder / "p.log", cluster.folder)  # as far as it is written there
+    assert listed() == once
+    (cluster.folder / "p.log").unlink()  # none of it is fetched yet
+    assert listed() == once
+    writing[queue.folder / "p.log"] = began + 3600.0  # another of that name, by hand
+    assert len(listed()) == 3
+    # Once it is over, it is told of as the queue knows it.
+    shutil.copy(queue.folder / "p.log", cluster.folder)
+    writing.clear()
+    assert [folder for key, folder, _ in listed() if key == "p"] == [cluster.folder]
+
+
 def said(left, name: str, now: float) -> dict[str, Any]:
     """What the screens say of a run in words."""
     told = shown.summary(look(left, now)[name], now)

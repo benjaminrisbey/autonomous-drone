@@ -6,6 +6,7 @@ folder: NAME.log, NAME.pt and NAME.progress, and NAME.journal if its training ke
 another machine are in a folder of its own in runs/machines, as fetched.py has it.
 """
 
+import math
 import re
 import statistics
 from collections.abc import Iterable, Mapping, Sequence
@@ -22,7 +23,7 @@ from air65.training.figures import Crashes
 from air65.training.logs import Log, Reader, Step, Tested
 
 from . import lessons, saved
-from .fetched import Fetched, Job, fetched
+from .fetched import CLOCKS_S, Fetched, Job, fetched
 
 # A training prints every 10 or 20 s. Silent for this long, it has stalled.
 QUIET_S = 60.0
@@ -275,20 +276,29 @@ def apart(folders: Sequence[Path]) -> list[str]:
 def copied(one: Run, other: Run) -> bool:
     """Whether two runs of one name are one training that lies in two folders: the last line that
     both have is the same. It says how long the training took to get there and how it did, which no
-    two trainings share. A copy is not written to, so two that are being written are not one."""
-    lines = min(len(one.log.steps), len(other.log.steps))
-    if not lines or (one.alive and other.alive):
+    two trainings share. A copy is not written to, so two that are being written here are not one.
+
+    One that is written here and one that is fetched can be: a training that was sent to a queue on
+    this very computer. Until the first lines of that were fetched, they began at the same time."""
+    both, one_is_fetched = one.alive and other.alive, bool(one.far) != bool(other.far)
+    if both and not one_is_fetched:
         return False
+    lines = min(len(one.log.steps), len(other.log.steps))
+    if not lines:
+        apart_s = abs(one.began - other.began) if one.began and other.began else math.inf
+        return both and apart_s <= CLOCKS_S
     # As text, for a line in which a number ran away: a nan is not even equal to itself.
     return repr(one.log.steps[lines - 1]) == repr(other.log.steps[lines - 1])
 
 
 def _tells(run: Run) -> tuple[float, ...]:
     """How much a run tells, to choose among its copies: the one that is being written comes first,
-    then the one that goes on the longest, then one with what the training saved beside it, then
-    one of another machine, whose queue tells of it too, and then the one that is the oldest."""
+    and here rather than where it is fetched from, then the one that goes on the longest, then one
+    with what the training saved beside it, then one of another machine, whose queue tells of it
+    too, and then the one that is the oldest."""
     beside = (run.progress is not None, run.saved_at is not None, run.far is not None)
-    return (run.alive, len(run.log.steps), len(run.log.tests), *beside, -run.written)
+    here = run.alive and not run.far
+    return (run.alive, here, len(run.log.steps), len(run.log.tests), *beside, -run.written)
 
 
 def each_once(runs: Sequence[Run]) -> list[Run]:
