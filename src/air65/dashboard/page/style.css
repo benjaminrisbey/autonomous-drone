@@ -11,7 +11,7 @@
 .now{grid-template-columns:248px minmax(0,1fr) 280px}
 .now .list{display:flex;flex-direction:column} .list .hh{padding:0 8px 0 16px;justify-content:space-between} .list .scroll{flex:1 1 0;padding:8px}
 .list .group{padding:16px 8px 8px} .list .group:first-child{padding-top:8px}
-.pick{display:flex;align-items:center;gap:12px;width:100%;min-height:36px;padding:2px 8px;border-radius:8px;color:var(--quiet)} .pick b{flex:0 1 auto;font-weight:500;color:var(--ink)} .pick .away{flex:0 100 auto;font-size:13px} .pick .comes{margin-left:auto;padding-left:8px;white-space:nowrap} .pick.on{background:var(--raised)} .pick.on b{font-weight:600}
+.pick{display:flex;align-items:center;gap:12px;width:100%;min-height:36px;padding:2px 8px;border-radius:8px;color:var(--quiet)} .pick .long{min-width:0} .pick b{font-weight:500;color:var(--ink)} .pick .comes{margin-left:auto;padding-left:8px;white-space:nowrap} .pick.on{background:var(--raised)} .pick.on b{font-weight:600}
 @media (hover:hover){.pick:hover:not(.on){background:#1D1E22}}
 .now .top-of h1{font-size:18px} .now .top-of>[data-pick]{display:none} .now .top-of .mark{width:20px;height:20px}
 .far{padding-bottom:14px} .far .bar{height:8px;border-radius:4px} .far .bar i{border-radius:4px 0 0 4px;transition:width .4s} .far .bar s{position:absolute;top:0;width:2px;height:100%;background:var(--panel)}
@@ -33,7 +33,7 @@
 .spark{display:block;width:100%;overflow:visible}
 .said .code{max-height:220px;overflow:auto;color:var(--quiet)} .said .code b{color:var(--ink);font-weight:400} .said h2{font-size:18px;line-height:26px} .now .said{border-top:0}
 .chk{display:flex;align-items:center;gap:12px;min-height:32px;border-radius:5px} .chk .mark{width:16px;height:16px} .chk>span{white-space:nowrap} .chk>.q{margin-left:auto}
-.than{margin-bottom:6px} .judged{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)} .judged summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:5px} .judged summary::-webkit-details-marker,.gauge summary::-webkit-details-marker{display:none} .judged summary .icon{margin-left:auto;color:var(--quiet);transition:transform .12s} details[open]>summary>.icon{transform:rotate(180deg)} .counted{margin-top:8px}
+.than{margin-bottom:6px} .judged{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)} .judged summary>.long{min-width:0} .judged summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:5px} .judged summary::-webkit-details-marker,.gauge summary::-webkit-details-marker{display:none} .judged summary .icon{margin-left:auto;color:var(--quiet);transition:transform .12s} details[open]>summary>.icon{transform:rotate(180deg)} .counted{margin-top:8px}
 
 /* A run that was tested: its tests, a row for each track, where its drones crashed, and small curves. */
 .part-of{display:flex;align-items:center;gap:10px;min-width:0;white-space:nowrap} .part-of .bar{width:64px;flex:0 1 64px}
@@ -62,7 +62,7 @@
 .pilots{grid-template-columns:minmax(0,1fr) 360px} .tested{display:flex;flex-direction:column}
 .pilots .table{--row:116px 84px repeat(var(--tracks),minmax(116px,1fr));--least:calc(240px + 124px*var(--tracks))} .pilots .tr{grid-template-columns:var(--row);gap:0 8px;height:52px;padding:0 20px} .pilots .hd{height:36px;border-top:0} .pilots .human{height:36px;color:var(--quiet)} .pilots .group{position:sticky;left:0;padding:18px 20px 8px;border-bottom:1px solid var(--line);white-space:nowrap} .pilots .group span:first-child{overflow:hidden;text-overflow:ellipsis}
 .pilots .tr>:first-child{position:sticky;left:0;z-index:1;align-self:stretch;margin-left:-20px;padding-left:20px;display:flex;flex-direction:column;justify-content:center;background:var(--panel)} .pilots .tr.on,.pilots .tr.on>:first-child{background:var(--raised)} .pilots .hd>:first-child,.pilots .human>:first-child{white-space:nowrap}
-.whose>*{max-width:112px} .pilots .c>.s{display:block} .pilots .part-of .bar{flex-basis:40px} .pilots .hd .c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pilots .spare{display:none}
+.whose>*{max-width:112px} .pilots .c>.s{display:block} .pilots .part-of .bar{flex-basis:40px} .pilots .hd .c{white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .only-on{grid-column:span var(--over)}
 @media (hover:hover){.pilots .tr:has(.whole):hover:not(.on)>:first-child{background:#1C1D21}}
 .racing .n1{margin:2px 0 4px} .does{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px} .pilots .rail>.p+.p,.compare .rail>.p+.p{padding-top:16px;border-top:1px solid var(--line)} .pilots .rail .p{padding:16px 20px} .fast .fit{flex:none;height:310px}
 
@@ -70,7 +70,7 @@
 .compare{grid-template-columns:minmax(0,1fr) 410px} .slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 20px} .compare .slots+.p{border-top:1px solid var(--line)}
 .slot{position:relative;min-width:0;display:flex;align-items:center;height:52px;border:1px solid var(--edge);border-radius:8px;background:var(--page) var(--arrow) no-repeat right 14px center/14px} .slot label{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:center;gap:12px;padding-left:14px;cursor:pointer;color:var(--quiet)} .slot .two{flex:1 1 0;min-width:0;display:flex;flex-direction:column} .slot select{height:20px;padding:0;border:0;background:none;color:var(--ink);font-weight:600;box-shadow:none} .slot select:hover{border:0} .slot .btn{margin-right:36px} .slot:not(:has(.btn)) label{padding-right:36px}
 .slot:focus-within{border-color:var(--accent)} @media (hover:hover){.slot:hover{border-color:var(--faint)}}
-.compare .stands{padding-top:8px} .stands .scroll{overflow:auto hidden} .stands .tr{min-width:600px;display:grid;grid-template-columns:minmax(90px,1.4fr) repeat(var(--numbers),minmax(0,1fr));gap:0 10px;align-items:center;min-height:42px;border-top:1px solid var(--line)} .stands .hd{min-height:32px;padding-bottom:6px;align-items:end;border:0;color:var(--quiet);font-size:13px;line-height:16px} .stands .fig{text-align:right}
+.compare .stands{padding-top:8px} .stands .scroll{overflow:auto hidden} .stands .tr{min-width:640px;display:grid;grid-template-columns:minmax(136px,1.4fr) repeat(var(--numbers),minmax(0,1fr));gap:0 10px;align-items:center;min-height:42px;border-top:1px solid var(--line)} .stands .hd{min-height:32px;padding-bottom:6px;align-items:end;border:0;color:var(--quiet);font-size:13px;line-height:16px} .stands .fig{text-align:right}
 .named{min-width:0;display:flex;align-items:center;gap:8px} .rail .tr{display:grid;grid-template-columns:minmax(100px,1.5fr) repeat(var(--runs),minmax(0,1fr));gap:0 10px;align-items:center;min-height:36px;padding:6px 0;border-bottom:1px solid var(--line)} .rail .tr>*{min-width:0;overflow-wrap:anywhere} .rail .hd{min-height:30px;font-size:13px} .rail .hd :is(b,span){font-weight:400;color:var(--quiet)}
 .theirs .tr i{display:block} .verdicts .between{min-height:36px} .verdicts .between:not(:nth-child(2)){margin-top:8px}
 
@@ -81,7 +81,7 @@
 @media (min-width:1100px) and (max-width:1300px){.now{grid-template-columns:200px minmax(0,1fr) 256px} .pilots{grid-template-columns:minmax(0,1fr) 320px} .compare{grid-template-columns:minmax(0,1fr) 340px}}
 @media (max-width:1099px){
   .now .list{display:none} .now .top-of h1{display:none} .now .top-of>[data-pick]{display:block;font-weight:600;width:auto;max-width:240px}
-  .fit{flex:none;height:min(44vh,420px)} .now .low{min-height:224px} .now .low:has(.crashes){min-height:380px}
+  .fit{flex:none;height:min(44vh,420px)} .now .low{flex:none;height:auto;min-height:224px} .now .low:has(.through){flex:none;height:520px} .now .low:has(.crashes){min-height:380px} .now .low .scroll{max-height:320px}
   .now .rail,.compare .rail,.pilots .rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-content:start} .rail>.p+.p{padding-top:16px} .now .rail>.p:nth-child(2){border-left:1px solid var(--line)} .now .rail>.p:nth-child(n+3){border-top:1px solid var(--line)}
   .pilots .rail>.p+.p,.compare .rail>.p+.p{border-top:0} .pilots .rail>.fast,.compare .rail>.theirs{border-left:1px solid var(--line)} :is(.others,.differs){grid-column:1/-1;border-top:1px solid var(--line)!important}
   .runs .top-of,.pilots .top-of,.compare .top-of h1{display:none} .compare .top-of{display:none}
@@ -93,11 +93,11 @@
   .now .top-of{height:auto;min-height:56px;flex-wrap:wrap;gap:4px 10px;padding:8px 16px;border:0} .now .top-of>[data-pick]{max-width:200px} .now .top-of>.cut{flex:1 1 auto} .now .top-of .grow{display:none} .now .top-of .seg{flex:1 0 auto}
   .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .tile:nth-child(n+3){border-top:1px solid var(--line)} .tile:nth-child(3){border-left:0}
   .ways{flex-wrap:wrap} .ways>span:last-child:not(.grow){display:none} .now .legend{flex:1 1 0}
-  .now .low,.now .rail,.compare .rail,.pilots .rail{display:block;min-height:0!important} .low>*+*,.rail>.p+.p{border-left:0!important;border-top:1px solid var(--line)!important} .hour{height:110px} .strip{height:200px;gap:3px}
+  .now .low,.now .low:has(.through),.now .rail,.compare .rail,.pilots .rail{display:block;height:auto;min-height:0!important} .low>*+*,.rail>.p+.p{border-left:0!important;border-top:1px solid var(--line)!important} .hour{height:110px} .strip{height:200px;gap:3px}
   .tests .h{flex-wrap:wrap} .tests .h .key{margin-left:0;flex:1 0 100%} .tests .tr{grid-template-columns:86px minmax(0,1fr) 68px;gap:0 10px;margin:0 -16px;padding:0 16px} .tests :is(.c2,.c3,.speed){display:none} .tests .part-of .bar{flex-basis:64px}
   .sift{height:auto;flex-wrap:wrap;padding:12px 16px} .sift .field{flex:1 0 100%} .sift .order{display:block} .sift select{flex:1 1 0} .sift>.grow{display:none} .sift .chosen{position:fixed;z-index:11;left:0;right:0;bottom:calc(72px + var(--foot));height:64px;padding:0 16px;border-top:1px solid var(--line);background:var(--raised)} .sift .chosen span{margin-right:auto} body:has(.air) .sift .chosen{display:none}
   .runs .hd{display:none!important} .runs .tr{grid-template-columns:16px minmax(0,1fr) auto 24px;grid-template-rows:20px 18px;align-content:center;gap:0 14px;height:61px;padding:0 16px} .runs .tr>*{order:0} .runs .c-reward{display:none} .runs .c-state{grid-area:1/1/3;align-self:center} .c-state span{display:none} .runs .whole{grid-area:1/2} .runs .c-time{grid-area:2/2;font-size:13px;color:var(--quiet)} .runs .c-clean{grid-area:1/3/3;align-self:center} .runs .tr .tick{grid-area:1/4/3} .c-clean .part-of .bar{width:52px}
-  .pilots .sift.one{display:flex;flex-wrap:nowrap} .pilots .table{--row:96px minmax(0,1fr) 74px;overflow:visible} .pilots .versus{order:1;justify-self:end} .pilots .tr{min-width:0;height:60px;padding:0 16px} .pilots .tr>:first-child{margin-left:-16px;padding-left:16px} .pilots :is(.hd,.human,.only-on,.c:not(.chosen)){display:none!important} .pilots .group{padding:18px 16px 8px} .pilots .c.chosen{display:flex;align-items:center;gap:12px}
+  .pilots .sift.one{display:flex;flex-wrap:nowrap} .pilots .table{--row:112px minmax(0,1fr) 74px;overflow:visible} .pilots .versus{order:1;justify-self:end} .pilots .tr{min-width:0;height:auto;min-height:60px;padding:0 16px} .pilots .tr>:first-child{margin-left:-16px;padding-left:16px} .pilots .only-on{grid-column:auto} .pilots :is(.hd,.human,.c:not(.chosen)){display:none!important} .pilots .group{padding:18px 16px 8px} .pilots .c.chosen{display:flex;align-items:center;gap:12px}
   .slots{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 16px} .compare .curve .ways select{flex:1 1 160px}
   .clock,.flown{display:none}
 }

@@ -21,9 +21,8 @@ function across(row, tracks, chosen) {
   const cell = t => flown(t, row.tracks[t.circuit], t === chosen), first = tracks.findIndex(t => row.tracks[t.circuit]);
   if (first < 2) return tracks.map(cell).join("");
   const on = tracks.filter(t => row.tracks[t.circuit]).map(t => t.title).join(", "), says = `Tested on ${on}`;
-  // On a phone, which has the column of one track, there is only that.
-  const spare = tracks.indexOf(chosen) < first ? cell(chosen).replace(`class="c`, `class="spare c`) : "";
-  return `<div class="only-on q cut" style="grid-column:span ${first}" title="${esc(says)}">${esc(says)}</div>${spare}${tracks.slice(first).map(cell).join("")}`;
+  // On a phone, which has the column of one track, it stands in place of that.
+  return `<div class="c only-on${tracks.indexOf(chosen) < first ? " chosen" : ""} q long" style="--over:${first}" title="${esc(says)}">${esc(says)}</div>${tracks.slice(first).map(cell).join("")}`;
 }
 
 function line(row, tracks, chosen) {

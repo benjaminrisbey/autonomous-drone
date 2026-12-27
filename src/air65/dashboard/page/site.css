@@ -59,7 +59,7 @@ select{appearance:none;padding:0 32px 0 11px;background-image:var(--arrow);backg
 .h{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 12px;min-height:24px;margin-bottom:6px} .h>:is(h2,b:first-child){font-weight:600} .h>span:not([class]),.h>.s{color:var(--quiet)}
 .kv{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:32px;padding:4px 0} .kv>span{flex:0 1 auto;min-width:0;color:var(--quiet)} .kv>b{flex:0 0 auto;max-width:66%;font-weight:400;text-align:right;overflow-wrap:anywhere} .kv.tried>b{color:var(--yellow)} .ruled>.kv+.kv{border-top:1px solid var(--line)}
 .bar{flex:none;position:relative;width:100%;height:4px;border-radius:2px;background:var(--edge);overflow:hidden} .bar i{position:absolute;left:0;top:0;height:100%;border-radius:2px;background:var(--accent)} .bar.g i{background:var(--green)} .bar.y i{background:var(--yellow)} .bar.r i{background:var(--red)} .bar.n i{background:var(--faint)}
-.level{display:flex;align-items:center;gap:10px;min-height:30px} .level>span{flex:1 1 auto;min-width:0;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .level .bar{flex:0 100 44px;min-width:20px} .level b{flex:none;min-width:56px;font-weight:400;text-align:right;white-space:nowrap}
+.level{display:flex;align-items:center;gap:10px;min-height:30px} .level>span{flex:1 1 auto;min-width:0;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .level .bar{flex:0 100 44px;min-width:20px} .level b{flex:none;min-width:62px;font-weight:400;text-align:right;white-space:nowrap}
 .gates{display:flex;gap:4px} .gates>div{flex:1 1 0;min-width:0;height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:6px;background:var(--raised);color:var(--quiet);overflow:hidden} .gates b{font-size:13px;line-height:16px} .gates span{font-size:12px;line-height:14px} .gates .g{background:var(--on-green);color:var(--green)} .gates .y{background:var(--yellow);color:var(--dark)}
 .note{color:var(--quiet)}
 .code{position:relative;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--page);font-size:13px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -145,6 +145,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 }
 /* On a phone it is at the foot, and the page reaches the edges. */
 @media (max-width:699px){
+  .gates{gap:3px} .gates span{font-size:11px;letter-spacing:-.2px}
   :root{--side:0px;--panel:#0E0F11} body{padding:0 var(--right) calc(72px + var(--foot)) var(--left);font-size:15px}
   #heading{top:auto;left:0;right:0;width:auto} .side{flex-direction:row;height:calc(72px + var(--foot));padding:0 0 var(--foot);gap:0;overflow:visible;border-top:1px solid #282A2F;background:#17181B} .side>nav{flex:1 1 0;display:flex} .side>nav>.it{flex:1 1 0;height:71px;border-radius:0;font-size:14px;line-height:18px} .side .it.on:has(+.inside),.side .it.on{background:none!important} .side .it .icon{width:23px;height:23px} .side .it.live{color:var(--yellow)}
   .side>.seek,.side .foot>.it{display:none} .side .foot{width:auto;padding:0}

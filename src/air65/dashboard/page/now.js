@@ -19,7 +19,7 @@ const row = (run, name) => (run.progress.find(r => r.name === name) || {}).value
 function line(r, on) {
   const share = clean(r), comes = share != null ? percent(share) : r.alive ? percent(r.share) : "";
   const says = r.state === "failed" ? `<span class="bad">Failed</span>` : comes;
-  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${standing(r)}<b class="long">${esc(r.name)}</b>${r.machine ? `<span class="cut away">${esc(r.machine)}</span>` : ""}<span class="comes">${says}</span></button>`;
+  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${standing(r)}<span class="long"><b>${esc(r.name)}</b>${r.machine ? ` <span class="s">${esc(r.machine)}</span>` : ""}</span><span class="comes">${says}</span></button>`;
 }
 const list = (runs, run) => `<section class="list" aria-label="Runs"><div class="hh"><h2>Runs</h2><button class="btn bare only" data-seek aria-label="Search">${icon("search", "small")}</button></div>
 <div class="scroll" data-keep="runs">${grouped(runs).map(([name, some]) => `<div class="group"><span>${name}</span><span>${count(some.length)}</span></div>${some.map(r => line(r, r.key === run.key)).join("")}`).join("")}</div></section>`;
@@ -170,7 +170,7 @@ function against(run) {
   if (!some.length) return `<section class="p healthy"><div class="h"><h2>Is it better?</h2></div><p class="q s">No tested run to compare it with</p></section>`;
   const word = a => { const j = a.judged; return flag(j ? j.look : "n", j ? j.word : "Not comparable"); };
   const than = a => `${esc(a.judged ? a.judged.than : "with")} <b>${esc(a.name)}</b>`;
-  const others = some.slice(1).map((a, i) => `<details class="judged" data-than="${esc(a.key ?? a.name)}"><summary>${word(a)}<span class="cut" title="${esc(a.what)}">${than(a)}</span>${icon("down", "small")}</summary>${judged(own, a, `than-${i + 1}`)}</details>`).join("");
+  const others = some.slice(1).map((a, i) => `<details class="judged" data-than="${esc(a.key ?? a.name)}"><summary>${word(a)}<span class="long" title="${esc(a.what)}">${than(a)}</span>${icon("down", "small")}</summary>${judged(own, a, `than-${i + 1}`)}</details>`).join("");
   return `<section class="p healthy"><div class="h"><h2>Is it better?</h2>${word(some[0])}</div><p class="q s than">${than(some[0])}, ${esc(some[0].what)}</p>${judged(own, some[0], "than-0")}${counted ? `<p class="q s counted">${esc(counted)}</p>` : ""}${others}</section>`;
 }
 

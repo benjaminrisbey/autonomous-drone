@@ -12,7 +12,7 @@ import {big} from "./reading.js";
 export const COLOURS = [ACCENT, SECOND, THIRD];
 const ACROSS = [["update", "By update"], ["hours", "By hours"]];
 const swatch = i => `<i class="dot" style="background:${COLOURS[i]}"></i>`;
-const named = (run, i) => `<span class="named">${swatch(i)}<b class="cut">${esc(run.name)}</b></span>`;
+const named = (run, i) => `<span class="named">${swatch(i)}<b class="long">${esc(run.name)}</b></span>`;
 
 function slots(model) {
   const told = model.compare, all = model.state.runs;

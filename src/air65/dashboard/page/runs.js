@@ -41,7 +41,7 @@ const COLUMNS = [
   {key: "gates", name: "Gates/s", order: most(r => r.now.gates), says: number("gates", 2), figure: true},
   {key: "crashes", name: "Crashes/s", order: least(r => r.now.crashes), says: number("crashes", 3), figure: true},
   {key: "clean", name: "Flew clean", order: most(clean), says: r => r.tests.length ? part(clean(r), percent(clean(r)), sure(clean(r))) : ""},
-  {key: "from", name: "Goes on from", order: (a, b) => (a.parent || "~").localeCompare(b.parent || "~", "en", {numeric: true}), says: r => `<span class="q cut" title="${esc(apart(r))}">${esc([r.parent, r.machine && `on ${r.machine}`].filter(Boolean).join(", "))}</span>`},
+  {key: "from", name: "Goes on from", order: (a, b) => (a.parent || "~").localeCompare(b.parent || "~", "en", {numeric: true}), says: r => `<span class="q long" title="${esc(apart(r))}">${esc([r.parent, r.machine && `on ${r.machine}`].filter(Boolean).join(", "))}</span>`},
 ];
 
 // Whether all that was typed is found in what the list says of a run, in any order.

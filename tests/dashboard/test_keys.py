@@ -1,9 +1,6 @@
 """The keys that move about the site, pressed in a real browser on the page's own code."""
 
-import json
-import re
 import shutil
-import subprocess
 from collections.abc import Iterator
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -14,8 +11,8 @@ from typing import Any, override
 import pytest
 
 from air65.dashboard.dashboard import PAGE
+from drawn import BROWSER, titled
 
-BROWSER = next(filter(None, map(shutil.which, ("google-chrome", "chromium", "chrome"))), None)
 pytestmark = pytest.mark.skipif(BROWSER is None, reason="needs Chrome, to press keys in it")
 
 # A page with a list, what stands over it, a field, and buttons that would fly a drone. What is
@@ -86,17 +83,12 @@ def pressed(folder: Path, address: str, tmp_path: Path):
 
     def asked(script: str) -> dict[str, Any]:
         (folder / "asks.html").write_text(ASKS.replace("SCRIPT", script), encoding="utf-8")
-        command = [str(BROWSER), "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom"]
-        command += [f"--user-data-dir={tmp_path / 'browser'}", "--window-size=1200,800"]
         # Without a window it has no mouse either, unless it is told that it has one.
         mouse = (
             "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
         )
-        command += [f"--blink-settings={mouse}", "--virtual-time-budget=9000", address]
-        told = subprocess.run(command, capture_output=True, text=True, check=True, timeout=60)
-        title = re.search(r"<title>(.+?)</title>", told.stdout)
-        assert title, told.stderr
-        return json.loads(title[1])
+        flags = (f"--blink-settings={mouse}", "--virtual-time-budget=9000")
+        return titled(tmp_path, address, "1200,800", *flags)
 
     return asked
 

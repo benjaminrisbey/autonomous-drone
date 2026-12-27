@@ -1,6 +1,8 @@
-"""Has the site's own code draw a screen, with Node, and finds what a slip leaves in one."""
+"""Has the site's own code draw a screen, with Node, finds what a slip leaves in one, and has a
+real browser lay one out."""
 
 import json
+import re
 import shutil
 import subprocess
 from html.parser import HTMLParser
@@ -11,6 +13,7 @@ from air65.dashboard.dashboard import PAGE
 from shared import there
 
 NODE = shutil.which("node")
+BROWSER = next(filter(None, map(shutil.which, ("google-chrome", "chromium", "chrome"))), None)
 SLIPS = ("undefined", "NaN", "Infinity", "[object", "null")  # what a slip in that code leaves
 
 
@@ -58,3 +61,23 @@ def answer(folder: Path, script: str, *given: str) -> Any:
     said = subprocess.run(asked, capture_output=True, text=True, check=False, timeout=60)
     assert said.returncode == 0, said.stderr
     return json.loads(said.stdout)
+
+
+def titled(folder: Path, address: str, window: str, *flags: str) -> Any:
+    """What a page's script has left in its title, as JSON, in a browser's window of some size."""
+    command = [there(BROWSER), "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom"]
+    command += [f"--user-data-dir={folder / 'browser'}", f"--window-size={window}", *flags, address]
+    told = subprocess.run(command, capture_output=True, text=True, check=True, timeout=60)
+    title = re.search(r"<title>(.+?)</title>", told.stdout)
+    assert title, told.stderr
+    return json.loads(title[1])
+
+
+def measured(folder: Path, window: str, body: str, script: str) -> Any:
+    """What a script measures of a body in the site's own looks."""
+    names = ("site", "style", "fly")
+    looks = "".join(f"<style>{(PAGE / f'{name}.css').read_text('utf-8')}</style>" for name in names)
+    page = folder / "measured.html"
+    head = f'<!doctype html><title></title>{looks}<header style="height:var(--head)"></header>'
+    page.write_text(f"{head}{body}<script>{script}</script>", encoding="utf-8")
+    return titled(folder, page.as_uri(), window)

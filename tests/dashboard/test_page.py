@@ -26,7 +26,7 @@ from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
 from air65.trials.details import Details
-from drawn import NODE, answer, faults, read
+from drawn import BROWSER, NODE, answer, faults, measured, read
 from shared import there
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -616,7 +616,7 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
         }
     )
     first = r'<span class="flag \w">([^<]+)</span></div><p class="q s than">(\w+) <b'
-    then = r'<summary><span class="flag \w">([^<]+)</span><span class="cut" title="[^"]*">(\w+) <b'
+    then = r'<summary><span class="flag \w">([^<]+)</span><span class="long" title="[^"]*">(\w+) <b'
     assert re.findall(first, drawn["now"]) + re.findall(then, drawn["now"]) == [
         ("Better", "than"),
         ("Worse", "than"),
@@ -628,7 +628,7 @@ def test_a_verdict_reads_on_to_the_pilot_it_was_held_against(board, evening, dra
     ]
     assert "than sure10</span>" in drawn["compare"]
     flags = re.findall(
-        r'<b class="cut">(\w+)</b></span><span class="flag n">([^<]+)<', drawn["compare"]
+        r'<b class="long">(\w+)</b></span><span class="flag n">([^<]+)<', drawn["compare"]
     )
     assert flags == [("sure0", "Tested differently"), ("faster", "Not comparable")]
 
@@ -763,7 +763,7 @@ def test_the_screens_say_which_machine_a_training_is_on(screens):
         assert "<span>Cluster</span><b>1 running, 1 waiting, fetched " in screen
         assert "<span>Laptop</span><b>1 running, no word since " in screen
         for name, machine in (("far0", "Cluster"), ("lost", "Laptop")):  # and so in the list
-            assert f'<b class="long">{name}</b><span class="cut away">{machine}</span>' in screen
+            assert f'<b>{name}</b> <span class="s">{machine}</span></span>' in screen
     assert ">on Cluster, fetched " in far
     assert re.search(r'title="on Cluster, [^"]+, seed 2">on Cluster</span>', screens["runs"])
 
@@ -974,10 +974,10 @@ def test_a_pilot_that_was_tested_on_none_of_the_first_tracks_says_on_which_it_wa
             for name in ("racer", "starter")
         }
         assert "Tested on" not in rows["racer"]
-        assert 'style="grid-column:span 3" title="Tested on Box, Clover' in rows["starter"]
-    # A phone has only the column of the chosen track, so that is there though it is empty.
-    spare = {name: screen.count('class="spare c chosen"') for name, screen in drawn.items()}
-    assert spare == {"first": 1, "far": 0}
+        assert 'style="--over:3" title="Tested on Box, Clover' in rows["starter"]
+    # A phone has only the column of the chosen track, so there it stands in that one.
+    told = {name: screen.count("only-on chosen") for name, screen in drawn.items()}
+    assert told == {"first": 1, "far": 0}
 
 
 def test_a_drawing_is_made_to_the_room_it_has(board, evening, draw):
@@ -1250,3 +1250,27 @@ def test_behind_each_number_of_a_test_stands_more_of_it(left, tmp_path):
     runs, _ = left.look()
     easier = next(run for run in runs if run.name == "easier")
     assert [t["standard"] for t in there(shown.result(easier, runs, race))["tracks"]] == [None] * 2
+
+
+# Which parts of each screen print over each other.
+OVERLAPS = """
+const app = document.getElementById("app"), found = {};
+for (const [name, screen] of Object.entries(SCREENS)) {
+  app.innerHTML = screen;
+  const parts = [...app.querySelectorAll(".p")].map(part => [part, part.getBoundingClientRect()]);
+  found[name] = parts.flatMap(([one, a], i) => parts.slice(i + 1)
+    .filter(([other, b]) => !one.contains(other)
+      && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+    .map(([other]) => `${one.className} and ${other.className}`));
+}
+document.title = JSON.stringify(found);
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the screens out")
+@pytest.mark.parametrize("window", ["500,844", "834,1112", "1366,768", "1920,1080"])
+def test_no_part_of_a_screen_prints_over_another(screens, tmp_path, window):
+    script = OVERLAPS.replace("SCREENS", json.dumps(screens).replace("</", "<\\/"))
+    found = measured(tmp_path, window, '<main class="scr" id="app"></main>', script)
+    assert found == {name: [] for name in screens}
