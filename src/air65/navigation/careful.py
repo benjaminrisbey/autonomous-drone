@@ -189,6 +189,14 @@ class Line:
             off = off.masked_fill(gap > NEAR_M, math.inf)
         return off.argmin(-1) / POINTS * self.length
 
+    def joined(self, place: Tensor) -> Tensor:
+        """How far round it a drone that stands on the floor at `place` joins it. That is over its
+        head, but the line may come past there again higher up or the other way. So one that is
+        within NEAR_M of its mark joins it where a lap begins."""
+        begins = self.nearest(place, flat=True, near=self.home.along)
+        near = (place - self.home.spot)[:, :2].norm(dim=-1) < NEAR_M
+        return torch.where(near, begins, self.nearest(place, flat=True))
+
     def shorter(self, along: Tensor) -> Tensor:
         """This many metres round it, or backwards if that is the shorter way."""
         length = self.length.view(-1, *[1] * (along.dim() - 1))
@@ -439,7 +447,7 @@ class Careful:
         many slow laps and land, or land at once."""
         self.plan(course, f.lens)
         line = self._take(new, torch.zeros_like(new))
-        start = line.nearest(f.position, flat=True)
+        start = line.joined(f.position)
         spot = f.position * f.position.new_tensor([1.0, 1.0, 0.0])
         goal = start + laps * line.length + line.shorter(line.home.along - start)
         self._put(

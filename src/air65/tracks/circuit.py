@@ -5,10 +5,11 @@ its sides, and the others are open. The same patch can come up more than once in
 can lie flat, to be dived through.
 
 circuits.json has the layouts of real race tracks (racegow.com), measured in lengths of one 24-inch
-pipe, with z up. The positions come from GeddyV's track previews at racegow.geddyv.lt. Each has a
-rough line to fly, the guide, which says which way round everything goes. Where a preview lets
-people choose between two gates, over a post or beside it, the layout has the one that the
-preview's own line goes through.
+pipe, with z up. Those of RaceGOW 6 come from GeddyV's track previews at racegow.geddyv.lt. Those of
+RaceGOW 5 were measured in RaceGOW's own animations of them, to within a few pixels. Each has a
+rough line to fly, the guide, which says which way round everything goes. Where people may choose
+between two gates, over a post or beside it, the layout has one that the line of the preview or the
+animation goes through.
 
 It also has three of our own to start with, which nobody races and which have no records: a box of
 12 pipes to fly through, an orbit round that box, whose gates are only air, and a clover, which goes

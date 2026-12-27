@@ -301,13 +301,14 @@ and 0.6 m/s sideways, less than 25° from level.
 
 ## Racing round pipes
 
-The tracks people race these drones on are built from plastic pipe. The gates are one pipe wide,
-61 cm, and stand close together. Five such tracks are in `circuits.json`, beside three simpler ones for
-[first flights](#the-first-flights): Tracks 1 to 5 of
-[RaceGOW](https://racegow.com) 6, with 12, 14, 15, 11 and 13 gates. Of these, `policies/pipes.pt` has
-only practised on the first two. Coloured joints hold the pipes together, and they are what the drone
-looks for: from across the room a pipe is hardly wider than a pixel, but a joint is a spot in a
-colour that few rooms have.
+The tracks people race these drones on are built from plastic pipe. The gates are one pipe wide, 61
+cm, and stand close together. Fifteen such tracks are in `circuits.json`, beside three simpler ones
+for [first flights](#the-first-flights): Tracks 1 to 7 of [RaceGOW](https://racegow.com) 6, `track1`
+to `track7`, with 11 to 15 gates, and Tracks 1 to 8 of RaceGOW 5, `season5-track1` to
+`season5-track8`, with 6 to 29. Of these, `policies/pipes.pt` has only practised on the first two. A
+training practises on Tracks 1 to 5 of RaceGOW 6 unless `--circuits` names others. Coloured joints
+hold the pipes together, and they are what the drone looks for: from across the room a pipe is
+hardly wider than a pixel, but a joint is a spot in a colour that few rooms have.
 
 **The order of the gates belongs to the track.** The policy is told where the next few are and which
 way to go through them, the nearest pipes, and a rough line that it may leave when another way is
