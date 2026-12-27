@@ -225,7 +225,8 @@ function seek() {
 const SCREENS = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => heading.querySelector(`[data-tab="${id}"]`)?.click()]));
 // J and K go along the runs, the pilots, or what is compared, and from there up to what stands over them.
 const ROWS = ".pick[data-run],.pick[data-watch],#pilots [data-run],[data-slot]", ABOVE = "#watch,#measure,#track,#show,#at";
-const seen = some => [...app.querySelectorAll(some)].filter(node => node.offsetParent);
+const COURSES = ".f-tracks [data-track]", SIEVE = ".f-tracks :is([data-maker],select:enabled)";  // and on Fly along its tracks
+const seen = some => [...document.querySelectorAll(some)].filter(node => node.offsetParent);
 
 // Draws at once what the list of runs is to show: nothing new has to be asked for that.
 function sift(changes) {
@@ -333,6 +334,6 @@ remember();
 resizable();
 detailed();
 readAgain = reading(() => model.waits || !model.state ? {} : ({now: plotsNow, compare: plotsCompared}[model.tab] || (() => ({})))(model));
-moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => seen(ROWS), above: () => seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => model.tab === "fly" ? {} : SCREENS});
+moving({off: airborne, on: () => model.tab === "fly" ? "fly" : "training", rows: () => seen(model.tab === "fly" ? COURSES : ROWS), above: () => model.tab === "fly" ? seen(SIEVE) : seen(ROWS).length ? seen(ABOVE) : [], find: seek, own: () => model.tab === "fly" ? {} : SCREENS});
 enlarge();
 refresh();

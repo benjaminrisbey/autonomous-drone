@@ -27,7 +27,7 @@ from air65.pilots.policy import Policy
 from air65.pilots.real import REAL, LearnedPilot, assorted
 from air65.tracks.circuit import load
 from air65.tracks.circuit_race import CircuitRace, Starts
-from air65.tracks.layouts import races
+from air65.tracks.layouts import PRACTISED
 from air65.trials.racers import UNSEEN
 from air65.vision.camera import HEIGHT, WIDTH, Lens, View
 from air65.vision.detector import SURE, Detector, corners_in, loss, wanted
@@ -80,7 +80,7 @@ class JointPictures:
         return self.b // 2
 
     def _race(self, flying: int, seed: int) -> tuple[CircuitRace, LearnedPilot]:
-        circuits = load(races())
+        circuits = load(list(PRACTISED))
         sim = quickest(assorted(AIR65, flying, seed), flying, self.device)
         race = CircuitRace(sim, circuits.to(self.device), starts=RACING, seed=seed)
         return race, LearnedPilot(race, Policy.load(PILOT), REAL, seed, link=CircuitLink)

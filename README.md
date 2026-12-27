@@ -465,7 +465,7 @@ under each other and can't be dragged.
 
 | Key | What it does |
 | --- | --- |
-| `j` `k` | Down and up the runs, the pilots or the flights, and from the first of them up to the buttons and drop-downs over the list. Also along an open drop-down. Where there is no list, the page scrolls |
+| `j` `k` | Down and up the runs, the pilots, the flights or the tracks to fly, and from the first of them up to the buttons and drop-downs over the list. Also along an open drop-down. Where there is no list, the page scrolls |
 | `gg` `G` | To the first and the last |
 | `/` | Search the runs or the flights |
 | `Enter` | Open what is marked, or choose it |
@@ -570,7 +570,7 @@ motors or how fast it turns, and the joints that were found, missed or made up i
 
 **The list**, under "Flights" beside "Score", has every flight there is, the best score first, with a small
 drawing of its track. The same drawings above the list choose the tracks: press one to see only that, and others to add
-them. It can be searched, filtered by result, by pilot and to only the real flights or the simulated ones, and
+them. Over them they are filtered by who made them and by season, as on Fly, and the list with them. It can be searched, filtered by result, by pilot and to only the real flights or the simulated ones, and
 put in order by score, time or date. It is read again whenever it is opened. On every track the flight with the
 best score is marked "Best", and the newest "Newest". One that is both has both words. If only the real flights
 are shown, they are the best and the newest of those, and it is the same with the simulated ones. The list shows
@@ -1439,7 +1439,9 @@ What it adds is the time on the ground. It can be started before anything is plu
   drone that answers in acro mode with its motors off, the battery, the rehearsal, and your word that
   nobody is near (`R`). Whatever is missing says what to do about it. `R` comes last: it counts only when
   nothing else is missing, for two minutes, and not over a battery that is swapped.
-- **Next flight**, at the top, is a hover, slow laps or a race, in the order the first flights should
+- **Track**, at the top, opens all the tracks as pictures, with the gates of a lap and the best
+  human's three laps. They can be filtered: all, RaceGOW's or our own, and RaceGOW's by season.
+- **Next flight**, beside it, is a hover, slow laps or a race, in the order the first flights should
   go. Hold `Space` for a second to start. `Esc` stops the motors at any time, also while they are
   being started. `L` lands. `Enter` clears a flight that is over.
 - After a flight, **Why it ended** says what stopped it and what to look at, with the last two

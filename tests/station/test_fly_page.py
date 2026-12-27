@@ -11,6 +11,7 @@ import pytest
 from air65.dashboard.words import clean
 from air65.station import station as st
 from air65.station.station import SLOW, Choice, Station
+from air65.tracks import layouts
 from drawn import NODE, answer, faults
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -85,6 +86,10 @@ def test_no_state_of_a_flight_has_a_slip_in_it(tmp_path):
     # It might be the real drone, so another device can order nothing then.
     models["nothing loaded yet, from afar"] = model(early, {"version": 0}, here=False)
     models["seen from above"] = flying | {"view": "track"}
+    known = {told["name"]: told | {"title": title} for title, told in layouts.drawn().items()}
+    offers = {"picking": True, "sift": {"maker": "", "season": 0}}
+    models["a track is chosen"] = models[st.READY] | offers | {"tracks": known}
+    models["and nothing is known of any"] = models[st.READY] | offers | {"tracks": {}}
     models["gone"] = flying | {"gone": True}
     models["starting"] = model(None, {})
     none = PROGRAM | {"up": False}
@@ -122,6 +127,12 @@ def test_no_state_of_a_flight_has_a_slip_in_it(tmp_path):
             fly = re.sub(r"<button[^>]* data-view=.*?</button>", "", fly)
             assert "<button" not in fly + menu, name
             assert "<select" not in fly, name
+    # Every track is offered, whether anything is known of it or not, and the one it has is marked.
+    for name in ("a track is chosen", "and nothing is known of any"):
+        offered = re.findall(r'data-track="([^"]+)" class="(on)?"', drawn[name][0])
+        assert sorted(track for track, _ in offered) == sorted(layouts.names()), name
+        assert [track for track, on in offered if on] == ["track1"], name
+    assert 'data-track="' not in drawn[st.READY][0]
     # The gates are under the large picture whatever it shows.
     track = drawn["seen from above"][0]
     camera = drawn[st.SLOW_LAP][0]

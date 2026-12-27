@@ -96,16 +96,20 @@ def test_many_tracks_are_named_together():
     def tracks(*numbers: int) -> str:
         return lessons.said("circuits", [f"track{number}" for number in numbers])[1]
 
-    assert tracks(1, 2) == "Track 1 and Track 2"
-    assert tracks(1, 2, 3, 4, 5) == "Tracks 1 to 5"
-    assert tracks(1, 2, 3, 3) == "Tracks 1 to 3, and Track 3 more often"
-    assert tracks(2, 3, 5) == "Track 2, Track 3 and Track 5"
+    assert tracks(1, 2) == "S6 Track 1 and S6 Track 2"
+    assert tracks(1, 2, 3, 4, 5) == "S6 Tracks 1 to 5"
+    assert tracks(5, 3, 4) == "S6 Tracks 3 to 5"
+    assert tracks(1, 2, 3, 3) == "S6 Tracks 1 to 3, and S6 Track 3 more often"
+    assert tracks(2, 3, 5) == "S6 Track 2, S6 Track 3 and S6 Track 5"
+    mixed = ["track1", "box", "track2", "track3", lessons.UNSEEN, "box"]
+    named = "S6 Tracks 1 to 3, Box and New made-up tracks, and Box more often"
+    assert lessons.said("circuits", mixed)[1] == named
 
 
 def test_settings_are_said_in_words():
     lesson = Lesson(("track1", "track2"), made_up=500, drones=16384, conditions=RADIO)
     said = dict(lessons.said(key, value) for key, value in told_by(lesson).items())
-    assert said["Tracks"] == "Track 1 and Track 2"
+    assert said["Tracks"] == "S6 Track 1 and S6 Track 2"
     assert said["Made-up tracks as well"] == "500"
     assert said["Drones flying at once"] == "16,384"
     assert said["Video arrives late by"] == "20 to 40 ms"
@@ -149,7 +153,7 @@ def test_a_setting_in_a_few_words():
 def test_the_rows_are_in_the_order_of_the_screen_with_what_is_not_known_last():
     rows = lessons.told({"seed": 1, "wind": 2, "circuits": ["track1"], lessons.UNNAMED: [3]})
     assert [row["key"] for row in rows] == ["circuits", "seed", "wind", lessons.UNNAMED]
-    assert rows[0] == {"key": "circuits", "name": "Tracks", "value": "Track 1"}
+    assert rows[0] == {"key": "circuits", "name": "Tracks", "value": "S6 Track 1"}
 
 
 def test_two_trainings_differ_in_what_they_were_told_differently():
@@ -204,7 +208,8 @@ def test_a_setting_whose_name_leans_on_the_one_above_it_has_a_name_to_stand_alon
     assert lessons.named(lessons.UNNAMED) == "Saved without names"
 
 
-def test_a_track_is_called_by_the_end_of_its_title():
-    assert lessons.track("track1") == "Track 1"
+def test_a_track_is_called_by_its_season_and_number():
+    assert lessons.track("track1") == "S6 Track 1"
+    assert lessons.track("box") == "Box"
     assert lessons.track(lessons.UNSEEN) == "New made-up tracks"
     assert lessons.track("somewhere") == "somewhere"

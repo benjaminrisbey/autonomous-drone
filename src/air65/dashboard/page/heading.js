@@ -4,11 +4,10 @@
 
 import {esc} from "./draw.js";
 import {parts, tells} from "./parts.js";
-import {patch} from "./patch.js";
+import {show} from "./patch.js";
 
 export const heading = document.getElementById("heading");
 const model = {on: "training", state: null, station: null, gone: false, own: {}, inside: "", keys: "", shut: false, note: "", urgent: false};
-let drawn = "";
 
 // `on` is the part that is open, `state` the dashboard's answer to /state, `station` and `gone` the
 // ground station's and whether its answers stay away, and `own` what the page itself knows better
@@ -20,11 +19,7 @@ export function tell(changes) {
   const told = tells(model);
   for (const id in model.own) told[id] = {...told[id], ...model.own[id]};
   const html = parts(model.on, {...model, told, flies: !model.state?.only_shows}) + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${esc(model.note)}</p>` : "");
-  if (html === drawn) return;
-  drawn = html;
-  const now = document.createElement("template");
-  now.innerHTML = html;
-  patch(heading, now.content);
+  show(heading, html);
 }
 
 // For a page that asks nothing of the two programs itself: has the menu say what goes on. A page

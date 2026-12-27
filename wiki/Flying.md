@@ -28,6 +28,8 @@ Start the site on the computer that has the radio and the video, and open Fly. P
 uv run --group real air65 dashboard
 ```
 
+Choose the track at the top left: **Mine** has orbit, box and clover, **RaceGOW** the race tracks by season.
+
 1. **Hover.** Five seconds. Fly then works out how late the drone obeys: save that.
 2. **Orbit**, one slow lap. It never comes near a pipe.
 3. **Box**, then **clover**, one slow lap each.

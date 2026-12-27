@@ -439,6 +439,52 @@ console.log(JSON.stringify(pressed.map(track => chosen = picked(chosen, track, a
 
 
 @needs_node
+def test_the_tracks_are_filtered_by_who_made_them_and_by_season(tmp_path):
+    asks = """
+const {EVERY, fits, groups, sieve, sifted, tiles} =
+  await import("file://" + process.argv[2] + "/tracks.js");
+const of = (season, number) => ({title: `RaceGOW ${season}, Track ${number}`,
+  maker: "RaceGOW", season, number});
+const own = title => ({title, maker: "own", season: null, number: null});
+const all = [of(6, 2), own("Orbit"), of(5, 1), {title: "No <track>"}, of(6, 1), own("Box")];
+const pressed = [["season", "5"], ["maker", "own"], ["maker", "RaceGOW"], ["season", "6"],
+  ["maker", "RaceGOW"], ["season", "0"], ["maker", ""]];
+let sift = EVERY;
+const steps = pressed.map(([what, value]) => {
+  sift = sifted(sift, what, value);
+  return [sift.maker, sift.season, all.filter(t => fits(t, sift)).length];
+});
+const drawn = some => tiles(all, some, {on: t => t.season === 6});
+const mine = {maker: "own", season: 0};
+console.log(JSON.stringify({steps, drawn: [drawn(EVERY), drawn(mine), drawn({...mine, season: 9})],
+  groups: groups(all, EVERY).map(([name, some]) => [name, some.map(t => t.title)]),
+  sieves: [sieve(all, EVERY), sieve(all, mine)]}));
+"""
+    told = answer(tmp_path, asks)
+    # A season is one of RaceGOW's, so choosing one chooses them, and to leave them lets it go.
+    assert told["steps"] == [
+        *(["RaceGOW", 5, 1], ["own", 0, 2], ["RaceGOW", 0, 3], ["RaceGOW", 6, 2]),
+        *(["RaceGOW", 6, 2], ["RaceGOW", 0, 3], ["", 0, 6]),
+    ]
+    assert told["groups"] == [
+        ["Mine", ["Orbit", "Box"]],
+        ["Season 6", ["RaceGOW 6, Track 1", "RaceGOW 6, Track 2"]],
+        ["Season 5", ["RaceGOW 5, Track 1"]],
+        ["Others", ["No <track>"]],
+    ]
+    every, mine, none = told["drawn"]
+    assert [faults(one) for one in (every, mine, *told["sieves"])] == [[]] * 4
+    assert re.findall(r"<h3[^>]*>(.*?)</h3>", every) == ["Mine", "Season 6", "Season 5", "Others"]
+    assert re.findall(r"<b>(.*?)</b>", every)[2:5] == ["Track 1", "Track 2", "Track 1"]
+    assert every.count('aria-pressed="true"') == 2
+    assert "<h3" not in mine, "one group needs no name"
+    assert "<button" not in none
+    seasons = re.findall(r"<option[^>]*>(.*?)</option>", told["sieves"][0])
+    assert seasons == ["Every season", "Season 6", "Season 5"]
+    assert ["disabled" in one for one in told["sieves"]] == [False, True]
+
+
+@needs_node
 def test_each_track_has_a_best_flight_and_a_newest_one(tmp_path):
     asks = """
 const {standing} = await import("file://" + process.argv[2] + "/order.js");
@@ -513,6 +559,7 @@ def test_the_pages_style_has_rules_only_for_what_it_has():
     heads = [head for head in re.findall(r"([^{}]+)\{", sheet) if not head.strip().startswith("@")]
     classes = {name for head in heads for name in re.findall(r"\.([a-z]\w*)", head)}
     files = ("flights.html", "flights.js", "drawings.js", "motion.js", "parts.js", "heading.js")
+    files += ("tracks.js",)
     used = set(re.findall(r"\w+", "".join((PAGE / name).read_text("utf-8") for name in files)))
     assert classes - used == set()
 
