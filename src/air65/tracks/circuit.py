@@ -6,10 +6,12 @@ can lie flat, to be dived through.
 
 circuits.json has the layouts of real race tracks (racegow.com), measured in lengths of one 24-inch
 pipe, with z up. Those of RaceGOW 6 come from GeddyV's track previews at racegow.geddyv.lt. Those of
-RaceGOW 5 were measured in RaceGOW's own animations of them, to within a few pixels. Each has a
-rough line to fly, the guide, which says which way round everything goes. Where people may choose
-between two gates, over a post or beside it, the layout has one that the line of the preview or the
-animation goes through.
+RaceGOW 5 were measured in RaceGOW's own animations of them, and those of RaceGOW 1, 2 and 3 in its
+videos, to within a few pixels. RaceGOW 1 had pipes of 28 inches, so its tracks are smaller here.
+Each has a rough line to fly, the guide, which says which way round everything goes. Where people
+may choose between two gates, over a post or beside it, the layout has one that the line of the
+preview or the drone in the animation or video goes through. Where a lap could be cut short, there
+are gates of air beside the posts that this drone goes round.
 
 It also has three of our own to start with, which nobody races and which have no records: a box of
 12 pipes to fly through, an orbit round that box, whose gates are only air, and a clover, which goes
