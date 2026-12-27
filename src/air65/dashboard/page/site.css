@@ -1,109 +1,164 @@
-/* What every page of the site has alike: its letters, its colours, and the menu that leads from
-   one part of it to the others, which parts.js draws. --head is how high the menu is, and
-   heading.js sets it. The site is dark and nothing else.
-   --ink         text, strong lines, and a block of ink, on which text is --panel
-   --panel       panels and the top bar
-   --page        what lies behind the panels
-   --ground      the ground of a chart
-   --off         a block that says nothing, and the part of a bar that is not filled
-   --line        the edge of a panel          --line-faint   between rows, and a chart's grid
-   --quiet       quiet text                   --grey         fainter still: switched off, a sister's curve
-   --yellow --red --green --blue   blocks of a state. Text on them is --black on yellow, and
-                 --white on the other three
-   --red-text --green-text --blue-text   a state as text or as a thin line on a panel
-   --magenta     crashes, the standard pilot, the joint of a gate. Nothing is written on it */
-@font-face{font-family:Archivo;font-weight:100 900;src:url(Archivo.woff2) format("woff2")}
-:root{color-scheme:dark;--ink:#F2F4F6;--panel:#181B20;--page:#0D0F12;--ground:#121519;--off:#2C3139;--line:#3B414A;--line-faint:#272B32;--quiet:#A0A8B2;--grey:#6B737D;--head:100px;
-  --yellow:#F7BE00;--red:#CF1322;--green:#0E8F63;--blue:#1677D2;--white:#FFFFFF;--black:#15181C;
-  --red-text:#FF5C66;--green-text:#25B580;--blue-text:#4DA3F7;--magenta:#EE5AAB}
+/* What every page of the site has alike: its letters, its colours, its small pieces, and the menu at
+   the left that leads from one part of it to the others, which parts.js draws. The site is dark and
+   nothing else.
+   --page        what lies behind the page, and the ground of a field
+   --panel       the page itself              --raised      what is chosen on it, and a button
+   --over        a menu or a dialog over it   --over-line   the edge of that
+   --line        between parts and rows       --edge        the edge of a button or a field, and the
+                                                            part of a bar that is not filled
+   --ink --quiet text, and quiet text         --faint       lines and marks only, never text to read
+   --accent      what is chosen, what is pressed first, and the run or the drone that is looked at
+   --green --yellow --red   how something is doing. --stop is the ground of a button that ends something
+   --second --third         the other two of up to three runs that are held side by side
+   --dark        text on the accent and on a state's colour */
+@font-face{font-family:Inter;font-weight:400 700;src:url(Inter.woff2) format("woff2");font-display:swap}
+:root{color-scheme:dark;--page:#0E0F11;--panel:#17181B;--raised:#222428;--over:#1C1D21;--over-line:#30323A;--line:#282A2F;--edge:#2A2C31;
+  --ink:#ECEDEF;--quiet:#989CA5;--faint:#5C6068;--dark:#101114;--white:#FFFFFF;
+  --accent:#8E96FF;--green:#4CC38A;--yellow:#E8B44C;--red:#E5685E;--stop:#C93F36;--second:#5AC8D8;--third:#E88FC4;
+  --on-green:#1F3329;--on-yellow:#372D1C;--on-red:#3A2223;--on-accent:#25273F;
+  --ring:0 0 0 2px var(--page),0 0 0 4px var(--accent);--pop:0 18px 50px rgba(0,0,0,.55);--side:200px;
+  --left:env(safe-area-inset-left);--right:env(safe-area-inset-right);--foot:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{font-family:Inter,sans-serif;font-size:14px;line-height:20px;color:var(--ink);background:var(--page);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+button,select,input{font:inherit;color:inherit} button{border:0;background:none;text-align:inherit;cursor:pointer}
+a{color:inherit;text-decoration:none} b{font-weight:600} i{font-style:normal} h1,h2,h3{font:inherit;font-weight:600} svg{display:block;flex:none}
+[hidden]{display:none!important}
+:is(button,a,summary,[role=link],[tabindex]):focus-visible{outline:none;box-shadow:var(--ring);z-index:1}
+.q{color:var(--quiet)} .good{color:var(--green)} .warn{color:var(--yellow)} .bad{color:var(--red)} .hot{color:var(--accent)}
+.s{font-size:13px;line-height:18px} .xs{font-size:12px;line-height:16px}
+.n1{font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.5px;white-space:nowrap} .n2{font-size:22px;line-height:28px;font-weight:600;white-space:nowrap} .n3{font-size:18px;line-height:26px;font-weight:600}
+.cut{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .grow{flex:1 1 0;min-width:0}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round} .icon.small{width:16px;height:16px}
 
-/* A drop-down looks the same in every browser. Safari's own is grey and round. The places that have
-   one keep room for the arrow at its right. */
-/* The arrow of a drop-down stands as far from the right edge of its box as the words from the left one.
-   Where the box around it has a name as well, that is what is pressed, and the arrow is the box's. */
-:root{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23F2F4F6' stroke-width='2'/%3E%3C/svg%3E")} select,.meta:has(>select){--side:12px;background:var(--arrow) right calc(var(--side) - 2px) center/12px no-repeat} select{appearance:none;border-radius:0;padding:0 calc(var(--side) + 18px) 0 var(--side)}
-/* Whatever scrolls has a bar of our own: a box as dark as the page behind the boxes, with a thin
-   line round it, so that it is seen on the page itself too. Chromium and Safari let every part of it
-   be drawn. Firefox has its own slim bar, whose colours alone can be said: there the bar is as dark,
-   and what it runs in is lighter in place of the line. The standard's two properties would switch
-   the drawn one off, so only Firefox gets to see them. It says that it knows ::-webkit-scrollbar,
-   and does nothing with it. */
-::-webkit-scrollbar{width:14px;height:14px;background:transparent} ::-webkit-scrollbar-corner{background:transparent}
-::-webkit-scrollbar-thumb{min-height:40px;min-width:40px;border:0 solid transparent;border-left-width:4px;background:var(--page) padding-box;box-shadow:inset 0 0 0 1px var(--line)} ::-webkit-scrollbar-thumb:horizontal{border-width:4px 0 0} ::-webkit-scrollbar-thumb:is(:hover,:active){box-shadow:inset 0 0 0 1px var(--ink)}
-@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--page) var(--off)} :root{scrollbar-color:var(--line) var(--page)}}
+/* Buttons. Of those side by side at most one is the first to press. */
+.btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:32px;height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:8px;background:var(--raised);font-weight:500;white-space:nowrap;user-select:none;transition:background-color .12s,border-color .12s}
+.btn.main{border-color:var(--accent);background:var(--accent);color:var(--dark);font-weight:600} .btn.stop{border-color:var(--stop);background:var(--stop);color:var(--white);font-weight:600} .btn.go{border-color:var(--green);background:var(--green);color:var(--dark);font-weight:600}
+.btn.bare{border-color:transparent;background:none;color:var(--quiet)} .btn.only{width:32px;padding:0} .btn.big{height:56px;padding:0 16px;border-radius:10px;font-size:18px}
+.btn:active{background:#1B1C1F} .btn.main:active{background:#7B83EE} .btn.stop:active{background:#A9342C} .btn.go:active{background:#3FA877}
+.btn:is(:disabled,[aria-disabled=true]){border-color:var(--line);background:none;color:var(--faint);cursor:default}
+.link{color:var(--accent);font-weight:500} 
+@media (hover:hover){.btn:hover:not(:disabled,[aria-disabled=true],:active){background:#2C2E33} .btn.bare:hover:not(:disabled){color:var(--ink)} .btn.main:hover:not(:disabled,:active){background:#A3A9FF} .btn.stop:hover:not(:disabled,:active){background:#D94F45} .btn.go:hover:not(:disabled,[aria-disabled=true],:active){background:#62D59F} .link:hover{text-decoration:underline}}
+kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--faint);border-radius:5px;font:500 12px/16px Inter,sans-serif;color:var(--quiet);white-space:nowrap} .btn:is(.main,.go,.stop) kbd{border-color:rgba(0,0,0,.35);color:inherit}
 
-/* The menu: a box for each part of the site, the open one white and wider than
-   the others. The whole of a box leads to its part, but for the buttons in it. */
-#heading{position:sticky;top:0;z-index:12;flex:none;background:var(--page);zoom:var(--larger,1)}
-.parts{display:flex;gap:12px;padding:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left))}
-.block{--bar:var(--off);position:relative;flex:1 1 0;min-width:0;height:96px;display:flex;flex-direction:column;gap:7px;padding:9px 16px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden}
-.block.on{--bar:#C9CED5;flex:0 0 max(39%,430px);border-color:var(--ink);background:var(--ink);color:var(--black)}
-.titled{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:baseline;gap:7px 14px}
-.part{font-weight:900;font-size:24px;line-height:28px;color:inherit;text-decoration:none;white-space:nowrap} .part::after{content:"";position:absolute;inset:0}
-.gist{justify-self:end;max-width:100%;font-weight:900;font-size:22px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.titled .detail{grid-column:1/-1;font-size:15px;line-height:20px;font-weight:500;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-.on .titled .detail{color:var(--off);font-weight:600}
-/* How far the training is: a bar along the foot of its box. */
-.block:has(.done){background-image:linear-gradient(var(--bar),var(--bar));background-size:100% 8px;background-position:bottom;background-repeat:no-repeat}
-.done{position:absolute;left:0;bottom:0;height:8px;background:var(--blue)}
-.live:not(.on){border-color:var(--yellow)} .live:not(.on) :is(.gist,.detail){color:var(--yellow)} .alarm:not(.on){border-color:var(--red-text)} .alarm:not(.on) :is(.gist,.detail){color:var(--red-text)} .alarm.on :is(.gist,.detail){color:var(--red)}
-.waits :is(.part,.gist){color:var(--grey)}
-/* The names of the open part's screens: buttons that share their edges, as in the panels. */
-.inside{position:relative;z-index:1;align-self:flex-start;display:flex}
-.tab{min-height:32px;padding:0 13px;border:2px solid var(--black);font-weight:700;font-size:15px;line-height:20px;color:var(--black);white-space:nowrap} .tab+.tab{margin-left:-2px} .tab.on{background:var(--black);color:var(--white)}
-/* In the air the box of Fly holds Land and Stop, as high as the box itself. */
-.held,.held.on{flex:0 0 max(42%,560px);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 14px;padding:0 0 0 16px;border-color:var(--yellow)} .held .titled{gap:3px 14px} .held .titled .gist{justify-self:start} .held .inside{grid-row:2;align-self:start} .held.on kbd{display:none}
-.keys{position:relative;z-index:1;grid-column:2;grid-row:1/3;display:flex} .held:not(:has(>.inside)) .keys{grid-row:1} .keys .f-do{width:auto;min-height:92px;padding:0 18px} .keys .f-stop{font-size:20px;line-height:24px}
-.part:focus-visible{outline:none} .part:focus-visible::after{outline:3px solid var(--blue-text);outline-offset:-3px}
-@media (hover:hover){.block:not(.on):hover{background-color:var(--off)} .tab:not(.on):hover{background:#C9CED5}}
-/* Land and Stop are whole in every window: where it is tight, their keys' names and what Flights says make room. */
-.parts:has(>.held) .block.on:not(.held){flex-basis:33%} .parts:has(>.held) .waits .gist{display:none}
-@media (max-width:1399px){.held{flex-basis:490px} .held.on{flex-basis:560px} .held kbd{display:none} .parts:has(>.held) .block.on:not(.held){flex-basis:400px} .parts:has(>.held) .fuller{display:none} .waits .detail::first-letter{text-transform:uppercase}}
-/* A word to whoever pressed what can't be done now. It covers the page for a moment and moves nothing. */
-.warns{position:absolute;top:calc(100% + 6px);left:16px;right:16px;padding:10px 18px;background:var(--yellow);color:var(--black);font-weight:700;font-size:15px;line-height:20px} .warns.urgent{background:var(--red);color:var(--white);font-weight:800;font-size:20px;line-height:26px}
-/* The readings under the menu: one box in which each number has a cell, its name above it. What is
-   as it should be is plain, and only the rest has a colour. The cells share their edges, also where
-   they take more than one row. */
-.readings{position:relative;z-index:9;flex:none;display:flex;flex-wrap:wrap;gap:1px;margin:12px calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));font-variant-numeric:tabular-nums}
-.readings>div:not(.meta){display:contents}
-.meta,.chip{display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:46px;padding:4px 14px;box-shadow:0 0 0 1px var(--line);background:var(--panel);color:var(--ink);font-size:15px;line-height:18px;text-align:left;white-space:nowrap} .meta,.chip,.gauge{flex:1 1 auto}
-.meta:has(>select){--side:14px;padding-right:36px;background-color:var(--panel);cursor:pointer} .meta>select{max-width:240px;padding:0;background:none} .meta:has(>select:focus-visible){outline:3px solid var(--blue-text);outline-offset:-3px} .meta>select:focus-visible{outline:0}
-:is(.meta,.chip) span{font-size:13px;line-height:16px;color:var(--quiet)} .meta :is(b,select,input),.chip b{font-weight:800;overflow:hidden;text-overflow:ellipsis}
-.chip:is(.g,.n){background:var(--panel);color:var(--ink)} .chip.y{background:var(--yellow);color:var(--black)} .chip.r{background:var(--red);color:var(--white)} .chip:is(.y,.r) span{color:inherit}
-/* In a narrow window the boxes are alike and small, and what one holds stands in a row under all. */
-@media (max-width:1099px){
-  .parts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding-top:8px}
-  .block{height:58px;padding:0;border:0} .block:has(>.inside,>.keys){display:contents}
-  .titled{position:relative;display:block;height:58px;padding:7px 9px;border:2px solid var(--line);background:var(--panel);color:var(--ink);overflow:hidden} .on>.titled{border-color:var(--ink);background:var(--ink);color:var(--black)} .live:not(.on)>.titled{border-color:var(--yellow)} .alarm:not(.on)>.titled{border-color:var(--red-text)}
-  .part{display:block;font-size:17px;line-height:21px} .gist{display:block;font-size:14px;line-height:18px;font-weight:600;justify-self:auto} .block:not(.on,.live,.alarm) .gist{color:var(--quiet)} .titled .detail{display:none} .waits .gist{display:none} .waits .titled .detail{display:block;font-size:14px;line-height:18px} .detail::first-letter{text-transform:uppercase} .fuller{display:none} .done{height:4px}
-  .inside{grid-column:1/-1;order:1;align-self:stretch;overflow-x:auto;scrollbar-width:none} .inside::-webkit-scrollbar{display:none}
-  .inside .tab{flex:1 0 auto;min-height:40px;padding:0 8px;border-color:var(--ink);background:none;color:var(--ink)} .inside .tab.on{background:var(--ink);color:var(--black)}
-  .keys{grid-column:1/-1;grid-row:auto;order:2;display:grid;grid-template-columns:1fr 2fr} .held:not(:has(>.inside)) .keys{grid-row:auto} .keys .f-do{width:100%;min-height:54px}
-  .readings{margin-top:8px} .meta,.chip{padding:4px 9px} .meta:has(>select){--side:9px;padding-right:27px}
-}
-/* What is dragged to make a box larger: boxes.js lays it over the gap or the corner that the pointer is on. */
-.grip{position:fixed;z-index:11;touch-action:none} .grip[hidden],.put-back[hidden]{display:none} .grip.wide{cursor:col-resize} .grip.high{cursor:row-resize} .grip.both{cursor:nwse-resize} .grip.both:is(.low.left,.top.right){cursor:nesw-resize}
-.grip::after{content:"";position:absolute;background:var(--blue-text)} .grip:not(.corner).wide::after{top:0;bottom:0;left:calc(50% - 2px);width:4px} .grip:not(.corner).high::after{left:0;right:0;top:calc(50% - 2px);height:4px} .grip:not(.corner).dragged::after{background:var(--ink)}
-.grip.corner::after{width:50%;height:50%;background:none;border:0 solid var(--blue-text)} .grip.corner.dragged::after{border-color:var(--ink)}
-.grip.top::after{top:50%;border-top-width:4px} .grip.low::after{bottom:50%;border-bottom-width:4px} .grip.left::after{left:50%;border-left-width:4px} .grip.right::after{right:50%;border-right-width:4px}
-.put-back{position:fixed;left:50%;bottom:104px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);font-weight:600;white-space:nowrap} .put-back button{min-height:36px;padding:0 12px;background:var(--ink);color:var(--panel);font-weight:800}
-/* Every key of the site, on "?": keys.js puts it there and tips.js says what is in it. The part that is open is lit, as in the menu. */
-.all-keys{position:fixed;z-index:39;inset:0;margin:auto;width:min(1180px,calc(100vw - 32px));height:fit-content;max-height:calc(100vh - 32px);overflow:auto;padding:16px;background:var(--page);color:var(--ink);border:2px solid var(--ink)} .all-keys[hidden],.choices[hidden]{display:none}
-.all-keys{display:grid;grid-template:"all flights fly" auto "training flights fly" 1fr/1fr 1fr 1.1fr;gap:12px} .all-keys [data-of=all]{grid-area:all} .all-keys [data-of=training]{grid-area:training} .all-keys [data-of=flights]{grid-area:flights} .all-keys [data-of=fly]{grid-area:fly}
-.all-keys section{background:var(--panel);border:2px solid var(--line)} .all-keys h2{margin:0;padding:8px 14px;background:var(--line-faint);font-weight:900;font-size:20px;line-height:26px} .all-keys .on{border-color:var(--ink)} .all-keys .on h2{background:var(--ink);color:var(--black)}
-.all-keys dl{margin:0;padding:6px 14px 8px} .all-keys dl>div{display:grid;grid-template-columns:142px minmax(0,1fr);gap:12px;align-items:center;min-height:40px} .all-keys div+div{border-top:1px solid var(--line-faint)} .all-keys dt{display:flex;align-items:center;gap:4px} .all-keys dd{margin:0;font-weight:600;font-size:15px;line-height:19px}
-.all-keys kbd{min-width:28px;padding:2px 7px 1px;border:solid var(--quiet);border-width:1px 1px 4px;background:var(--off);font:inherit;font-weight:800;font-size:14px;line-height:20px;text-align:center;white-space:nowrap} .all-keys i{color:var(--quiet);font-style:normal;font-weight:600;font-size:13px} .all-keys p{margin:0;padding:10px 14px;background:var(--yellow);color:var(--black);font-weight:800;font-size:15px;line-height:19px}
-@media (max-width:899px){.all-keys{display:block} .all-keys section+section{margin-top:12px}}
-/* The list of a drop-down: choices.js. What is chosen is white, and what the keys are on has the line that has the keyboard elsewhere. */
-.choices{position:fixed;z-index:38;overflow:auto;box-sizing:border-box;border:2px solid var(--ink);background:var(--panel);color:var(--ink);font-weight:600;line-height:1.3;cursor:pointer;user-select:none} .choices>div{padding:.45em .8em;white-space:nowrap} .choices>div+div{border-top:1px solid var(--line-faint)} .choices>.group{padding-top:.6em;color:var(--quiet);font-size:.85em;cursor:default}
-.choices [aria-selected=true]{background:var(--ink);color:var(--black);font-weight:800} .choices .at{outline:3px solid var(--blue-text);outline-offset:-3px}
+/* Fields and drop-downs. A drop-down looks the same in every browser; the list it opens is that of
+   choices.js. A few choices are a row of buttons in one box instead. */
+:root{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9.5l6 6 6-6' fill='none' stroke='%23989CA5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+select,.field{height:32px;min-width:0;max-width:100%;border:1px solid var(--edge);border-radius:8px;background-color:var(--page);transition:border-color .12s}
+select{appearance:none;padding:0 32px 0 11px;background-image:var(--arrow);background-repeat:no-repeat;background-position:right 10px center;background-size:14px;text-overflow:ellipsis;cursor:pointer} select option{background:var(--over);color:var(--ink)}
+.field{display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--quiet)} .field input{flex:1 1 0;min-width:0;height:100%;border:0;background:none;color:var(--ink);outline:none} .field input::placeholder{color:var(--quiet);opacity:1} input[type=search]::-webkit-search-cancel-button{display:none}
+.field.wrong{border-color:var(--red)} select:focus-visible,.field:focus-within{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(142,150,255,.25)} select:disabled{color:var(--faint);cursor:default}
+@media (hover:hover){select:hover:enabled,.field:hover:not(:focus-within){border-color:var(--faint)}}
+.seg{flex:none;display:inline-flex;padding:2px;border:1px solid var(--edge);border-radius:8px;background:var(--page)} .seg button{flex:1 0 auto;height:26px;padding:0 12px;border-radius:6px;color:var(--quiet);font-weight:500;text-align:center;white-space:nowrap} .seg :is(.on,[aria-pressed=true]){background:var(--raised);color:var(--ink)} .seg button:disabled{color:var(--faint);cursor:default}
+.tick{flex:none;appearance:none;width:16px;height:16px;border:1.5px solid var(--faint);border-radius:4px;background:center/14px no-repeat;cursor:pointer} .tick:checked{border-color:var(--accent);background-color:var(--accent);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.300l2.700 2.700 5.300-5.700' fill='none' stroke='%23101114' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")} .tick:focus-visible{outline:none;box-shadow:var(--ring)}
+@media (hover:hover){.seg button:hover:enabled{color:var(--ink)} .tick:hover{border-color:var(--accent)}}
+
+/* Small pieces. A row of .kv is a name and its value. */
+.dot{flex:none;width:8px;height:8px;border-radius:4px;background:var(--faint)} .mark{flex:none;width:16px;height:16px} .mark.turns{animation:turn 1.2s linear infinite} @keyframes turn{to{transform:rotate(1turn)}}
+.flag{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:5px;background:var(--raised);color:var(--quiet);font-size:12px;line-height:16px;font-weight:500;white-space:nowrap} .flag.g{background:var(--on-green);color:var(--green)} .flag.y{background:var(--on-yellow);color:var(--yellow)} .flag.r{background:var(--on-red);color:var(--red)} .flag:is(.b,.new){background:var(--on-accent);color:var(--accent)} .flag.race{background:var(--accent);color:var(--dark);font-weight:600}
+.h{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 12px;min-height:24px;margin-bottom:6px} .h>:is(h2,b:first-child){font-weight:600} .h>span:not([class]),.h>.s{color:var(--quiet)}
+.kv{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:32px;padding:4px 0} .kv>span{flex:0 1 auto;min-width:0;color:var(--quiet)} .kv>b{flex:0 0 auto;max-width:66%;font-weight:400;text-align:right;overflow-wrap:anywhere} .kv.tried>b{color:var(--yellow)} .ruled>.kv+.kv{border-top:1px solid var(--line)}
+.bar{flex:none;position:relative;width:100%;height:4px;border-radius:2px;background:var(--edge);overflow:hidden} .bar i{position:absolute;left:0;top:0;height:100%;border-radius:2px;background:var(--accent)} .bar.g i{background:var(--green)} .bar.y i{background:var(--yellow)} .bar.r i{background:var(--red)} .bar.n i{background:var(--faint)}
+.level{display:flex;align-items:center;gap:10px;min-height:30px} .level>span{flex:1 1 0;min-width:0;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .level .bar{width:44px} .level b{flex:none;min-width:56px;font-weight:400;text-align:right;white-space:nowrap}
+.gates{display:flex;gap:4px} .gates>div{flex:1 1 0;min-width:0;height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:6px;background:var(--raised);color:var(--quiet);overflow:hidden} .gates b{font-size:13px;line-height:16px} .gates span{font-size:12px;line-height:14px} .gates .g{background:var(--on-green);color:var(--green)} .gates .y{background:var(--yellow);color:var(--dark)}
+.note{color:var(--quiet)}
+.code{position:relative;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--page);font-size:13px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tabs{display:flex;gap:20px;overflow-x:auto;scrollbar-width:none} .tabs::-webkit-scrollbar{display:none} .tabs>*{flex:none;height:40px;border-bottom:2px solid transparent;color:var(--quiet);font-weight:500;white-space:nowrap} .tabs>:is(.on,[aria-selected=true]){border-color:var(--accent);color:var(--ink)} .tabs>:focus-visible{border-radius:5px;box-shadow:inset 0 0 0 2px var(--accent)}
+.empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:48px 20px;color:var(--quiet);text-align:center} .empty>.icon{width:30px;height:30px;margin-bottom:10px;color:var(--faint)} .empty>.icon.bad{color:var(--red)} .empty b{color:var(--ink);font-size:16px;line-height:24px} .empty .btn{margin-top:12px} .empty .code{margin-top:12px;padding:8px 12px}
+.bone{border-radius:5px;background:var(--raised);animation:wait 1.4s ease-in-out infinite alternate} @keyframes wait{to{opacity:.45}}
+@media (hover:hover){.tabs>:hover{color:var(--ink)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Whatever scrolls has a bar of our own, darker than the page it stands on. Chromium and Safari let
+   every part of it be drawn. Firefox has its own slim bar, whose colours alone can be said. */
+::-webkit-scrollbar{width:12px;height:12px;background:transparent} ::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{min-height:40px;min-width:40px;border:3px solid transparent;border-radius:6px;background:var(--page) padding-box;box-shadow:inset 0 0 0 1px var(--edge)} ::-webkit-scrollbar-thumb:is(:hover,:active){background:var(--edge) padding-box}
+@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--page) transparent} :root{scrollbar-color:var(--edge) var(--page)}}
+
+/* The site is its menu and the page beside it, which fills the window and scrolls within itself. */
+body{display:flex;height:100vh;height:100dvh;overflow:hidden}
+.scr{--high:calc(100dvh/var(--larger,1) - 16px);zoom:var(--larger,1);position:relative;flex:1 1 0;min-width:0;height:var(--high);display:flex;flex-direction:column;margin:8px 10px 8px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+#heading{flex:none;zoom:var(--larger,1);position:relative;z-index:12;width:calc(12px + var(--side))}
+.side{display:flex;flex-direction:column;width:100%;height:calc(100dvh/var(--larger,1));padding:16px 12px 14px;overflow:hidden auto;scrollbar-width:none} .side::-webkit-scrollbar{display:none}
+.it{flex:none;display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:8px;color:var(--quiet);font-weight:500;white-space:nowrap;cursor:pointer} .it em{min-width:0;margin-left:auto;font-style:normal;overflow:hidden;text-overflow:ellipsis} .it.on{color:var(--ink)} .it.on:not(:has(+.inside)),.inside .it.on{background:var(--raised)} .it.waits{color:var(--faint);cursor:default}
+.it.seek{height:34px;margin-bottom:14px;border:1px solid var(--line);background:var(--panel)}
+.inside{flex:none;margin:2px 0 12px 18px;padding-left:8px;border-left:1px solid var(--line)}
+.side .foot{margin-top:auto;padding-top:12px}
+@media (hover:hover){.it:not(.on,.waits):hover{background:var(--panel);color:var(--ink)}}
+/* While motors run, Stop and Land stand in the menu of every page but Fly, which has its own. */
+.air{margin-bottom:10px;padding:12px;border:1px solid var(--yellow);border-radius:10px;background:var(--panel)} .air>div{display:flex;justify-content:space-between;gap:8px} .air .q{margin:2px 0 10px} .air .btn{width:100%;justify-content:space-between} .air .stop{height:44px;margin-bottom:8px}
+/* A word to whoever pressed what can't be done now, or a warning that all has to be left for. */
+.warns{position:fixed;z-index:60;top:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:14px;min-height:48px;padding:10px 18px;border-radius:10px;background:var(--yellow);color:var(--dark);font-weight:600;box-shadow:var(--pop)} .warns.urgent{background:var(--stop);color:var(--white);font-size:18px;line-height:26px}
+
+/* A page is columns side by side with a line between them, each of which scrolls by itself. In a
+   column stand parts under each other, .p, with lines between those too. */
+.page{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:minmax(0,1fr)} .page>*{min-width:0;min-height:0} .page>*+*{border-left:1px solid var(--line)}
+.mid,.rail{display:flex;flex-direction:column;overflow:hidden auto} .mid>*,.rail>*{flex:none}
+.hh{flex:none;display:flex;align-items:center;gap:12px;height:52px;padding:0 20px;border-bottom:1px solid var(--line);white-space:nowrap} .mid>.hh,.table>.hd{position:sticky;top:0;z-index:4;background:var(--panel)}
+.p{padding:16px 20px} .mid>.p+.p{border-top:1px solid var(--line)} .rail>.p+.p{padding-top:6px} .scroll{min-height:0;overflow:hidden auto}
+.between{display:flex;align-items:center;justify-content:space-between;gap:12px} .key{display:flex;align-items:center;gap:8px}
+.group{display:flex;justify-content:space-between;color:var(--quiet);font-size:13px;line-height:18px}
+
+/* What opens over the page: a menu, a dialog, a drawer from the right, a short message. */
+dialog{margin:auto;border:1px solid var(--over-line);border-radius:12px;background:var(--over);color:var(--ink);box-shadow:var(--pop);zoom:var(--larger,1);overflow:hidden} dialog[open]{display:flex;flex-direction:column;animation:show .14s ease-out} dialog::backdrop{background:rgba(6,7,8,.55)} @keyframes show{from{opacity:0;transform:translateY(6px)}}
+dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(100dvh/var(--larger,1) - 24px)} .drawer{width:480px;height:calc(100dvh/var(--larger,1) - 16px);max-height:none;margin:8px 8px 8px auto} .drawer[open]{animation-name:slide} @keyframes slide{from{opacity:0;transform:translateX(24px)}}
+.head{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 20px;border-bottom:1px solid var(--line);white-space:nowrap} dialog .head{border-color:var(--over-line)} .head h1,.head h2{font-size:18px;line-height:26px} .head .shut{margin-right:-7px}
+.body{flex:1 1 auto;min-height:0;padding:14px 20px 20px;overflow:hidden auto} .ends{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--over-line)}
+.asks{width:416px} .asks>div{padding:22px 24px 20px} .asks p{margin:6px 0 22px;color:var(--quiet)} .asks .ends{padding:0;border:0}
+.pops{position:fixed;z-index:20;border:1px solid var(--over-line);border-radius:12px;background:var(--over);box-shadow:var(--pop)}
+.toasts{position:fixed;z-index:50;right:20px;bottom:calc(20px + var(--foot));display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 32px));margin:0;padding:0;border:0;background:none;overflow:visible} .toast{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 8px 8px 16px;border:1px solid var(--over-line);border-radius:10px;background:var(--over);color:var(--ink);box-shadow:var(--pop);animation:show .14s ease-out}
+/* The search over everything. */
+.palette{width:640px;margin-top:max(24px,14vh)} .palette .find{flex:none;display:flex;align-items:center;gap:14px;height:60px;padding:0 20px;border-bottom:1px solid var(--over-line);color:var(--quiet)} .palette input{flex:1 1 0;min-width:0;height:100%;border:0;background:none;color:var(--ink);font-size:18px;outline:none} .palette input::placeholder{color:var(--quiet)} .palette .find .btn{display:none}
+.hits{overflow:hidden auto;padding:0 8px 8px} .hits h3{padding:14px 12px 4px;font-weight:400;font-size:13px;line-height:18px;color:var(--quiet)} .hits a{display:flex;align-items:center;gap:14px;min-height:44px;padding:4px 12px;border-radius:8px;scroll-margin:36px} .hits a[aria-selected=true]{background:var(--raised)} .hits a>.icon,.hits a>.pic{width:20px;height:20px;color:var(--quiet)} .hits u{text-decoration:none;color:var(--accent)} .hits .empty{padding:32px}
+/* Every key of the site, on "?": tips.js says what is in it. */
+.all-keys{width:1060px} .all-keys .body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:0 48px;padding:20px 24px 28px} .all-keys [data-of=all]{grid-area:1/1} .all-keys [data-of=training]{grid-area:2/1;margin-top:20px} .all-keys [data-of=flights]{grid-area:1/2/3} .all-keys [data-of=fly]{grid-area:1/3/3} .all-keys h2{margin-bottom:6px} .all-keys .on h2{color:var(--accent)}
+.all-keys dl>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;color:var(--quiet)} .all-keys dt{order:1;display:flex;align-items:center;gap:5px} .all-keys p{margin-top:12px;color:var(--yellow);font-size:13px;line-height:18px}
+@media (max-width:899px){.all-keys .body{display:block} .all-keys section+section{margin-top:20px}}
+/* The list of a drop-down: choices.js. */
+.choices{position:fixed;z-index:70;overflow:auto;padding:4px;border:1px solid var(--over-line);border-radius:12px;background:var(--over);color:var(--ink);box-shadow:var(--pop);line-height:1.43;cursor:pointer;user-select:none} .choices>div{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:2.3em;padding:.3em .8em;border-radius:8px;white-space:nowrap} .choices>.group{min-height:0;padding-top:.7em;color:var(--quiet);font-size:.93em;cursor:default}
+.choices [aria-selected=true]{color:var(--accent);font-weight:600} .choices [aria-selected=true]::after{content:"";width:.9em;height:.5em;margin-top:-.25em;border:solid;border-width:0 0 2px 2px;transform:rotate(-45deg)} .choices .at{background:var(--raised)}
 /* The tracks to choose from, with what filters them over them: tracks.js. */
-.drawings{position:absolute;width:0;height:0} .pic{width:40px;height:40px;flex:none;display:block}
-.sieve{display:flex;gap:6px;flex:none;margin-bottom:6px} .sieve select{--side:8px;height:32px;flex:0 1 132px;min-width:0;background-color:var(--ground);border:1px solid var(--line);font:inherit;font-weight:600;font-size:14px;color:inherit} .sieve select:disabled{opacity:.4} .sieve option{background:var(--panel)}
-.tracks{display:grid;gap:6px;overflow:hidden auto} .tracks h3{grid-column:1/-1;margin:4px 0 0;font-weight:800;font-size:13px;line-height:16px;color:var(--quiet)} .tracks h3:first-child{margin-top:0} .tracks .nothing{grid-column:1/-1}
-.tracks button{min-width:0;display:flex;align-items:center;background:var(--ground);border:2px solid var(--line);color:var(--grey)} .tracks [aria-pressed=true]{border-color:var(--ink);color:var(--ink)} .tracks span{min-width:0;max-width:100%} .tracks :is(b,i){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:normal} .tracks b{font-weight:700}
-/* And on a phone they reach nearer to the edges, as the panels do. */
-@media (max-width:759px){.parts{padding-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))} .readings{margin-inline:calc(8px + env(safe-area-inset-left)) calc(8px + env(safe-area-inset-right))}}
+.drawings{position:absolute;width:0;height:0} .pic{width:36px;height:36px;flex:none;display:block}
+.sieve{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:12px}
+.tracks{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;overflow:hidden auto} .tracks h3{grid-column:1/-1;margin-top:6px;font-weight:400;font-size:13px;line-height:18px;color:var(--quiet)} .tracks h3:first-child{margin-top:0} .tracks .nothing{grid-column:1/-1}
+.tracks button{min-width:0;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px 6px;border:1px solid var(--edge);border-radius:10px;background:var(--page);color:var(--quiet);text-align:center} .tracks button .pic{width:44px;height:44px} .tracks [aria-pressed=true]{border-color:var(--accent);background:var(--on-accent);color:var(--ink)} .tracks span{min-width:0;max-width:100%} .tracks :is(b,i){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:17px} .tracks b{font-weight:500} .tracks i{font-size:12px;color:var(--quiet)}
+@media (hover:hover){.tracks button:hover{border-color:var(--faint)} .tracks [aria-pressed=true]:hover{border-color:var(--accent)}}
+/* What is dragged to make a part larger: boxes.js lays it over the line that the pointer is on. */
+.grip{position:fixed;z-index:11;touch-action:none} .grip[hidden]{display:none} .grip.wide{cursor:col-resize} .grip.high{cursor:row-resize} .grip.both{cursor:move}
+.grip::before,.grip::after{position:absolute;background:var(--accent)} .grip:is(.wide,.both)::after{content:"";top:0;bottom:0;left:calc(50% - 1px);width:2px} .grip:is(.high,.both)::before{content:"";left:0;right:0;top:calc(50% - 1px);height:2px}
+
+/* Where curves are read, and what is behind a number: reading.js and details.js. */
+[data-read]{touch-action:pan-y;cursor:crosshair} .read-marks{position:fixed;inset:0;z-index:19;pointer-events:none} .read-marks i{position:fixed;width:1px;background:var(--quiet)} .read-marks b{position:fixed;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border:2px solid var(--panel);border-radius:50%}
+.details{max-width:calc(100vw - 12px);pointer-events:none} .details>div{zoom:var(--larger,1);padding:10px 14px} .details .kv{min-height:26px;padding:2px 0;gap:24px;white-space:nowrap} .details p{max-width:320px;margin-bottom:6px} .details strong{display:block;margin-bottom:4px;font-weight:400;font-size:13px;line-height:18px;color:var(--quiet)}
+
+/* Narrower: the menu is a row of icons at the side, and the page scrolls as a whole. */
+.top{display:none}
+@media (max-width:1099px){
+  :root{--side:72px} body{display:block;height:auto;min-height:100dvh;overflow:visible;padding-left:calc(var(--side) + var(--left))}
+  #heading{position:fixed;left:var(--left);top:0;bottom:0;width:var(--side)} .side{align-items:center;padding:16px 6px;gap:4px}
+  .it{flex-direction:column;justify-content:center;gap:4px;height:56px;padding:0;font-size:12px;line-height:16px} .it em,.inside,.keys-it{display:none} .it.on:has(+.inside){background:var(--raised)} .it.seek{height:56px;margin:0;border:0;background:none} .it .icon{width:20px;height:20px}
+  .computer-it em{display:block;margin:0;text-align:center} .computer-it em>span{display:block} .computer-it .icon,.computer-it>span{display:none} .side .foot{width:100%}
+  .scr{height:auto;min-height:calc(100dvh - 16px);margin:8px 8px 8px 0;overflow:visible}
+  .page{display:block} .page>*+*{border-left:0} .page>.rail{border-top:1px solid var(--line)} .mid,.rail{overflow:visible} .mid>.hh{position:static}
+  .top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;height:56px;padding:0 20px;border-bottom:1px solid var(--line)} .top .tabs>*{height:56px;font-size:15px} .top h1{display:none} .top .only{display:none}
+  .air{position:fixed;z-index:13;left:calc(var(--side) + var(--left) + 16px);right:16px;bottom:16px;margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 12px;box-shadow:var(--pop)} .air>div{grid-column:1} .air .q{margin:0} .air .btn{width:auto;height:48px;margin:0;grid-row:1/3} .air .stop{grid-column:2;min-width:200px} .air .land{grid-column:3} body:has(.air) .scr{padding-bottom:104px}
+}
+/* On a phone it is at the foot, and the page reaches the edges. */
+@media (max-width:699px){
+  :root{--side:0px;--panel:#0E0F11} body{padding:0 var(--right) calc(72px + var(--foot)) var(--left);font-size:15px}
+  #heading{top:auto;left:0;right:0;width:auto} .side{flex-direction:row;height:calc(72px + var(--foot));padding:0 0 var(--foot);gap:0;overflow:visible;border-top:1px solid #282A2F;background:#17181B} .side>nav{flex:1 1 0;display:flex} .side>nav>.it{flex:1 1 0;height:71px;border-radius:0;font-size:14px;line-height:18px} .side .it.on:has(+.inside),.side .it.on{background:none!important} .side .it .icon{width:23px;height:23px} .side .it.live{color:var(--yellow)}
+  .side>.seek,.side .foot>.it{display:none} .side .foot{width:auto;padding:0}
+  .scr{min-height:calc(100dvh - 73px - var(--foot));margin:0;border:0;border-radius:0}
+  .top{flex-wrap:wrap;height:auto;gap:0;padding:0 16px} .top h1{display:block;flex:1 1 auto;height:56px;font-size:18px;line-height:56px} .top .only{display:inline-flex} .top .tabs{flex:1 0 100%;gap:24px} .top .tabs>*{height:44px}
+  .head,.hh{padding:0 16px} .p{padding:16px}
+  .air{left:8px;right:8px;bottom:calc(80px + var(--foot));grid-template-columns:2fr 1fr;gap:10px 8px;background:#17181B} .air>div{grid-column:1/3} .air .stop,.air .land{grid-column:auto;grid-row:auto;min-width:0;width:100%;height:56px;justify-content:center;font-size:17px} .air kbd{display:none} .air .q{display:inline}
+  /* What opens comes up from the foot. */
+  dialog[class]{width:100%;max-width:none;height:auto;max-height:calc(100dvh - 40px);margin:auto 0 0;border-radius:16px 16px 0 0;border-width:1px 0 0;padding-bottom:var(--foot)} dialog[open]{animation-name:rise} @keyframes rise{from{transform:translateY(40px);opacity:0}} dialog.palette{height:100dvh;max-height:none;margin:0;border-radius:0} .palette .find{padding:0 8px 0 20px} .palette kbd{display:none} .palette .find .btn{display:inline-flex}
+  .toasts{left:16px;right:16px;bottom:calc(88px + var(--foot));width:auto}
+}
+/* What a finger is to hit is larger than what a pointer is. */
+@media (max-width:699px),(pointer:coarse){
+  .btn{height:40px;padding:0 14px} .btn.only{width:40px} .btn.big{height:56px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg button{height:36px} .tick{width:20px;height:20px}
+}
 /* A site on the internet has every flight already, and takes no files. */
 .only-shows #open{display:none}
-@media (max-width:1099px){.only-shows .parts{grid-template-columns:repeat(2,minmax(0,1fr))}}

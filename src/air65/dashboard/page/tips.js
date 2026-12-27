@@ -2,7 +2,7 @@
 
 import {esc} from "./draw.js";
 import {VIEWS} from "./look.js";
-import {TABS} from "./top.js";
+import {TABS} from "./parts.js";
 
 const names = some => some.join(", ").replace(/^(.)(.*)$/, (_, first, rest) => first + rest.toLowerCase());
 
@@ -32,15 +32,15 @@ export const TIPS = [
     ["o", "Whole track"],
     ["W A S D", "Fly the camera"],
     ["Q E", "Camera down, up"],
-    ["t", "Motors, movement"],
+    ["t", "Next tab"],
   ]],
   ["fly", "Fly", [
     ["Esc", "Stop the motors, always"],
     ["L", "Land"],
     ["Space", "Start: hold for a second"],
-    ["R", "Nobody is near the track"],
+    ["R", "The room is clear"],
     ["Enter", "Next flight"],
-    ["1 2", "Camera, track from above"],
+    ["1 2", "Camera, track"],
   ], "In the air only Esc, L, 1 and 2 work."],
 ];
 

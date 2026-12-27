@@ -31,7 +31,6 @@ export function faces(seconds) {
 // The clock as it `shows` that many seconds, with what there is to say of it.
 export function clock(told, shows) {
   const units = faces(shows ?? told.s).map(([n, unit]) => `<div><b>${n}</b><span>${unit}</span></div>`).join("");
-  const going = told.adds ? `${count(told.drones)} drones in the air add ${esc(told.adds)} every second` : "";
-  return `<div class="air"><div class="nm">Simulated flying time</div><div class="clock" role="timer">${units}</div>
-<div class="k"><div>All drones together, in ${esc(told.trained)} of training</div>${going && `<div>${going}</div>`}</div></div>`;
+  const going = told.adds ? `. ${count(told.drones)} drones in the air add ${told.adds} every second` : "";
+  return `<div class="flown" title="${esc(`All drones together, in ${told.trained} of training${going}`)}"><div class="clock" role="timer">${units}</div><span class="q">flown</span></div>`;
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Autonomous drone</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0D0F12">
+<meta name="theme-color" content="#0E0F11">
 <!-- The page is dark by itself. This asks Dark Reader, which darkens pages, to leave it alone. -->
 <meta name="darkreader-lock">
 <link rel="icon" href="/page/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64" type="image/x-icon">
@@ -16,8 +16,9 @@
 </head>
 <body>
 <header id="heading"></header>
-<div class="scr" id="app"></div>
-<div class="scr" id="fly" hidden><svg class="drawings" id="fly-drawings" aria-hidden="true"></svg><div id="fly-screen"></div><div id="fly-settings" role="dialog" aria-label="Flight settings" hidden></div></div>
+<main class="scr" id="app"></main>
+<main class="scr" id="fly" hidden><div id="fly-screen"></div></main>
+<svg class="drawings" id="drawings" aria-hidden="true"></svg>
 <script type="module" src="/page/main.js"></script>
 </body>
 </html>

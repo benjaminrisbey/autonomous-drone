@@ -1,240 +1,99 @@
-/* The look of the ground station, laid out for the window it is open in. Text has one size in every
-   window; the room there is decides how the panels stand:
-     wide     from 1600 across: a screen fills the window, and its lists scroll in their panels
-     middle   two columns of panels, and the page scrolls
-     narrow   under 900: one column
-     phone    under 760: one column, with less room round everything
-   How a panel lays out what it holds goes by its own width, not by the window's: those are the
-   rules under @container. In a window larger than the 1920 by 1080 that the screens were drawn
-   for, main.js has everything drawn larger, by --larger. */
-/* The colours, the letters and the menu of the site are in site.css. */
-*{box-sizing:border-box;margin:0;padding:0}
-html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{font-family:Archivo,sans-serif;color:var(--ink);background:var(--page);font-size:15px;line-height:20px;font-weight:500}
-button,select{font:inherit;color:inherit;border:0;cursor:pointer} button{background:none}
-a{color:inherit;text-decoration:none}
-b{font-weight:700}
-i{font-style:normal}
-:is(button,select,a,[role=link]):focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px} .slot:has(select:focus-visible){outline:3px solid var(--blue-text);outline-offset:-3px} .slot select:focus-visible{outline:0}
-.scr{--high:calc(100vh/var(--larger,1) - var(--head));--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);display:flex;flex-direction:column;min-height:var(--high);zoom:var(--larger,1)}
-@supports (height:100dvh){.scr{--high:calc(100dvh/var(--larger,1) - var(--head))}}
-.g{background:var(--green);color:var(--white)} .y{background:var(--yellow);color:var(--black)} .r{background:var(--red);color:var(--white)} .b{background:var(--blue);color:var(--white)} .n{background:var(--off);color:var(--ink)} .w{background:var(--panel);color:var(--ink)}
+/* The screens of Training. What every page has alike is in site.css, which comes first. */
 
-/* The run that is watched and the machine's numbers, in the readings under the menu. */
-.meta select{min-width:0} .meta option{background:var(--panel);color:var(--ink)}
-.gauge .chip{width:100%}
-.readings:has(.news):not(:has(.chips))>*{flex:1 1 0}
-@media (max-width:899px){.readings:has(.news):not(:has(.chips))>*{flex-basis:34%} .readings:has(.news)>.watch{flex-basis:100%!important} .readings:has(.news):has(.chips) :is(.gauge,.news){flex:1 1 30%} .readings:has(.news) .gauge{order:1}}
-.k{font-size:13px;line-height:16px;color:var(--quiet)}
-.lost :is(span,b){color:var(--red-text)}
-/* All there is to say of a number is in a panel under its box, while the mouse is on either or once
-   the box was pressed. The gap between the two counts as the panel, so that the mouse can cross it.
-   The panel waits a moment, so that a mouse on its way elsewhere opens none. */
-.gauge.on .chip{box-shadow:0 0 0 1px var(--line),inset 0 -3px var(--ink)}
-.tip{--gap:8px;position:absolute;top:calc(100% + var(--gap));left:0;width:min(100%,900px);z-index:20;padding:12px 14px 14px;background:var(--panel);border:2px solid var(--ink);visibility:hidden;transition:visibility 0s .12s}
-.tip::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:calc(var(--gap) + 2px)}
-.gauge.on .tip{visibility:visible;transition:none}
-@media (hover:hover){.gauge:hover .tip{visibility:visible} .chips:has(.gauge:not(.on):hover) .gauge.on .tip{visibility:hidden}}
-.reason{display:flex;gap:8px;margin-bottom:10px;font-weight:600} .reason .dot{margin-top:5px}
-.went{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;margin-bottom:8px;font-size:13px;line-height:16px;color:var(--quiet)} .scale,.ends{display:flex;justify-content:space-between} .scale{flex-direction:column}
-.tip .note{margin-top:8px}
-/* A screen is columns of panels. */
-.main{flex:1 0 auto;display:flex;flex-direction:column;gap:12px;padding:12px calc(16px + var(--right)) 16px calc(16px + var(--left))}
-.col{display:flex;flex-direction:column;gap:12px;min-width:0}
-.p{container:panel/inline-size;min-width:0;display:flex;flex-direction:column;padding:14px 16px;background:var(--panel);border:1px solid var(--line)}
-.h{flex:none;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 16px;margin-bottom:8px;font-weight:800;font-size:16px;line-height:20px} *+.h{margin-top:22px}
-.h span{font-weight:500;font-size:14px;color:var(--quiet)}
-.say{font-size:17px;line-height:23px;font-weight:600}
-.note{color:var(--quiet);font-size:14px;line-height:20px}
-.big{font-weight:900;font-size:44px;line-height:46px;letter-spacing:-.5px;white-space:nowrap} .big small{font-size:20px;font-weight:700;letter-spacing:0}
-.mid{font-weight:800;font-size:24px;line-height:28px;white-space:nowrap}
-.cut{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nm{font-weight:800} .q{color:var(--quiet)} .good{color:var(--green-text)} .bad{color:var(--red-text)}
-.code{font-size:13px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}  /* the words of a file as they stand in it */
+.lost{flex:none;display:flex;align-items:center;gap:8px;min-height:40px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--on-red)}
+.bones{display:flex;flex-direction:column;gap:18px;padding:28px 20px} .bones .bone{height:18px}
 
-/* Small pieces. */
-.dot{flex:none;width:10px;height:10px}
-.box{flex:none;width:22px;height:22px;display:flex;align-items:center;justify-content:center}
-.flag{flex:none;max-width:100%;display:inline-flex;align-items:center;min-height:24px;padding:2px 8px;font-weight:800;font-size:13px;line-height:16px}
-.flag.w{border:2px solid var(--ink)} .flag.race{border:2px solid var(--magenta);color:var(--magenta);white-space:nowrap}
-.kv{display:grid;grid-template-columns:minmax(min-content,max-content) minmax(30%,1fr);gap:0 16px;padding:4px 0 3px;border-top:1px solid var(--line-faint)} .kv span{color:var(--quiet)} .kv b{text-align:right;overflow-wrap:anywhere}  /* a long value takes a second line before its name does */
-.tried{display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--yellow)}
-.bar{position:relative;height:14px;background:var(--off)} .bar i{position:absolute;left:0;top:0;height:100%;background:var(--ink)} .bar s{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--quiet)}
-.asked{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
-.mk,.seg button{border:2px solid var(--ink);background:var(--panel);font-size:14px;line-height:18px;white-space:nowrap}
-.mk{padding:3px 10px;font-weight:800}
-.seg{display:flex;flex-wrap:wrap;min-width:0;padding:0 0 2px 2px} .seg button{flex:none;height:30px;padding:0 12px;margin:0 0 -2px -2px;font-weight:700}
-.seg button.on{background:var(--ink);color:var(--panel)}
-.cells{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.cell{container-type:inline-size;min-width:0;min-height:92px;padding:9px 13px;display:flex;flex-direction:column;justify-content:space-between;gap:4px;border:1px solid var(--line);white-space:nowrap}
-.cell:is(.n,.y,.g,.b,.r){padding:10px 14px;border:0} .cell.w{padding:8px 12px;border:2px solid var(--ink)} .cell .k{color:inherit;white-space:normal}
-/* The type in a cell is as large as its longest words allow: "Levelling off", "12 h 34 min", a number. */
-.cell .big{font-size:min(44px,17cqi)} .cell.lead .big{font-size:min(44px,15cqi)} .nums .cell .big{font-size:min(44px,28cqi)}
-.going{display:flex;align-items:center;gap:6px;font-size:13px;line-height:16px;font-weight:600}
-/* A line of a list of runs, to choose that run by. */
-.pick{width:100%;min-height:64px;padding:11px 14px;display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-faint);text-align:left}
-.pick.on{background:var(--ink);color:var(--panel)} .pick .k{color:inherit} .who{flex:1 1 0;min-width:0} .comes{flex:none;text-align:right}
-.list,.training{padding:14px 0 0} .list .h,.training>.h{margin-bottom:12px} .list .h,.list .note,.training>:is(.h,.note){padding:0 16px} .list .note,.training>.note{padding-bottom:14px}
-.pick .c,.pick.heads{display:none}
-@media (hover:hover){.pick:not(.on):hover,.tr[role=link]:hover,.seg button:not(.on):hover,.mk:hover{background:var(--page)}}
+/* ---- Now: the runs, the open one, and what stands beside it. */
+.now{grid-template-columns:236px minmax(0,1fr) 280px}
+.now .list{display:flex;flex-direction:column} .list .hh{padding:0 8px 0 16px;justify-content:space-between} .list .scroll{flex:1 1 0;padding:8px}
+.list .group{padding:16px 8px 8px} .list .group:first-child{padding-top:8px}
+.pick{display:flex;align-items:center;gap:12px;width:100%;height:36px;padding:0 8px;border-radius:8px;color:var(--quiet)} .pick b{flex:0 1 auto;font-weight:500;color:var(--ink)} .pick .away{flex:0 100 auto;font-size:13px} .pick .comes{margin-left:auto;padding-left:8px;white-space:nowrap} .pick.on{background:var(--raised)} .pick.on b{font-weight:600}
+@media (hover:hover){.pick:hover:not(.on){background:#1D1E22}}
+.now .top-of h1{font-size:18px} .now .top-of>[data-pick]{display:none} .now .top-of .mark{width:20px;height:20px}
+.far{padding-bottom:14px} .far .bar{height:8px;border-radius:4px} .far .bar i{border-radius:4px 0 0 4px;transition:width .4s} .far .bar s{position:absolute;top:0;width:2px;height:100%;background:var(--panel)}
+.far .under{display:flex;justify-content:space-between;gap:16px;margin-top:8px;font-size:13px;line-height:18px;color:var(--quiet);white-space:nowrap} .far .why{margin-top:8px;font-size:13px;line-height:18px;color:var(--quiet)} .far .why.bad{color:var(--red)}
+.now .mid>*+.p,.now .low{border-top:1px solid var(--line)} .now .mid>.hh+.p{border-top:0}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line)} .hh+.tiles{border-top:0}
+.tile{position:relative;display:grid;align-content:start;min-width:0;height:75px;padding:13px 16px 0;color:var(--quiet);font-size:13px;line-height:18px} .tile+.tile{border-left:1px solid var(--line)} .tile>.cut{display:block} .tile .n{display:flex;align-items:baseline;justify-content:space-between;gap:8px} .tile .n b{color:var(--ink)} .tile .n em{font-style:normal;white-space:nowrap}
+.tile.on{background:var(--raised)} .tile.on>.cut{color:var(--ink)} .tile.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent)} .tile:focus-visible{border-radius:4px}
+@media (hover:hover){button.tile:hover:not(.on){background:#1C1D21}}
+.now .curve,.compare .curve{flex:1 0 300px;display:flex;flex-direction:column;padding-bottom:6px} .fit{flex:1 1 0;min-height:200px;position:relative;overflow:hidden}
+.ways{flex:none;display:flex;align-items:center;gap:8px 18px;min-height:32px;margin:-2px 0 8px} .ways>span:last-child:not(.grow){margin-left:auto}
+.legend{min-width:0;display:flex;align-items:center;gap:2px 4px;overflow-x:auto;scrollbar-width:none;white-space:nowrap} .legend::-webkit-scrollbar{display:none} .legend>*{flex:none;display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;font-weight:400} .legend button{color:var(--quiet)} .legend button[aria-pressed=true]{color:var(--ink)} .legend button[aria-pressed=true] .dot{background:var(--quiet)}
+@media (hover:hover){.legend button:hover{color:var(--ink)}}
+.chart{position:relative} .chart svg{position:absolute;inset:0} .chart.none{display:grid;place-items:center;color:var(--quiet)}
+.lab{position:absolute;white-space:nowrap;font-size:13px;line-height:16px;color:var(--quiet);pointer-events:none} .lab.c{transform:translateX(-50%)} .lab.over{font-size:12px} .lab.own{color:var(--ink);font-weight:600} .lab.good{color:var(--green)}
+.now .low{flex:0 0 224px;height:224px;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr)} .low>*+*{border-left:1px solid var(--line)} .low>:only-child{grid-column:1/-1} .low>.p{min-width:0;min-height:0;display:flex;flex-direction:column}
+.happened .scroll{flex:1 1 auto} .ev{display:flex;align-items:center;gap:12px;height:30px;white-space:nowrap} .ev time{flex:none;min-width:40px}
+.card>.h>span{display:flex;gap:12px} .hour{flex:1 1 0;min-height:60px} .hour .spark{width:100%;height:100%} .hour+.between{margin-top:8px}
+.spark{display:block;width:100%;overflow:visible}
+.said .code{max-height:220px;overflow:auto;color:var(--quiet)} .said .code b{color:var(--ink);font-weight:400} .said h2{font-size:18px;line-height:26px} .now .said{border-top:0}
+.chk{display:flex;align-items:center;gap:12px;min-height:32px;border-radius:5px} .chk .mark{width:16px;height:16px} .chk>span{white-space:nowrap} .chk>.q{margin-left:auto}
+.than{margin-bottom:6px} .judged{margin-top:6px;padding-top:6px;border-top:1px solid var(--line)} .judged summary{display:flex;align-items:center;gap:10px;min-height:32px;cursor:pointer;list-style:none;border-radius:5px} .judged summary::-webkit-details-marker,.gauge summary::-webkit-details-marker{display:none} .judged summary .icon{margin-left:auto;color:var(--quiet);transition:transform .12s} details[open]>summary>.icon{transform:rotate(180deg)} .counted{margin-top:8px}
 
-/* Drawings. A box marked data-fit has the room that its panel leaves it. main.js measures it, and
-   its drawing is made to that size and laid over it, so that it never decides the box's size. */
-.fit{position:relative;flex:none;height:300px;overflow:hidden} .fit>*{position:absolute;left:0;top:0}
-.chart svg{position:absolute;left:0;top:0}
-.chart.none{display:flex;align-items:center;justify-content:center;color:var(--quiet);background:var(--ground)}
-.lab{position:absolute;font-size:13px;line-height:16px;color:var(--quiet);white-space:nowrap} .lab.s{font-weight:700;color:var(--ink)} .lab.c{transform:translateX(-50%)}
-/* Words among the curves or the dots have the drawing's ground behind them, so that a straight line
-   which runs there stops short of them. That ground ends where the drawing's does: --room says how
-   far on that is for words which may stand across its edge, or past it. */
-.lab:is(.e,.over){margin:0 -3px;padding:0 3px;background:linear-gradient(90deg,var(--ground) var(--room,100%),transparent 0)}
-.legend{display:flex;flex-wrap:wrap;gap:4px 22px;margin-top:8px} .legend>div{display:flex;align-items:center;min-width:0;max-width:100%} .legend b{flex:none}
-.legend i{flex:none;width:18px;height:3px;margin-right:8px;background:var(--grey)} .legend .own{height:4px;background:var(--ink)} .legend .round{width:10px;height:10px;margin-right:6px;border-radius:50%}
-.sparks{display:grid;gap:10px} .sp{display:grid;grid-template-columns:170px minmax(0,1fr);gap:16px;align-items:center} .spark{display:block;width:100%}
-.strip{display:flex} .gate{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:13px;line-height:16px;color:var(--quiet)}
-.gate b{color:var(--ink)} .gate i{width:calc(100% - 8px);max-width:40px;margin-top:1px;background:var(--magenta)} .gate span{align-self:stretch;padding-top:2px;border-top:1px solid var(--grey);text-align:center}
+/* A run that was tested: its tests, a row for each track, where its drones crashed, and small curves. */
+.part-of{display:flex;align-items:center;gap:10px;min-width:0;white-space:nowrap} .part-of .bar{width:64px;flex:0 1 64px}
+.now .tests{padding-bottom:0} .tests .h{justify-content:flex-start} .tests .h .key{margin-left:auto;color:var(--quiet)}
+.tests .tr{display:grid;grid-template-columns:130px minmax(150px,1fr) 104px 84px 84px 84px;align-items:center;height:44px;margin:0 -20px;padding:0 20px;border-top:1px solid var(--line)} .tests .hd{height:34px;border:0;font-size:13px;color:var(--quiet)} .tests .tr>:nth-child(n+3){text-align:right} .tests .part-of .bar{flex-basis:100px;width:100px} .tests .c{border-radius:4px}
+.now .low:has(.through){flex:1 0 380px;height:380px} .low .crashes:only-child,.low .through:only-child{grid-column:1/-1}
+.strip{flex:1 1 0;min-height:140px;display:flex;align-items:stretch;gap:6px;margin-top:12px} .gate{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:12px;line-height:16px;color:var(--quiet)} .gate b{font-weight:400} .gate i{flex:0 1 0;width:100%;max-width:28px;min-height:1px;border-radius:3px 3px 0 0;background:#3A3C42} .gate span{margin-top:6px} .gate.most i{background:var(--red)} .gate.most :is(b,span){color:var(--ink);font-weight:600}
+.asked{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px} .asked .btn{margin:0!important}
+.through{overflow:hidden auto} .sparks{display:grid;gap:12px} .sp+.sp{padding-top:10px;border-top:1px solid var(--line)} .sp .between{margin-bottom:4px} .sparks h3{padding-top:12px;font-weight:400}
+/* The drawer with its settings. */
+.drawer .h:not(:first-child){margin-top:22px} .drawer .code{margin-top:10px;padding-right:44px} .drawer .code .btn{position:absolute;right:6px;top:6px}
 
-/* The rows of a table. Each table says how its columns stand. Where it has no room for them a row
-   is a block, in which each cell says what it is of: that is the <i> in it. */
-.tr{display:grid;align-items:center;gap:0 10px;min-height:36px;padding:3px 0;border-top:1px solid var(--line-faint)} .tr>*{min-width:0}
-.tr i:not(.swatch){display:none;color:var(--quiet);font-size:13px;line-height:16px;font-weight:500}
-.tr.hd{min-height:30px;border-top:0;color:var(--quiet);font-size:13px;line-height:16px}
-.tr.gr{display:block;min-height:0;padding:7px 10px 6px;background:var(--page);border-top:1px solid var(--line);font-weight:700}
-.tr[role=link]{cursor:pointer}
-.named{display:flex;align-items:center;gap:10px;min-width:0} .named b{overflow-wrap:anywhere} .swatch{flex:none;width:14px;height:14px}
+/* ---- Runs: a table of all. What is ticked goes to Compare. */
+.runs{display:flex;flex-direction:column} .runs>*+*{border-left:0}
+.flown{display:flex;align-items:baseline;gap:8px} .clock{display:flex;gap:10px} .clock>div{display:flex;gap:4px;color:var(--quiet)} .clock b{font-weight:500;color:var(--ink)}
+.sift{flex:none;display:flex;align-items:center;gap:8px;height:56px;padding:0 20px} .sift .field{width:240px} .sift .chosen{display:flex;align-items:center;gap:8px} .sift .order,.sift.one{display:none}
+.table{flex:1 1 0;overflow:auto} .table .tr{position:relative;min-width:max-content;display:grid;align-items:center;border-bottom:1px solid var(--line)} .table .hd{color:var(--quiet);font-size:13px;border-top:1px solid var(--line)}
+.runs .tr{grid-template-columns:16px minmax(84px,1.1fr) 124px 116px 118px 92px 66px 66px 78px 124px minmax(90px,1fr);gap:0 12px;height:38px;padding:0 20px} .runs .hd{height:36px} .runs .tr.on{background:var(--raised)}
+.runs .c{min-width:0;display:flex;align-items:center;gap:8px;white-space:nowrap} .runs .fig{justify-content:flex-end} .runs .hd .c{height:28px;border-radius:5px;gap:4px} .runs .hd [aria-pressed=true]{color:var(--ink);font-weight:600} .c-clean .part-of{width:100%} .runs .c-clean{padding-left:12px}
+/* The whole row is pressed for what its name opens. */
+.whole{font-weight:600} .whole::after{content:"";position:absolute;inset:0} .whole:focus-visible{box-shadow:none} .tr:has(>.whole:focus-visible),.tr:has(>.whose>.whole:focus-visible){box-shadow:inset 0 0 0 2px var(--accent)} .tr .tick{position:relative;z-index:1} .tr .tick::after{content:"";position:absolute;inset:-11px}
+@media (hover:hover){.tr:has(.whole):hover:not(.on){background:#1C1D21} .runs .hd .c:hover{color:var(--ink)}}
 
-/* Now */
-.ban{container-type:inline-size;display:flex;flex-direction:column;justify-content:space-between;gap:20px;min-height:212px;padding:16px 20px} .ban.w{border:4px solid var(--ink)} .now .ban:not(:has(.d)){min-height:0}
-.st{font-weight:900;font-size:min(60px,17cqi);line-height:1.02;letter-spacing:-1px;white-space:nowrap;text-transform:uppercase} .st.m{font-size:min(41px,11.4cqi);line-height:1.12}
-.tag{display:inline-block;margin-top:8px;padding:2px 10px;border:2px solid currentColor;font-weight:800;font-size:14px;line-height:20px}
-.fleet{margin-top:12px;font-size:17px;line-height:24px;font-weight:600} .fleet b{font-size:26px;font-weight:900}
-.ban .d{font-size:17px;line-height:23px;font-weight:600;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
-.much{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:0 16px} .much .mid{white-space:normal} .far .bar{margin:12px 0 6px} .far .k{margin-bottom:8px}
-.foot{margin-top:auto;padding-top:8px}
-.measures{margin:2px 0 10px} :is(.measures,.sift,.h) select{height:34px;border:2px solid var(--ink);background-color:var(--panel);font-weight:700;font-size:14px;max-width:100%} .h select{margin:-5px 0;font-weight:800;font-size:16px}
-.curve .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));max-height:68px;overflow:hidden auto} .curve .note{margin-top:6px}
-/* Many trainings at once have a line each. */
-.many .pick{min-height:36px;padding:4px 16px} .many .last{display:none} .many .mid{font-size:16px;line-height:20px;min-width:44px} .left{flex:none;color:var(--quiet)} .on>.left{color:inherit} .asks{display:flex;flex-wrap:wrap;gap:6px;padding:10px 16px 14px}
-.counted{margin-bottom:8px;font-weight:600}
-.nums .cell{min-height:112px} .nums .say{margin-top:12px} .nums .sparks{margin-top:12px}
-.chk{display:grid;grid-template-columns:22px 160px minmax(0,1fr);gap:0 12px;align-items:center;min-height:36px;padding:6px 0;border-top:1px solid var(--line-faint)} .chk div:last-child{color:var(--quiet)} .chk.ill div:last-child{color:var(--ink);font-weight:700}
-.ev{display:flex;align-items:center;gap:10px;min-height:30px;padding:4px 0;border-top:1px solid var(--line-faint)} .ev .t{flex:none;width:102px;color:var(--quiet)}
-.track+.track{margin-top:14px} .track>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;min-height:24px} .track>div:first-child b{margin-right:auto;font-weight:800} .track .cells{margin:6px 0} .track .cell .big{font-size:min(40px,24cqi);line-height:44px;white-space:normal} .big small{white-space:nowrap} .track .big small{font-size:17px} .track .k b{color:var(--ink)}
-/* A box that has more behind it, a corner of which is folded, and what is shown of it. */
-.cell[data-more]{position:relative;cursor:default} .cell[data-more]::after{content:"";position:absolute;top:0;right:0;border:5px solid;border-color:var(--grey) var(--grey) transparent transparent} .cell.g[data-more]::after{border-color:var(--ink) var(--ink) transparent transparent}
-@media (hover:hover){.cell[data-more]:hover{outline:2px solid var(--ink);outline-offset:-2px}} .cell[data-more]:focus-visible{outline:3px solid var(--blue-text);outline-offset:-3px}
-.details{position:fixed;z-index:20;max-width:calc(100vw - 12px);border:2px solid var(--ink);background:var(--panel);pointer-events:none} .details[hidden]{display:none} .details>div{zoom:var(--larger,1);padding:6px 14px 8px} .details .kv{grid-template-columns:auto auto;gap:0 24px;white-space:nowrap} .details .kv:first-child{border-top:0} .details p{max-width:340px;margin:2px 0 7px;font-weight:600} .details strong{display:block;margin:2px 0 5px;font-weight:800}
-/* Where the curves are read: a line down at the pointer, and a dot on each curve. */
-[data-read]{touch-action:pan-y;cursor:crosshair} .read-marks{position:fixed;inset:0;z-index:19;pointer-events:none} .read-marks[hidden]{display:none} .read-marks i{position:fixed;width:2px;margin-left:-1px;background:var(--ink)} .read-marks b{position:fixed;width:10px;height:10px;margin:-5px 0 0 -5px;border:2px solid var(--panel);border-radius:50%}
-.judged{padding:9px 0;border-top:1px solid var(--line-faint)} .than{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:4px} .why{overflow-wrap:anywhere}
+/* ---- Pilots: a column for each track. With more than there is room for, the table goes on to the
+   right, and the names of the pilots stay. */
+.pilots{grid-template-columns:minmax(0,1fr) 360px} .tested{display:flex;flex-direction:column}
+.pilots .table{--row:108px repeat(var(--tracks),minmax(112px,1fr)) 84px} .pilots .tr{grid-template-columns:var(--row);gap:0 8px;height:52px;padding:0 20px} .pilots .hd{height:36px;border-top:0} .pilots .human{height:36px;color:var(--quiet)} .pilots .group{position:sticky;left:0;padding:18px 20px 8px;border-bottom:1px solid var(--line);white-space:nowrap} .pilots .group span:first-child{overflow:hidden;text-overflow:ellipsis}
+.pilots .tr>:first-child{position:sticky;left:0;z-index:1;align-self:stretch;margin-left:-20px;padding-left:20px;display:flex;flex-direction:column;justify-content:center;background:var(--panel)} .pilots .tr.on,.pilots .tr.on>:first-child{background:var(--raised)} .pilots .hd>:first-child,.pilots .human>:first-child{white-space:nowrap}
+.whose>*{max-width:96px} .pilots .c>.s{display:block} .pilots .part-of .bar{flex-basis:40px} .versus{justify-self:end}
+@media (hover:hover){.pilots .tr:has(.whole):hover:not(.on)>:first-child{background:#1C1D21}}
+.racing .n1{margin:2px 0 4px} .does{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px} .pilots .rail>.p+.p,.compare .rail>.p+.p{padding-top:16px;border-top:1px solid var(--line)} .pilots .rail .p{padding:16px 20px} .fast .fit{flex:none;height:310px}
 
-/* Runs. The list of them is a table where its panel has the room: see the rules by the width of a
-   panel. Its heads put it in order. */
-.back{display:none}
-/* Over the list stands its head, and how long all drones have flown: above that, or right of it
-   where a panel has the room for both. */
-.atop{flex:none;display:flex;flex-direction:column-reverse}
-.air{display:grid;grid-template:"name" "clock" "says"/minmax(0,1fr);gap:6px 14px;padding:0 16px 14px} .air>.nm{grid-area:name} .air>.k{grid-area:says}
-.clock{grid-area:clock;display:flex;gap:4px} .clock>div{flex:1 1 0;padding:5px 2px;background:var(--ink);color:var(--panel);text-align:center}
-.clock :is(b,span){display:block} .clock b{font-weight:900;font-size:min(40px,9cqi);line-height:42px;font-variant-numeric:tabular-nums} .clock span{font-size:13px;line-height:16px}
-.sift{flex:none;display:flex;flex-wrap:wrap;gap:8px 16px;padding:0 16px 12px} 
-#find{flex:1 1 160px;min-width:0;max-width:420px;height:30px;padding:0 10px;font:inherit;font-size:14px;color:inherit;background:var(--panel);border:2px solid var(--ink);border-radius:0} #find::placeholder{color:var(--quiet)}
-.fig{text-align:right;font-variant-numeric:tabular-nums} .heads>button{align-self:end;font-size:13px;line-height:16px;text-align:left;color:var(--quiet)} .heads>.fig{text-align:right} .heads>.on{color:var(--ink);font-weight:700} .heads>.on::after{content:" ▾"}
-.tests .tr{grid-template-columns:minmax(0,172fr) minmax(0,112fr) minmax(0,104fr) minmax(0,104fr) minmax(0,84fr) minmax(0,84fr)}
-.tests>.k{margin-top:8px}
-.crashes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:18px} .crashes>div{display:flex;flex-direction:column;align-items:flex-start;gap:4px} .crashes .strip{align-self:stretch}
-.told .kv+.k{margin-top:0;padding-top:7px;border-top:1px solid var(--line-faint)}
+/* ---- Compare. */
+.compare{grid-template-columns:minmax(0,1fr) 410px} .slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:14px 20px} .compare .slots+.p{border-top:1px solid var(--line)}
+.slot{position:relative;min-width:0;display:flex;align-items:center;height:52px;border:1px solid var(--edge);border-radius:8px;background:var(--page) var(--arrow) no-repeat right 14px center/14px} .slot label{flex:1 1 0;min-width:0;height:100%;display:flex;align-items:center;gap:12px;padding-left:14px;cursor:pointer;color:var(--quiet)} .slot .two{flex:1 1 0;min-width:0;display:flex;flex-direction:column} .slot select{height:20px;padding:0;border:0;background:none;color:var(--ink);font-weight:600;box-shadow:none} .slot select:hover{border:0} .slot .btn{margin-right:36px} .slot:not(:has(.btn)) label{padding-right:36px}
+.slot:focus-within{border-color:var(--accent)} @media (hover:hover){.slot:hover{border-color:var(--faint)}}
+.compare .stands{padding-top:8px} .stands .scroll{overflow:auto hidden} .stands .tr{min-width:600px;display:grid;grid-template-columns:minmax(90px,1.4fr) repeat(var(--numbers),minmax(0,1fr));gap:0 10px;align-items:center;min-height:42px;border-top:1px solid var(--line)} .stands .hd{min-height:32px;padding-bottom:6px;align-items:end;border:0;color:var(--quiet);font-size:13px;line-height:16px} .stands .fig{text-align:right}
+.named{min-width:0;display:flex;align-items:center;gap:8px} .rail .tr{display:grid;grid-template-columns:minmax(100px,1.5fr) repeat(var(--runs),minmax(0,1fr));gap:0 10px;align-items:center;min-height:36px;padding:6px 0;border-bottom:1px solid var(--line)} .rail .tr>*{min-width:0;overflow-wrap:anywhere} .rail .hd{min-height:30px;font-size:13px} .rail .hd :is(b,span){font-weight:400;color:var(--quiet)}
+.theirs .tr i{display:block} .verdicts .between{min-height:36px} .verdicts .between:not(:nth-child(2)){margin-top:8px}
 
-/* Pilots. As rows, a pilot is a row of a table; as blocks, it is a block with a line for each track
-   it flew. pilots.js says which, by the room there is. */
-.beat{margin-bottom:8px} .beat b{color:var(--ink)}
-.rows .tr:not(.gr){grid-template-columns:minmax(180px,1fr) 112px repeat(var(--tracks),104px 58px 50px) 104px;gap:0 6px}
-.rows .flown{display:contents} .rows .ttl{display:none} .title{grid-column:span 3;font-weight:800;font-size:15px;color:var(--ink)} .not{grid-column:span 3;color:var(--quiet)}
-.tight .tr:not(.gr){grid-template-columns:minmax(180px,1fr) repeat(var(--tracks),104px 58px) 104px} .tight :is(.when,.best){display:none} .tight .title{grid-column:span 2} .tight .not{grid-column:span 2}
-.blocks .row{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:10px 0} .blocks .versus{grid-row:1;grid-column:2} .blocks :is(.when,.flown){grid-column:1/-1}
-.blocks .flown{display:grid;grid-template-columns:minmax(0,1fr) 104px 58px 50px;gap:0 6px;align-items:center;min-height:28px} .blocks .never{display:none} .blocks .hd{min-height:32px;color:var(--quiet);font-size:13px;line-height:16px}
-.heads{position:sticky;top:var(--head);z-index:1;background:var(--panel)}
-.clean{display:flex;align-items:center;gap:8px;white-space:nowrap} .clean s{flex:none;position:relative;width:44px;height:8px;background:var(--off)} .clean u{position:absolute;left:0;top:0;height:100%;background:var(--ink)}
-.others .tr{grid-template-columns:minmax(0,1fr) repeat(var(--tracks),92px);min-height:30px}
-.flies{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 12px;margin-bottom:4px} .racing .k{margin-bottom:8px}
-.rule{margin-top:auto;padding-top:8px;border-top:1px solid var(--line-faint)}
+/* ---- What the computer does, opened from the menu. */
+.computer{width:364px;margin:auto auto calc(96px*var(--larger,1)) 12px} .gauge{border-bottom:1px solid var(--over-line)} .gauge summary{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:6px 10px;padding:12px 0;cursor:pointer;list-style:none;border-radius:5px} .gauge summary .bar{grid-column:1/-1} .gauge summary .icon{color:var(--quiet);transition:transform .12s} .gauge p{margin-bottom:6px;font-size:13px;line-height:18px} .gauge .kv{min-height:28px;padding:2px 0;font-size:13px} .gauge .kv:last-child{margin-bottom:10px} .went{padding-top:14px} .went .hour{height:72px} .went .h i+i{margin-left:0}
 
-/* Compare */
-.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.slot{display:flex;gap:12px;min-width:0;border:1px solid var(--line)} .slot:has(select){cursor:pointer} .slot>i{flex:none;width:8px} .slot>div{flex:1 1 0;min-width:0;padding:8px 10px 8px 0;display:flex;flex-direction:column;gap:4px}
-.slot select{--side:2px;width:100%;padding-left:0;font-weight:800;font-size:24px;line-height:28px} .is{display:flex;align-items:center;gap:8px}
-.ways{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:0 24px} .ways>.seg{margin:2px 0 10px}
-.curves>.note{margin:6px 0 8px}
-.stands{display:grid;grid-template-columns:minmax(110px,200px) minmax(120px,1.5fr) repeat(var(--numbers),minmax(0,1fr))}
-.stands>div{display:flex;align-items:center;gap:10px;min-width:0;min-height:36px;padding:3px 10px 3px 0;border-top:1px solid var(--line-faint)} .stands>.hd{min-height:30px;border-top:0;color:var(--quiet);font-size:13px;line-height:16px}
-.differs .tr{grid-template-columns:minmax(0,200px) repeat(var(--runs),minmax(0,1fr));align-items:start;padding:8px 0} .differs .hd{align-items:center} .differs .named{gap:8px;color:var(--ink);font-size:15px;line-height:20px} .differs .swatch{width:10px;height:10px} .differs b{overflow-wrap:anywhere}
-.theirs .tr{grid-template-columns:minmax(0,150px) repeat(var(--tracks),minmax(0,1fr))} .theirs .beat{margin-top:10px}
-
-/* What a panel does with the width it has. */
-@container panel (min-width:520px){.air{grid-template:"clock name" 1fr "clock says"/auto minmax(0,1fr);gap:0 14px} .clock>div{min-width:86px}}
-@container panel (min-width:890px){
-  .list .pick{display:grid;grid-template-columns:10px minmax(160px,5fr) minmax(108px,1fr) minmax(150px,2fr) minmax(72px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(100px,1fr);gap:0 16px;min-height:36px;padding:4px 16px} .list .c{display:block;white-space:nowrap} .list :is(.last,.comes){display:none}
-  .list .heads{z-index:1;min-height:44px;padding-bottom:6px;border-top:0;border-bottom:1px solid var(--line)} .heads>.c{white-space:normal} .heads>:first-child{grid-column:1/3}
+/* ---- Where there is less room. */
+@media (min-width:1100px) and (max-width:1300px){.now{grid-template-columns:200px minmax(0,1fr) 256px} .pilots{grid-template-columns:minmax(0,1fr) 320px} .compare{grid-template-columns:minmax(0,1fr) 340px}}
+@media (max-width:1099px){
+  .now .list{display:none} .now .top-of h1{display:none} .now .top-of>[data-pick]{display:block;font-weight:600;width:auto;max-width:240px}
+  .fit{flex:none;height:min(44vh,420px)} .now .low{min-height:224px} .now .low:has(.crashes){min-height:380px}
+  .now .rail,.compare .rail,.pilots .rail{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-content:start} .rail>.p+.p{padding-top:16px} .now .rail>.p:nth-child(2){border-left:1px solid var(--line)} .now .rail>.p:nth-child(n+3){border-top:1px solid var(--line)}
+  .pilots .rail>.p+.p,.compare .rail>.p+.p{border-top:0} .pilots .rail>.fast,.compare .rail>.theirs{border-left:1px solid var(--line)} :is(.others,.differs){grid-column:1/-1;border-top:1px solid var(--line)!important}
+  .runs .top-of,.pilots .top-of,.compare .top-of h1{display:none} .compare .top-of{display:none}
+  .table{flex:none;overflow:visible} .table>.hd{position:static} .pilots .table{overflow:auto hidden}
+  .runs .tr{grid-template-columns:20px minmax(84px,1fr) 126px 122px 124px 62px;height:44px;min-width:0} .runs :is(.c-share,.c-flown,.c-gates,.c-crashes,.c-from){display:none} .c-state{order:1} .c-clean{order:2} .c-time{order:3} .c-reward{order:4}
+  .computer{margin:auto auto 12px 84px}
 }
-@container panel (min-width:890px) and (max-width:1289px){.list :is(.c-state,.c-reward,.c .q){display:none}}
-@container panel (min-width:1290px){
-  .atop{flex-direction:row;align-items:flex-start} .atop>:first-child{flex:1 1 0;min-width:0} .atop .h{justify-content:flex-start} .air{flex:none;padding-bottom:8px} .air>.k{min-width:336px}
-  .list .pick{grid-template-columns:10px minmax(180px,9fr) minmax(104px,2fr) minmax(108px,2fr) minmax(160px,2fr) minmax(72px,1fr) minmax(64px,1fr) minmax(64px,1fr) minmax(72px,1fr) minmax(200px,3fr);column-gap:24px}
-}
-@container panel (max-width:760px){
-  .tests .hd{display:none} .tests .tr{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;padding:10px 0} .tests .tr>:first-child{grid-column:1/-1} .tests .tr i{display:block}
-  .stands{grid-auto-flow:column;grid-template-rows:repeat(var(--rows),auto);grid-template-columns:minmax(0,1.3fr) repeat(var(--runs),minmax(0,1fr))} .stands>.hd{border-top:1px solid var(--line-faint)} .stands>.named{flex-direction:column;justify-content:center;align-items:flex-start;gap:4px}
-}
-@container panel (max-width:660px){
-  .slots{grid-template-columns:minmax(0,1fr)}
-  .cells{grid-template-columns:1fr 1fr} .cells>.lead,.cells>.lead~:last-child{grid-column:1/-1} .cell,.nums .cell{min-height:80px} .cell .big{font-size:min(28px,17cqi);line-height:32px} .cell.lead .big,:is(.nums,.track) .cell .big{font-size:28px;line-height:32px} .cell .big small{font-size:15px}
-  .sp{grid-template-columns:128px minmax(0,1fr);gap:12px}
-}
-@container panel (max-width:460px){
-  .chk{grid-template-columns:22px minmax(0,1fr)} .chk div:last-child{grid-column:2}
-  .differs .tr{grid-template-columns:repeat(var(--runs),minmax(0,1fr));gap:4px 10px} .differs .tr>:first-child{grid-column:1/-1}
-  .ev{flex-wrap:wrap;gap:0 10px} .ev .dot{order:-1} .ev .t{width:auto} .ev .cut{flex:1 1 100%;padding-left:20px;white-space:normal}
-}
-
-@media (min-width:760px){.gauge{position:relative} .tip{--gap:4px;right:auto;width:360px} .gauge:nth-child(n+4) .tip{left:auto;right:0}}
-@media (min-width:1600px){
-  .main{flex-direction:row}
-  /* A list, or a drawing, that takes what room its panel has over, and at least so much. */
-  :is(.what,.happened,.others,.table,.list,.through,.told)>.scroll{flex:1 1 0px;min-height:88px;overflow:hidden auto}
-  :is(.curve,.curves,.fast)>.fit{flex:1 1 0px;height:auto;min-height:240px}
-  :is(.what,.curve,.curves,.happened,.others,.theirs,.through,.told){flex:1 1 auto}
-  :is(.healthy,.tested,.differs,.verdicts)>.scroll{max-height:470px;overflow:hidden auto}
-  .training>.scroll{max-height:228px;overflow:hidden auto} .healthy>.scroll{max-height:max(174px,var(--high) - 788px)} .tested>.scroll{max-height:max(334px,var(--high) - 746px)}
-  .many{flex:3 1 auto} .many>.scroll{flex:1 1 0px;min-height:180px;max-height:none} .many~.healthy>.scroll{max-height:max(174px,var(--high) - 858px)}
-  .now .one{flex:400 1 0;max-width:460px} .now .two{flex:956 1 0} .now .three{flex:508 1 0;max-width:600px}
-  .runs .list{flex:1 1 0} .runs.open .list{flex:0 0 440px} .runs .rest{flex:1 1 0} .runs .all{flex:1 1 auto;flex-direction:row} .runs .through{flex:8 1 0} .runs .told{flex:5 1 0}
-  .table,.wide{flex:1 1 0} .side{flex:0 1 604px;min-width:460px} .fast{flex:1 1 auto;max-height:520px}
-  .heads{top:0}
-}
-@media (min-width:900px) and (max-width:1599px){
-  .now{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr)} .now .three{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .now :is(.what,.curve){flex:1 1 auto} .curve>.fit{flex:1 1 0px;height:auto;min-height:300px}
-  .runs{flex-direction:row;align-items:flex-start} .runs .list{flex:1 1 0} .runs.open .list{position:sticky;top:calc(var(--head) + 12px);flex:0 0 clamp(280px,30vw,400px);height:calc(var(--high) - 28px)} .open>.list>.scroll{flex:1 1 0px;overflow:hidden auto} .runs .rest{flex:1 1 0}
-  .many>.scroll{flex:1 1 0px;min-height:228px;overflow:hidden auto}
-  .curves>.fit{height:380px} .fast>.fit{height:350px}
-  .pilots>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto 1fr} .fast{grid-row:span 2} .others>.scroll{flex:1 1 0px;min-height:210px;overflow:hidden auto} .others .heads{top:0}
-  .compare>.side{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .theirs{grid-column:1/-1}
-}
-@media (min-width:900px) and (max-width:1199px){.meta.race{display:none}}
-@media (max-width:899px){
-  .meta.race{display:none}
-  .now .col{display:contents} .ban{order:1;min-height:0} .far{order:2} .training{order:3} .tested{order:4} .healthy{order:5} .curve,.nums{order:6} .what{order:7} .happened{order:8} .machine{order:9}
-  .runs.open .list{display:none} .many .pick:nth-child(n+7){display:none}
-  .back{align-self:flex-start;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--panel);font-weight:800} .back::before{content:"";width:9px;height:9px;border:solid var(--ink);border-width:0 0 3px 3px;transform:rotate(45deg)}
-}
-@media (max-width:759px){
-  .tip{--gap:0px}
-  .main{gap:8px;padding:8px calc(8px + var(--right)) calc(16px + env(safe-area-inset-bottom)) calc(8px + var(--left))} .col{gap:8px}
-  .st{font-size:min(46px,17cqi)} .p{padding:12px} .list,.training{padding:12px 0 0}
-  .seg{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-12px;padding-right:12px} .seg::-webkit-scrollbar{display:none}
-}
-/* What a finger is to hit is larger than what a pointer is. */
-@media (max-width:759px),(pointer:coarse){
-  .seg button,.mk,:is(.slot,.sift,.measures,.h) select,#find{height:40px} .many .pick,.list .pick{min-height:44px} #find{font-size:16px}
-  .blocks .flown{grid-template-columns:minmax(0,1fr) 92px 58px 42px}
+@media (max-width:699px){
+  .now .top-of{height:auto;min-height:56px;flex-wrap:wrap;gap:4px 10px;padding:8px 16px;border:0} .now .top-of>[data-pick]{max-width:200px} .now .top-of>.cut{flex:1 1 auto} .now .top-of .grow{display:none} .now .top-of .seg{flex:1 0 auto}
+  .tiles{grid-template-columns:repeat(2,minmax(0,1fr))} .tile:nth-child(n+3){border-top:1px solid var(--line)} .tile:nth-child(3){border-left:0}
+  .ways{flex-wrap:wrap} .ways>span:last-child:not(.grow){display:none} .now .legend{flex:1 1 0}
+  .now .low,.now .rail,.compare .rail,.pilots .rail{display:block;min-height:0!important} .low>*+*,.rail>.p+.p{border-left:0!important;border-top:1px solid var(--line)!important} .hour{height:110px} .strip{height:200px;gap:3px}
+  .tests .h{flex-wrap:wrap} .tests .h .key{margin-left:0;flex:1 0 100%} .tests .tr{grid-template-columns:86px minmax(0,1fr) 68px;gap:0 10px;margin:0 -16px;padding:0 16px} .tests :is(.c2,.c3,.speed){display:none} .tests .part-of .bar{flex-basis:64px}
+  .sift{height:auto;flex-wrap:wrap;padding:12px 16px} .sift .field{flex:1 0 100%} .sift .order{display:block} .sift select{flex:1 1 0} .sift>.grow{display:none} .sift .chosen{position:fixed;z-index:11;left:0;right:0;bottom:calc(72px + var(--foot));height:64px;padding:0 16px;border-top:1px solid var(--line);background:var(--raised)} .sift .chosen span{margin-right:auto} body:has(.air) .sift .chosen{display:none}
+  .runs .hd{display:none!important} .runs .tr{grid-template-columns:16px minmax(0,1fr) auto 24px;grid-template-rows:20px 18px;align-content:center;gap:0 14px;height:61px;padding:0 16px} .runs .tr>*{order:0} .runs .c-reward{display:none} .runs .c-state{grid-area:1/1/3;align-self:center} .c-state span{display:none} .runs .whole{grid-area:1/2} .runs .c-time{grid-area:2/2;font-size:13px;color:var(--quiet)} .runs .c-clean{grid-area:1/3/3;align-self:center} .runs .tr .tick{grid-area:1/4/3} .c-clean .part-of .bar{width:52px}
+  .pilots .sift.one{display:flex;flex-wrap:nowrap} .pilots .table{--row:96px minmax(0,1fr) 74px;overflow:visible} .pilots .tr{min-width:0;height:60px;padding:0 16px} .pilots .tr>:first-child{margin-left:-16px;padding-left:16px} .pilots :is(.hd,.human,.c:not(.chosen)){display:none!important} .pilots .group{padding:18px 16px 8px} .pilots .c.chosen{display:flex;align-items:center;gap:12px}
+  .slots{grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 16px} .compare .curve .ways select{flex:1 1 160px}
+  .clock,.flown{display:none}
 }

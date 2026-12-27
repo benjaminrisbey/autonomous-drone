@@ -10,8 +10,9 @@
 // this page, and so the flight, and the block of Fly in the menu keeps the stop in sight.
 // Going to another page would lose both, so no link does while the motors run.
 
+import {copy, dialog, toast} from "./dialogs.js";
 import {drawings} from "./drawings.js";
-import {DEAF, VIEWS, can, commands, deaf, fly, keys, screens, settings} from "./fly-screen.js";
+import {DEAF, SILENT, VIEWS, can, commands, deaf, fly, free, keys, settings, tracks} from "./fly-screen.js";
 import {heading, tell} from "./heading.js";
 import {show} from "./patch.js";
 import {EVERY, sifted} from "./tracks.js";
@@ -24,12 +25,18 @@ const FORGET_MS = 7000;  // and until it takes a station that is not running for
 const HOLD_MS = 1000;  // a start is held for so long
 const WISH_MS = 8000;  // a choice is shown before the station has it for so long at the most
 const SAYS_MS = 5000;
+const REFUSED_MS = 1500;  // settings that the station hasn't taken by then were refused
+const FLOWN = 3;  // of the newest flights are shown before one is flown
+const FILED_MS = 1500;  // between two looks whether a flight that is over is in Flights yet
 const LOCAL = ["localhost", "127.0.0.1"];
 
-const root = document.getElementById("fly"), screen = document.getElementById("fly-screen"), set = document.getElementById("fly-settings");
+const root = document.getElementById("fly"), screen = document.getElementById("fly-screen");
+const drawer = dialog("drawer", "Flight settings"), chooser = dialog("f-tracks", "Track");
 const nothing = {up: false, starting: false, trouble: ""};
-const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, past: null, set: false, picking: false, tracks: {}, sift: EVERY, says: "", copied: false, sent: false, view: "camera", deaf: false};
+const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, tracks: {}, sift: EVERY, flights: null, filed: null, says: "", view: "", sizes: {}, deaf: false};
 const typed = matchMedia("(any-hover:hover)");  // whether there is likely a keyboard, whose keys can go astray
+let sent = 0, before = "";  // when settings were sent that the station hasn't taken, and the newest flight before this one
+let looksOn = 0, knows = false;  // when Flights was asked last, and whether the tracks were
 let shown = false, answered = 0, asking = false, asked = 0, holdFrom = null, wished = 0, said = 0, pictured = -1, picturing = false;
 
 // The name this window has for itself. It keeps it when it is loaded anew, so that it goes on
@@ -85,11 +92,14 @@ async function poll() {
     if (state.scene !== model.scene.version) {
       model.scene = await (await ask("scene")).json();
       model.wish = {};
-      model.sent = false;
+      if (sent) toast("Settings saved");
+      sent = 0;
       pictured = -1;
-      if (model.set) options();
+      if (drawer.open) drawer.draw(settings(model));
     }
-    if (state.motors && !airborne()) look("camera");  // every flight begins with what the drone sees
+    if (state.motors && !airborne()) begin();
+    if (state.ended && !model.state?.ended) look("track");  // and ends with the way it flew
+    if (sent && now - sent > REFUSED_MS) { sent = 0; refused(state.events); }
     model.state = state;
     answered = performance.now();
     picture();
@@ -117,6 +127,31 @@ async function picture() {
   picturing = false;
 }
 
+// Every flight begins with what the drone sees or, where it is only simulated, with where it is.
+const first = () => model.scene.real === false ? "track" : "camera";
+function begin() {
+  before = model.flights?.[0]?.key || "";
+  model.filed = null;
+  look(first());
+}
+function refused(events) {
+  const why = (events || []).find(event => event.kind === "bad");
+  toast(why ? why.what : "The settings were not taken", "no");
+}
+
+// The newest flights in Flights: before one is flown, and once one is over, until that is there.
+async function flown() {
+  const over = !!model.state?.ended, now = performance.now();
+  if (!shown || now - looksOn < FILED_MS || (over ? model.filed : model.flights)) return;
+  looksOn = now;
+  try {
+    const all = await (await fetch("/flights/list", {cache: "no-store"})).json();
+    all.sort((a, b) => b.at - a.at);
+    if (over && all[0] && all[0].key !== before) model.filed = all[0];
+    model.flights = all.slice(0, FLOWN);
+  } catch (error) { console.warn(error); }
+}
+
 // Shows that in the large picture.
 function look(view) {
   model.view = view;
@@ -125,34 +160,41 @@ function look(view) {
 }
 
 function draw() {
-  if (shown) show(screen, fly(model));
-  // Past flights hide the stop that Fly has, so the menu has it then too.
-  const up = airborne(), needs = up && (!shown || !!model.past);
+  model.view ||= model.scene.version ? first() : "";
+  if (shown) {
+    show(screen, fly(model));
+    if (measured()) show(screen, fly(model));
+  }
+  const up = airborne();
   model.deaf = typed.matches && !document.hasFocus();
-  tell({station: model.state, gone: model.gone, note: deaf(model) ? DEAF : model.says, urgent: deaf(model), shut: up && commands(model), keys: needs ? keys(model) : "", ...(shown && {inside: screens(model)})});
+  const silent = up && model.gone, note = deaf(model) ? DEAF : silent ? SILENT : model.says;
+  tell({station: model.state, gone: model.gone, note, urgent: deaf(model) || silent, shut: up && commands(model), keys: up && !shown ? keys(model) : ""});
+}
+// Notes the room that both pictures have, and whether either has another than before.
+function measured() {
+  let other = false;
+  for (const box of screen.querySelectorAll("[data-room]")) {
+    const {clientWidth: w, clientHeight: h} = box, had = model.sizes[box.dataset.room];
+    if (w && h && (had?.w !== w || had?.h !== h)) { model.sizes[box.dataset.room] = {w, h}; other = true; }
+  }
+  return other;
 }
 
-function options() {
-  set.innerHTML = settings(model);
+function open(box, says) {
+  if (box.open) return;
+  box.draw(says(model));
+  box.showModal();
 }
-function open(on) {
-  model.set = on;
-  set.hidden = !on;
-  if (on) options();
+// The tracks, at the one that is chosen.
+function pick() {
+  open(chooser, tracks);
+  chooser.querySelector(".tracks .on")?.scrollIntoView({block: "center"});
 }
-
-// Opens the tracks to choose from, at the one that is chosen. What is known of them never
-// changes, so it is asked for once.
-async function pick(on) {
-  if (on && !Object.keys(model.tracks).length) await know().catch(console.warn);
-  model.picking = on;
-  draw();
-  const list = screen.querySelector(".tracks"), chosen = list?.querySelector(".on");
-  if (chosen) list.scrollTop = chosen.offsetTop - (list.clientHeight - chosen.offsetHeight) / 2;
-}
+// What is known of the tracks never changes, so it is asked for once.
 async function know() {
+  knows = true;
   const told = await (await fetch("/flights/tracks")).json();
-  document.getElementById("fly-drawings").innerHTML = drawings(told);
+  document.getElementById("drawings").innerHTML = drawings(told);
   model.tracks = Object.fromEntries(Object.entries(told).map(([title, track]) => [track.name, {...track, title}]));
 }
 
@@ -160,62 +202,44 @@ function tick() {
   const now = performance.now(), quiet = now - answered;
   model.gone = !!model.state && quiet > GONE_MS[from()];
   if (model.state && !model.station.up && quiet > FORGET_MS) {
-    Object.assign(model, {state: null, scene: {}, past: null, gone: false});
-    open(false);
+    Object.assign(model, {state: null, scene: {}, gone: false, flights: null, view: ""});
+    drawer.close();
   }
-  if (model.picking && (!shown || model.past || !can(model, "choose"))) pick(false);
+  if (chooser.open && (!shown || !free(model))) chooser.close();
+  if (drawer.open && !shown) drawer.close();
+  if (!knows) know().catch(error => { knows = false; console.warn(error); });
+  flown();
   if (holdFrom != null) {
     model.held = Math.min(1, (now - holdFrom) / HOLD_MS);
     if (model.held === 1) { letGo(); if (can(model, "start")) order("start", {page: name}); }
   }
-  if (now - wished > WISH_MS) model.wish = {};
+  if (now - wished > WISH_MS && !can(model, "clear")) model.wish = {};  // what is chosen after a flight waits for the next
   if (model.says && now - said > SAYS_MS) model.says = "";
   draw();
 }
 
 function hold() { if (can(model, "start") && holdFrom == null) holdFrom = performance.now(); }
 function letGo() { holdFrom = null; model.held = 0; }
+function tooShort() { if (holdFrom != null) say("Hold Start for a second"); letGo(); }
+function say(what) { model.says = what; said = performance.now(); }
 function stop() { letGo(); order("stop"); }
 
-async function pastFlights(on) {
-  model.past = on ? {list: [], open: null} : null;
-  if (!on) return;
-  try {
-    const list = await (await fetch(base() + "flights")).json();
-    if (!model.past) return;
-    model.past.list = list;
-    if (list.length) await flight(list[0].name);
-  } catch (error) { console.warn(error); }
-}
-async function flight(which) {
-  const reply = await fetch(base() + "flight?" + encodeURIComponent(which));
-  if (reply.ok && model.past) model.past.open = await reply.json();
-}
-
-async function copy() {
-  const text = await (await ask("report")).text();
-  try {
-    await navigator.clipboard.writeText(text);
-    model.copied = true;
-    setTimeout(() => { model.copied = false; }, 2000);
-  } catch { window.open(base() + "report", "_blank"); }
-}
-
 function choose(what, value) {
-  const told = what === "track" ? {track: value, policy: ""} : what === "plan" ? {plan: value, laps: value === "race" ? 3 : 1} : {laps: +value};
+  const told = what === "track" ? {track: value, policy: ""} : what === "plan" ? {plan: value, laps: value === "race" ? 3 : 1} : {[what]: what === "laps" ? Math.max(1, Math.round(+value) || 1) : value};
   model.wish = {...model.wish, ...told};
   wished = performance.now();
   order("choose", told);
+  draw();
 }
+const laps = () => model.wish.laps ?? model.scene.choice?.laps ?? 1;
 
 function use() {
-  const at = id => document.getElementById(id), limits = {};
-  for (const field of set.querySelectorAll("[data-limit]")) limits[field.dataset.limit] = +field.value;
-  const told = {policy: at("policy").value, start_volts: +at("start-volts").value, limits};
-  if (at("number")) told.number = +at("number").value;
-  order("choose", told);
-  model.sent = true;
-  set.querySelector("[data-use]+.k").textContent = "Sent. What happened, on Fly, says so if it was refused.";
+  if (!drawer.querySelector("form").reportValidity()) return;
+  const limits = {}, number = drawer.querySelector("#number");
+  for (const field of drawer.querySelectorAll("[data-limit]")) limits[field.dataset.limit] = +field.value;
+  order("choose", {start_volts: +drawer.querySelector("#start-volts").value, limits, ...number && {number: +number.value}});
+  sent = performance.now();
+  drawer.close();
 }
 
 function press(event) {
@@ -225,64 +249,71 @@ function press(event) {
   else if (what === "start") return;  // that is held, not pressed
   else if (what === "save-delay" || what === "room" || what && can(model, what)) order(what);
   else if (at("view")) look(at("view"));
-  else if (at("open") === "settings") open(!model.set);
-  else if (at("open") === "tracks") { document.activeElement.blur(); pick(!model.picking); }  // Space is to start again
-  else if (at("maker") != null) model.sift = sifted(model.sift, "maker", at("maker"));
-  else if (at("track")) { pick(false); choose("track", at("track")); }
-  else if (at("open") === "past") { open(false); pastFlights(!model.past); }
-  else if (at("start")) { model.station = {...model.station, starting: true, trouble: ""}; fetch(`/station/run?kind=${at("start")}`, {method: "POST"}).catch(console.warn); }
-  else if (at("end")) { open(false); order("close"); }
-  else if (at("flight")) flight(at("flight"));
-  else if (at("copy")) copy();
+  else if (at("open") === "settings") open(drawer, settings);
+  else if (at("open") === "tracks") pick();
+  else if (at("plan")) { if (free(model)) choose("plan", at("plan")); }
+  else if (at("laps")) { if (free(model)) choose("laps", laps() + +at("laps")); }
+  else if (at("maker") != null) { model.sift = sifted(model.sift, "maker", at("maker")); chooser.draw(tracks(model)); }
+  else if (at("track")) { chooser.close(); choose("track", at("track")); }
+  else if (at("start")) { model.station = {...model.station, starting: true, trouble: ""}; draw(); fetch(`/station/run?kind=${at("start")}`, {method: "POST"}).catch(console.warn); }
+  else if (at("end")) { drawer.close(); order("close"); }
+  else if (at("copy")) ask("report").then(reply => reply.text()).then(text => copy(text, "Report copied")).catch(() => toast("The ground station did not answer", "no"));
   else if (at("use")) use();
+  // Space is to start and Enter to go on, whatever was pressed last.
+  if (root.contains(document.activeElement) && document.activeElement.nodeName === "BUTTON" && event.detail) document.activeElement.blur();
 }
 
-for (const part of [root, heading]) part.addEventListener("click", press);
+for (const part of [root, heading, drawer, chooser]) part.addEventListener("click", press);
 root.addEventListener("change", event => {
-  const {pick: what, season} = event.target.dataset;
-  if (season != null) model.sift = sifted(model.sift, "season", event.target.value);
-  else if (what) choose(what, event.target.value);
-  else return;
+  if (!event.target.dataset.pick) return;
+  choose(event.target.dataset.pick, event.target.value);
   event.target.blur();
 });
+chooser.addEventListener("change", event => {
+  if (event.target.dataset.season == null) return;
+  model.sift = sifted(model.sift, "season", event.target.value);
+  chooser.draw(tracks(model));
+});
+// A limit that is another than the one it was tested with says so.
+drawer.addEventListener("input", ({target}) => target.closest(".f-field")?.classList.toggle("tried", +target.value !== +target.dataset.tested));
+drawer.addEventListener("submit", event => { event.preventDefault(); use(); });
 root.addEventListener("pointerdown", event => { if (event.target.closest('[data-order="start"]')) hold(); });
-for (const end of ["pointerup", "pointercancel", "blur"]) addEventListener(end, letGo);
+addEventListener("pointerup", tooShort);
+for (const end of ["pointercancel", "blur"]) addEventListener(end, letGo);
 root.addEventListener("pointerout", event => { if (event.target.closest?.('[data-order="start"]') && !event.relatedTarget?.closest?.('[data-order="start"]')) letGo(); });
 
-// Before anything else on the page has a say: no link to another page while the motors run, and
-// a click beside the settings or the tracks shuts them.
+// Before anything else on the page has a say: no link to another page while the motors run.
 document.addEventListener("click", event => {
-  if (model.set && !event.target.closest('#fly-settings,[data-open="settings"]')) open(false);
-  if (model.picking && !event.target.closest('.f-tracks,[data-open="tracks"]')) pick(false);
   const link = event.target.closest("a[href]");
   if (!link || !commands(model) || !airborne() || link.origin === location.origin && link.pathname === location.pathname) return;
   event.preventDefault();
   event.stopPropagation();
-  model.says = "That opens once the drone is down: the stop and Esc are only on this page.";
-  said = performance.now();
+  say("That opens after landing");
   draw();
 }, true);
 
 addEventListener("keydown", event => {
   if (!model.state) return;
-  const typing = event.target.matches("input,select") || event.ctrlKey || event.metaKey || event.altKey;
-  if (shown && !model.past && !typing && VIEWS[event.key - 1]) return look(VIEWS[event.key - 1][0]);  // also for who only watches
+  const over = document.querySelector("dialog[open]"), typing = over || event.target.matches("input,select") || event.ctrlKey || event.metaKey || event.altKey;
+  if (shown && !typing && VIEWS[event.key - 1]) return look(VIEWS[event.key - 1][0]);  // also for who only watches
   if (!commands(model)) return;
   if (event.key === "Escape") {  // the motors first, whatever is open
-    if (shown || airborne()) { event.preventDefault(); stop(); }
-    if (model.set) open(false);
-    if (model.picking) pick(false);
+    if (shown || airborne()) stop();
     return;
   }
   if (typing) return;
   const key = event.key.toLowerCase();
   if (key === "l" && can(model, "land")) order("land");
-  if (!shown || model.past || model.picking) return;  // Space and Enter choose a track there
+  if (!shown) return;
   if (key === " ") { event.preventDefault(); hold(); }
   else if (key === "r") order("room");
   else if (key === "enter" && can(model, "clear")) { event.preventDefault(); order("clear"); }
 }, true);
-addEventListener("keyup", event => { if (event.key === " ") letGo(); });
+addEventListener("keyup", event => {
+  if (event.key !== " " || !model.state || !shown || document.querySelector("dialog[open]")) return;
+  if (!event.target.matches("input,select")) event.preventDefault();  // it presses no button that has the keyboard
+  tooShort();
+});
 
 setInterval(poll, ASK_MS);
 setInterval(tick, ASK_MS);

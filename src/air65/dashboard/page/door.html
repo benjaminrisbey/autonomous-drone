@@ -4,31 +4,29 @@
 <meta charset="utf-8">
 <title>Autonomous drone</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0D0F12">
+<meta name="theme-color" content="#0E0F11">
 <meta name="darkreader-lock">
 <link rel="icon" href="/page/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64" type="image/x-icon">
 <link rel="icon" href="/page/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="/page/apple-touch-icon.png">
 <link rel="stylesheet" href="/page/site.css">
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:16px;background:var(--page);color:var(--ink);font:500 16px/22px Archivo,sans-serif}
-form{width:min(100%,380px);display:grid;gap:14px;padding:22px;border:2px solid var(--line);background:var(--panel)}
-h1{margin:0;font-weight:900;font-size:24px;line-height:28px}
-label{display:grid;gap:6px;color:var(--quiet)}
-input{width:100%;height:48px;padding:0 12px;border:2px solid var(--line);border-radius:0;background:var(--page);color:var(--ink);font:inherit}
-button{height:52px;border:0;border-radius:0;background:var(--ink);color:var(--black);font:inherit;font-weight:800;cursor:pointer} button:disabled{background:var(--off);color:var(--quiet)}
-:is(input,button):focus-visible{outline:3px solid var(--blue-text);outline-offset:2px}
-#why{margin:0;color:var(--red-text);font-weight:600} #why:empty{display:none}
+body{display:grid;place-items:center;height:auto;min-height:100vh;min-height:100dvh;padding:24px 16px;overflow:auto}
+form{display:grid;gap:16px;width:min(100%,360px)}
+h1{margin-bottom:4px;font-size:22px;line-height:30px;font-weight:600}
+label{display:grid;gap:6px;color:var(--quiet)} label .field{height:44px;padding:0 4px 0 12px;font-size:16px} label .btn{width:36px;height:36px}
+.why{display:flex;align-items:center;gap:8px;margin:-8px 0 0;font-size:13px;line-height:18px;color:var(--quiet)} .why.bad{color:var(--red)} .why:empty{display:none}
+#go{height:44px;font-size:15px}
 </style>
 </head>
 <body>
 <form id="door">
-<h1>Autonomous drone</h1>
+<h1 id="asks">Sign in</h1>
 <input type="text" name="username" autocomplete="username" value="drone" hidden>
-<label><span id="asks">Password</span><input id="password" type="password" name="password" autocomplete="current-password" maxlength="200" required autofocus></label>
-<p id="why" role="alert"></p>
-<button id="go">Sign in</button>
+<label>Password<span class="field"><input id="password" type="password" name="password" autocomplete="current-password" maxlength="200" required autofocus aria-describedby="why"><button type="button" class="btn bare only" data-shows="password"></button></span></label>
+<label id="twice" hidden>Again<span class="field"><input id="again" type="password" autocomplete="new-password" maxlength="200" aria-describedby="why"><button type="button" class="btn bare only" data-shows="again"></button></span></label>
+<p class="why" id="why" role="alert"></p>
+<button class="btn main" id="go">Sign in</button>
 </form>
 <script type="module" src="/page/door.js"></script>
 </body>

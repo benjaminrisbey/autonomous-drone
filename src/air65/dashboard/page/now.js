@@ -1,184 +1,229 @@
-// The Now screen: one training, watched. What state it is in and why, how far it is, its curve
-// beside those of its sister runs, its numbers of this moment, and whether it is healthy.
+// The Now screen: a list of the runs, and all there is to say of the one that is open. While it
+// learns: how far it is, its numbers of this moment, a chart of one of them beside its sister runs,
+// and whether it is healthy. Once it is over: how its pilot did in its tests, where its drones crash,
+// and whether it is better than others. Its settings are in a drawer.
 
-import {INK, GRN_TEXT, MAG, GREY, esc, fix, count, real, shown, box, dot, flag, kv, pick, reasons, trend, sized, chart, spark} from "./draw.js";
-import {behind, details, lately} from "./details.js";
+import {ACCENT, FAINT, GRN, QUIET, RED, SECOND, THIRD, YEL, asking, brief, chart, count, dot, esc, fix, flag, kv, part, percent, real, seg, shown, sized, spark, strip, sure} from "./draw.js";
+import {lastHour} from "./computer.js";
+import {behind, details, gone, lately} from "./details.js";
+import {icon, mark} from "./icons.js";
+import {clean, grouped, stands} from "./order.js";
 import {big, little} from "./reading.js";
 
-export function banner(run) {
-  const long = run.banner.length > 11 ? " m" : "";
-  return `<div class="ban ${run.look}"><div><div class="st${long}">${esc(run.banner)}</div><div class="tag">${esc(run.tag)}</div>${run.flying ? `<div class="fleet"><b>${count(run.flying)}</b> drones flying</div>` : ""}</div>${run.why ? `<div class="d">${esc(run.why)}</div>` : ""}</div>`;
+const LOOKS = {r: "bad", y: "warn", g: "good"};
+const standing = run => { const {kind, share} = stands(run); return mark(kind, run.banner, share); };
+const row = (run, name) => (run.progress.find(r => r.name === name) || {}).value;
+
+// ---- The runs at the left.
+
+function line(r, on) {
+  const share = clean(r), comes = share != null ? percent(share) : r.alive ? percent(r.share) : "";
+  const says = r.state === "failed" ? `<span class="bad">Failed</span>` : comes;
+  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${standing(r)}<b class="cut">${esc(r.name)}</b>${r.machine ? `<span class="cut away">${esc(r.machine)}</span>` : ""}<span class="comes">${says}</span></button>`;
+}
+const list = (runs, run) => `<section class="list" aria-label="Runs"><div class="hh"><h2>Runs</h2><button class="btn bare only" data-seek aria-label="Search">${icon("search", "small")}</button></div>
+<div class="scroll" data-keep="runs">${grouped(runs).map(([name, some]) => `<div class="group"><span>${name}</span><span>${count(some.length)}</span></div>${some.map(r => line(r, r.key === run.key)).join("")}`).join("")}</div></section>`;
+
+// Which run is open. Its name is a list of all of them where the runs have no column of their own.
+function named(runs, run) {
+  const option = r => `<option value="${esc(r.key)}"${r.key === run.key ? " selected" : ""}>${esc(r.key + (r.alive ? `, ${r.banner.toLowerCase()}` : ""))}</option>`;
+  return `<h1 class="n3 cut">${esc(run.name)}</h1><select data-pick="watch" aria-label="The run that is open">${runs.map(option).join("")}</select>`;
+}
+function head(state, run, tab) {
+  const over = !run.alive && !run.waits, left = row(run, "Time left"), ends = row(run, "Ends at about");
+  const says = over ? `${run.banner} ${brief(run.heard)}` : run.alive && real(run.share) ? `${run.banner}, ${percent(run.share)}` : run.banner;
+  const right = left ? `<b>${esc(left.replace(/^about /, ""))} left</b><span class="q">Ends ${esc(ends)}</span>`
+    : over ? `${run.result ? seg([["", "Tests"], ["curves", "Curves"]], tab, "view", "What is shown of it") : ""}${run.result ? `<a class="btn" href="/flights#pilot=${encodeURIComponent(run.name)}">${icon("flights", "small")}Flights</a>` : ""}<a class="btn${run.result ? " main" : ""}" href="#tab=compare&compare=${encodeURIComponent([run.key, state.race?.made_by].filter((key, i, all) => key && all.indexOf(key) === i).join(","))}">${icon("compare", "small")}Compare</a>` : "";
+  const place = run.place ? `<span class="q cut">on ${esc(run.place.name)}, ${esc(run.place.heard)}</span>` : "";
+  return `<div class="hh top-of">${standing(run)}${named(state.runs, run)}<span class="cut ${LOOKS[run.look] && run.look !== "g" && run.look !== "y" ? LOOKS[run.look] : "q"}">${esc(says)}</span>${place}<span class="grow"></span>${right}</div>`;
 }
 
-export const percent = share => real(share) ? Math.floor(100 * share + 1e-9) + " %" : "–";
+// ---- A run that learns, or was ended before its tests.
 
-function progress(run) {
-  const left = (run.progress.find(r => r.name === "Time left") || {}).value;
-  const stands = left ? left + " left" : run.alive ? "" : run.state === "finished" ? "done" : "not running";
-  const marks = run.marks.map(m => `<s style="left:${m.share * 100}%" title="${esc(m.says)}"></s>`).join("");
-  return `<div class="p far"><div class="h">How far it is</div>
-<div class="much"><div class="big">${percent(run.share)}</div><div class="mid">${esc(stands)}</div></div>
-<div class="bar"><i style="width:${(run.share ?? 0) * 100}%"></i>${marks}</div>${kv(run.progress.filter(r => r.name !== "Time left"))}</div>`;
+function far(run) {
+  const why = run.why && run.state !== "failed" ? `<p class="why ${run.look === "r" ? "bad" : ""}">${esc(run.why)}</p>` : "";
+  if (run.share == null) return why && `<section class="p far">${why}</section>`;
+  const marks = run.marks.map(m => `<s style="left:${m.share * 100}%" title="${esc(m.says)}"></s>`).join(""), began = run.origin?.rows.find(r => r.name === "Began")?.value;
+  return `<section class="p far"><div class="bar ${run.look === "r" ? "r" : ""}" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.floor(run.share * 100)}"><i style="width:${run.share * 100}%"></i>${marks}</div>
+<div class="under"><span>${esc(began ? brief(began) : row(run, "Training for") || "")}</span><span>${count(run.update)}${run.of ? ` of ${count(run.of)}` : ""}</span></div>
+${why}</section>`;
 }
 
-function about(run) {
-  return `<div class="p what"><div class="h">What this run is<span>${esc(run.name)}</span></div>
-<div class="scroll" data-keep="facts">${kv(run.facts)}</div></div>`;
+// The numbers of this moment that matter most. The one that is pressed goes into the chart.
+const FIRST = ["reward", "gates", "crashes", "gave_up", "loss", "speed"];
+const full = c => c.unit === "a second" ? `${c.name} a second` : c.name;
+function tiles(run, chosen) {
+  const cells = FIRST.map(key => run.cells.find(c => c.key === key)).filter(Boolean).slice(0, 4);
+  if (!cells.length) return "";
+  return `<div class="tiles">${cells.map(c => {
+    const {says, rows} = lately(run, c.key), told = behind(`now-${c.key}`, rows, says), went = gone(run, c.key);
+    return `<button class="tile${c.key === chosen ? " on" : ""}" data-measure="${esc(c.key)}" aria-pressed="${c.key === chosen}"${told.marks}><span class="cut">${esc(full(c))}</span><span class="n"><b class="n2">${esc(c.value)}</b>${went ? `<em class="${went.good == null ? "q" : went.good ? "good" : "bad"}">${went.by}</em>` : ""}</span>${told.more}</button>`;
+  }).join("")}</div>`;
 }
 
-// The names of what can be drawn, as buttons. The one chosen is a block of ink.
-export function switcher(measures, chosen, what = "measure") {
-  return `<div class="seg">${measures.map(m => `<button class="${m.key === chosen ? "on" : ""}" data-${what}="${esc(m.key)}">${esc(m.name)}</button>`).join("")}</div>`;
-}
-// The number of a training that a chart shows, as the drop-down that the chart's heading is. Those
-// of the learning itself, which only a training that keeps a journal has, are a group of their own.
+// The number of a training that a chart shows, to choose. Those of the learning itself, which only a
+// training that keeps a journal has, are a group of their own.
 export function measured(measures, chosen) {
   const some = list => list.map(m => `<option value="${esc(m.key)}"${m.key === chosen ? " selected" : ""}>${esc(m.name)}</option>`).join("");
   const flying = measures.filter(m => !m.inner), inner = measures.filter(m => m.inner);
   const options = inner.length ? `<optgroup label="Flying">${some(flying)}</optgroup><optgroup label="Learning">${some(inner)}</optgroup>` : some(flying);
-  return `<select id="measure" aria-label="What the chart shows">${options}</select>`;
+  return `<select data-pick="measure" aria-label="What the chart shows">${options}</select>`;
 }
 export const better = m => [m.unit, m.better ? m.better + " is better" : ""].filter(Boolean).join(", ");
 
-// What the chart shows: a number of the watched run and, behind it, of its sister runs.
+// What the chart shows: a number of the open run and, behind it, of its sister runs. One of those
+// stands out: the one that was pressed, or else what the run went on from.
 function charted(run, picks) {
-  const m = run.measures.find(x => x.key === picks.measure) || run.measures[0];
-  const lines = m ? [run, ...run.beside].map((r, i) => ({xs: r.series.update, ys: r.series[m.key] || [], colour: i ? GREY : INK, width: i ? 2 : 3, name: r.name})) : [];
-  return {m, lines, xMax: Math.max(run.of || 0, ...lines.map(l => l.xs[l.xs.length - 1] || 0), 1)};
+  const m = run.measures.find(x => x.key === picks.measure) || run.measures[0], own = run.look === "r" ? RED : ACCENT;
+  const beside = run.beside.find(r => r.key === picks.beside) || run.beside.find(r => r.key === run.parent) || run.beside[0];
+  const others = run.beside.filter(r => r !== beside).map(r => ({run: r, colour: FAINT, width: 1})), first = beside ? [{run: beside, colour: QUIET, width: 1.6}] : [];
+  const lines = m ? [{run, colour: own, width: 2.2}, ...first, ...others].map(({run: r, colour, width}) => ({xs: r.series.update, ys: r.series[m.key] || [], colour, width, name: r.name})) : [];
+  return {m, own, beside, lines, xMax: Math.max(run.of || 0, ...lines.map(l => l.xs[l.xs.length - 1] || 0), 1)};
 }
-
 function curve(run, picks, sizes) {
-  const {m, lines, xMax} = charted(run, picks);
-  if (!m) return `<div class="p curve"><div class="h">Its curve</div><div class="note">No numbers yet.</div></div>`;
+  const {m, own, beside, lines, xMax} = charted(run, picks);
+  if (!m) return `<section class="p curve"><div class="empty">${icon("training")}<b>No numbers yet</b></div></section>`;
   const marks = run.of ? run.marks.map(k => ({x: k.share * run.of, says: k.says})) : [];
-  // Under the curve stands each line's run, and what a sister run tries. Its name stays whole:
-  // where there is too little room, what it tries gives way, and a pointer on it is told the rest.
-  const others = run.beside.map(o => {
-    const tries = o.tries.length ? ": " + esc(o.tries.join(", ")) : "";
-    return `<div title="${esc(o.name)}${tries}"><i></i><b>${esc(o.name)}</b><span class="cut">${tries}</span></div>`;
-  }).join("");
-  return `<div class="p curve"><div class="h" title="${esc(m.says)}">${measured(run.measures, m.key)}<span>${esc(better(m))}</span></div>
-<div class="fit" data-fit="curve" data-read="curve">${chart({...sized(sizes, "curve", 786, 348), lines, xMax, marks, whole: m.whole})}</div>
-<div class="legend scroll" data-keep="legend"><div><i class="own"></i><b>${esc(run.name)}</b></div>${others}</div></div>`;
+  const others = run.beside.map(o => `<button data-beside="${esc(o.key)}" aria-pressed="${o === beside}" title="${esc(o.tries.join(", "))}"><i class="dot"></i>${esc(o.name)}</button>`).join("");
+  return `<section class="p curve"><div class="ways">${measured(run.measures, m.key)}<div class="legend"><b><i class="dot" style="background:${own}"></i>${esc(run.name)}</b>${others}</div><span class="q cut" title="${esc(m.says)}">${esc(better(m))}</span></div>
+<div class="fit" data-fit="curve" data-read="curve">${chart({...sized(sizes, "curve", 660, 416), lines, xMax, marks, whole: m.whole})}</div></section>`;
 }
 
-// The small curves under the numbers: which there are, and the colour of each.
-const SPARKS = {pilot: {gates: INK, crashes: MAG, spread: GRN_TEXT}, detector: {loss: INK, speed: GRN_TEXT}};
-const sparks = run => Object.entries(SPARKS[run.kind] || SPARKS.detector).flatMap(([key, colour]) => { const m = run.measures.find(x => x.key === key); return m ? [{m, colour}] : []; });
+// ---- A run that was tested.
+
+const stat = (name, value) => `<div class="tile"><span class="cut">${name}</span><span class="n"><b class="n2">${esc(value)}</b></span></div>`;
+const totals = run => `<div class="tiles">${stat("Flew clean", percent(clean(run)))}${stat("Trained for", row(run, "Training for") || "–")}${stat("Flown", row(run, "Flown so far") || "–")}${stat("Updates", count(run.update))}</div>`;
+
+// How its pilot did, track by track. Behind each number is more of it.
+function tests(run) {
+  const rows = run.result.tracks.map(t => {
+    const more = details(t), human = t.records.map(r => `Best human ${fix(r.s, 2)} s`).join(", ");
+    const cell = (i, says, look = "") => { const told = behind(`${t.circuit}-${i}`, more[i]); return `<div class="c c${i} ${look}"${told.marks}>${says}${told.more}</div>`; };
+    return `<div class="tr"><b class="cut" title="${esc([t.full, t.gates ? `${t.gates} gates a lap` : "", human].filter(Boolean).join(", "))}">${esc(t.title)}</b>${cell(0, part(t.share, `${fix(100 * t.share, 1)} %`, sure(t.share)))}${cell(1, `${fix(t.run_s, 2)} s`, t.beats.length ? "good" : "")}${cell(2, `${fix(t.best_run_s, 2)} s`)}${cell(3, `${fix(t.best_lap_s, 2)} s`)}<div class="c q speed">${fix(t.fastest_mps, 1)} m/s</div></div>`;
+  }).join("");
+  const {drones, laps} = run.result.tracks[0] || {};
+  return `<section class="p tests"><div class="h"><h2>Tests</h2><span class="s">${drones ? `${count(drones)} drones, ${laps} laps` : ""}</span><span class="s key"><i class="dot" style="background:${GRN}"></i>Faster than the best human</span></div>
+<div class="tr hd"><span>Track</span><span>Flew clean</span><span class="c1">Middle, 3 laps</span><span class="c2">Fastest</span><span class="c3">Best lap</span><span class="speed">Top speed</span></div>${rows}</section>`;
+}
+
+// Where its drones crashed on one of the tracks, flown again: a bar for each gate they were on the way to.
+function crashes(run, chosen, here) {
+  const flights = run.flights || {}, tracks = run.result.tracks.filter(t => flights[t.circuit]);
+  if (!tracks.length) return "";
+  const t = tracks.find(t => t.circuit === chosen) || tracks.find(t => flights[t.circuit].state === "made") || tracks[0], told = flights[t.circuit];
+  const choice = `<select data-pick="track" aria-label="Track">${tracks.map(x => `<option value="${esc(x.circuit)}"${x === t ? " selected" : ""}>${esc(x.title)}</option>`).join("")}</select>`;
+  let says = "", shows;
+  if (told.state === "made") {
+    const most = Math.max(...told.gates), in100 = (some, all) => Math.round(100 * some / all);
+    says = told.crashed ? `${count(told.crashed)} of ${count(told.drones)}${most ? `, most before gate ${told.gates.indexOf(most) + 1}` : ""}` : `None of ${count(told.drones)}`;
+    // Beside its own test's count: the two agree if the pilot is flown here as it was there.
+    says += `<span class="again"> ${in100(told.finished, told.drones)} in 100 clean, in its test ${in100(t.finished, t.drones)}${told.gave_up ? `, ${told.gave_up} gave up` : ""}</span>`;
+    shows = strip(told.gates);
+  } else shows = `<div class="empty">${asking(t.circuit, told, here)}${here || told.state !== "none" ? "" : `<span class="s">Only on the dashboard's own computer</span>`}</div>`;
+  return `<section class="p crashes"><div class="h"><h2>Where they crash</h2>${choice}</div>${says ? `<div class="q s">${says}</div>` : ""}${shows}</section>`;
+}
+
+// Its numbers from the first update to the last, each as a small curve.
+const COLOURS = {reward: ACCENT, gates: ACCENT, crashes: YEL, gave_up: YEL, spread: GRN, step: GRN, speed: SECOND, loss: ACCENT, change: GRN, foreseen: ACCENT, held: GRN, miss: YEL, pull: THIRD};
+const colour = m => COLOURS[m.key] || ACCENT;
+function through(run) {
+  const marks = run.marks.map(m => m.share), share = run.share ?? 1;
+  const small = m => `<div class="sp"><div class="between"><span class="q s" title="${esc(m.says)}">${esc(m.name)}</span><b class="s">${shown(run.now[m.key], m.digits)}</b></div><div data-read="${esc(m.key)}">${spark(run.series[m.key] || [], 400, 48, colour(m), marks, share, m.whole)}</div></div>`;
+  const flying = run.measures.filter(m => !m.inner), inner = run.measures.filter(m => m.inner);
+  return `<section class="p through"><div class="h"><h2>Through the run</h2></div><div class="sparks">${flying.map(small).join("")}${inner.length ? `<h3 class="q s">How it learnt</h3>${inner.map(small).join("")}` : ""}</div></section>`;
+}
 
 // The curves of this screen for reading.js, by what their boxes are marked with.
+const showsTests = (run, picks) => run.result && !run.checks.length && picks.view !== "curves";
 export function plots(model) {
-  const run = model.run;
+  const {run, picks} = model;
   if (!run) return {};
-  const {m, lines, xMax} = charted(run, model.picks);
-  const curves = m ? {curve: big(lines, xMax, m)} : {};
-  if (!run.result || run.checks.length) for (const one of sparks(run)) curves[one.m.key] = little(run, one.m, one.colour, "sparks");
-  return curves;
+  if (showsTests(run, picks)) return Object.fromEntries(run.measures.map(m => [m.key, little(run, m, colour(m), "sparks")]));
+  const {m, lines, xMax} = charted(run, picks);
+  return m ? {curve: big(lines, xMax, m)} : {};
 }
 
-const GOING = {up: "rising", down: "falling", level: "level"};
-function numbers(run) {
-  const live = run.alive && !["stalled", "testing", "out of touch"].includes(run.state);  // in its tests it prints no more of them
-  const wanted = ["reward", "gates", "crashes", "loss", "speed"], cells = wanted.map(k => run.cells.find(c => c.key === k)).filter(Boolean).slice(0, 4);
-  const blocks = cells.map((c, i) => {
-    const {says, rows} = lately(run, c.key), told = behind(`now-${c.key}`, rows, says);
-    return `<div class="cell${i ? "" : " y"}"${told.marks}><div class="k">${esc(c.name)}${c.unit ? ", " + esc(c.unit) : ""}</div><div class="big">${esc(c.value)}</div><div class="going">${trend(c.trend, i ? c.good : null)}${GOING[c.trend]}</div>${told.more}</div>`;
-  }).join("");
-  const marks = run.marks.map(m => m.share), share = run.share ?? 1;
-  const curves = sparks(run).map(({m, colour}) => `<div class="sp"><div><b>${esc(m.name)}</b><div class="k">${live ? "now" : "at last"} ${shown(run.now[m.key], m.digits)}</div></div><div data-read="${esc(m.key)}">${spark(run.series[m.key] || [], 600, 50, colour, marks, share, m.whole)}</div></div>`).join("");
-  return `<div class="p nums"><div class="h">${live ? "Right now" : "Its last numbers"}</div>
-<div class="cells">${blocks}</div><div class="sparks">${curves}</div></div>`;
-}
-
-// How its pilot did in the tests that ended its training, track by track. Green: faster than
-// the best human.
-export function tested(run) {
-  const tracks = run.result.tracks.map(t => {
-    const records = t.records.length ? t.records.map(r => `${esc(r.who)} <b>${fix(r.s, 2)} s</b>, ${!real(t.run_s) ? "not beaten" : t.beats.includes(r.who) ? `beaten by ${fix(r.s - t.run_s, 2)} s` : `${fix(t.run_s - r.s, 2)} s faster`}`).join(" &nbsp;·&nbsp; ") : "";
-    const more = details(t);
-    const cell = (i, k, v, look = "") => {
-      const told = behind(`${t.circuit}-${i}`, more[i]);
-      return `<div class="cell${look}"${told.marks}><div class="k">${k}</div><div class="big">${v}</div>${told.more}</div>`;
-    };
-    return `<div class="track"><div><b>${esc(t.full)}</b>${t.gates ? `<span class="k">${t.gates} gates a lap</span>` : ""}</div>
-<div class="cells">${cell(0, `Flew ${t.laps} clean laps`, `${count(t.finished)} <small>of ${count(t.drones)}</small>`)}${cell(1, "Middle drone's best 3", `${fix(t.run_s, 2)} <small>s</small>`, t.beats.length ? " g" : "")}${cell(2, "Fastest drone's best 3", `${fix(t.best_run_s, 2)} <small>s</small>`)}${cell(3, "Best lap", `${fix(t.best_lap_s, 2)} <small>s</small>`)}</div>
-${records ? `<div class="k">${records}</div>` : ""}</div>`;
-  }).join("");
-  return `<div class="p tested"><div class="h">How its pilot did<span>green: faster than the best human</span></div><div class="scroll" data-keep="tested">${tracks}</div></div>`;
-}
-
-// How many of some runs are in each state, in words: "2 stalled, 41 learning". What is wrong is
-// said first.
-function tally(runs) {
-  const states = new Map();
-  for (const r of runs) states.set(r.banner, {look: r.look, n: ((states.get(r.banner) || {}).n || 0) + 1});
-  const told = [...states].sort(([, a], [, b]) => (b.look === "r") - (a.look === "r") || b.n - a.n);
-  return told.map(([banner, {n}]) => `${n} ${banner.toLowerCase()}`).join(", ");
-}
-
-// How many of some runs each machine has, in words: "2 here, 12 on Cluster".
-function placed(runs) {
-  const places = new Map();
-  for (const r of runs) places.set(r.machine || "", (places.get(r.machine || "") || 0) + 1);
-  if (places.size === 1 && places.has("")) return runs.length + " on the graphics card";
-  return [...places].sort(([a], [b]) => a.localeCompare(b, "en")).map(([machine, n]) => `${n} ${machine ? "on " + esc(machine) : "here"}`).join(", ");
-}
-
-// More trainings at once than this have one line each, and only the first few of them are shown
-// where the page has one column: all of them are on the Runs screen.
-const FEW = 3;
-function training(state, run) {
-  const alive = state.runs.filter(r => r.alive), many = alive.length > FEW, waits = state.runs.filter(r => r.waits).length;
-  const asks = (show, says) => `<button class="mk" data-tab="runs" data-show="${show}">${says}</button>`;
-  const queue = waits ? asks("waiting", `${waits} wait${waits === 1 ? "s" : ""} in a queue`) : "";
-  if (!alive.length) return `<div class="p training"><div class="h">Training now<span>nothing</span></div>${state.card_in_use ? `<div class="note">Something else is using the graphics card.</div>` : ""}${queue}</div>`;
-  const wrong = r => r.look === "r" ? 0 : 1;  // one that is in trouble stands first
-  const line = r => pick(r, r.key === run.key, "watch", r.name, percent(r.share), "", many ? `<div class="left">${esc(r.left || r.banner)}</div>` : "");
-  const rows = [...alive].sort((a, b) => wrong(a) - wrong(b)).map(line).join("");
-  const every = many ? asks("running", `All ${alive.length} in a table`) : "";
-  return `<div class="p training${many ? " many" : ""}"><div class="h">Training now<span>${many ? tally(alive) : placed(alive)}</span></div><div class="scroll" data-keep="training">${rows}</div>${every || queue ? `<div class="asks">${every}${queue}</div>` : ""}</div>`;
-}
+// ---- What stands beside and below.
 
 function healthy(run) {
   const bad = run.checks.filter(c => !c.ok).length;
-  const checks = run.checks.map(c => `<div class="chk${c.ok ? "" : " ill"}">${box(c.ok)}<b>${esc(c.name)}</b><div>${esc(c.says)}</div></div>`).join("");
-  return `<div class="p healthy"><div class="h">Is it healthy?<span>${bad ? bad + " to look at" : "all well"}</span></div>${checks}</div>`;
-}
-
-// How a finished run did against what it went on from and against its sister runs.
-export function against(run) {
-  const rows = run.result.against.map(a => {
-    const j = a.judged;
-    return `<div class="judged"><div class="than">${flag(j ? j.look : "n", j ? j.word : "Not comparable")}<div>${esc(j ? j.than : "with")} <b class="nm">${esc(a.name)}</b>, ${esc(a.what)}</div></div>${j ? reasons(j) : `<div class="k">They flew no track in common.</div>`}</div>`;
+  const checks = [...run.checks].sort((a, b) => a.ok - b.ok).map(c => {
+    const told = behind(`check-${run.checks.indexOf(c)}`, [], c.says);
+    return `<div class="chk${c.ok ? "" : " ill"}"${told.marks}>${mark(c.ok ? "ok" : "no", c.ok ? "Well" : "To look at")}<span>${esc(c.name)}</span><span class="q cut">${esc(c.value ?? "")}</span>${told.more}</div>`;
   }).join("");
-  const none = `<div class="note">No tested run to compare it with.</div>`;
-  const counted = run.result.counted ? `<div class="counted">${esc(run.result.counted)} The most similar:</div>` : "";
-  return `<div class="p healthy"><div class="h">Is it better?</div>${counted}${rows ? `<div class="scroll" data-keep="against">${rows}</div>` : none}</div>`;
+  return `<section class="p healthy"><div class="h"><h2>Checks</h2><span class="${bad ? "bad" : "good"}">${bad ? `${bad} to look at` : `${run.checks.length} of ${run.checks.length}`}</span></div>${checks}</section>`;
 }
 
-function waiting(run) {
-  const said = run.error.length ? run.error : run.said;
-  return `<div class="p healthy"><div class="h">${run.error.length ? "The error it ended with" : "The last it printed"}</div>${said.length ? `<div class="scroll code" data-keep="said">${esc(said.join("\n"))}</div>` : `<div class="note">Its log has nothing but numbers.</div>`}</div>`;
+// How a finished run did against what it went on from and against its sister runs: on each track,
+// how many flew clean, and behind that what it comes to.
+const WAYS = {1: "ok", 0: "cut", "-1": "no"};
+export function judged(own, a, id) {
+  if (!a.judged) return `<p class="q s">They flew no track in common</p>`;
+  if (a.judged.why) return a.judged.why.map(t => `<p class="q s">${esc(t.title)}: ${esc(t.says)}</p>`).join("");
+  return a.judged.tracks.map(t => {
+    const mine = own.find(x => x.circuit === t.circuit), its = a.tracks?.[t.circuit], told = behind(`${id}-${t.circuit}`, [], t.says);
+    return `<div class="chk"${told.marks}>${mark(WAYS[Math.sign(t.finish || t.speed || 0)], t.says)}<span>${esc(t.title)}</span><span class="q cut">${mine && its ? `${Math.round(100 * mine.share)}, not ${Math.round(100 * its.share)} %` : esc(t.says)}</span>${told.more}</div>`;
+  }).join("");
+}
+function against(run) {
+  const {against: some, counted} = run.result, own = run.result.tracks;
+  if (!some.length) return `<section class="p healthy"><div class="h"><h2>Is it better?</h2></div><p class="q s">No tested run to compare it with</p></section>`;
+  const word = a => { const j = a.judged; return flag(j ? j.look : "n", j ? j.word : "Not comparable"); };
+  const than = a => `${esc(a.judged ? a.judged.than : "with")} <b>${esc(a.name)}</b>`;
+  const others = some.slice(1).map((a, i) => `<details class="judged" data-than="${esc(a.key ?? a.name)}"><summary>${word(a)}<span class="cut" title="${esc(a.what)}">${than(a)}</span>${icon("down", "small")}</summary>${judged(own, a, `than-${i + 1}`)}</details>`).join("");
+  return `<section class="p healthy"><div class="h"><h2>Is it better?</h2>${word(some[0])}</div><p class="q s than">${than(some[0])}, ${esc(some[0].what)}</p>${judged(own, some[0], "than-0")}${counted ? `<p class="q s counted">${esc(counted)}</p>` : ""}${others}</section>`;
 }
 
-function happened(state) {
-  const events = state.events.map(e => `<div class="ev"><div class="t">${esc(e.at)}</div>${dot(e.look)}<div class="cut" title="${esc(e.says)}">${esc(e.says)}</div></div>`).join("");
-  return `<div class="p happened"><div class="h">What happened</div><div class="scroll" data-keep="events">${events}</div></div>`;
+// The rows that say what a run is, and those that say how it goes.
+const GOES = ["Training for", "Last heard from", "Flown so far"];
+const goes = run => { const speed = run.cells.find(c => c.key === "speed"); return [...run.progress.filter(r => GOES.includes(r.name)).map(r => ({...r, value: brief(r.value)})), ...speed ? [{name: "Speed", value: `${speed.value} ${speed.unit}`}] : []]; };
+const about = run => `<section class="p what"><div class="h"><h2>Run</h2>${run.settings.length || run.files.length || run.place?.command ? `<button class="link" data-settings>Settings</button>` : ""}</div>${kv(goes(run))}${kv(run.facts)}</section>`;
+
+// An event in few words: of tests, how many flew clean in all.
+const short = says => says.replace(/: ([\d, and]+) of ([\d,]+) flew clean$/, (_, flew, of) => { const all = flew.match(/\d{1,3}(,\d{3})*/g).map(n => +n.replace(/,/g, "")); return `, ${percent(all.reduce((a, b) => a + b) / all.length / +of.replace(/,/g, ""))} clean`; });
+const happened = state => `<section class="p happened"><div class="h"><h2>What happened</h2></div><div class="scroll" data-keep="events">${state.events.map(e => `<div class="ev"><time class="q">${esc(brief(e.at))}</time>${e.look === "r" ? dot("r") : ""}<span class="cut" title="${esc(e.says)}">${esc(short(e.says))}</span></div>`).join("") || `<p class="q s">Nothing yet</p>`}</div></section>`;
+
+const numbersOf = (state, run) => (run.machine && run.alive ? run.chips : state.chips) || [];
+function card(state, run) {
+  const chips = numbersOf(state, run), drawn = lastHour(chips), of = name => chips.find(c => c.name === name)?.value.replace(" busy", "") || "";
+  return drawn && `<section class="p card"><div class="h"><h2>Card</h2><span><i class="hot">${esc(of("Card"))}</i> <i class="warn">${esc(of("Card heat"))}</i></span></div>${drawn}</section>`;
+}
+const HAS = {y: "warn", r: "bad"};
+function computer(state, run) {
+  const chips = numbersOf(state, run).filter(c => !["Card", "Card heat"].includes(c.name)), others = state.machines || [], {place} = run;
+  const rows = chips.map(c => `<div class="kv"><span>${esc(c.name)}</span><b class="${HAS[c.look] || ""}">${esc(c.value)}</b></div>`).join("");
+  // It may be a game, or a program of somebody else's.
+  const taken = state.card_in_use && !state.runs.some(r => r.alive && !r.machine) ? `<p class="s warn">Something else uses the card</p>` : "";
+  return (rows || place || taken ? `<section class="p machine"><div class="h"><h2>${place ? esc(place.name) : "Computer"}</h2></div>${taken}${rows}${place ? kv(place.rows) : ""}</section>` : "")
+    + (others.length ? `<section class="p machine"><div class="h"><h2>Machines</h2></div>${kv(others)}</section>` : "");
 }
 
-// The machine that the watched run is on, and below it the others that trainings are fetched from.
-// A site on the internet has nothing to say of its own, which trains nothing.
-function machine(state, run) {
-  if (state.only_shows && !run.place && !(state.machines || []).length) return "";
-  const there = run.place, name = there ? esc(there.name) : state.only_shows ? "Machines" : "This machine";
-  return `<div class="p machine"><div class="h">${name}${there ? `<span>${esc(there.heard)}</span>` : ""}</div>${kv(there ? there.rows : state.only_shows ? [] : state.machine)}${kv(state.machines || [])}</div>`;
+// The error it ended with, which comes before all else, or the last it printed.
+function ended(run) {
+  if (!run.error.length) return run.said.length ? `<section class="p said"><div class="h"><h2>The last it printed</h2></div><div class="code scroll" data-keep="said">${esc(run.said.join("\n"))}</div></section>` : "";
+  return `<section class="p said"><div class="h"><h2 class="cut" title="${esc(run.why)}">${esc(run.error.at(-1).split(":")[0].split(".").at(-1))}</h2><button class="btn main" data-copy="error">${icon("copy", "small")}Copy error</button></div><div class="code scroll" data-keep="said">${run.error.map((l, i) => i === run.error.length - 1 ? `<b>${esc(l)}</b>` : esc(l)).join("\n")}</div></section>`;
 }
+
+// ---- What it was told, in a drawer.
+
+export function settings(run, shows) {
+  const told = shows === "tried" ? run.settings.filter(r => r.tried) : run.settings, tried = run.settings.filter(r => r.tried).length;
+  const choice = tried ? `<select data-pick="told" aria-label="Which settings"><option value="">All settings</option><option value="tried"${shows === "tried" ? " selected" : ""}>Other than its sister runs (${tried})</option></select>` : "";
+  const command = text => `<div class="code">${esc(text)}<button class="btn bare only" data-copy="command" aria-label="Copy the command">${icon("copy", "small")}</button></div>`;
+  const from = run.origin ? `<div class="h"><h2>Where it came from</h2></div>${kv(run.origin.rows)}${command(run.origin.command)}` : "";
+  const there = run.place ? `<div class="h"><h2>${esc(run.place.name)}</h2><span class="s">${esc(run.place.heard)}</span></div>${kv(run.place.rows)}${run.place.command && !from ? command(run.place.command) : ""}` : "";
+  const files = run.files.map(f => `<div class="kv"><span title="${esc(f.what)}">${esc(f.name)}</span><b>${esc(f.size)}, ${esc(brief(f.written))}</b></div>`).join("");
+  return `<div class="body"><div class="h"><h2>Told</h2>${choice}</div><div class="ruled">${kv(told) || `<p class="q">It saved no settings</p>`}</div>${there}${from}${files ? `<div class="h"><h2>What it wrote</h2></div>${files}` : ""}</div>`;
+}
+export const command = run => run.origin?.command || run.place?.command || "";
+
+// ----
 
 export function now(model) {
-  const state = model.state, run = model.run;
-  if (!run) return `<div class="main"><div class="p wide"><div class="h">No trainings found</div><div class="note">Nothing in ${esc((state.folders || []).join(" or "))} yet.</div></div></div>`;
-  const third = run.checks.length ? healthy(run) : run.result ? against(run) : waiting(run);
-  return `<div class="main now" id="now"><div class="col one">${banner(run)}${progress(run)}${about(run)}</div>
-<div class="col two">${curve(run, model.picks, model.sizes)}${run.result && !run.checks.length ? tested(run) : numbers(run)}</div>
-<div class="col three">${training(state, run)}${third}${happened(state)}${machine(state, run)}</div></div>`;
+  const {state, run, picks, sizes} = model;
+  if (!run) return `<div class="empty">${icon("training")}<b>No trainings found</b><span>Nothing in ${esc((state.folders || []).join(" or "))} yet</span></div>`;
+  const over = showsTests(run, picks), low = over ? `${crashes(run, picks.track, state.here)}${through(run)}` : `${happened(state)}${card(state, run)}`;
+  const middle = over ? totals(run) + tests(run) : ended(run) + far(run) + tiles(run, (run.measures.find(x => x.key === picks.measure) || run.measures[0])?.key) + curve(run, picks, sizes);
+  const beside = `${run.checks.length ? healthy(run) : run.result ? against(run) : ""}${about(run)}${over ? happened(state) : computer(state, run)}`;
+  return `<div class="page now" id="now">${list(state.runs, run)}<div class="mid" data-keep="mid">${head(state, run, picks.view || "")}${middle}<div class="low">${low}</div></div><aside class="rail" data-keep="rail">${beside}</aside></div>`;
 }

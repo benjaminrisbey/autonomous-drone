@@ -319,8 +319,9 @@ def settings(run: Run) -> list[dict[str, Any]]:
     return [row | {"tried": row["key"] in apart} for row in lessons.told(run.settings)]
 
 
-def _check(name: str, ok: bool, well: str, ill: str) -> dict[str, Any]:
-    return {"name": name, "ok": ok, "says": well if ok else ill}
+def _check(name: str, ok: bool, well: str, ill: str, value: str = "") -> dict[str, Any]:
+    """`value` is the number it goes by, for where there is no room to say more."""
+    return {"name": name, "ok": ok, "says": well if ok else ill, "value": value}
 
 
 def _learning(kept: journals.Told) -> list[dict[str, Any]]:
@@ -338,11 +339,12 @@ def _learning(kept: journals.Told) -> list[dict[str, Any]]:
     if (change := middle_of(journals.CHANGE)) is not None:
         moved = f"its choices moved {change:.3f}"
         well, ill = f"{moved}; up to {LURCH:g} is fine", f"{moved}; over {LURCH:g} is a lurch"
-        found.append(_check("Updates are gentle", change <= LURCH, well, ill))
+        found.append(_check("Updates are gentle", change <= LURCH, well, ill, f"{change:.3f}"))
     if (foreseen := middle_of(journals.FORESEEN)) is not None:
         well = f"it foresees {percent(foreseen)} of the swings in points to come"
         ill = "its guesses are no better than an average"
-        found.append(_check("The judge foresees", foreseen > 0, well, ill))
+        seen = percent(max(foreseen, 0.0))
+        found.append(_check("The judge foresees", foreseen > 0, well, ill, seen))
     return found
 
 
@@ -355,7 +357,8 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
     ago = "before the last news" if run.far else "ago"
     well, ill = f"last line {lasting(quiet)} {ago}", f"nothing for {lasting(quiet)}"
     ill += f"; it prints every {every} s"
-    found = [_check("Still writing", quiet - run.behind_s <= QUIET_S, well, ill)]
+    writes = quiet - run.behind_s <= QUIET_S
+    found = [_check("Still writing", writes, well, ill, f"{lasting(quiet)} ago")]
     latest = (run.journal.now | last.values).items()
     odd = [measure(key, "").name for key, value in latest if not abs(value) < 1e30]
     sound = "no number has run away"
@@ -366,24 +369,23 @@ def checks(run: Run, now: float, card_full: float | None = None) -> list[dict[st
         top, lately, name = best(steps, key, way), middle(recent, key), MEASURES[key].name
         held = way * (lately - top) >= -HOLDING * max(abs(top), 0.1)
         well = f"{lately:.2f} now, {top:.2f} at its best"
-        found.append(
-            _check(f"{name} holding", held, well, f"{lately:.2f} now, but {top:.2f} at its best")
-        )
+        ill = f"{lately:.2f} now, but {top:.2f} at its best"
+        found.append(_check(f"{name} holding", held, well, ill, f"{lately:.2f}"))
     found += _learning(run.journal)
     usual, lately = _middle(steps, "speed"), _middle(recent, "speed")
-    pace = f"{lately:g} {last.counts} a second"
-    found.append(
-        _check("Speed steady", lately >= STEADY * usual, pace, f"{pace}, usually {usual:g}")
-    )
+    pace, steady = f"{lately:g} {last.counts} a second", lately >= STEADY * usual
+    ill = f"{pace}, usually {usual:g}"
+    found.append(_check("Speed steady", steady, pace, ill, f"{lately:g} {last.counts[0]}"))
     if run.saved_at is not None:
         age = run.seen(now) - run.saved_at
         says = f"pilot file written {lasting(age)} {ago}"
-        found.append(_check("Saved lately", age - run.behind_s <= SAVED_LATELY_S, says, says))
+        lately_saved = age - run.behind_s <= SAVED_LATELY_S
+        found.append(_check("Saved lately", lately_saved, says, says, f"{lasting(age)} ago"))
     if card_full is not None:
-        room = f"{percent(card_full)} of the card's memory in use"
-        found.append(
-            _check("Card has room", card_full < CARD_FULL, room, f"{room}: little is left")
-        )
+        full, room = percent(card_full), card_full < CARD_FULL
+        well = f"{full} of the card's memory in use"
+        ill = f"{well}: little is left"
+        found.append(_check("Card has room", room, well, ill, f"{full} full"))
     return found
 
 
@@ -738,7 +740,9 @@ def detail(
     race: pilots.Pilot | None = None,
 ) -> dict[str, Any]:
     """Everything the screens show of one run."""
-    state = run.state(now)
+    state, sisters = run.state(now), nearest(run, run.sisters)
+    # What it went on from is held beside it too, whatever that was told.
+    before = [other for other in runs if other.name == parent(run) and other.last]
     beside = [
         {
             "key": other.key,
@@ -746,7 +750,7 @@ def detail(
             "tries": _tries(other),
             "series": series(other.log.steps, BESIDE_POINTS, other.journal),
         }
-        for other in nearest(run, run.sisters)
+        for other in [other for other in before[:1] if other not in sisters] + sisters
     ]
     return summary(run, now) | {
         "series": series(run.log.steps, POINTS, run.journal),

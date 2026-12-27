@@ -1,4 +1,20 @@
-// Which flights a list shows, and what comes first.
+// Which runs and which flights a list shows, and what comes first.
+
+// The mark that a run has in a list, as icons.js draws it: how far it is while it learns, and else
+// how it ended or what it waits for.
+const ENDS = {finished: "ok", failed: "no", stalled: "warn", waiting: "wait", starting: "busy", testing: "busy", "out of touch": "warn"};
+export const stands = run => ({kind: ENDS[run.state] || (run.alive ? "go" : "cut"), share: run.share ?? 0});
+
+// The runs as they are listed: those that go on, first the ones in trouble, those that wait, and
+// those that are over, each as [the name of the group, its runs].
+export function grouped(runs) {
+  const goes = runs.filter(r => r.alive).sort((a, b) => (b.look === "r") - (a.look === "r"));
+  const groups = [["Learning", goes], ["Waiting", runs.filter(r => r.waits)], ["Finished", runs.filter(r => !r.alive && !r.waits)]];
+  return groups.filter(([, some]) => some.length);
+}
+
+// The share of its tests' drones that flew clean, over all its tracks. null for a run without tests.
+export const clean = run => run.tests.length ? run.tests.reduce((sum, t) => sum + t.share, 0) / run.tests.length : null;
 
 // Whether all the words of `find` are in what the list says of a flight, in any order.
 const like = (r, find) => { const said = [r.key, r.track, r.pilot, r.written, r.file, r.reason, r.passed === null ? "" : r.passed ? "passed" : "failed"].join(" ").toLowerCase(); return find.toLowerCase().split(/\s+/).every(word => said.includes(word)); };

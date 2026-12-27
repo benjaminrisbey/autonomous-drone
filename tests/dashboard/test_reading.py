@@ -31,15 +31,14 @@ const run = {
   beside: [{name: "other", series: {update: [3, 4], reward: [8, 9]}}],
 };
 const row = little({...run, share: .5}, m, "red", "sparks"), low = row.place({w: 200, h: 50});
-const ending = (end, name) => [{xs: [0, end], ys: [0, 1], name}];
-const width = (...one) => scales({w: 800, h: 300, lines: ending(...one), xMax: 100}).pw;
+const whole = scales({w: 800, h: 300, lines, xMax: 100, whole: true});
 console.log(JSON.stringify({
   at: [20, 41, 30, 90].map(at => there(plot, at).map(p => [p.name, p.at, p.says])),
   says: plot.says(1200),
   backs: [0, 25, 100].map(at => place.at(place.x(at))),
   beside: [place.at(place.x(0) - 1), place.at(place.x(100) + 1)],
   small: [0, low.x(4), 199].map(x => low.at(x) ?? null),
-  widths: [width(30, "a run"), width(100, "a run"), width(100, "a run with quite a long name")],
+  whole: [whole.py(0), whole.top + whole.ph, whole.px(100), whole.left + whole.pw],
   reward: lately(run, "reward"), gates: lately(run, "gates").rows.map(r => r.name),
   none: lately({...run, series: {update: []}}, "reward"),
 }));
@@ -66,9 +65,10 @@ def test_a_place_on_a_chart_leads_back_to_the_update_that_is_drawn_there(read):
     assert read["small"] == [1, 4, None]  # half as wide as its training has got
 
 
-def test_a_chart_takes_the_room_that_the_names_at_its_curves_ends_leave_it(read):
-    early, late, long = read["widths"]
-    assert early == late > long == 800 - 56 - 150
+def test_a_chart_of_the_whole_of_something_stands_on_nothing_and_fills_its_width(read):
+    nothing, foot, last, right = read["whole"]
+    assert nothing == foot
+    assert last == right <= 800
 
 
 def test_a_number_of_now_says_how_it_was_before_and_how_the_others_stood(read):

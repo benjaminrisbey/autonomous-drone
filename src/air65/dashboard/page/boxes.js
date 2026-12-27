@@ -1,165 +1,125 @@
-// Lets whoever looks at the site make its boxes larger or smaller, by dragging a corner of a box or
-// the gap between two of them. Between two that stand side by side, one gets the width that the
-// other gives. Under a box, the gap sets how high that box is, and what it then has no room for
-// scrolls in it. On Flights, which always fills the window, height too goes from one to the other.
-// A corner is where two gaps meet, and drags both.
+// Lets whoever looks at the site make its parts larger or smaller, by dragging the line between two of
+// them. Between two columns, one gets the width that the other gives. Between two parts of a column,
+// the line sets how high one of them is: the one over it or, where that takes whatever room is left,
+// the one under it. What a part has no room for then scrolls in it. Where two lines meet, both are
+// dragged.
 //
 // What can be pressed is never taken hold of: so no press on a button, Land and Stop above all, is
-// ever taken for a drag. The boxes that hold those two on Fly keep their height, so that they stay
-// where they are.
+// ever taken for a drag. The column that holds those two on Fly has no line across it, so that they
+// stay where they are.
 //
-// The screens are drawn anew all the time, so nothing is written on a box itself. The sizes are
+// The screens are drawn anew all the time, so nothing is written on a part itself. The sizes are
 // rules in a style sheet of their own, and the browser keeps them. Each width of window that
-// has a layout of its own has its own sizes. Under 900 across the boxes stand in one column, and
-// are as large as what they hold.
+// has a layout of its own has its own sizes. Under 1100 across the page scrolls as a whole, and its
+// parts are as large as what they hold.
 
-const HOLDERS = ".main,.col,.f-deck,.f-one,.f-mid,.f-right,.f-past,.f-both,.replay,.upper,.lower,.lefts,.rights";
-const FULL = ".replay,.lefts,.rights";  // the columns that are as high as the window, whatever they hold
-const FIXED = ".f-deck .ban,.f-keys,.f-stage,.tabs,.scr>.replay .ban,.play";  // boxes whose height stays
-// How small a box can be made, in the page's own pixels, where that is not LEAST.
-const LEAST = {wide: 200, high: 80};
-const LEASTS = {"f-one": {wide: 300}, lefts: {wide: 300}, rights: {wide: 310}, eye: {wide: 640}, laps: {wide: 240}, motion: {wide: 420}, gets: {wide: 420}, upper: {high: 440}, lower: {high: 200}, tilt: {high: 200}, power: {high: 160}};
+import {toast} from "./dialogs.js";
+
+const ACROSS = ".page,.low,.halves", DOWN = ".mid,.rail,.f-mid";  // what holds columns, and what holds parts
+const FIXED = ".hh,.far,.tiles,.slots,.tabs,.gates,.play,.f-done";  // parts whose height stays
+const PLAIN = ["p", "page", "mid", "rail"];  // classes that tell no part from another
+// How small a part can be made, in the page's own pixels, where that is not LEAST.
+const LEAST = {wide: 180, high: 80};
+const LEASTS = {"f-one": 260, "list": 240, "mid": 380, "f-mid": 380, "rail": 230};
 const MOST_HIGH = 4000;
-const GAP = 20;  // no gap is wider, in the same pixels: further off, nothing is taken hold of
-const CORNER = 14;  // so far from a corner, in the same pixels and either way, it is taken hold of
-const PRESSED = "button,a,select,input,summary,label,.f-keys";
+const NEAR = {before: 3, after: 5};  // of a line, in the same pixels, it is taken hold of: less on the side with a scroll bar
+const PRESSED = "button,a,select,input,summary,label,.f-acts";
 const STARTS = 3;  // the window's pixels that a drag has to go before it is one
-const SAYS_MS = 7000;
-const KEPT = "box sizes";
-const WINDOWS = ["(min-width:1600px)", "(min-width:1200px) and (max-width:1599px)", "(min-width:900px) and (max-width:1199px)"];
-const FLIGHTS = "(min-width:1000px)";  // it has one layout, which is made as large as the window
+const KEPT = "part sizes";
+const WINDOWS = ["(min-width:1700px)", "(min-width:1301px) and (max-width:1699px)", "(min-width:1100px) and (max-width:1300px)"];
 
 // `shares` once `by` went from the one at `b` to the one at `a`, or back where it is less than
 // nothing. Neither gets smaller than its least, unless it was already.
 export function moved(shares, a, b, by, [leastA, leastB]) {
   const down = Math.min(0, leastA - shares[a]), up = Math.max(0, shares[b] - leastB), goes = Math.max(down, Math.min(up, by));
-  return {...shares, [a]: shares[a] + goes, [b]: shares[b] - goes};
+  return shares.map((share, i) => i === a ? share + goes : i === b ? share - goes : share);
 }
 
 const px = size => `${Math.round(size)}px`;
-// The rules for one size. `where` leads to a box that has a height, or to what holds those that
-// share a width or a height: as the columns of a grid, or each by its place among the children.
-function rules(where, {columns, shares, high, stacked}) {
-  if (columns) return `${where}{grid-template-columns:${columns.map(c => `minmax(0,${Math.round(c)}fr)`).join(" ")}}`;
-  if (shares) return Object.entries(shares).map(([i, s]) => `${where}>:nth-child(${i}){flex:${Math.round(s)} 1 ${px(s)};min-width:0;max-width:none;min-height:0}`).join("") + `${where} .p{overflow:auto}`;
-  return `${where}{${stacked ? "flex:none" : "align-self:flex-start"};height:${px(high)};min-height:0;max-height:none;overflow:auto}`
-    + `${where}>*{flex:none}${where}>.scroll:not(.legend){flex:1 1 0px;min-height:64px;max-height:none;overflow:hidden auto}${where}>.fit{flex:1 1 0px;height:auto;min-height:120px}${where}>svg{flex:1 1 auto;min-height:0}${where} .heads{top:0}`;
-}
+// The rule for one size: `where` leads to what holds columns, or to a part that has a height.
+const rules = (where, {columns, high}) => columns ? `${where}{grid-template-columns:${columns.map(c => `minmax(0,${Math.round(c)}fr)`).join(" ")}}`
+  : `${where}{flex:none;height:${px(high)};min-height:0;max-height:none;overflow:hidden auto}${where}>*{max-height:none}`;
 
 // The style sheet for all sizes: `kept` has those of each kind of window, by where they are.
 export const sheet = kept => Object.entries(kept).map(([window, sizes]) => `@media ${window}{${Object.entries(sizes).map(([where, size]) => rules(where, size)).join("")}}`).join("\n");
 
-// The same without those of one screen, which is known by its id.
-export const without = (sizes, id) => Object.fromEntries(Object.entries(sizes).filter(([where]) => where.match(/^#[\w-]+/)[0] !== id));
+// The same without those of one screen, which all begin alike.
+export const without = (sizes, screen) => Object.fromEntries(Object.entries(sizes).filter(([where]) => where !== screen && !where.startsWith(`${screen} `)));
 
 // ---- In the browser.
 
-const name = box => [...box.classList].find(c => c !== "p" && c !== "col");
-const screenOf = box => "#" + box.closest("[id]").id;
-const windowOf = id => (id === "#replay" ? [FLIGHTS] : WINDOWS).find(window => matchMedia(window).matches);
-const seen = holder => [...holder.children].filter(box => box.offsetWidth && box.offsetHeight);
-const least = (box, side) => LEASTS[name(box)]?.[side] ?? LEAST[side];
+const name = part => part.id ? `#${part.id}` : [...part.classList].filter(c => !PLAIN.includes(c)).map(c => `.${c}`)[0];
+const seen = holder => [...holder.children].filter(part => part.offsetWidth && part.offsetHeight);
+const least = part => Object.entries(LEASTS).find(([c]) => part.classList.contains(c))?.[1] ?? LEAST.wide;
 // How many of the window's pixels one of the page's is: the page is drawn larger in a large window.
-const scale = box => box.getBoundingClientRect().width / parseFloat(getComputedStyle(box).width);
-const place = box => [...box.parentElement.children].indexOf(box) + 1;
+const scale = part => part.getBoundingClientRect().width / part.offsetWidth;
 
-// Where the sizes of what this holds are kept. The list of runs has other neighbours while one of
-// them is open.
-function whereIs(holder) {
-  const id = screenOf(holder);
-  return holder.id ? id + (holder.matches(".open") ? ".open" : "") : `${id} .${name(holder)}`;
+// The screen that a part is on, and where its size is kept.
+function screenOf(part) {
+  const page = part.closest(".page"), own = name(page);
+  return `#${page.closest(".scr").id}${own ? ` ${own}` : ""}`;
 }
+const whereIs = part => part.matches(".page") ? screenOf(part) === `#${part.closest(".scr").id}` ? `${screenOf(part)} .page` : screenOf(part) : `${screenOf(part)} ${name(part)}`;
 
-// The two of these boxes that have this place between them, along one side and the other: "left"
-// and "right", or "top" and "bottom".
-function around(boxes, at, across, [start, end], [from, to]) {
-  const all = boxes.map(box => ({box, r: box.getBoundingClientRect()}));
-  const a = all.filter(({r}) => r[end] <= at + 1).sort((x, y) => y.r[end] - x.r[end])[0];
-  const b = all.filter(({r}) => r[start] >= at - 1).sort((x, y) => x.r[start] - y.r[start])[0];
-  if (!a || !b || across < Math.min(a.r[from], b.r[from]) || across > Math.max(a.r[to], b.r[to])) return null;
-  return {a, b, from: Math.min(a.r[from], b.r[from]), to: Math.max(a.r[to], b.r[to]), start: a.r[end], end: b.r[start]};
+// The two neighbours among these that have a line at that place between them, and where it is.
+function between(parts, at, start, k) {
+  const all = parts.map(part => ({part, from: part.getBoundingClientRect()[start]})).sort((a, b) => a.from - b.from);
+  const i = all.findIndex(({from}, i) => i && at >= from - NEAR.before * k && at <= from + NEAR.after * k);
+  return i < 0 ? null : {i, line: all[i].from, all: all.map(({part}) => part)};
 }
+const holds = (holder, target, x, y) => {
+  const r = holder.getBoundingClientRect();
+  return holder.contains(target) && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+};
 
-// The box whose lower edge is right above this place. Where a whole column is, its last box is.
-function over(holder, x, y) {
-  const box = seen(holder).filter(box => { const r = box.getBoundingClientRect(); return r.bottom <= y + 1 && r.left <= x && r.right >= x; })
-    .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0];
-  return box?.matches(HOLDERS) ? over(box, x, y) : box;
-}
-
-// What can be dragged at this place: null, or which size, and where the gap is.
-function edgeAt(holder, x, y) {
-  if (!holder?.matches?.(HOLDERS)) return null;
-  const id = screenOf(holder), window = windowOf(id);
-  if (!window) return null;
-  const k = scale(holder), style = getComputedStyle(holder), grid = style.display === "grid", full = holder.matches(FULL);
-  const near = found => found && found.end - found.start <= GAP * k ? found : null;
-  const base = {id, window, k, holder};
-  if (grid || style.flexDirection === "row") {
-    const gap = near(around(seen(holder), x, y, ["left", "right"], ["top", "bottom"]));
-    if (gap) return {...base, ...gap, side: "wide", grid, where: whereIs(holder)};
-  } else if (full) {
-    const gap = near(around(seen(holder), y, x, ["top", "bottom"], ["left", "right"]));
-    return gap && ![gap.a, gap.b].some(({box}) => box.matches(FIXED)) ? {...base, ...gap, side: "high", where: whereIs(holder)} : null;
-  }
-  const box = !full && over(holder, x, y);
-  if (!box || !name(box) || box.matches(FIXED)) return null;
-  const r = box.getBoundingClientRect(), down = getComputedStyle(box.parentElement);
-  if (y - r.bottom > GAP * k) return null;
-  return {...base, side: "high", box, where: `${id} .${name(box)}`, stacked: down.display === "flex" && down.flexDirection === "column", from: r.left, to: r.right, start: r.bottom, end: r.bottom + 12 * k};
-}
-
-// The corner of a box that this place is at, with what is dragged there: the gap beside it, the one
-// over or under it, or both. null away from the corners, and where neither gap can be dragged.
-function cornerAt(target, x, y) {
-  if (!target.closest || target.closest(PRESSED)) return null;
-  const holders = [...document.querySelectorAll(HOLDERS)];
-  for (const box of holders.flatMap(seen)) {
-    if (box.matches(HOLDERS) || !box.contains(target) && !target.matches(HOLDERS)) continue;
-    const r = box.getBoundingClientRect(), k = scale(box), near = CORNER * k;
-    const [cx, right] = Math.abs(x - r.right) <= near ? [r.right, 1] : [r.left, -1], [cy, down] = Math.abs(y - r.bottom) <= near ? [r.bottom, 1] : [r.top, -1];
-    if (Math.abs(x - cx) > near || Math.abs(y - cy) > near) continue;
-    // A little beyond each of its two sides, and not quite at the corner itself.
-    const beside = [cx + 6 * k * right, cy - near * down], beyond = [cx - near * right, cy + 6 * k * down];
-    const edges = [[beside, "wide"], [beyond, "high"]].map(([at, side]) => { const edge = edgeAt(document.elementFromPoint(...at), ...at); return edge?.side === side ? edge : null; }).filter(Boolean);
-    if (edges.length) return {edges, corner: {cx, cy, right, down, size: near}};
+function columnAt(target, x, y) {
+  for (const holder of document.querySelectorAll(ACROSS)) {
+    if (!holds(holder, target, x, y)) continue;
+    const found = between(seen(holder), x, "left", scale(holder));
+    if (!found) continue;
+    const {i, line, all} = found;
+    return {side: "wide", holder, line, k: scale(holder), where: whereIs(holder), at: i - 1, leasts: [least(all[i - 1]), least(all[i])]};
   }
   return null;
 }
 
-function grabAt(target, x, y) {
-  const corner = cornerAt(target, x, y), edge = corner ? null : edgeAt(target, x, y);
-  return corner || edge && {edges: [edge]};
+const takesRoom = part => parseFloat(getComputedStyle(part).flexGrow) > 0;
+function partAt(target, x, y) {
+  for (const holder of document.querySelectorAll(DOWN)) {
+    if (!holds(holder, target, x, y)) continue;
+    const found = between(seen(holder), y, "top", scale(holder));
+    if (!found) continue;
+    const {i, line, all} = found, over = all.slice(0, i).findLast(part => !part.matches(FIXED)), under = all.slice(i).find(part => !part.matches(FIXED));
+    if (!over) return null;
+    const turned = takesRoom(over), part = turned ? under : over, other = turned ? over : under;
+    if (!part || !name(part)) return null;
+    // Where the other one takes what room is left, it gives no more than it can.
+    const gives = other && takesRoom(other) ? Math.max(0, other.offsetHeight - (parseFloat(getComputedStyle(other).minHeight) || LEAST.high)) : MOST_HIGH;
+    return {side: "high", holder, line, k: scale(holder), where: whereIs(part), part, turned, gives};
+  }
+  return null;
 }
 
-// Where the mark of what is dragged lies on the window, as [left, top, width, height], and its look.
-function mark({edges: [edge], corner}) {
-  if (corner) return [`corner ${corner.down > 0 ? "low" : "top"} ${corner.right > 0 ? "right" : "left"}`, [corner.cx - corner.size, corner.cy - corner.size, 2 * corner.size, 2 * corner.size]];
-  const {side, from, to, start, end} = edge;
-  return [side, side === "wide" ? [start, from, end - start, to - from] : [from, start, to - from, end - start]];
+// What is dragged at this place: the line beside it, the one over or under it, both, or none.
+function grabAt(target, x, y) {
+  if (!target.closest || target.closest(PRESSED) || !WINDOWS.some(window => matchMedia(window).matches)) return null;
+  const lines = [columnAt(target, x, y), partAt(target, x, y)].filter(Boolean);
+  return lines.length ? lines : null;
+}
+
+// Where the mark of what is dragged lies on the window, as [left, top, width, height].
+const WIDE = 9;
+function mark(lines) {
+  if (lines.length > 1) return [lines[0].line - WIDE, lines[1].line - WIDE, 2 * WIDE, 2 * WIDE];
+  const [{side, holder, line}] = lines, r = holder.getBoundingClientRect();
+  return side === "wide" ? [line - WIDE / 2, r.top, WIDE, r.height] : [r.left, line - WIDE / 2, r.width, WIDE];
 }
 
 // How large all is as a drag begins, from which it is then moved.
-function measure(edge) {
-  const {holder, side, k, a, b} = edge;
-  if (edge.box) return {high: edge.box.getBoundingClientRect().height / k};
-  if (edge.grid) {
-    const columns = getComputedStyle(holder).gridTemplateColumns.split(" ").map(parseFloat), gap = parseFloat(getComputedStyle(holder).columnGap) || 0;
-    const middle = (edge.start - holder.getBoundingClientRect().left) / k - parseFloat(getComputedStyle(holder).paddingLeft);
-    let end = -gap;
-    const at = columns.findIndex(c => (end += c + gap) > middle - 2);
-    return {columns, at};
-  }
-  const size = box => box.getBoundingClientRect()[side === "wide" ? "width" : "height"] / k;
-  const shares = Object.fromEntries(seen(holder).filter(box => side === "wide" || !box.matches(FIXED)).map(box => [place(box), size(box)]));
-  return {shares, at: place(a.box), next: place(b.box)};
-}
-
-function sized(edge, from, by) {
-  if (edge.box) return {high: Math.max(Math.min(LEAST.high, from.high), Math.min(MOST_HIGH, from.high + by)), stacked: edge.stacked};
-  const leasts = [least(edge.a.box, edge.side), least(edge.b.box, edge.side)];
-  if (from.columns) return {columns: Object.values(moved(from.columns, from.at, from.at + 1, by, leasts))};
-  return {shares: moved(from.shares, from.at, from.next, by, leasts)};
+const measure = ({side, holder, part}) => side === "wide" ? getComputedStyle(holder).gridTemplateColumns.split(" ").map(parseFloat) : part.offsetHeight;
+function sized(line, from, by) {
+  if (line.side === "wide") return {columns: moved(from, line.at, line.at + 1, by, line.leasts)};
+  return {high: Math.max(Math.min(LEAST.high, from), Math.min(MOST_HIGH, from + Math.min(line.gives, line.turned ? -by : by)))};
 }
 
 function load() {
@@ -169,36 +129,29 @@ function load() {
   } catch { return {}; }
 }
 
-// Called once by each page's own code. `changed` is called after boxes have other sizes, for a page
+// Called once by each page's own code. `changed` is called after parts have other sizes, for a page
 // that has to draw what is in them anew.
 export function resizable(changed = () => {}) {
-  const style = document.head.appendChild(document.createElement("style")), grip = document.createElement("div"), says = document.createElement("div");
-  let kept = load(), found = null, drag = null, due = 0, quiet = 0;
+  const style = document.head.appendChild(document.createElement("style")), grip = document.body.appendChild(document.createElement("div"));
+  let kept = load(), found = null, drag = null, due = 0;
   grip.className = "grip";
-  says.className = "put-back";
-  says.innerHTML = `<span>Double-click a corner to put it back.</span><button>Put this screen back</button>`;
-  grip.hidden = says.hidden = true;
-  document.body.append(grip, says);
+  grip.hidden = true;
 
+  const windowNow = () => WINDOWS.find(window => matchMedia(window).matches);
   const apply = () => { due = 0; style.textContent = sheet(kept); changed(); };
   const save = () => { try { localStorage.setItem(KEPT, JSON.stringify(kept)); } catch { /* they last until the page is shut */ } };
-  const show = grab => {
-    found = grab;
-    grip.hidden = !grab;
-    if (!grab) return;
-    const [look, [x, y, wide, high]] = mark(grab), ways = grab.edges.map(edge => edge.side);
-    grip.className = `grip ${look} ${ways.length > 1 ? "both" : ways[0]}`;
+  const set = (where, size) => { const window = windowNow(), {[where]: _, ...others} = kept[window] || {}; kept = {...kept, [window]: size ? {...others, [where]: size} : others}; };
+  const putBack = screen => { kept = {...kept, [windowNow()]: without(kept[windowNow()] || {}, screen)}; apply(); save(); };
+  const show = lines => {
+    found = lines;
+    grip.hidden = !lines;
+    if (!lines) return;
+    const [x, y, wide, high] = mark(lines);
+    grip.className = `grip ${lines.length > 1 ? "both" : lines[0].side}`;
     grip.style.cssText = `left:${x}px;top:${y}px;width:${wide}px;height:${high}px`;
   };
   // The mark is out of the way while the page is asked what is under the pointer.
   const seek = event => { grip.hidden = true; show(grabAt(event.target, event.clientX, event.clientY)); };
-  const set = (edge, size) => { kept = {...kept, [edge.window]: {...kept[edge.window], [edge.where]: size}}; };
-  const tell = id => {
-    says.hidden = !id;
-    says.dataset.screen = id || "";
-    clearTimeout(quiet);
-    if (id) quiet = setTimeout(tell, SAYS_MS);
-  };
 
   document.addEventListener("pointermove", event => {
     if (!drag) {
@@ -208,10 +161,10 @@ export function resizable(changed = () => {}) {
     }
     if (event.pointerId !== drag.pointer) return;
     const by = {wide: event.clientX - drag.x, high: event.clientY - drag.y};
-    if (!drag.goes && Math.max(...drag.held.map(({edge}) => Math.abs(by[edge.side]))) < STARTS) return;
+    if (!drag.goes && Math.max(...drag.held.map(({line}) => Math.abs(by[line.side]))) < STARTS) return;
     drag.goes = true;
-    for (const {edge, from} of drag.held) set(edge, sized(edge, from, by[edge.side] / edge.k));
-    const goes = side => drag.held.some(({edge}) => edge.side === side) ? by[side] : 0;
+    for (const {line, from} of drag.held) set(line.where, sized(line, from, by[line.side] / line.k));
+    const goes = side => drag.held.some(({line}) => line.side === side) ? by[side] : 0;
     grip.style.transform = `translate(${goes("wide")}px,${goes("high")}px)`;
     due ||= requestAnimationFrame(apply);
   });
@@ -220,23 +173,23 @@ export function resizable(changed = () => {}) {
     if (event.target !== grip) seek(event);
     if (!found) return;
     event.preventDefault();
-    drag = {held: found.edges.map(edge => ({edge, from: measure(edge)})), pointer: event.pointerId, x: event.clientX, y: event.clientY, goes: false};
+    drag = {held: found.map(line => ({line, from: measure(line)})), pointer: event.pointerId, x: event.clientX, y: event.clientY, goes: false};
     grip.setPointerCapture(event.pointerId);
     grip.classList.add("dragged");
   };
   const end = event => {
     if (!drag || event.pointerId !== drag.pointer) return;
-    const {goes, held: [{edge: {id}}]} = drag;
+    const {goes, held: [{line}]} = drag, screen = screenOf(line.holder);
     drag = null;
     grip.classList.remove("dragged");
     if (!goes) return;
-    show(null);  // the gap may have stopped before the pointer did
+    show(null);  // the line may have stopped before the pointer did
     save();
-    tell(id);
+    toast("Double-click a line to put it back", "ok", ["Put all back", () => putBack(screen)]);
   };
   document.addEventListener("pointerdown", begin);
   for (const name of ["pointerup", "pointercancel"]) document.addEventListener(name, end);
-  // A finger on a gap or a corner drags it, and does not scroll the page.
+  // A finger on a line drags it, and does not scroll the page.
   document.addEventListener("touchstart", event => {
     const [finger] = event.touches;
     if (event.target === grip || grabAt(event.target, finger.clientX, finger.clientY)) event.preventDefault();
@@ -246,18 +199,8 @@ export function resizable(changed = () => {}) {
 
   grip.addEventListener("dblclick", () => {
     if (!found) return;
-    for (const edge of found.edges) {
-      const {[edge.where]: _, ...others} = kept[edge.window] || {};
-      kept = {...kept, [edge.window]: others};
-    }
+    for (const {where} of found) set(where, null);
     show(null);
-    apply();
-    save();
-  });
-  says.querySelector("button").addEventListener("click", () => {
-    const id = says.dataset.screen, window = windowOf(id);
-    if (window) kept = {...kept, [window]: without(kept[window] || {}, id)};
-    tell();
     apply();
     save();
   });

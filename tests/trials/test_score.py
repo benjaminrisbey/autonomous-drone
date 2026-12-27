@@ -43,9 +43,9 @@ def test_a_clean_flight_as_quick_as_the_best_human():
     assert points(a_flight()) == pytest.approx(
         {
             "Whole flight": 50,
-            "Air to the pipes": 15,
+            "Air to pipes": 15,
             "Video": 5,
-            "Knew where it was": 5,
+            "Position": 5,
             "Speed": 7.5,
             "Landing": 10,
         }
@@ -69,9 +69,9 @@ def test_slow_laps_end_with_the_landing_and_not_at_the_first_gate():
 def test_what_goes_badly_costs_points():
     k = 1101
     low = points(a_flight(blind_s=0.4, rows={"air": [0.04] * k, "doubt": [0.3] * k}, best_s=6.0))
-    assert low["Air to the pipes"] == pytest.approx(7.5)
+    assert low["Air to pipes"] == pytest.approx(7.5)
     assert low["Video"] == pytest.approx(3.0)
-    assert low["Knew where it was"] == 0.0
+    assert low["Position"] == 0.0
     assert low["Speed"] == pytest.approx(15.0)
     turned = [[math.cos(math.pi / 4), 0.0, 0.0, math.sin(math.pi / 4)]] * k
     askew = points(a_flight(rows={"attitude": turned, "position": [[0.499, 0.0, 0.0]] * k}))
@@ -80,7 +80,7 @@ def test_what_goes_badly_costs_points():
 
 def test_before_the_first_gate_and_after_the_last_no_pipe_is_too_near():
     air = [0.0] * 100 + [0.2] * 901 + [0.0] * 100
-    assert points(a_flight(rows={"air": air}))["Air to the pipes"] == 15
+    assert points(a_flight(rows={"air": air}))["Air to pipes"] == 15
 
 
 def test_what_is_not_known_is_not_guessed():

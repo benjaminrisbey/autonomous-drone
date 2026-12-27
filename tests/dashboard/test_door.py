@@ -10,7 +10,14 @@ from air65.dashboard.dashboard import Server
 from air65.dashboard.door import COOKIE, FREE_TRIES, LINK_S, STAYS_S, Door, RefusedError
 
 SITE, PASSWORD = "drone.example.com", "a long password"
-SEEN_BY_ALL = ("site.css", "door.js", "Archivo.woff2", "favicon.ico", "apple-touch-icon.png")
+SEEN_BY_ALL = (
+    "site.css",
+    "door.js",
+    "icons.js",
+    "Inter.woff2",
+    "favicon.ico",
+    "apple-touch-icon.png",
+)
 
 
 class Clock:

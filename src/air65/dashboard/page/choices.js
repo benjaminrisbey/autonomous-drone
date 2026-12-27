@@ -52,16 +52,18 @@ export function choices(off) {
   function open(select) {
     field = select;
     field.focus({preventScroll: true});
-    // Under the whole box, where the drop-down has one around it.
-    const around = field.closest("label:is(.meta,.slot)") || field, r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1;
-    box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger}px;min-width:${r.width}px`;
+    // Under the whole box, where the drop-down has one around it. In a dialog it is a part of that, for
+    // nothing beside an open dialog can be pressed; there it is as much larger already as that is.
+    const around = field.closest(".slot") || field, within = field.closest("dialog"), r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1, k = within ? larger : 1;
+    (within || document.body).append(box);
+    box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger / k}px;min-width:${r.width / k}px`;
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
     box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
     box.hidden = false;
-    const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight + GAP_PX) && r.top > under;
-    box.style.maxHeight = `${(up ? r.top : under) - 2 * GAP_PX}px`;
-    box.style.left = `${Math.max(0, Math.min(r.left, innerWidth - box.offsetWidth - GAP_PX))}px`;
-    box.style.top = `${up ? r.top - GAP_PX - box.offsetHeight : r.bottom + GAP_PX}px`;
+    const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight * k + GAP_PX) && r.top > under;
+    box.style.maxHeight = `${((up ? r.top : under) - 2 * GAP_PX) / k}px`;
+    box.style.left = `${Math.max(0, Math.min(r.left, innerWidth - box.offsetWidth * k - GAP_PX)) / k}px`;
+    box.style.top = `${(up ? r.top - GAP_PX - box.offsetHeight * k : r.bottom + GAP_PX) / k}px`;
     mark(field.selectedIndex);
   }
 

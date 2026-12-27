@@ -76,9 +76,9 @@ def _smooth(told: dict[str, Any]) -> list[Part]:
         end = max(i for i, phase in enumerate(rows["phase"]) if phase == laps)
     closest = max(min(rows["air"][begin : end + 1]), 0.0)
     out = [
-        Part("Air to the pipes", f"{100 * closest:.0f} cm at its closest", 15, 15),
+        Part("Air to pipes", f"{100 * closest:.0f} cm at its closest", 15, 15),
         Part("Video", "not in this log", None, 5),
-        Part("Knew where it was", "not in this log", None, 5),
+        Part("Position", "not in this log", None, 5),
     ]
     out[0] = Part(out[0].name, out[0].measured, 15 * _share(closest, 0.0, CLEAR_M), 15)
     if (blind := told.get("blind_s")) is not None:

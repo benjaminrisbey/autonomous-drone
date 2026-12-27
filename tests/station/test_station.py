@@ -129,7 +129,7 @@ def a_flight(folder: Path, seconds: float, video_until: float) -> Flight:
 def test_the_wait_that_ends_a_flight_counts(seconds, video_until, longest_ms, tmp_path):
     findings = st.diagnosis(a_flight(tmp_path, seconds, video_until))["findings"]
     said = [found for found in findings if "Longest wait" in found["what"]]
-    waited = f"Longest wait for a picture in the whole flight: {longest_ms} ms."
+    waited = f"Longest wait for a picture: {longest_ms} ms."
     assert said == [{"what": waited, "bad": longest_ms > 100}]
 
 
@@ -230,7 +230,7 @@ def test_a_hover_from_the_checks_to_the_log_and_then_another(tmp_path):
     try:
         # Its first word comes a moment after the first look, so that is waited for.
         view = wait_for(station, st.NOT_READY, and_also=lambda v: missing(v) == ["Room"])
-        assert "say so (R)" in view["why"]
+        assert "Nobody near the track?" in view["why"]
         assert view["can"] == ["choose"]
         station.order("start")  # which does nothing while a check fails
         over = fly_one(station)
