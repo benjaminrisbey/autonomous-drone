@@ -27,7 +27,7 @@ function row(r, {best, newest}, on, name) {
   const says = failed && r.reason ? r.reason[0].toUpperCase() + r.reason.slice(1) : box ? `Flight ${r.number}, ${when(r)}` : `${by(r)}, ${when(r)}`;
   return `<button class="run${on ? " on" : ""}" data-run="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc([box ? r.file : r.track, by(r), r.written, r.reason].filter(Boolean).join(", "))}">${box ? `<span class="pic filed">${icon("file")}</span>` : drawing(r.track)}`
     + `<span class="what"><span class="between"><span class="name"><b class="cut">${esc(box ? r.file : name)}</b>${best.has(r.key) ? flag("g", "Best") : ""}${newest.has(r.key) ? flag("b", "Newest") : ""}</span><b class="points ${r.most ? r.passed ? "good" : "bad" : "q"}">${r.most ? r.points : "\u2013"}</b></span>`
-    + `<span class="between xs"><span class="cut ${failed ? "bad" : "q"}">${esc(says)}</span><span class="q">${took}</span></span></span></button>`;
+    + `<span class="between xs"><span class="long ${failed ? "bad" : "q"}">${esc(says)}</span><span class="q">${took}</span></span></span></button>`;
 }
 
 // Called once. `chosen()` is the key of the flight that is open.

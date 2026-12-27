@@ -15,7 +15,7 @@
 
 Pilots on the site has every pilot that was tested. Its numbers differ a little from these, as each test throws its own dice:
 
-![Pilots: the last three with their tests, a graph of speed against clean flights, and the standard pilot](pictures/pilots.png)
+![Pilots: each with its tests and whether it is better than the one before, the standard pilot, and a graph of speed against clean flights](pictures/pilots.png)
 
 ## What we tried
 

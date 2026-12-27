@@ -2,7 +2,7 @@
 
 Change one at a time, or you won't know which one did it. Runs shows what a run was told, with a yellow mark where it differs from the runs like it:
 
-![wild26 in Runs: its curves and tests, and on the right the list of what it was told](pictures/a-run.png)
+![wild26 in Now: its tests and curves, and on the right whether it is better and what it was told](pictures/a-run.png)
 
 | What you see | Try |
 | --- | --- |

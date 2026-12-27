@@ -20,8 +20,8 @@ function slots(model) {
     const run = told.runs[i], says = ["First", "Second", "Third"][i];
     const option = r => `<option value="${esc(r.key)}"${run && r.key === run.key ? " selected" : ""}>${esc(r.key)}</option>`;
     const about = run && [model.state.race?.made_by === run.name ? "Standard pilot" : "", run.tests.length ? `${brief(run.heard)}, ${percent(clean(run))} clean` : run.alive ? `${run.banner}, ${percent(run.share)}` : `${run.banner} ${brief(run.heard)}`].filter(Boolean).join(", ");
-    // A label, so that a press anywhere in the box is one on its drop-down.
-    return `<div class="slot"><label>${run ? swatch(i) : icon("plus", "small")}<span class="two"><select data-slot="${i}" aria-label="${says} run">${run ? "" : `<option value="">Add a run</option>`}${all.map(option).join("")}</select>${run ? `<span class="q xs cut" title="${esc(apart(run))}">${esc(about)}</span>` : ""}</span></label>${i && run ? `<button class="btn bare only" data-drop="${i}" aria-label="Take ${esc(run.name)} away">${icon("shut", "small")}</button>` : ""}</div>`;
+    // The drop-down lies unseen over the whole box, for its own text would be cut where a name is long.
+    return `<div class="slot"><label>${run ? swatch(i) : icon("plus", "small")}<span class="two"><b class="long">${esc(run ? run.key : "Add a run")}</b>${run ? `<span class="q xs long" title="${esc(apart(run))}">${esc(about)}</span>` : ""}</span><select data-slot="${i}" aria-label="${says} run">${run ? "" : `<option value="">Add a run</option>`}${all.map(option).join("")}</select></label>${i && run ? `<button class="btn bare only" data-drop="${i}" aria-label="Take ${esc(run.name)} away">${icon("shut", "small")}</button>` : ""}</div>`;
   };
   return `<div class="slots">${[0, 1, 2].filter(i => i <= told.runs.length).map(slot).join("")}</div>`;
 }

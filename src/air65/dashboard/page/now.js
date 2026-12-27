@@ -162,7 +162,7 @@ export function judged(own, a, id) {
   if (a.judged.why) return a.judged.why.map(t => `<p class="q s">${esc(t.title)}: ${esc(t.says)}</p>`).join("");
   return a.judged.tracks.map(t => {
     const mine = own.find(x => x.circuit === t.circuit), its = a.tracks?.[t.circuit], told = behind(`${id}-${t.circuit}`, [], t.says);
-    return `<div class="chk"${told.marks}>${mark(WAYS[Math.sign(t.finish || t.speed || 0)], t.says)}<span>${esc(t.title)}</span><span class="q cut">${mine && its ? `${Math.round(100 * mine.share)}, not ${Math.round(100 * its.share)} %` : esc(t.says)}</span>${told.more}</div>`;
+    return `<div class="chk"${told.marks}>${mark(WAYS[Math.sign(t.finish || t.speed || 0)], t.says)}<span>${esc(t.title)}</span><span class="q cut">${mine && its ? `${percent(mine.share)}, not ${percent(its.share)}` : esc(t.says)}</span>${told.more}</div>`;
   }).join("");
 }
 function against(run) {
