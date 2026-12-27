@@ -75,7 +75,7 @@ def test_the_lens_is_160_degrees_corner_to_corner_and_tilted_up():
 
 def test_joints_are_where_the_rays_say():
     """Going out through each joint's pixel, at its line's moment, has to lead to the joint."""
-    scene, work, view, _ = setting(40)
+    scene, work, view, _ = setting(60)
     lens = Lens()
     c = find_joints(scene, work, view, lens)
     start, way = view.looking(lens.rays(c.middle), view.line_time(c.middle[..., 1]))
