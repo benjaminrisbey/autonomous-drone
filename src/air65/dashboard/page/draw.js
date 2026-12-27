@@ -131,9 +131,12 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     words += `<div class="lab" style="left:0;top:${(py(y) - 8).toFixed(0)}px">${tick(y)}</div>`;
   }
   svg += `<path d="M${left} ${foot}H${left + pw}" stroke="${LINE}" fill="none"/>`;
-  // What is counted along the bottom is named with the last of its numbers.
+  // What is counted along the bottom is named with the last of its numbers. One that it would cover is
+  // left out.
+  const named = `${tick(xs.at(-1))} ${xName}`, room = Math.min(px(xs.at(-1)) - breadth(named) / 2, w - breadth(named));
   for (const x of xs) {
-    const says = x === xs.at(-1) ? `${tick(x)} ${esc(xName)}` : tick(x), over = px(x) + breadth(says) / 2 > w;
+    const ends = x === xs.at(-1), says = ends ? esc(named) : tick(x), over = ends && px(x) + breadth(named) / 2 > w;
+    if (!ends && px(x) + breadth(says) / 2 > room) continue;
     words += `<div class="lab${over ? "" : " c"}" style="${over ? "right:0" : `left:${px(x).toFixed(0)}px`};top:${foot + 9}px">${says}</div>`;
   }
   for (const m of marks) svg += `<path d="M${px(m.x).toFixed(1)} ${top}V${foot}" stroke="${FAINT}" stroke-dasharray="3 4" fill="none"/>`;
@@ -149,14 +152,15 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
 }
 // What each mark says stands beside its line, right of it or else left, and as near the top as it
 // can without covering what another mark says or a curve. If a curve is in its way everywhere, it
-// stands where the least of them is.
+// stands where the least of them is, and if neither side has the room, on the one with more.
 function beside(marks, curves, {px, left, top, ph, w}) {
   const said = [], rows = Array.from({length: Math.max(1, Math.floor((ph - 4) / ROW))}, (_, i) => top + 4 + ROW * i);
   // How many pieces of the curves run through words that reach from `from` to `to`, with their top at `y`.
   const crossing = (from, to) => { const there = passing(curves, from - 4, to + 4); return y => there.filter(([high, low]) => low >= y - 4 && high <= y + 20).length; };
   return marks.map(m => {
     const x = px(m.x), wide = breadth(m.says), free = ({from, y}) => !said.some(s => s.y === y && s.from < from + wide + 8 && from < s.from + s.wide + 8);
-    const sides = [x + 6, x - 6 - wide].filter(from => from > left && from + wide < w).map(from => [from, crossing(from, from + wide)]);
+    const both = [x + 6, x - 6 - wide], roomy = both.filter(from => from > left && from + wide < w), more = w - x > x - left ? 0 : 1;
+    const sides = (roomy.length ? roomy : [both[more]]).map(from => [from, crossing(from, from + wide)]);
     const places = rows.flatMap(y => sides.map(([from, crossed]) => ({from, wide, y, crossed: crossed(y)}))).filter(free);
     const at = places.reduce((best, p) => p.crossed < best.crossed ? p : best, places[0]) || {from: x + 6, wide, y: rows[0]};
     said.push(at);

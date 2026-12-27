@@ -14,11 +14,11 @@
 .far .under{display:flex;justify-content:space-between;gap:16px;margin-top:8px;font-size:13px;line-height:18px;color:var(--quiet);white-space:nowrap} .far .why{margin-top:8px;font-size:13px;line-height:18px;color:var(--quiet)} .far .why.bad{color:var(--red)}
 .now .mid>*+.p,.now .low{border-top:1px solid var(--line)} .now .mid>.hh+.p{border-top:0}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-top:1px solid var(--line)} .hh+.tiles{border-top:0}
-.tile{position:relative;display:grid;align-content:start;min-width:0;height:75px;padding:13px 16px 0;color:var(--quiet);font-size:13px;line-height:18px} .tile+.tile{border-left:1px solid var(--line)} .tile>.cut{display:block} .tile .n{display:flex;align-items:baseline;justify-content:space-between;gap:8px} .tile .n b{color:var(--ink)} .tile .n em{font-style:normal;white-space:nowrap}
+.tile{position:relative;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;height:75px;padding:13px 16px 0;color:var(--quiet);font-size:13px;line-height:18px} .tile+.tile{border-left:1px solid var(--line)} .tile>.cut{display:block} .tile .n{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;height:28px;overflow:hidden} .tile .n b{color:var(--ink)} .tile .n em{font-style:normal;white-space:nowrap}
 .tile.on{background:var(--raised)} .tile.on>.cut{color:var(--ink)} .tile.on::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent)} .tile:focus-visible{border-radius:4px}
 @media (hover:hover){button.tile:hover:not(.on){background:#1C1D21}}
 .now .curve,.compare .curve{flex:1 0 300px;display:flex;flex-direction:column;padding-bottom:6px} .fit{flex:1 1 0;min-height:200px;position:relative;overflow:hidden}
-.ways{flex:none;display:flex;align-items:center;gap:8px 18px;min-height:32px;margin:-2px 0 8px} .ways>span:last-child:not(.grow){margin-left:auto}
+.ways{flex:none;display:flex;align-items:center;gap:8px 18px;min-height:32px;margin:-2px 0 8px} .ways>span:last-child:not(.grow){margin-left:auto} .ways>.legend~.cut{flex:0 1000 auto}
 .legend{min-width:0;display:flex;align-items:center;gap:2px 4px;overflow-x:auto;scrollbar-width:none;white-space:nowrap} .legend::-webkit-scrollbar{display:none} .legend>*{flex:none;display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;font-weight:400} .legend button{color:var(--quiet)} .legend button[aria-pressed=true]{color:var(--ink)} .legend button[aria-pressed=true] .dot{background:var(--quiet)}
 @media (hover:hover){.legend button:hover{color:var(--ink)}}
 .chart{position:relative} .chart svg{position:absolute;inset:0} .chart.none{display:grid;place-items:center;color:var(--quiet)}

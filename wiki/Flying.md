@@ -45,7 +45,7 @@ Go on only when a step has gone well a few times. Put a net or a mattress under 
 3. Press `R` once nobody is near the track. It counts only when everything else is green, and for two minutes.
 4. Hold `Space` for a second.
 
-![Fly before take-off: on the right the checks, of which only the room is still red, and on the left the button that says that nobody is near](pictures/fly-before.png)
+![Fly before take-off: on the right the checks, of which only the room is still red, with the button that says that nobody is near](pictures/fly-before.png)
 
 In the air, the track from above shows where the drone thinks it is and which gate is next. Both pictures are of a practice flight, so there is no video in them.
 
