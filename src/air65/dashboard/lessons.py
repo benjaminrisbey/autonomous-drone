@@ -12,7 +12,7 @@ from typing import Any
 
 from air65.clusters.record import GIVEN
 from air65.physics.timing import STICK_HZ
-from air65.tracks.layouts import about, names
+from air65.tracks.layouts import about, names, short
 from air65.training.figures import LAST_SPREAD
 
 from .words import listed, percent
@@ -137,22 +137,28 @@ def _points(points: float) -> str:
 
 
 def track(name: str) -> str:
-    """What a track is called where there is little room: "RaceGOW 6, Track 1" is "Track 1"."""
+    """What a track is called where there is little room."""
     if name in names():
-        return about(name)["title"].split(", ")[-1]
+        return short(name)
     return "New made-up tracks" if name == UNSEEN else name
 
 
 def _tracks(chosen: list[str]) -> str:
-    """Track 1 and Track 2, or Tracks 1 to 5. One that is flown more often than the others is
-    named again behind them, as it was chosen."""
-    names = [track(name) for name in chosen]
-    once = list(dict.fromkeys(names))
-    row = [f"Track {number}" for number in range(1, len(once) + 1)]
-    if len(once) < 3 or sorted(once) != sorted(row):
-        return listed(names)
-    more = [name for place, name in enumerate(names) if name in names[:place]]
-    return f"Tracks 1 to {len(once)}" + (f", and {listed(more)} more often" if more else "")
+    """S6 Track 1 and S6 Track 2, or S6 Tracks 1 to 5. One that is flown more often than the
+    others is named again behind them, as it was chosen."""
+    seasons: dict[int | None, list[str]] = {}
+    for name in dict.fromkeys(chosen):
+        season = about(name)["season"] if name in names() else None
+        seasons.setdefault(season, []).append(name)
+    said = []
+    for season, some in seasons.items():
+        numbers = sorted(about(name)["number"] for name in some) if season else []
+        if len(numbers) > 2 and numbers[-1] - numbers[0] == len(numbers) - 1:
+            said.append(f"S{season} Tracks {numbers[0]} to {numbers[-1]}")
+        else:
+            said += map(track, some)
+    more = [track(name) for place, name in enumerate(chosen) if name in chosen[:place]]
+    return listed(said) + (f", and {listed(more)} more often" if more else "")
 
 
 def _yes(value: bool) -> str:

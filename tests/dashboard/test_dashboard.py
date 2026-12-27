@@ -472,7 +472,7 @@ def test_a_run_that_saved_its_settings_without_names_is_compared_like_any_other(
 
 def test_a_flight_is_made_when_a_screen_asks_and_shown_once_it_is_made(ask, left, stand_in, until):
     run_with_a_test(left)
-    flying = {"name": "Flying for these screens", "value": "p on Track 1"}
+    flying = {"name": "Flying for these screens", "value": "p on S6 Track 1"}
 
     def places() -> dict[str, Any]:
         return ask("/run?name=p").json()["flights"]["track1"]

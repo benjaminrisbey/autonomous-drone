@@ -9,12 +9,16 @@
 //   wish      what was just chosen for the next flight, until the station has it
 //   past      null, or the flights that are over: {list, open}
 //   set       whether the settings are open
+//   picking   whether the tracks to choose from are open
+//   tracks    what the dashboard knows of each track, by its name, once they were opened
+//   sift      which of them are shown, as in tracks.js
 //   view      what the large picture shows: "camera", or "track" from above
 //   deaf      true while the keyboard is another window's, so that Esc doesn't reach this page
 //   says      a word to whoever pressed something that can't be done now
 // Nothing here needs a browser, so a test can draw every state.
 
 import {BLACK, BLU, BLU_TEXT, CROSS, FAINT, GREY, GRN, GRN_TEXT, GROUND, INK, LINE, MAG, OFF, PANEL, RED, RED_TEXT, SOFT, TICK, YEL, esc, fix, real} from "./draw.js";
+import {sieve, tiles} from "./tracks.js";
 
 // How each state of a flight is shown.
 const LOOKS = {
@@ -47,20 +51,31 @@ const joints = (n = 2) => n === 1 ? "joint" : "joints";
 const sum = values => values.reduce((a, b) => a + b, 0);
 const button = (what, look, says, more = "") => `<button class="f-do ${look}" data-order="${what}"${look === "n" ? " disabled" : ""}>${more}<span>${says}</span></button>`;
 
+// The tracks to choose from for the next flight. Until the dashboard has told of them, or where it
+// can't, they have only their names.
+function tracks({scene, wish, tracks: known = {}, sift}) {
+  const there = (scene.tracks || []).map(id => ({title: id, ...known[id], id})), chosen = wish.track || scene.choice?.track;
+  const human = t => Object.entries(t.records || {}).filter(([name]) => /human/i.test(name)).map(([, s]) => s).sort((a, b) => a - b)[0];
+  const more = t => (t.gates ? `<i>${t.gates} gates</i>` : "") + (human(t) ? `<i>Human ${fix(human(t), 2)} s</i>` : "");
+  return `<div class="f-tracks" role="dialog" aria-label="Tracks"><div class="sieve">${sieve(there, sift)}</div><div class="tracks">${tiles(there, sift, {id: t => t.id, on: t => t.id === chosen, more})}</div></div>`;
+}
+
 // The row under the site's menu: what flies next, and how the drone and its links are.
 function strip(model) {
   const {state: s, scene} = model, here = commands(model), choice = {...scene.choice, ...model.wish}, free = can(model, "choose");
-  const title = name => name === scene.choice?.track && scene.title ? scene.title : `Pipes: ${name}`;
   const options = (rows, on) => rows.map(([id, name]) => `<option value="${esc(id)}"${id === on ? " selected" : ""}>${esc(name)}</option>`).join("");
   const pick = (id, name, rows, on) => here
     ? `<label class="meta"><span>${name}</span><select id="${id}" data-pick="${id}"${free ? "" : " disabled"}>${options(rows, on)}</select></label>`
     : `<div class="meta"><span>${name}</span><b>${esc(rows.find(([row]) => row === on)?.[1] ?? "–")}</b></div>`;
-  const tracks = (scene.tracks || []).map(name => [name, title(name)]);
+  const title = choice.track === scene.choice?.track ? scene.title : model.tracks?.[choice.track]?.title;
+  const track = here
+    ? `<button class="meta opens" data-open="tracks" aria-haspopup="dialog" aria-expanded="${!!model.picking}"${free ? "" : " disabled"}><span>Track</span><b>${esc(title || choice.track || "–")}</b></button>${model.picking ? tracks(model) : ""}`
+    : `<div class="meta"><span>Track</span><b>${esc(title || "–")}</b></div>`;
   const laps = choice.plan === "hover" || !choice.plan ? "" : here
     ? `<label class="meta"><span>Laps</span><input id="laps" data-pick="laps" type="number" min="1" max="50" value="${choice.laps}"${free ? "" : " disabled"}></label>`
     : `<div class="meta"><span>Laps</span><b>${choice.laps}</b></div>`;
   const pilot = !scene.pilot ? "–" : (scene.pilot === "careful" ? "Careful, no racing" : scene.pilot) + (scene.real ? "" : ", stand-in");
-  return `<div class="readings"><div class="f-next">${pick("track", "Track", tracks, choice.track)}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
+  return `<div class="readings"><div class="f-next">${track}${pick("plan", "Next flight", PLANS, choice.plan)}${laps}<div class="meta"><span>Pilot</span><b>${esc(pilot)}</b></div><div class="meta"><span>Flight</span><b>${s.flight ? String(s.flight).padStart(4, "0") : "–"}</b></div></div><div class="f-chips">${chips(model)}</div></div>`;
 }
 
 function chips(model) {

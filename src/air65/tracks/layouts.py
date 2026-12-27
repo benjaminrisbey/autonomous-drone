@@ -44,10 +44,22 @@ def about(name: str) -> dict[str, Any]:
     }
 
 
+def short(name: str) -> str:
+    """What it is called where there is little room: "RaceGOW 6, Track 1" is "S6 Track 1"."""
+    told = about(name)
+    return f"S{told['season']} Track {told['number']}" if told["season"] else told["title"]
+
+
 def drawn() -> dict[str, Layout]:
-    """What a drawing of each circuit needs, by its title: the pipes and the guide, as the layout
-    has them, in pipe lengths with z up."""
+    """What a list of the circuits needs, by their titles: what is said of each, its name, and for
+    a drawing the pipes and the guide, as the layout has them, in pipe lengths with z up."""
     return {
-        layout["title"]: {"pipes": layout["pipes"], "guide": layout["guide"]}
-        for layout in layouts().values()
+        layout["title"]: about(name)
+        | {
+            "name": name,
+            "short": short(name),
+            "pipes": layout["pipes"],
+            "guide": layout["guide"],
+        }
+        for name, layout in layouts().items()
     }

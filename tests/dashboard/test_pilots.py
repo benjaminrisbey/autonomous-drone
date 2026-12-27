@@ -65,7 +65,7 @@ def test_a_pilot_is_better_only_if_it_is_worse_on_no_track():
     theirs = flew(800, 10.0) | flew(800, 12.0, "track2")
     judged = there(pilots.judged(both, theirs))
     assert judged["verdict"] == "mixed"
-    assert [track["title"] for track in judged["tracks"]] == ["Track 1", "Track 2"]
+    assert [track["title"] for track in judged["tracks"]] == ["S6 Track 1", "S6 Track 2"]
     assert pilots.judged(flew(870, 9.5), flew(800, 10.0, "track2")) is None  # no track in common
 
 
@@ -83,7 +83,7 @@ def test_a_test_says_which_times_to_beat_it_beats():
 
 def test_what_the_screens_say_of_a_track():
     told, known = pilots.track("track1"), about("track1")
-    assert (told["title"], told["full"], told["gates"]) == ("Track 1", known["title"], 12)
+    assert (told["title"], told["full"], told["gates"]) == ("S6 Track 1", known["title"], 12)
     assert pilots.track("unseen") == {
         "circuit": "unseen",
         "title": "New made-up tracks",

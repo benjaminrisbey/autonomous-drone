@@ -53,7 +53,7 @@ def test_a_training_that_is_over_in_a_few_words(left):
     told = {run.name: shown.summary(run, now) for run in runs}
     assert told["through"]["tag"] == "3,000 updates, tested"
     assert told["through"]["line"].endswith(": 870 of 1,000 flew clean")
-    assert told["through"]["tests"][0]["title"] == "Track 1"
+    assert told["through"]["tests"][0]["title"] == "S6 Track 1"
     assert (told["through"]["left"], told["through"]["left_s"]) == (None, None)
     assert told["untested"]["tag"] == "3,000 updates, not tested"
     assert told["untested"]["why"] == "Its log has no tests."
@@ -345,7 +345,7 @@ def test_a_tested_pilot_is_held_against_what_it_went_on_from_and_its_sisters(lef
     ]
     assert [row["judged"]["verdict"] for row in result["against"]] == ["better", "same"]
     assert result["counted"] == ""  # each of them is shown
-    assert (result["tracks"][0]["title"], result["tracks"][0]["finished"]) == ("Track 1", 870)
+    assert (result["tracks"][0]["title"], result["tracks"][0]["finished"]) == ("S6 Track 1", 870)
     assert {row["name"] for row in there(shown.result(by["base"], runs))["against"]} == {"a", "b"}
 
     told = shown.compared([by["a"], by["b"]], now)

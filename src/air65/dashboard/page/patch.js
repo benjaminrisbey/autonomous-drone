@@ -49,3 +49,12 @@ export function patch(old, now) {
     if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed
   }
 }
+
+// Has `where` show that, by the same way. Nothing is done if it does already.
+export function show(where, html) {
+  if (where.said === html) return;
+  where.said = html;
+  const now = document.createElement("template");
+  now.innerHTML = html;
+  patch(where, now.content);
+}

@@ -12,7 +12,9 @@ import {ASKED, DRONE, SIMULATED, compared, curves, most, motors} from "./motion.
 import {ofKind, ordered, picked, standing} from "./order.js";
 import {attendTo, heading, tell as tellMenu} from "./heading.js";
 import {flown, remember} from "./parts.js";
+import {show as redraw} from "./patch.js";
 import {NO_3D, Scene} from "./scene.js";
+import {EVERY, fits, sieve, sifted, tiles} from "./tracks.js";
 import {length} from "./vectors.js";
 
 const $ = id => document.getElementById(id);
@@ -399,26 +401,37 @@ function text(i, {position, velocity}) {
 
 // ---- Which flight: all there are in one list, and what of them is shown.
 
-const SHOWN = {tracks: [], passed: "", real: "", pilot: "", by: "score", turned: false, find: ""};
+const SHOWN = {sift: EVERY, tracks: [], passed: "", real: "", pilot: "", by: "score", turned: false, find: ""};
 const LAST = "No track";  // what a blackbox file has instead of one
 let drawn = {};  // what the drawings of the tracks are made of, by their titles
-const shortly = track => track.split(", ").pop();
+const shortly = track => drawn[track]?.short || track;
+const known = track => ({title: track, ...drawn[track]});  // what tracks.js needs of it
+const sifts = r => fits(known(r.track), SHOWN.sift);
 
 // The tracks that there are flights of, the known ones in their own order.
 function tracks() {
-  const known = Object.keys(drawn), place = track => track === LAST ? Infinity : known.includes(track) ? known.indexOf(track) : known.length;
+  const all = Object.keys(drawn), place = track => track === LAST ? Infinity : all.includes(track) ? all.indexOf(track) : all.length;
   return [...new Set(runs.map(r => r.track))].sort((a, b) => place(a) - place(b) || a.localeCompare(b));
+}
+
+// Shows only the tracks that fit. Of those that were chosen, the others are let go.
+function sift(what, value) {
+  SHOWN.sift = sifted(SHOWN.sift, what, value);
+  SHOWN.tracks = SHOWN.tracks.filter(track => fits(known(track), SHOWN.sift));
+  pictures();
+  list();
+}
+
+function pictures() {
+  const all = tracks().map(known), on = t => !SHOWN.tracks.length || SHOWN.tracks.includes(t.title);
+  redraw($("f-sieve"), sieve(all, SHOWN.sift));
+  redraw($("f-tracks"), tiles(all, SHOWN.sift, {on}));
 }
 
 function filters() {
   const names = [...new Set(runs.map(r => r.pilot).filter(Boolean))].sort();
   $("f-pilot").innerHTML = `<option value="">Every pilot</option>${names.map(name => `<option${name === SHOWN.pilot ? " selected" : ""}>${esc(name)}</option>`).join("")}`;
-  fill("f-tracks", tracks().map(track => `<button data-track="${esc(track)}" title="${esc(track)}">${drawing(track)}<b>${esc(shortly(track))}</b></button>`).join(""));
-  lit();
-}
-
-function lit() {
-  for (const button of document.querySelectorAll("[data-track]")) button.setAttribute("aria-pressed", String(!SHOWN.tracks.length || SHOWN.tracks.includes(button.dataset.track)));
+  pictures();
 }
 
 function entry(r, {best, newest}) {
@@ -431,7 +444,7 @@ function entry(r, {best, newest}) {
 function list() {
   const marked = document.activeElement?.closest("#flights .run")?.dataset.run;  // by the keys, which go on from there
   const marks = standing(runs.filter(r => r.track !== LAST && ofKind(r, SHOWN.real)));  // whatever else is filtered out
-  $("flights").innerHTML = ordered(runs, SHOWN).map(r => entry(r, marks)).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
+  $("flights").innerHTML = ordered(runs.filter(sifts), SHOWN).map(r => entry(r, marks)).join("") || `<div class="nothing">${runs.length ? "No flight is like that." : "No flight has been kept yet."}</div>`;
   if (marked) [...document.querySelectorAll("#flights .run")].find(row => row.dataset.run === marked)?.focus({preventScroll: true});
 }
 
@@ -589,7 +602,8 @@ function fit() {
 const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(!playing)};
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
-  if (at("track")) { SHOWN.tracks = picked(SHOWN.tracks, at("track"), tracks()); lit(); return list(); }
+  if (at("track")) { SHOWN.tracks = picked(SHOWN.tracks, at("track"), tracks().filter(track => fits(known(track), SHOWN.sift))); pictures(); return list(); }
+  if (at("maker") != null) return sift("maker", at("maker"));
   if (at("tab")) return show(at("tab"));
   if (at("motion")) return showMotion(at("motion"));
   if (at("side")) return turnTo(side === at("side") ? "flights" : at("side"));
@@ -606,6 +620,7 @@ $("pace").addEventListener("input", () => pace(SLOWEST * (QUICKEST / SLOWEST) **
 $("usual").addEventListener("click", () => pace(1));
 $("views").addEventListener("change", event => { event.target.blur(); if (run) choose(event.target.value); });
 for (const name of ["passed", "real", "pilot"]) $(`f-${name}`).addEventListener("change", event => { SHOWN[name] = event.target.value; event.target.blur(); list(); });
+$("f-sieve").addEventListener("change", event => { event.target.blur(); sift("season", event.target.value); });
 $("f-by").addEventListener("change", event => { const [by, turned] = event.target.value.split(" "); Object.assign(SHOWN, {by, turned: Boolean(turned)}); event.target.blur(); list(); });
 for (const name of ["input", "search"]) $("f-find").addEventListener(name, event => { SHOWN.find = event.target.value.trim(); list(); });  // Esc empties it with only the second
 addEventListener("dragover", event => { event.preventDefault(); $("scr").classList.add("drop"); });
@@ -669,7 +684,7 @@ const OWN = {
 };
 moving({
   on: () => "flights", rows: listed, own: () => OWN,
-  above: () => [...document.querySelectorAll("#f-tracks button,#side-flights select")].filter(node => node.offsetParent),
+  above: () => [...document.querySelectorAll("#f-sieve button,#f-tracks button,#side-flights select:enabled")].filter(node => node.offsetParent),
   find: () => { turnTo("flights"); show("list"); return $("f-find"); },
 });
 addEventListener("blur", () => { keys.clear(); letGo(); });
