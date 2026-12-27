@@ -16,7 +16,7 @@ from air65.pilots.options import tuned
 from air65.pilots.policy import HISTORY, Policy, Wants
 from air65.pilots.real import EXACT, REAL
 from air65.tracks.circuit import PIPE_RADIUS_M, load
-from air65.tracks.circuit_race import CircuitRace, Outcome
+from air65.tracks.circuit_race import CircuitRace, Outcome, Starts
 from air65.tracks.random_circuits import HARD, PLAIN
 from air65.training import ppo, train_circuit, train_joints
 from air65.training.ppo import (
@@ -227,6 +227,24 @@ def test_a_flight_that_is_lost_ends_where_a_real_one_would(monkeypatch):
     first = torch.stack(ended).int().argmax(0).tolist()
     assert not torch.stack(ended)[:, 0].any()
     assert first[1:] == pytest.approx([100 * UNSURE_S, 20 + 100 * UNSURE_S], abs=2)
+
+
+def test_drones_on_the_floor_can_be_kept_there_first(monkeypatch):
+    monkeypatch.setattr(torch, "compile", lambda f: f)
+    race = CircuitRace(Sim(AIR65, 64), load(["track1"]), starts=Starts(standing=1.0))
+    env = CircuitEnv(race, CircuitLink(race, Wants(), REAL), -5.0, waits_s=0.6)
+    env.flight_s = math.inf  # none is cut short
+    assert env.wait_s.min() < 0.1
+    assert 0.5 < env.wait_s.max() <= 0.6
+    full, left = torch.tensor([0.0, 0.0, 0.0, 2.0]).expand(64, 4), torch.full((64,), torch.nan)
+    waits = env.wait_s.clone()
+    for _ in range(80):
+        up = left.isnan() & ~race.sim.on_ground
+        left = torch.where(up, race.time, left)
+        env.step(full)
+    # The motors take a moment more to lift it, and the sticks come late.
+    assert not left.isnan().any()
+    assert ((left > waits) & (left < waits + 0.2)).all()
 
 
 def test_options_for_a_rougher_simulator():

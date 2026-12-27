@@ -35,7 +35,7 @@ from air65.navigation.sight import FIT, UNSURE_S
 from air65.physics.fast import FastSim
 from air65.pilots.circuit_link import CircuitLink, circuit_look
 from air65.pilots.options import add_drone_options, conditions_from, tuned
-from air65.pilots.policy import HISTORY, Policy, Wants
+from air65.pilots.policy import HISTORY, Policy, Wants, to_action
 from air65.pilots.real import REAL, Conditions, fleet
 from air65.tracks.circuit import Circuits, built, together
 from air65.tracks.circuit_race import PATIENCE_S, CircuitRace, Outcome, Starts
@@ -81,6 +81,7 @@ class CircuitEnv(Env):
         close: float = 0.0,  # reward for each metre flown right beside a pipe
         missed: float = 0.0,  # reward for not getting through the next gate in time
         guarded: bool = False,  # and for getting lost, which then ends the flight too
+        waits_s: float = 0.0,  # the longest a drone on the floor is kept there first
     ) -> None:
         if (unsure or guarded) and not isinstance(link, JointSight):
             raise ValueError(NEVER_UNSURE)
@@ -90,6 +91,9 @@ class CircuitEnv(Env):
         self.close, self.missed = close * race.sim.stick_dt, missed
         self.guarded = guarded
         self.lost_s = torch.zeros_like(race.time)  # since a picture last agreed
+        self.waits_s, self.wait_s = waits_s, torch.zeros_like(race.time)
+        if waits_s:
+            self.wait_s = waits_s * torch.rand_like(race.time)
         super().__init__(race, link, first_crash, FLIGHT_S)
 
     @property
@@ -104,6 +108,23 @@ class CircuitEnv(Env):
     def truth(self) -> Tensor:
         sim = self.race.sim
         return self._look(self.race.mine, sim, self.race.next_gate, sim.position, sim.velocity)
+
+    @override
+    @torch.no_grad()
+    def step(self, action: Tensor) -> tuple[Tensor, Tensor, Tensor, Tensor, Tensor]:
+        """A real drone looks where it stands before it takes off (SeeingPilot), and by then it is
+        surer of its place than one that starts at once. With `waits_s` these wait too."""
+        if self.waits_s:
+            race = self.race
+            idle = to_action(torch.zeros_like(action))
+            waiting = race.sim.on_ground & (race.time < self.wait_s)
+            action = torch.where(waiting[:, None], idle, action)
+        moved = super().step(action)
+        if self.waits_s:
+            # Whoever has just been put back waits for another while.
+            again = self.waits_s * torch.rand_like(self.wait_s)
+            self.wait_s = torch.where(self.race.time == 0.0, again, self.wait_s)
+        return moved
 
     @override
     def judged(self, out: Outcome) -> Outcome:
@@ -190,6 +211,7 @@ class Lesson:
     guarded: bool = False  # and for getting lost, which would end a real flight
     standing: float = Starts.standing  # share of flights that start from the floor, as races do
     start_off: tuple[float, float] = (0.0, 0.0)  # and up to how far from the spot, m and degrees
+    waits_s: float = 0.0  # and the longest they are kept there before they may take off
     entropy: float = ENTROPY  # how much to try things out
     last_spread: float = LAST_SPREAD  # and the most it may do so in the second half
     discount: float = DISCOUNT  # what a reward is worth a frame later
@@ -253,7 +275,7 @@ def train(
     crashes = Crashes(last=lesson.last_crash)
     if lesson.carry_on:
         crashes = Crashes(first=lesson.last_crash, last=lesson.last_crash)
-    costs = lesson.unsure, lesson.pace, lesson.close, lesson.missed, lesson.guarded
+    costs = lesson.unsure, lesson.pace, lesson.close, lesson.missed, lesson.guarded, lesson.waits_s
     env = CircuitEnv(race, link, crashes.first, *costs)
     how = lesson.entropy, lesson.discount, lesson.last_spread
     learner = Learner(env, policy, out, settings, saved, *how, rival)
@@ -347,6 +369,14 @@ def _parser() -> argparse.ArgumentParser:
         "track, and turned by up to so much either way, such as 1 90",
     )
     parser.add_argument(
+        "--waits",
+        type=float,
+        default=usual.waits_s,
+        metavar="SECONDS",
+        help="keep the drones that start from the floor there for up to so long first, as a real "
+        "one looks where it stands before it takes off, such as 0.6",
+    )
+    parser.add_argument(
         "--entropy", type=float, default=usual.entropy, help="how much to try things out"
     )
     parser.add_argument(
@@ -402,6 +432,7 @@ def _lesson(args: argparse.Namespace) -> Lesson:
         guarded=args.guarded,
         standing=args.standing,
         start_off=tuple(args.start_off),
+        waits_s=args.waits,
         entropy=args.entropy,
         last_spread=args.last_spread,
         discount=args.discount,
