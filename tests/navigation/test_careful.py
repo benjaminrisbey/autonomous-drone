@@ -332,9 +332,7 @@ def leaving(name: str, slow_from: float, leave_at: float) -> Circuits:
     )
 
 
-@pytest.mark.parametrize(
-    "name", ["track1", "track2", "track3", "track4", "track5", "box", "orbit", "clover"]
-)
+@pytest.mark.parametrize("name", names())
 def test_it_turns_back_soon_after_the_last_lap(name):
     """And not on another part of the lap, which looked as if the race went on."""
     course = load([name])

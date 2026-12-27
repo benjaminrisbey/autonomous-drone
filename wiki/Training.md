@@ -2,6 +2,8 @@ The five tracks it races on. The numbers are the gates in their order, and a lap
 
 ![Tracks 1 to 5 of RaceGOW 6, drawn as white pipes with the way round them](pictures/race-tracks.png)
 
+There are ten more that no pilot has practised on yet: `track6` and `track7`, and the eight of RaceGOW 5, `season5-track1` to `season5-track8`. `season5-track1` is the easiest, with 6 gates, and `season5-track8` the longest, with 29. Name them in `--circuits` to practise on them.
+
 ## Make a good pilot better
 
 This is the usual training. It goes on from the standard pilot, so it only has to learn what is new. The options here are the ones that pilot was trained with: change one, and give the run a new name in **both** places at the end.
