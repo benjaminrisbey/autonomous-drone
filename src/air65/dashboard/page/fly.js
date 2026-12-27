@@ -126,6 +126,8 @@ function look(view) {
 
 function draw() {
   if (shown) show(screen, fly(model));
+  const row = model.picking && screen.querySelector(".readings");
+  if (row) root.style.setProperty("--strip", `${row.offsetHeight}px`);
   // Past flights hide the stop that Fly has, so the menu has it then too.
   const up = airborne(), needs = up && (!shown || !!model.past);
   model.deaf = typed.matches && !document.hasFocus();
