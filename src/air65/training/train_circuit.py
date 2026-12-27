@@ -119,6 +119,7 @@ class CircuitEnv(Env):
             idle = to_action(torch.zeros_like(action))
             waiting = race.sim.on_ground & (race.time < self.wait_s)
             action = torch.where(waiting[:, None], idle, action)
+            self.held = waiting
         moved = super().step(action)
         if self.waits_s:
             # Whoever has just been put back waits for another while.

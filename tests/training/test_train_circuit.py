@@ -247,6 +247,20 @@ def test_drones_on_the_floor_can_be_kept_there_first(monkeypatch):
     assert ((left > waits) & (left < waits + 0.2)).all()
 
 
+def test_a_policy_learns_nothing_from_what_it_chose_while_kept_on_the_floor(monkeypatch, tmp_path):
+    monkeypatch.setattr(torch, "compile", lambda f: f)
+    race = CircuitRace(Sim(AIR65, 64), load(["track1"]), starts=Starts(standing=0.5))
+    env = CircuitEnv(race, CircuitLink(race, Wants(), REAL), -5.0, waits_s=0.6)
+    learner = ppo.Learner(env, Policy(), tmp_path / "p.pt", "")
+    learner.fly()
+    better, _ = learner.judged()
+    held = learner.held.flatten()
+    assert held.any()
+    assert not held.all()
+    assert (better[held] == 0.0).all()
+    assert (better[~held] != 0.0).all()
+
+
 def test_options_for_a_rougher_simulator():
     rough = lesson_for("--joints-off 0.03 --weak-motor 0.15 --freezes 0.2").conditions
     assert rough == replace(REAL, joint_off_m=0.03, weak_motor=0.15, freezes=0.2)

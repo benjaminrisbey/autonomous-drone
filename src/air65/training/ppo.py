@@ -52,6 +52,9 @@ class Env(ABC):
 
     crash: Tensor  # the reward for a crash, which changes during the training
     flight_s: float  # flights are cut short at random, after this long on average
+    # Which drones didn't do in the last move what the policy chose, (n,). It learns nothing from
+    # those choices, as they changed nothing. None if all did.
+    held: Tensor | None = None
 
     def __init__(
         self, race: CircuitRace, link: GoBetween, first_crash: float, flight_s: float
@@ -207,6 +210,7 @@ class Learner:
             torch.zeros(FRAMES, n, device=device) for _ in range(3)
         )
         self.ended = torch.zeros(FRAMES, n, dtype=torch.bool, device=device)
+        self.held = torch.zeros_like(self.ended)
         self.tally = torch.zeros(4, device=device)  # reward, gates, crashes, give-ups
         self.inner = torch.zeros(len(NUMBERS), device=device)  # the journal's, summed over updates
         self.journal = Journal(out)
@@ -277,6 +281,8 @@ class Learner:
             self.values[t] = policy.judge(self.now)[:, 0]
             reward, passed, crashed, gave_up, cut = self.env.step(action)
             self.ended[t] = crashed | gave_up | cut
+            if self.env.held is not None:
+                self.held[t] = self.env.held
             self.tally += torch.stack((reward.sum(), passed.sum(), crashed.sum(), gave_up.sum()))
             # Nothing went wrong in a flight cut short: count what was still expected of it.
             self.rewards[t] = reward + self.discount * self.values[t] * cut
@@ -294,7 +300,8 @@ class Learner:
             ahead = surprise + self.discount * TRACE * going * ahead
             better[t], following = ahead, self.values[t]
         targets = (better + self.values).flatten()
-        return ((better - better.mean()) / (better.std() + 1e-8)).flatten(), targets
+        better = (better - better.mean()) / (better.std() + 1e-8)
+        return better.masked_fill(self.held, 0.0).flatten(), targets
 
     def improve(self, fade: float, most: float) -> None:
         """Learns from the frames that fly() remembered, and keeps for the journal how that went.
