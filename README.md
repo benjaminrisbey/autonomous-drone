@@ -960,7 +960,9 @@ gets a key of its own, which only lets files into one folder and deletes nothing
 `sudo /opt/air65/hosting/key.sh runs/machines/NAME "ssh-ed25519 AAAA..."`.
 
 The server looks every ten minutes for a newer commit of `main` whose checks have passed on GitHub, and shows
-that from then on. If it doesn't come up, the one before is put back. A forgotten password is replaced with
+that from then on. If it doesn't come up, the one before is put back. Of a private repository it needs a
+fine-grained token in `/etc/air65-github`, root's alone (`chmod 600`), that may read this repository's
+Contents and Actions and nothing else. A forgotten password is replaced with
 a new link from `air65 door`, which works once and for a day.
 
 ### What a debrief tells
