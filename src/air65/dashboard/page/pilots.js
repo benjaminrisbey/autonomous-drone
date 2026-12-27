@@ -15,19 +15,30 @@ function flown(track, t, chosen) {
   return `<div class="${look}" title="${esc(says)}">${part(t.share, percent(t.share), sure(t.share))}<span class="s ${t.beats.length ? "good" : "q"}">${fix(t.run_s, 2)} s</span></div>`;
 }
 
+// A pilot on every track. Where it was tested on none of the first ones, which may be all that is in
+// sight, their columns say on which it was.
+function across(row, tracks, chosen) {
+  const cell = t => flown(t, row.tracks[t.circuit], t === chosen), first = tracks.findIndex(t => row.tracks[t.circuit]);
+  if (first < 2) return tracks.map(cell).join("");
+  const on = tracks.filter(t => row.tracks[t.circuit]).map(t => t.title).join(", "), says = `Tested on ${on}`;
+  // On a phone, which has the column of one track, there is only that.
+  const spare = tracks.indexOf(chosen) < first ? cell(chosen).replace(`class="c`, `class="spare c`) : "";
+  return `<div class="only-on q cut" style="grid-column:span ${first}" title="${esc(says)}">${esc(says)}</div>${spare}${tracks.slice(first).map(cell).join("")}`;
+}
+
 function line(row, tracks, chosen) {
   const j = row.against, tries = apart(row), says = [row.name, row.parent ? `from ${row.parent}` : "", tries].filter(Boolean).join(", ");
   const verdict = row.racing ? flag("race", "Standard") : j ? flag(j.look, SHORT[j.verdict]) : "";
-  const name = row.key ? `<button class="cut whole" data-watch="${esc(row.key)}" title="${esc(says)}">${esc(row.name)}</button>` : `<b class="cut" title="${esc(says)}">${esc(row.name)}</b>`;
-  return `<div class="tr${row.racing ? " on" : ""}"><div class="whose">${name}<span class="q xs cut">${esc(brief(row.when))}</span></div>${tracks.map(t => flown(t, row.tracks[t.circuit], t === chosen)).join("")}<div class="versus">${verdict}</div></div>`;
+  const name = row.key ? `<button class="long whole" data-watch="${esc(row.key)}" title="${esc(says)}">${esc(row.name)}</button>` : `<b class="long" title="${esc(says)}">${esc(row.name)}</b>`;
+  return `<div class="tr${row.racing ? " on" : ""}"><div class="whose">${name}<span class="q xs cut">${esc(brief(row.when))}</span></div><div class="versus">${verdict}</div>${across(row, tracks, chosen)}</div>`;
 }
 
 const choice = (tracks, track) => `<select data-pick="track" aria-label="Track">${tracks.map(t => `<option value="${esc(t.circuit)}"${t === track ? " selected" : ""}>${esc(t.title)}</option>`).join("")}</select>`;
 
 function table(told, track) {
   const {tracks} = told, is = t => `c${t === track ? " chosen" : ""}`, all = told.groups.reduce((sum, g) => sum + g.rows.length, 0);
-  const head = `<div class="tr hd"><span>Pilot</span>${tracks.map(t => `<span class="${is(t)}">${esc(t.title)}</span>`).join("")}<span class="versus" title="${esc(told.rule)}">Verdict</span></div>`;
-  const human = `<div class="tr human"><span>Best human</span>${tracks.map(t => `<span class="${is(t)}">${t.records.map(r => `${fix(r.s, 2)} s`).join(", ") || "–"}</span>`).join("")}<span class="versus"></span></div>`;
+  const head = `<div class="tr hd"><span>Pilot</span><span class="versus" title="${esc(told.rule)}">Verdict</span>${tracks.map(t => `<span class="${is(t)}" title="${esc(t.full)}">${esc(t.title)}</span>`).join("")}</div>`;
+  const human = `<div class="tr human"><span>Best human</span><span class="versus"></span>${tracks.map(t => `<span class="${is(t)}">${t.records.map(r => `${fix(r.s, 2)} s`).join(", ") || "–"}</span>`).join("")}</div>`;
   const groups = told.groups.map(g => `<div class="group"><span>${esc(g.how)}</span><span>${count(g.rows.length)}</span></div>${g.rows.map(r => line(r, tracks, track)).join("")}`).join("");
   return `<section class="tested"><div class="hh top-of"><h1 class="n3">Pilots</h1><span class="q">${count(all)}</span><span class="grow"></span><span class="q s key"><i class="dot" style="background:var(--green)"></i>Faster than the best human</span></div>
 ${tracks.length ? `<div class="sift one">${choice(tracks, track)}<span class="grow"></span><span class="q">Best human ${track.records.map(r => `${fix(r.s, 2)} s`).join(", ") || "–"}</span></div>` : ""}

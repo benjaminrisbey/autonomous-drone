@@ -19,7 +19,7 @@ const row = (run, name) => (run.progress.find(r => r.name === name) || {}).value
 function line(r, on) {
   const share = clean(r), comes = share != null ? percent(share) : r.alive ? percent(r.share) : "";
   const says = r.state === "failed" ? `<span class="bad">Failed</span>` : comes;
-  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${standing(r)}<b class="cut">${esc(r.name)}</b>${r.machine ? `<span class="cut away">${esc(r.machine)}</span>` : ""}<span class="comes">${says}</span></button>`;
+  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${standing(r)}<b class="long">${esc(r.name)}</b>${r.machine ? `<span class="cut away">${esc(r.machine)}</span>` : ""}<span class="comes">${says}</span></button>`;
 }
 const list = (runs, run) => `<section class="list" aria-label="Runs"><div class="hh"><h2>Runs</h2><button class="btn bare only" data-seek aria-label="Search">${icon("search", "small")}</button></div>
 <div class="scroll" data-keep="runs">${grouped(runs).map(([name, some]) => `<div class="group"><span>${name}</span><span>${count(some.length)}</span></div>${some.map(r => line(r, r.key === run.key)).join("")}`).join("")}</div></section>`;

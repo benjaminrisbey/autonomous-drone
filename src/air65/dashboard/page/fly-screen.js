@@ -290,7 +290,7 @@ function start({here, station, flights}) {
     ? `<button class="btn big main" data-start="drone">${icon("fly")}Connect the drone</button><div class="ruled">${needs}</div><p class="q">Connecting starts no motors</p>`
     : `<p class="q">The real drone starts at the computer with the radio</p>`;
   const practise = `<h2 class="n3">Practise</h2><p class="q">Simulated drone, no video</p><button class="btn big${here ? "" : " main"}" data-start="stand-in">Practise</button>`;
-  const flown = (flights || []).map(f => `<a class="f-flown" href="/flights#run=${encodeURIComponent(f.key)}">${f.track ? drawing(f.track) : icon("file")}<span class="grow"><b class="cut">${esc(large(by(f)) || f.file || "Flight")}</b><span class="q s cut">${esc([f.track, when(f)].filter(Boolean).join(", "))}</span></span>${f.most ? `<b class="${f.passed ? "good" : "bad"}">${f.points}</b>` : ""}</a>`).join("");
+  const flown = (flights || []).map(f => `<a class="f-flown" href="/flights#run=${encodeURIComponent(f.key)}">${f.track ? drawing(f.track) : icon("file")}<span class="grow"><b class="cut">${esc((/\.pt$/.test(by(f)) ? by(f) : large(by(f))) || f.file || "Flight")}</b><span class="q s cut">${esc([f.track, when(f)].filter(Boolean).join(", "))}</span></span>${f.most ? `<b class="${f.passed ? "good" : "bad"}">${f.points}</b>` : ""}</a>`).join("");
   return `<div class="hh"><h1 class="n3 grow">Fly</h1><span class="q">No drone</span></div>${trouble}<div class="f-start${here ? "" : " afar"}"><section class="f-real"><img src="/page/air65.webp" width="460" height="282" alt="The Air65"><h2 class="n2">Air65</h2>${drone}</section><section>${practise}${flown ? `<h2 class="f-last">Last flights</h2>${flown}` : ""}</section></div>`;
 }
 

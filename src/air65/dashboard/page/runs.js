@@ -53,7 +53,7 @@ function like(r, typed) {
 function line(r, picked) {
   const ticked = picked.includes(r.key), full = !ticked && picked.length >= MOST_COMPARED;
   const cells = COLUMNS.filter(c => c.says).map(c => `<div class="c c-${c.key}${c.figure ? " fig" : ""}">${c.says(r)}</div>`).join("");
-  return `<div class="tr${ticked ? " on" : ""}" data-row="${esc(r.key)}"><input type="checkbox" class="tick" data-tick="${esc(r.key)}" aria-label="Compare ${esc(r.name)}"${ticked ? " checked" : ""}${full ? ` disabled title="Up to ${MOST_COMPARED} at once"` : ""}><button class="cut whole" data-watch="${esc(r.key)}" title="${esc(r.line)}">${esc(r.key)}</button>${cells}</div>`;
+  return `<div class="tr${ticked ? " on" : ""}" data-row="${esc(r.key)}"><input type="checkbox" class="tick" data-tick="${esc(r.key)}" aria-label="Compare ${esc(r.name)}"${ticked ? " checked" : ""}${full ? ` disabled title="Up to ${MOST_COMPARED} at once"` : ""}><button class="long whole" data-watch="${esc(r.key)}" title="${esc(r.line)}">${esc(r.key)}</button>${cells}</div>`;
 }
 
 export function runs(model) {

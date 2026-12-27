@@ -763,7 +763,7 @@ def test_the_screens_say_which_machine_a_training_is_on(screens):
         assert "<span>Cluster</span><b>1 running, 1 waiting, fetched " in screen
         assert "<span>Laptop</span><b>1 running, no word since " in screen
         for name, machine in (("far0", "Cluster"), ("lost", "Laptop")):  # and so in the list
-            assert f'<b class="cut">{name}</b><span class="cut away">{machine}</span>' in screen
+            assert f'<b class="long">{name}</b><span class="cut away">{machine}</span>' in screen
     assert ">on Cluster, fetched " in far
     assert re.search(r'title="on Cluster, [^"]+, seed 2">on Cluster</span>', screens["runs"])
 
@@ -955,6 +955,29 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(
         assert re.findall(r'class="flag (\w)">([^<]+)<', verdicts) == [("n", "Tested differently")]
         lines = re.findall(r'<p class="q s">(\w+): ([^<]+)</p>', verdicts)
         assert lines == [("wide", "camera angle known to 2°"), ("sure", known)]
+
+
+def test_a_pilot_that_was_tested_on_none_of_the_first_tracks_says_on_which_it_was(
+    board, left, draw
+):
+    left.run("starter", LESSON, then=[left.test("box", 900), left.test("clover", 880)])
+    left.run("racer", LESSON, then=flew(left, 863, 874))  # the newest, so its tracks come first
+    now = left.look()[1]
+    held = model(board, now, "pilots", pilots=board.pilots(now))
+    far = held | {"picks": held["picks"] | {"track": "clover"}}
+    drawn = draw({"first": held, "far": far})
+    for screen in drawn.values():
+        assert faults(screen) == []
+        table = screen.split("</section>")[0]
+        rows = {
+            name: table.split(f">{name}</button>")[1].split('<div class="tr')[0]
+            for name in ("racer", "starter")
+        }
+        assert "Tested on" not in rows["racer"]
+        assert 'style="grid-column:span 3" title="Tested on Box, Clover' in rows["starter"]
+    # A phone has only the column of the chosen track, so that is there though it is empty.
+    spare = {name: screen.count('class="spare c chosen"') for name, screen in drawn.items()}
+    assert spare == {"first": 1, "far": 0}
 
 
 def test_a_drawing_is_made_to_the_room_it_has(board, evening, draw):
