@@ -75,11 +75,17 @@ def test_the_guide_flies_clean_laps(name):
     assert race.run_time.item() == pytest.approx(3 * expected, abs=0.04)
 
 
+# Three tracks have pieces cut shorter: a stub on a post, and pipes with a tee in their middle.
+CUT = {"season1-track5": [0.4], "season1-track8": [0.5, 0.5], "season1-track10": [0.55, 0.55]}
+
+
 @pytest.mark.parametrize("name", names())
 def test_pipes_are_whole_lengths_that_end_at_joints_or_in_the_air(name):
     c = load([name])
-    lengths = (c.pipes[0, :, 1] - c.pipes[0, :, 0]).norm(dim=-1)
-    torch.testing.assert_close(lengths, torch.full_like(lengths, PIPE_M))
+    lengths = (c.pipes[0, :, 1] - c.pipes[0, :, 0]).norm(dim=-1).sort().values / PIPE_M
+    cut = torch.tensor(CUT.get(name, []))
+    torch.testing.assert_close(lengths[: len(cut)], cut)
+    torch.testing.assert_close(lengths[len(cut) :], torch.ones(len(lengths) - len(cut)))
     assert (c.pipes[..., 2] <= 0).all()  # nothing under the floor
     ends = (c.joints[0][:, None] - c.pipes[0].flatten(0, 1)).norm(dim=-1)
     assert (ends.amin(-1) < 1e-6).all()  # every joint holds a pipe
