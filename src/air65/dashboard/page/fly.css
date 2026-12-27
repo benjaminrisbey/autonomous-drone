@@ -43,9 +43,10 @@ kbd{font:inherit;font-weight:800;font-size:14px;line-height:16px;display:inline-
 .f-curve{display:grid;grid-template-columns:130px minmax(0,1fr);gap:14px;align-items:center;margin-top:10px} .f-curve svg{display:block;width:100%;height:64px} .f-laps .tr{grid-template-columns:40px 90px 1fr 80px} .f-laps .tr span:last-child{text-align:right}
 #fly-settings{position:absolute;left:8px;top:8px;z-index:20;width:640px;max-width:calc(100% - 16px);max-height:calc(var(--high) - 24px);overflow:auto;padding:14px 16px 16px;background:var(--panel);border:2px solid var(--ink)}
 #fly-settings :is(input:not([type=checkbox]),select){font:inherit;font-weight:600;color:inherit;height:40px;border:1px solid var(--grey);background-color:var(--panel)} #fly-settings input:not([type=checkbox]){padding:0 10px} #fly-settings select{--side:10px} #fly-settings option{background:var(--panel)}
-/* The tracks, under the row with the chosen one. They never cover a stop that is needed: they shut when motors start. */
+/* The tracks, under the row with the chosen one. They never cover a stop that is needed: they shut when motors start.
+   --strip is how high that row is, which fly.js sets, so that they end where the window does. */
 .opens{--side:14px;padding-right:36px;background:var(--arrow) right calc(var(--side) - 2px) center/12px no-repeat var(--panel);cursor:pointer} .opens:disabled{background-image:none;cursor:default}
-.f-tracks{position:absolute;left:0;top:calc(100% + 6px);width:760px;max-width:100%;max-height:calc(var(--high) - 84px);display:flex;flex-direction:column;padding:12px;background:var(--panel);border:2px solid var(--ink)}
+.f-tracks{position:absolute;left:0;top:calc(100% + 6px);width:760px;max-width:100%;max-height:max(300px,calc(var(--high) - var(--strip,46px) - 38px));display:flex;flex-direction:column;padding:12px;background:var(--panel);border:2px solid var(--ink)}
 .f-tracks .sieve{margin-bottom:12px} .f-tracks .sieve button{height:36px;padding:0 16px} .f-tracks .sieve select{height:38px;flex-basis:170px}
 .f-tracks .tracks{grid-template-columns:repeat(auto-fill,minmax(164px,1fr));min-height:0} .f-tracks .tracks button{height:72px;padding:0 10px;gap:12px;text-align:left;color:var(--ink)} .f-tracks .pic{width:48px;height:48px} .f-tracks b{font-weight:800} .f-tracks i{font-size:13px;line-height:16px;font-weight:500;color:var(--quiet)} .f-tracks .tracks .on{background:var(--ink);color:var(--black)} .f-tracks .on i{color:var(--off)}
 @media (hover:hover){.f-tracks .tracks button:not(.on):hover{border-color:var(--quiet)}}
