@@ -33,7 +33,7 @@ export const standard = (r, state) => isStandard(r, state) ? flag("green", "Stan
 
 function line(r, state, on) {
   const [n, of] = stood(r), ill = r.look === "r" ? " bad" : "";
-  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${went(r)}<span class="who"><span class="line">${title(r.name)}${standard(r, state)}</span><span class="cut s${ill}">${esc([whenever(r), r.machine].filter(Boolean).join(", "))}</span></span><span class="how"><b class="big">${n}</b><span class="s">${of}</span></span></button>`;
+  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${went(r)}<span class="who"><span class="line">${title(r.name)}</span><span class="cut s${ill}">${esc([isStandard(r, state) && "Standard", whenever(r), r.machine].filter(Boolean).join(", "))}</span></span><span class="how"><b class="big">${n}</b><span class="s">${of}</span></span></button>`;
 }
 function list(state, run, find) {
   const all = state.runs, some = find ? all.filter(r => like(saying(r), find)) : all;
