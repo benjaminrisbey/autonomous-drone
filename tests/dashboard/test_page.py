@@ -1176,7 +1176,10 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(
     better = words(panel(drawn["now"], "better"))
     assert better.startswith("|Better?|against sure|Unlike|") and differs in better
     results = words(panel(drawn["compare"], "part-of"))
-    assert "|2|wide|was tested differently.|" in results and "|wide: camera angle known" in results
+    assert (
+        "|Tested differently than|1|2|wide|" in results
+        and "|wide|camera angle known to 2°|" in results
+    )
 
 
 def test_a_pilot_that_was_tested_on_none_of_the_first_tracks_says_on_which_it_was(

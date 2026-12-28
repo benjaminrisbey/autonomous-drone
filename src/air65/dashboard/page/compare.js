@@ -5,9 +5,10 @@
 // have it.
 
 import {brief, chart, count, esc, fix, percent, real, shown, signed, sized, sure, tenth} from "./draw.js";
+import {behind} from "./details.js";
 import {drawing, poster} from "./drawings.js";
 import {icon} from "./icons.js";
-import {measured} from "./now.js";
+import {measured, standard} from "./now.js";
 import {clean, like} from "./order.js";
 import {VERDICTS} from "./pilots.js";
 import {bar, button, field, flag, panel, tabs, title} from "./plates.js";
@@ -41,6 +42,7 @@ function known(model) {
   return groups(some);
 }
 const record = track => { const [first] = Object.entries(track.records || {}).sort(([, a], [, b]) => a - b); return first ? {who: first[0], s: first[1]} : null; };
+const MADE_UP = "New made-up tracks";  // as lessons.py calls them
 const called = {mine: "Starters", others: "Made up"};
 const season = (id, long) => called[id] || (long ? `Season ${id}` : `S${id}`);
 
@@ -58,18 +60,24 @@ function chosen(model) {
 function track_of(model, at) {
   const {seasons, tracks, first, track, flew, runs} = at, i = tracks.indexOf(track), best = track && record(track), n = track && model.state.runs.filter(r => on_it(r, track.id)).length;
   const step = (to, sign, key, says) => to ? `<button class="before-after" data-track="${esc(to.id)}" aria-label="${says}: ${esc(to.short)}" title="${esc(to.short)}">${icon(sign, "small")}<kbd>${key}</kbd></button>` : `<button class="before-after" disabled aria-label="${says}">${icon(sign, "small")}<kbd>${key}</kbd></button>`;
-  const tile = t => { const some = flew(t), here = t === track; return `<button class="layout${here ? " on" : ""}${t.number ? "" : " by-name"}${some ? "" : " nobody"}" data-track="${esc(t.id)}" title="${esc(t.title)}"${here ? ` aria-current="true"` : ""}><b class="big cut">${esc(t.number || t.short)}</b>${t.pipes ? drawing(t.title) : ""}<span>${some ? `${some} of ${runs.length} flew it` : "none flew it"}</span></button>`; };
+  const tile = t => { const some = flew(t), here = t === track; return `<button class="layout${here ? " on" : ""}${t.number ? "" : " by-name"}${some ? "" : " nobody"}" data-track="${esc(t.id)}" title="${esc(t.title)}"${here ? ` aria-current="true"` : ""}><b class="big cut">${esc(t.number || (t.short === MADE_UP ? "New" : t.short))}</b>${t.pipes ? drawing(t.title) : ""}<span>${some ? `${some} of ${runs.length} flew it` : "none flew it"}</span></button>`; };
   const all = `<div popover="manual"><button class="all-of${track ? "" : " on"}" data-track="${ALL}"><b>All ${tracks.length} tracks side by side</b><span class="q">h j k l moves, Enter picks</span></button>${seasons.map(([id, , some]) => `<h3><b>${season(id, true)}</b><span class="q">${some.length} track${some.length === 1 ? "" : "s"}</span></h3><div class="laid">${some.map(tile).join("")}</div>`).join("")}</div>`;
   const says = !track ? `<b>${tracks.length}</b> tracks, by season` : [track.gates ? `<b>${track.gates}</b> gates` : "", best ? `best human <b>${s(best.s)}</b>` : "", `flown by <b>${count(n)}</b> pilot${n === 1 ? "" : "s"}`].filter(Boolean).join(", ");
   const ways = `<div class="seg" role="group" aria-label="One track or all">${[[first?.id, "One track", !!track], [ALL, "All tracks", !track]].map(([id, name, here]) => `<button data-track="${esc(here && track ? track.id : id)}" aria-pressed="${here}">${name}</button>`).join("")}</div>`;
   return panel("track-of", "Track", "indigo", `${track ? step(tracks[i - 1], "back", "[", "The track before") + step(tracks[i + 1], "next", "]", "The next track") : ""}${ways}`, `<div class="in">${track?.pipes ? poster(track) : track ? "" : `<div class="few">${seasons.slice(0, 6).map(([, , [t]]) => t.pipes ? drawing(t.title) : "").join("")}</div>`}<div class="grow"><details class="chooser" data-menu="left"><summary aria-label="Choose the track"><b class="big cut">${esc(track ? track.short : "All tracks")}</b><span class="opener">${icon("down")}<kbd>t</kbd></span></summary>${all}</details><p class="q cut">${says}</p></div></div>`);
 }
-// Which of them does best there. A press opens its training.
+// On how many of the tracks that others of them flew too each of them flew cleanest: their means are of
+// different tracks, so that they say little of which is better.
+function firsts(runs) {
+  const shared = [...new Set(runs.flatMap(r => r.tests.map(t => t.circuit)))].map(id => runs.map(r => on_it(r, id)?.share)).filter(shares => shares.filter(real).length > 1);
+  return {of: shared.length, on: runs.map((_, i) => shared.filter(shares => shares[i] === Math.max(...shares.filter(real))).length)};
+}
+// Which of them does best there, or on most tracks. A press opens its training.
 function best_of({runs, track}) {
-  const share = r => track ? on_it(r, track.id)?.share : clean(r), some = runs.filter(r => real(share(r))).sort((a, b) => share(b) - share(a));
+  const {of, on} = track ? {} : firsts(runs), share = r => track ? on_it(r, track.id)?.share : of ? on[runs.indexOf(r)] + (clean(r) || 0) / 2 : clean(r), some = runs.filter(r => track ? real(share(r)) : r.tests.length).sort((a, b) => share(b) - share(a));
   if (!some.length) return `<section class="best grey"><p><span>Best here</span></p><b class="big">None</b><p><span>${runs.length ? track ? "None of these flew it" : "None of these is tested" : "Nothing is compared"}</span></p></section>`;
   const [run] = some, t = track && on_it(run, track.id), human = track && record(track);
-  return `<button class="best green" data-watch="${esc(run.key)}" title="Open ${esc(run.name)}"><p><span>${track ? "Best here" : "Cleanest over its tracks"}</span><b>${t ? s(t.run_s) : ""}</b></p>${title(run.name)}<p><b>${tenth(share(run))} % clean</b><span>${human ? `human ${s(human.s)}` : t ? "" : `${run.tests.length} track${run.tests.length === 1 ? "" : "s"}`}</span></p></button>`;
+  return `<button class="best green" data-watch="${esc(run.key)}" title="Open ${esc(run.name)}"><p><span>${track ? "Best here" : of ? "Best on most tracks" : "Cleanest over its tracks"}</span><b>${t ? s(t.run_s) : ""}</b></p>${title(run.name)}<p><b>${tenth(track ? share(run) : clean(run))} % clean</b><span>${human ? `human ${s(human.s)}` : t ? "" : of ? `best on ${on[runs.indexOf(run)]} of ${of}` : `${run.tests.length} track${run.tests.length === 1 ? "" : "s"}`}</span></p></button>`;
 }
 
 // ---- The pilots at the left.
@@ -81,7 +89,7 @@ const KINDS = ["Racing", "Slow"];
 function stood(run, track) {
   const t = track && on_it(run, track.id), share = track ? t?.share : clean(run);
   if (real(share)) return {share, value: `<b class="sureness ${sure(share)}">${tenth(share)}</b>`, says: t ? s(t.run_s) : `${run.tests.length} track${run.tests.length === 1 ? "" : "s"}`};
-  return {share: null, value: run.alive ? `<b class="sureness lime">${percent(run.share)}</b>` : "", says: run.alive ? "learning" : track && run.tests.length ? "not flown" : "not tested"};
+  return {share: null, value: run.alive ? `<b class="sureness lime">${percent(run.share)}</b>` : "", says: run.state === "testing" ? "being tested" : run.alive ? "learning" : track && run.tests.length ? "not flown" : "not tested"};
 }
 // How long three laps took against the best human, over all its tracks or on one: less is faster.
 function pace(run, track) {
@@ -99,12 +107,12 @@ function lit(name, find) {
   return at < 0 ? title(name) : `<b class="big cut">${esc(name.slice(0, at))}<mark>${esc(name.slice(at, at + find.length))}</mark>${esc(name.slice(at + find.length))}</b>`;
 }
 function pilots(model, {runs, track, lift}) {
-  const {picks, state} = model, {seek = "", kind = "", learned = "", order = ""} = picks, race = state.race?.made_by;
+  const {picks, state} = model, {seek = "", kind = "", learned = "", order = ""} = picks;
   const all = state.runs.filter(r => r.kind === "pilot" && (r.tests.length || r.alive));
   const sought = all.filter(r => (!seek || like([r.key, r.group, r.machine || "", r.learned.says], seek)) && (!learned || r.learned.kinds.includes(learned))), of = word => word ? sought.filter(r => r.group === word) : sought;
   const found = of(kind).sort((ORDERED[order] || ORDERED[""])(track)), full = runs.length >= MOST_COMPARED;
   const row = run => {
-    const i = runs.findIndex(r => r.key === run.key), in_it = i >= 0, {value, says} = stood(run, track), told = [race === run.name && !run.machine ? "Standard" : "", run.learned.says || run.group].filter(Boolean).join(", ");
+    const i = runs.findIndex(r => r.key === run.key), in_it = i >= 0, {value, says} = stood(run, track), told = [standard(run, state) && "Standard", run.learned.says || run.group].filter(Boolean).join(", ");
     return `<div class="one-of${in_it ? " in" : ""}${run.key === lift?.key ? " on" : ""}" data-one="${esc(run.key)}"><button class="whole" ${in_it ? "data-lift" : "data-add"}="${esc(run.key)}"${in_it ? ` aria-pressed="${run.key === lift?.key}"` : full ? " disabled" : ""} title="${esc(in_it ? `${run.key} stands out` : full ? `${MOST_COMPARED} at most` : `Compare ${run.key}`)}">${in_it ? no(i) : `<i class="tick"></i>`}<span class="who">${lit(run.name, seek)}<span class="cut s q" title="${esc(told)}">${esc(told)}</span></span><span class="how">${value}<span class="s q">${says}</span></span></button>${in_it ? `<button class="off" data-drop="${esc(run.key)}" aria-label="Take ${esc(run.name)} away" title="Take it away">${icon("shut", "small")}</button>` : ""}</div>`;
   };
   const rest = found.filter(r => !runs.some(o => o.key === r.key)), looks = !!seek;
@@ -123,10 +131,16 @@ const part_of = picks => PARTS.find(([id]) => id === picks.part) || PARTS[0];
 const heads = (picks, right) => { const [on, , colour] = part_of(picks); return `<div class="h views ${colour}">${tabs(PARTS, on, "part", "What is shown of them")}<i class="hatch ${colour}"></i><div class="right">${right}</div></div>`; };
 const judged = (told, i) => i ? told.judged[i - 1] : null;
 export const verdict_of = (told, i) => { const run = told.runs[i], j = judged(told, i); return !run.tests.length ? ["Untested", "grey"] : !told.runs[0].tests.length || !j ? ["No verdict", "grey"] : VERDICTS[j.verdict] || [j.word, "grey"]; };
-const name_of = (run, lift) => `<button class="whole cut" data-lift="${esc(run.key)}" aria-pressed="${run === lift}" title="${esc(run.name)}">${esc(run.name)}</button>`;
+// A long name is cut before its last letters, by which runs often differ alone.
+const ended = name => { const at = name.length > 8 ? name.length - 3 : name.length; return `<span class="cut">${esc(name.slice(0, at))}</span>${esc(name.slice(at))}`; };
+const name_of = (run, lift) => `<button class="whole named-of" data-lift="${esc(run.key)}" aria-pressed="${run === lift}" title="${esc(run.name)}">${ended(run.name)}</button>`;
 const line = (run, i, lift, cells) => `<div class="tr${run === lift ? " on" : ""} ${COLOURS[i]}">${no(i)}${name_of(run, lift)}${cells}</div>`;
-// Those that were tested in other conditions than the first can't be held against it, which is said.
-const unlike = told => told.runs.map((run, i) => judged(told, i)?.why ? `<p class="unlike">${no(i)}<span><b>${esc(run.name)}</b> was tested differently. ${judged(told, i).why.map(t => `<span class="q">${esc(t.title)}: ${esc(t.says)}</span>`).join(" ")}</span></p>` : "").join("");
+// Those that were tested in other conditions than the first can't be held against it, which is said in one
+// line. A press on one says how they differ.
+const unlike = told => {
+  const some = told.runs.map((run, i) => ({run, i, why: judged(told, i)?.why})).filter(one => one.why);
+  return some.length ? `<div class="unlike"><span class="q">Tested differently than ${no(0)}</span>${some.map(({run, i, why}) => { const more = behind(`unlike-${i}`, why.map(t => ({name: t.title, value: t.says}))); return `<span class="cut"${more.marks}>${no(i)}<b class="cut">${esc(run.name)}</b>${more.more}</span>`; }).join("")}</div>` : "";
+};
 const foot = (left, right) => `<div class="foot s"><span class="cut">${left}</span><span class="nobr">${right}</span></div>`;
 const top_of = (values, least = false) => { const some = values.filter(real); return some.length > 1 ? Math[least ? "min" : "max"](...some) : null; };
 
@@ -141,7 +155,7 @@ function on_one(told, picks, {runs, track, lift}) {
   };
   const rows = runs.map((run, i) => {
     const t = tests[i], by = t && human && real(t.run_s) ? t.run_s - human.s : null;
-    return line(run, i, lift, !t ? `<p class="none q cut">${run.tests.length ? `Has not flown this track.${run.learned.says ? ` It learned ${esc(run.learned.says)}.` : ""}` : run.alive ? `Still learning, ${percent(run.share)}${run.left ? `, tested in ${esc(run.left)}` : ""}` : "Not tested"}</p>`
+    return line(run, i, lift, !t ? `<p class="none q cut">${run.tests.length ? `Has not flown this track.${run.learned.says ? ` It learned ${esc(run.learned.says)}.` : ""}` : run.alive ? run.state === "testing" ? `Being tested${run.left ? `, ${esc(run.left)} left` : ""}` : `Still learning, ${percent(run.share)}${run.left ? `, tested in ${esc(run.left)}` : ""}` : "Not tested"}</p>`
       : `<div class="c-bar" title="${count(t.finished)} of ${count(t.drones)} flew clean">${bar(t.share, COLOURS[i])}</div><b class="big${top(t, "share")}">${tenth(t.share)}</b><span class="${top(t, "run_s")}">${s(t.run_s)}</span><span class="c-human ${by < 0 ? "good" : by > 0 ? "bad" : "q"}">${by == null ? "–" : `${fix(Math.abs(by), 2)} s ${by < 0 ? "faster" : "slower"}`}</span><span class="c-lap${top(t, "best_lap_s")}">${s(t.best_lap_s)}</span><span class="c-first">${against(t, i)}</span>`);
   }).join("");
   return `<section class="p part-of">${heads(picks, some ? `<span class="cut">${some.laps ? `${some.laps} laps without a crash, ` : ""}${count(some.drones)} tries each</span>` : "")}<div class="scroll table at-one" data-keep="scores"><div class="tr hd"><span></span><span>Pilot</span><span class="c-bar">Flew clean</span><span>%</span><span>Three laps</span><span class="c-human">Against human</span><span class="c-lap">Best lap</span><span class="c-first cut" title="${esc(`Against ${runs[0].name}`)}">Against ${no(0)}</span></div>${rows}</div>${unlike(told)}${foot("The best in bold", human ? `Best human: ${esc(human.who.replace(/^.*\((.*)\)$/, "$1"))}, ${s(human.s)}` : "")}</section>`;

@@ -143,9 +143,8 @@ def track(name: str) -> str:
     return "New made-up tracks" if name == UNSEEN else name
 
 
-def _tracks(chosen: list[str]) -> str:
-    """S6 Track 1 and S6 Track 2, or S6 Tracks 1 to 5. One that is flown more often than the
-    others is named again behind them, as it was chosen."""
+def _rows(chosen: Iterable[str]) -> str:
+    """S6 Track 1 and S6 Track 2, or S6 Tracks 1 to 5."""
     seasons: dict[int | None, list[str]] = {}
     for name in dict.fromkeys(chosen):
         season = about(name)["season"] if name in names() else None
@@ -157,8 +156,14 @@ def _tracks(chosen: list[str]) -> str:
             said.append(f"S{season} Tracks {numbers[0]} to {numbers[-1]}")
         else:
             said += map(track, some)
-    more = [track(name) for place, name in enumerate(chosen) if name in chosen[:place]]
-    return listed(said) + (f", and {listed(more)} more often" if more else "")
+    return listed(said)
+
+
+def _tracks(chosen: list[str]) -> str:
+    """Those that a training was on. One that is flown more often than the others is named again
+    behind them, as it was chosen."""
+    more = [name for place, name in enumerate(chosen) if name in chosen[:place]]
+    return _rows(chosen) + (f", and {_rows(more)} more often" if more else "")
 
 
 FEW = 2  # seasons that are named one by one where there is little room

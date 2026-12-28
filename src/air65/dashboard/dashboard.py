@@ -241,7 +241,8 @@ class Dashboard:
         if not chosen and (lead := self.lead(runs, now)):
             race = pilots.standard_pilot(self.book.folders, runs)
             sisters = sorted(lead.sisters, key=lambda run: not run.tests())
-            some = [*([race.run] if race and race.run else []), lead, *sisters]
+            best = [run for run in runs if race and (run is race.run or run.key == race.name)]
+            some = [*best, lead, *sisters]
             chosen = [*{run.key: run for run in some}.values()][:UNASKED]
         return shown.compared(chosen[:MOST_COMPARED], now)
 
