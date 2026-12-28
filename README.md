@@ -1399,9 +1399,10 @@ uv run air65 module --setup my-drone.toml --pair      # pair it with the drone
 ```
 
 Start it within a minute of plugging the module in, before it opens its Wi-Fi again. `--prepare` sets
-10 mW, 250 packets a second, Wide, and telemetry in one packet of eight. For `--pair`, plug the drone's
-battery in, out, in, out and in again. Nothing here sends sticks, so the motors can't start. **It hasn't been
-tried with a real module yet.**
+25 mW, the least that this module has, 250 packets a second, Wide, and telemetry in one packet of eight.
+In the UK and the EU, RadioMaster asks for the module's `LBT` firmware, which listens before it sends. For `--pair`, plug the drone's
+battery in, out, in, out and in again. Nothing here sends sticks, so the motors can't start. **A real
+Ranger Micro has answered it, but no drone has been paired yet.**
 
 ### Turn rates for the computer
 

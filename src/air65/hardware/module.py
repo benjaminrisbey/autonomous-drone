@@ -30,7 +30,7 @@ CLICK = 1  # what a handset writes to a command to have it done
 
 # What flights need. The power comes first, so that nothing else is done at a higher one.
 FOR_FLIGHTS = (
-    ("Max Power", "10"),  # mW. More needs firmware for Europe there, which listens before it sends
+    ("Max Power", "25"),  # mW, the least that a Ranger Micro has, and plenty for a room
     ("Dynamic", "Off"),
     ("Packet Rate", "250Hz"),  # the most that it does at 115200 baud
     ("Telem Ratio", "1:8"),

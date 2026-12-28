@@ -17,7 +17,7 @@ class MadeUp:
             (0, SELECTION, "Switch Mode", "Wide;Hybrid", 1),
             (0, SELECTION, "Model Match", "Off;On", 0),
             (0, FOLDER, "TX Power (100)", "\5\6", 0),
-            (5, SELECTION, "Max Power", "10;25;50;100;250;500;1000", 3),
+            (5, SELECTION, "Max Power", "25;50;100;250", 2),
             (5, SELECTION, "Dynamic", "Off;Dyn;AUX9", 1),
             (0, COMMAND, "Bind", "", 0),
             (0, INFO, "3.6.3 ISM2G4", "288efe", 0),
@@ -113,7 +113,7 @@ def test_it_is_set_for_flights_with_the_power_first():
         assert told[name].startswith(option)
     assert port.set[0] == "Max Power"
     assert "Model Match" not in port.set  # it was right already
-    assert "  Max Power: 10 (was 100)" in said
+    assert "  Max Power: 25 (was 100)" in said
 
 
 def test_a_setting_that_it_doesnt_take_is_noticed():
