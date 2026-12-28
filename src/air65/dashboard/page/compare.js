@@ -75,9 +75,9 @@ function firsts(runs) {
 // Which of them does best there, or on most tracks. A press opens its training.
 function best_of({runs, track}) {
   const {of, on} = track ? {} : firsts(runs), share = r => track ? on_it(r, track.id)?.share : of ? on[runs.indexOf(r)] + (clean(r) || 0) / 2 : clean(r), some = runs.filter(r => track ? real(share(r)) : r.tests.length).sort((a, b) => share(b) - share(a));
-  if (!some.length) return `<section class="best grey"><p><span>Best here</span></p><b class="big">None</b><p><span>${runs.length ? track ? "None of these flew it" : "None of these is tested" : "Nothing is compared"}</span></p></section>`;
+  if (!some.length) return `<section class="best-of grey"><p><span>Best here</span></p><b class="big">None</b><p><span>${runs.length ? track ? "None of these flew it" : "None of these is tested" : "Nothing is compared"}</span></p></section>`;
   const [run] = some, t = track && on_it(run, track.id), human = track && record(track);
-  return `<button class="best green" data-watch="${esc(run.key)}" title="Open ${esc(run.name)}"><p><span>${track ? "Best here" : of ? "Best on most tracks" : "Cleanest over its tracks"}</span><b>${t ? s(t.run_s) : ""}</b></p>${title(run.name)}<p><b>${tenth(track ? share(run) : clean(run))} % clean</b><span>${human ? `human ${s(human.s)}` : t ? "" : of ? `best on ${on[runs.indexOf(run)]} of ${of}` : `${run.tests.length} track${run.tests.length === 1 ? "" : "s"}`}</span></p></button>`;
+  return `<button class="best-of green" data-watch="${esc(run.key)}" title="Open ${esc(run.name)}"><p><span>${track ? "Best here" : of ? "Best on most tracks" : "Cleanest over its tracks"}</span><b>${t ? s(t.run_s) : ""}</b></p>${title(run.name)}<p><b>${tenth(track ? share(run) : clean(run))} % clean</b><span>${human ? `human ${s(human.s)}` : t ? "" : of ? `best on ${on[runs.indexOf(run)]} of ${of}` : `${run.tests.length} track${run.tests.length === 1 ? "" : "s"}`}</span></p></button>`;
 }
 
 // ---- The pilots at the left.
@@ -121,7 +121,7 @@ function pilots(model, {runs, track, lift}) {
   const kinds = [["", `All ${count(sought.length)}`], ...KINDS.filter(word => all.some(r => r.group === word)).map(word => [word, `${word} ${count(of(word).length)}`])];
   const seasons = [...new Set(all.flatMap(r => r.learned.kinds))].filter(id => +id).sort((a, b) => b - a).map(id => [id, season(id, true)]), learns = [["", "Any tracks"], ...seasons, ...LEARNED.filter(([, , word]) => all.some(r => r.learned.kinds.includes(word))).map(([, name, word]) => [word, name])];
   const picker = (id, name, colour, some, now) => `<div class="picker ${colour}"><label for="pick-${id}">${name}</label><select id="pick-${id}" data-pick="${id}">${some.map(([key, says]) => `<option value="${key}"${key === now ? " selected" : ""}>${says}</option>`).join("")}</select></div>`;
-  return panel("list choosing", "Pilots", "lilac", `${runs.length} of ${MOST_COMPARED} compared`, `<p class="s q">Each training makes one pilot. The drone stays the same.</p><div class="finds">${field("find-pilot", "Find a pilot", seek)}${tabs(kinds, kind, "kind", "Which kind")}<div class="pickers">${picker("learned", "Learned", "pink", learns, learned)}${picker("order", "Order", "indigo", ORDERS, order)}</div></div>
+  return panel("list choosing", "Pilots", "lilac", `${runs.length} of ${MOST_COMPARED} compared`, `<p class="s q">Each training makes one pilot. The drone stays the same.</p><div class="seek-by">${field("find-pilot", "Find a pilot", seek)}${tabs(kinds, kind, "kind", "Which kind")}<div class="pickers">${picker("learned", "Learned", "pink", learns, learned)}${picker("order", "Order", "indigo", ORDERS, order)}</div></div>
 <div class="scroll" data-keep="choosing">${rows}</div><div class="acts">${lift ? button(`Open ${esc(lift.name)}`, ` data-watch="${esc(lift.key)}"`, {look: "main wide", sign: "enter"}) : ""}${button("Copy link", ` data-copy="link"`, {look: lift ? "" : "main", sign: "copy"})}${button("Clear", " data-clear", {sign: "shut"})}</div>`);
 }
 
