@@ -13,6 +13,7 @@ import {copy, dialog, head, toast} from "./dialogs.js";
 import {boxed} from "./boxing.js";
 import {esc} from "./draw.js";
 import {heading, tell} from "./heading.js";
+import {menus} from "./menus.js";
 import {TABS, numbers, remember} from "./parts.js";
 import {MOST_COMPARED, NUMBERS, mapped, sifted} from "./runs.js";
 import {shell} from "./shell.js";
@@ -292,9 +293,7 @@ function press(event) {
   DOES[name](el.dataset[name], el);
 }
 for (const part of [app, heading, drawer]) part.addEventListener("click", press);
-// A menu shuts once something beside it is pressed.
-addEventListener("click", event => { for (const menu of document.querySelectorAll("[data-menu][open]")) if (!menu.contains(event.target)) menu.removeAttribute("open"); }, true);
-addEventListener("keydown", event => { if (event.key === "Escape") for (const menu of document.querySelectorAll("[data-menu][open]")) menu.removeAttribute("open"); });
+menus();
 // The keyboard marks the run that it comes to.
 app.addEventListener("focusin", event => { const {line: key} = event.target.dataset; if (key && event.target.matches(".whole:focus-visible") && key !== picks.row) sift({row: key}); });
 

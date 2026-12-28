@@ -6,7 +6,7 @@
 import {esc} from "./draw.js";
 
 const FINE = matchMedia("(hover:hover) and (pointer:fine)");
-const EDGE_PX = 4, LEAST_PX = 160;  // from the window's edge, and as high as it is let be before it goes above
+const EDGE_PX = 4;  // from the window's edge
 const BOX = ".value,.slot";  // what has a drop-down as a part of it, and opens it wherever it is pressed
 
 // The next option after `at` that begins with that letter, round to the first again, or `at`.
@@ -28,6 +28,16 @@ function worn(box) {
   while (behind.parentElement && !seen(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
   const {color, borderTopWidth: edge, borderTopColor} = getComputedStyle(box), back = getComputedStyle(behind).backgroundColor;
   return [back, color, parseFloat(edge) ? borderTopColor : back];
+}
+
+// Puts what has opened right under the box at `r`, or above it where it has no room below and more above,
+// and never past the window's edge. `k` is how much larger than its own pixels it is seen.
+export function beside(open, r, k = 1, right = false) {
+  open.style.maxHeight = "";
+  const under = innerHeight - r.bottom, up = under < open.offsetHeight * k + EDGE_PX && r.top > under, wide = open.offsetWidth * k;
+  open.style.maxHeight = `${((up ? r.top : under) - EDGE_PX) / k}px`;
+  open.style.left = `${Math.max(0, Math.min(right ? r.right - wide : r.left, innerWidth - wide - EDGE_PX)) / k}px`;
+  open.style.top = `${(up ? r.top - open.offsetHeight * k : r.bottom) / k}px`;
 }
 
 // `off()` says when no list of the site's own may open.
@@ -72,10 +82,7 @@ export function choices(off) {
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
     box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
     box.hidden = false;
-    const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight * k + EDGE_PX) && r.top > under;
-    box.style.maxHeight = `${((up ? r.top : under) - EDGE_PX) / k}px`;
-    box.style.left = `${Math.max(0, Math.min(r.left, innerWidth - box.offsetWidth * k - EDGE_PX)) / k}px`;
-    box.style.top = `${(up ? r.top - box.offsetHeight * k : r.bottom) / k}px`;
+    beside(box, r, k);
     mark(field.selectedIndex);
   }
 

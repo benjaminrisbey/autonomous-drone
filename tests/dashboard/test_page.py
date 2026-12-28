@@ -1235,6 +1235,8 @@ def test_the_page_is_changed_into_what_a_screen_says_and_keeps_what_stays(screen
     assert patched["typed"] == {"left": "cra", "rest": True, "cleared": ""}
     # What the page's own code drew into a box stays, though the box itself is told anew.
     assert patched["own"] == {"left": "<CANVAS ></>", "room": "small"}
+    # A menu that is open stays open, and where it was put.
+    assert patched["opened"] == {"stays": True, "where": "top:20px", "rest": True}
 
 
 def test_the_style_sheets_have_rules_only_for_what_the_page_has():

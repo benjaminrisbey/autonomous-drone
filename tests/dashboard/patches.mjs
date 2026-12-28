@@ -99,4 +99,12 @@ camera.insertBefore(new Node(1, "CANVAS"), null);
 patch(drawn, read(box("small")));
 const own = {left: says(camera.firstChild), room: camera.getAttribute("data-room")};
 
-console.log(JSON.stringify({tried, wrong, numbers, order, open, value: select.value, typed, own}));
+// A menu that someone opened, and that was put where it has room.
+const menu = now => `<details data-menu><summary>More</summary><div popover="manual"><b>${now}</b></div></details>`;
+const head = read(menu("0.30")), hung = marked(head, "popover", "manual"), hangs = marked(head, "data-menu", "");
+hangs.setAttribute("open", "");
+hung.setAttribute("style", "top:20px");
+patch(head, read(menu("0.31")));
+const opened = {stays: hangs.hasAttribute("open"), where: hung.getAttribute("style"), rest: says(head).includes("0.31")};
+
+console.log(JSON.stringify({tried, wrong, numbers, order, open, value: select.value, typed, own, opened}));

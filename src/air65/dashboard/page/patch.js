@@ -17,8 +17,8 @@ export function known(node) {
   return node.nodeName + (mark ? ` ${mark.name}=${mark.value}` : "");
 }
 
-// Whether a <details> is open is up to whoever looks at the page.
-const theirs = (node, name) => node.nodeName === "DETAILS" && name === "open";
+// Whether a <details> is open is up to whoever looks at the page, and where a menu lies to what opened it.
+const theirs = (node, name) => node.nodeName === "DETAILS" && name === "open" || node.hasAttribute("popover") && name === "style";
 function attributes(old, now) {
   for (const {name} of [...old.attributes]) if (!now.hasAttribute(name) && !theirs(old, name)) old.removeAttribute(name);
   for (const {name, value} of [...now.attributes]) if (old.getAttribute(name) !== value) old.setAttribute(name, value);
