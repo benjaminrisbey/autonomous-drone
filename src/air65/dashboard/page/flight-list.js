@@ -94,10 +94,10 @@ export function listing({playing, open, compare, widened}) {
     const size = sizes.map || {w: 540, h: 250}, there = new Set(some().map(ended));
     return stage("map", "Map", "cyan", "", `${pick("across", "across")}${pick("up", "up")}`, `<div class="fit" data-fit="map" data-box>${scatter({...size, ...mapped()})}</div><div class="key s">${Object.entries(ENDS).filter(([id]) => there.has(id)).map(([, [name, hue]]) => `<span><i class="chip ${hue}"></i>${name}</span>`).join("")}</div>`);
   }
-  function preview(r, n) {
+  function preview(r, all) {
     if (!r) return "";
     const {key} = playing(), facts = [["Score", r.most ? r.points : "–", ""], ["Laps", r.best_s ? r.best_s.toFixed(2) : r.laps ?? "–", r.best_s ? "s" : ""], ["Closest", real(r.closest_m) ? fix(100 * r.closest_m, 0) : "–", "cm"], ["Speed", fix(r.top_mps, 1), "m/s"]];
-    return panel("preview", "Flight", ENDS[ended(r)][1], `1 of ${n}`, `<div class="dark">${r.kind === "blackbox" ? icon("file") : drawing(r.track)}<b class="s">${ENDS[ended(r)][0]}</b></div><div class="in"><div class="between">${big(r.kind === "blackbox" ? r.file : shortly(r.track))}<b>${simulated(r) ? "Simulated" : "Real"}</b></div><p class="q cut">${esc([by(r), when(r)].filter(Boolean).join(", "))}</p><div class="stats">${facts.map(([name, value, unit]) => stat(name, value, unit)).join("")}</div><div class="acts">${button("Open", ` data-run="${esc(r.key)}"`, {look: "main", sign: "enter"})}${key && key !== r.key && r.kind !== "blackbox" ? button("Compare", ` data-with="${esc(r.key)}"`) : ""}</div></div>`);
+    return panel("preview", "Flight", ENDS[ended(r)][1], `${all.indexOf(r) + 1} of ${all.length}`, `<div class="dark">${r.kind === "blackbox" ? icon("file") : drawing(r.track)}<b class="s">${ENDS[ended(r)][0]}</b></div><div class="in"><div class="between">${big(r.kind === "blackbox" ? r.file : shortly(r.track))}<b>${simulated(r) ? "Simulated" : "Real"}</b></div><p class="q cut">${esc([by(r), when(r)].filter(Boolean).join(", "))}</p><div class="stats">${facts.map(([name, value, unit]) => stat(name, value, unit)).join("")}</div><div class="acts">${button("Open", ` data-run="${esc(r.key)}"`, {look: "main", sign: "enter"})}${key && key !== r.key && r.kind !== "blackbox" ? button("Compare", ` data-with="${esc(r.key)}"`) : ""}</div></div>`);
   }
   const COLUMNS = [["Track", r => `<b class="cut">${esc(r.kind === "blackbox" ? r.file : shortly(r.track))}${simulated(r) ? "" : ", real"}</b>`], ["Pilot", r => `<span class="cut">${esc(by(r) || "–")}</span>`], ["When", r => esc(when(r)), "date"], ["How it ended", r => `<span class="cut${failed(r) ? " bad" : ""}">${ENDS[ended(r)][0]}</span>`], ["Three laps", r => r.best_s ? r.best_s.toFixed(2) : "–", "time"], ["Score", r => r.most ? r.points : "–", "score"], ["Closest", r => real(r.closest_m) ? `${fix(100 * r.closest_m, 0)} cm` : "–"], ["Top speed", r => real(r.top_mps) ? `${fix(r.top_mps, 1)} m/s` : "–"]];
   function table(all, on) {
@@ -110,11 +110,11 @@ export function listing({playing, open, compare, widened}) {
     const track = FILTERS.find(f => f.id === "track"), n = counted(found(runs, {...shown, only: ""}, shortly), FILTERS, shown.only, track), on = chosen(shown.only).filter(([id]) => id === "track").map(([, word]) => word);
     const total = Map.groupBy(runs.filter(r => r.track !== LAST), r => r.track), all = [...total].sort((a, b) => on.includes(b[0]) - on.includes(a[0]) || b[1].length - a[1].length).map(([name]) => name);
     const place = Object.keys(tracks), first = all.slice(0, TILES).sort((a, b) => place.indexOf(a) - place.indexOf(b)), others = all.slice(TILES);
-    return panel("tracks-of", "Track", "lime", "press one or more", `<div class="tiles">${first.map(name => `<button data-only="track=${esc(name)}" aria-pressed="${on.includes(name)}" title="${esc(name)}"${n.get(name) ? "" : ` class="nothing"`}>${drawing(name)}${big(n.get(name) || 0)}<b class="cut">${esc(shortly(name))}</b></button>`).join("")}${others.length ? `<select data-other aria-label="Other tracks"><option value="">Other, ${others.length}</option>${others.map(name => `<option value="${esc(name)}">${esc(shortly(name))} (${n.get(name) || 0})</option>`).join("")}</select>` : ""}</div>`);
+    return panel("tracks-of", "Track", "lime", "press one or more", `<div class="tiles">${first.map(name => `<button data-only="track=${esc(name)}" aria-pressed="${on.includes(name)}" title="${esc(name)}"${n.get(name) ? "" : ` class="nothing"`}>${drawing(name)}${big(n.get(name) || 0)}<b class="cut">${esc(shortly(name))}</b></button>`).join("")}${others.length ? `<select data-other aria-label="Other tracks"><option value="">${others.length} more tracks</option>${others.map(name => `<option value="${esc(name)}">${esc(shortly(name))} (${n.get(name) || 0})</option>`).join("")}</select>` : ""}</div>`);
   }
   function wide() {
     const all = some(), on = marked(all), left = found(runs, shown, shortly);
-    return `<div class="typing">${seeks()}${button("Close", ` data-wide=""`, {look: "main", sign: "Esc"})}</div>${tiles()}<div class="maps">${map()}${panel("numbers-of", "Numbers", "green", "drag the handles", `<div class="in">${["score", "laps", "days", "air", "top"].map(id => NUMBERS.find(n => n.id === id)).map(n => spread(n, runs, left, shown.within)).join("")}</div>`)}${preview(on, all.length)}</div>${table(all, on)}`;
+    return `<div class="typing">${seeks()}${button("Close", ` data-wide=""`, {look: "main", sign: "Esc"})}</div>${tiles()}<div class="maps">${map()}${panel("numbers-of", "Numbers", "green", "drag the handles", `<div class="in">${["score", "laps", "days", "air", "top"].map(id => NUMBERS.find(n => n.id === id)).map(n => spread(n, runs, left, shown.within)).join("")}</div>`)}${preview(on, all)}</div>${table(all, on)}`;
   }
 
   // What the plate says meanwhile.
@@ -132,8 +132,11 @@ export function listing({playing, open, compare, widened}) {
   // ----
 
   const sizes = {};
+  let sought = null;  // the flight that the list was last scrolled to
   function draw() {
     show($("list"), shown.wide ? filters() : small());
+    const {key} = playing(), on = !shown.wide && key !== sought && $("flights").querySelector(".run.on");
+    if (on?.offsetParent) { sought = key; on.scrollIntoView({block: "nearest"}); }
     if (shown.wide) {
       show($("state"), summary());
       show($("wide"), wide());

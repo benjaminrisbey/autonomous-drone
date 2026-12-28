@@ -171,7 +171,8 @@ function measured() {
 function reveal(row) {
   const list = row?.offsetParent && row.closest(".scroll");
   if (!list) return;
-  const at = row.getBoundingClientRect(), {top, bottom} = list.getBoundingClientRect(), end = Math.min(bottom, innerHeight);
+  const at = row.getBoundingClientRect(), {top, bottom} = list.getBoundingClientRect();
+  const below = top + 2 * at.height > innerHeight, end = below ? bottom : Math.min(bottom, innerHeight);  // on a phone the list may lie under what is seen
   if (at.top < top + at.height || at.bottom > end) list.scrollTop += (at.top + at.bottom - top - end) / 2;
 }
 
@@ -276,7 +277,8 @@ const DOES = {
   watch: key => go({tab: "now", watch: key}),
   line,
   pilot: (key, el) => choose({pilot: key, ...el.dataset.of ? {track: el.dataset.of} : {}}),
-  track: circuit => sift({track: circuit}),
+  // On the wall of Pilots a second press takes the order away again.
+  track: circuit => sift({track: picks.tab === "pilots" && circuit === picks.track ? "" : circuit}),
   measure: key => sift({measure: key}),
 };
 const PRESSED = Object.keys(DOES).map(name => `[data-${name}]`).join(",");

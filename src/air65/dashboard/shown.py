@@ -463,8 +463,13 @@ def machines(others: Sequence[Fetched], runs: Sequence[Run], now: float) -> list
         newest[far.name] = far
     for far in (newest[name] for name in dict.fromkeys(far.name for far in others)):
         there = [run for run in runs if run.machine == far.name]
-        said = [f"{sum(run.alive for run in there)} running"]
-        if waiting := sum(run.queued == WAITING for run in there):
+        waiting, running = (
+            sum(run.queued == WAITING for run in there),
+            sum(run.alive for run in there),
+        )
+        # One of a queue on this machine runs here, and is counted here.
+        said = [f"{running} running"] if running or not waiting else []
+        if waiting:
             said.append(f"{waiting} waiting")
         said.append(_fetched(far, now))
         found.append({"name": far.name, "value": ", ".join(said), "lost": far.lost(now)})
@@ -866,22 +871,28 @@ def _started(together: Iterable[Run]) -> str:
     return f"began{again}{_on(first)}"
 
 
-def events(runs: list[Run], now: float) -> list[dict[str, str]]:
-    """What happened lately, the newest first: trainings that began and trainings that ended, and
-    machines that were last heard from."""
-    found = _begun(runs)
+def events(runs: list[Run], now: float) -> list[dict[str, Any]]:
+    """What happened lately, the newest first: trainings that began and trainings that ended, each
+    with the share of its tests' drones that flew clean, and machines that were last heard from."""
+    found: list[tuple[float, str, str, float | None]] = [(*begun, None) for begun in _begun(runs)]
     machines = {run.far.name: run.far for run in runs if run.far}
-    found += [(m.came, "n", f"Last word from {m.name}") for m in machines.values() if m.lost(now)]
+    found += [
+        (m.came, "n", f"Last word from {m.name}", None) for m in machines.values() if m.lost(now)
+    ]
     for run in runs:
         state = run.state(now)
         if not run.alive and run.queued != WAITING:
             tests = run.tests()
-            told = f" at {_at(run)}"
+            told, share = f" at {_at(run)}", None
             if state == "finished" and tests:
+                share = sum(test.finished / test.drones for test in tests) / len(tests)
                 flew = listed([str(test.finished) for test in tests])
                 told = f": {flew} of {tests[0].drones:,} flew clean"
             look = {"finished": "g", "failed": "r"}.get(state, "n")
             says = f"{run.name} {STATES[state][0].lower()}{_on(run)}{told}"
-            found.append((run.written, look, says))
+            found.append((run.written, look, says, share))
     found.sort(key=lambda event: -event[0])
-    return [{"at": when(at, now), "look": look, "says": says} for at, look, says in found[:EVENTS]]
+    return [
+        {"at": when(at, now), "look": look, "says": says, "clean": share}
+        for at, look, says, share in found[:EVENTS]
+    ]

@@ -39,7 +39,8 @@ export function family({w, h, runs, seen, on, groups, race}) {
     if (i % every === 0) words += `<div class="lab c" style="left:${px(at).toFixed(0)}px;top:${h - 22}px">${new Date(1000 * at).toLocaleDateString("en-GB", {day: "numeric", month: days.length > 25 ? "short" : undefined})}</div>`;
   });
   const way = (a, b) => { const [x0, y0] = place.get(a), [x1, y1] = place.get(b), mid = (x1 - x0) / 2; return `M${x0.toFixed(1)} ${y0.toFixed(1)}C${(x0 + mid).toFixed(1)} ${y0.toFixed(1)} ${(x1 - mid).toFixed(1)} ${y1.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
-  const pairs = known.map(r => [up(r)[1], r]).filter(([a]) => a && place.has(a));
+  // Those that were never tested stand all along the foot. Lines down to each would hide the others.
+  const pairs = known.map(r => [up(r)[1], r]).filter(([a, b]) => a && place.has(a) && (share(b) != null || own.includes(b)));
   for (const [a, b] of pairs.filter(([, b]) => !own.includes(b))) svg += `<path d="${way(a, b)}" stroke="${FAINT}" stroke-opacity="${seen.includes(b) ? .75 : .25}" stroke-width="1.300" fill="none"/>`;
   for (const [a, b] of pairs.filter(([a, b]) => own.includes(b) && own.includes(a))) svg += `<path d="${way(a, b)}" stroke="${LIME}" stroke-width="3" fill="none"/>`;
   if (on?.alive && place.has(on)) { const [x, y] = place.get(on); svg += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}V${TOP + ph}" stroke="${LIME}" stroke-width="2" stroke-dasharray="3 4" fill="none"/>`; }

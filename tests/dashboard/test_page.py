@@ -647,6 +647,38 @@ def test_a_verdict_is_one_word_and_says_against_which_run(board, evening, draw):
     assert "|against sure10|" in words(panel(drawn["compare"], "verdict-of"))
 
 
+def test_a_track_counts_once_in_how_many_are_better_and_worse(board, evening, draw):
+    now = evening
+    detail = board.run("sure10", now)
+    row = detail["result"]["against"][0]
+    some = {"better": (1, 0), "faster": (0, 1), "worse": (-1, 0), "both": (1, -1), "same": (0, 0)}
+    one = row["judged"]["tracks"][0]
+    tracks = [one | {"circuit": name, "finish": f, "speed": s} for name, (f, s) in some.items()]
+    held = row | {"judged": row["judged"] | {"tracks": tracks}}
+    told = detail | {"result": detail["result"] | {"against": [held]}}
+    drawn = draw({"now": model(board, now, "now", "sure10", run=told)})["now"]
+    better = words(panel(drawn, "better"))
+    assert "|2 tracks better|" in better and "|1 worse, 1 mixed|" in better
+
+
+def test_the_wall_of_pilots_is_in_the_order_of_a_track_that_was_chosen(board, evening, draw):
+    now = evening
+    told = board.pilots(now)
+    first = told["groups"][0]["rows"]
+    track = next(iter(first[0]["tracks"]))
+    models = {name: model(board, now, "pilots", pilots=told) for name in ("as told", "sorted")}
+    models["sorted"]["picks"]["track"] = track
+
+    def share(row: dict[str, Any]) -> float:
+        return row["tracks"][track]["share"] if track in row["tracks"] else -1.0
+
+    for name, screen in draw(models).items():
+        assert faults(screen) == []
+        rows = re.findall(r'class="whole" data-pilot="([^"]+)"', panel(screen, "wall"))
+        those = first if name == "as told" else sorted(first, key=share, reverse=True)
+        assert rows[: len(first)] == [row.get("key") or row["name"] for row in those]
+
+
 def test_the_run_that_one_is_held_against_can_be_chosen(board, evening, draw):
     told = model(board, evening, "now", "sure10", run=board.run("sure10", evening))
     other = told | {"picks": told["picks"] | {"than": "sure0"}}

@@ -8,7 +8,7 @@ import {KEY, atWork, lastHour, named} from "./computer.js";
 import {behind, details, gone, lately} from "./details.js";
 import {icon, mark} from "./icons.js";
 import {clean, grouped, like, saying, stands} from "./order.js";
-import {bar, big, button, cells, chip, field, flag, link, panel, plate, slats, split, stage, stat, tabs} from "./plates.js";
+import {bar, big, button, cells, chip, field, flag, link, panel, plate, slats, split, stage, stat, tabs, title} from "./plates.js";
 import {plotted} from "./reading.js";
 
 const row = (run, name) => (run.progress.find(r => r.name === name) || {}).value;
@@ -31,7 +31,7 @@ export const standard = (r, state) => race(state) === r.name && !r.machine ? fla
 
 function line(r, state, on) {
   const [n, of] = stood(r), ill = r.look === "r" ? " bad" : "";
-  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${went(r)}<span class="who"><span class="line"><b class="big">${esc(r.name)}</b>${standard(r, state)}</span><span class="cut s${ill}">${esc([whenever(r), r.machine].filter(Boolean).join(", "))}</span></span><span class="how"><b class="big">${n}</b><span class="s">${of}</span></span></button>`;
+  return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${went(r)}<span class="who"><span class="line">${title(r.name)}${standard(r, state)}</span><span class="cut s${ill}">${esc([whenever(r), r.machine].filter(Boolean).join(", "))}</span></span><span class="how"><b class="big">${n}</b><span class="s">${of}</span></span></button>`;
 }
 function list(state, run, find) {
   const all = state.runs, some = find ? all.filter(r => like(saying(r), find)) : all;
@@ -64,8 +64,9 @@ export function measured(measures, chosen, of = null) {
   const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">${esc(other ? other.name : "More")}</summary><div class="dark"><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
   return `<div class="seg" role="group" aria-label="What the chart shows">${first.map(tab).join("")}${menu}</div>`;
 }
-// How high a number is now against the highest of its curve.
-const high = (run, m) => { const most = Math.max(...(run.series[m.key] || []).filter(real).map(Math.abs)); return most > 0 ? Math.abs(run.now[m.key] ?? 0) / most : 0; };
+// How high a number is now against the highest of its curve, or against twice its aim, if it has one: early
+// in a training such a number may be many times what it is ever after.
+const high = (run, m) => { if (m.aim) return (run.now[m.key] ?? 0) / (2 * m.aim); const most = Math.max(...(run.series[m.key] || []).filter(real).map(Math.abs)); return most > 0 ? Math.abs(run.now[m.key] ?? 0) / most : 0; };
 export const better = m => [m.unit, m.better ? `${m.better} is better` : ""].filter(Boolean).join(", ");
 
 // What it is held against: the run that was picked or else the one it went on from, and one more.
@@ -117,6 +118,11 @@ function clocked(time, hours) {
   const [h, m, s = 0] = time.split(" ").at(-1).split(":").map(Number), at = (((h * 3600 + m * 60 + s + hours * 3600) % S_A_DAY) + S_A_DAY) % S_A_DAY;
   return `${String(Math.floor(at / 3600)).padStart(2, "0")}:${String(Math.floor(at / 60) % 60).padStart(2, "0")}`;
 }
+// The times of one that is over: when it began, and when it ended, where it had come to.
+function ended(run, share) {
+  const began = brief(run.origin?.rows.find(r => r.name === "Began")?.value || ""), whole = share >= 1, near = share < .5;
+  return `${near && began ? "" : `<span class="lab first" style="left:0">${esc(began)}${began && "<br>Began"}</span>`}<span class="lab ${whole ? "last" : near ? "own" : "own back"}" style="left:${(100 * Math.min(1, share)).toFixed(2)}%">${esc(brief(run.heard))}<br>${near && began ? `<em>began ${esc(began)}</em>` : "Ended"}</span>`;
+}
 function far(run, state) {
   if (run.share == null || !real(run.hours)) return "";
   const goes = run.alive && real(run.left_s), left = goes ? run.left_s / 3600 : 0, over = !run.alive, share = goes ? run.hours / (run.hours + left || 1) : over && run.share >= 1 ? 1 : run.share;
@@ -127,7 +133,7 @@ function far(run, state) {
   // Each time takes up to a fifth of the width, on a phone. That of now stands beside its line.
   const back = share > .7, beside = share + (back ? -.1 : .1), says = share > .17 && share < .85;
   const quarter = i => clocked(state.time, -run.hours + i * (run.hours + left) / 4), marks = goes ? [0, 1, 2, 3, 4].filter(i => i === 0 || i === 4 || !says || Math.abs(i / 4 - beside) > .19) : [];
-  const clock = goes ? marks.map(i => `<span class="lab${i === 4 ? " last" : i ? "" : " first"}" style="left:${25 * i}%">${quarter(i)}${i === 0 ? "<br>Began" : i === 4 ? "<br>Tests" : ""}</span>`).join("") + (!says ? "" : `<span class="lab own${back ? " back" : ""}" style="left:${(100 * share).toFixed(2)}%">${clocked(state.time, 0)}${saved ? `<br><em>saved ${esc(saved)}</em>` : ""}</span>`) : `<span class="lab first" style="left:0">${esc(brief(run.origin?.rows.find(r => r.name === "Began")?.value || ""))}</span><span class="lab last" style="left:100%">${esc(brief(run.heard))}</span>`;
+  const clock = goes ? marks.map(i => `<span class="lab${i === 4 ? " last" : i ? "" : " first"}" style="left:${25 * i}%">${quarter(i)}${i === 0 ? "<br>Began" : i === 4 ? "<br>Tests" : ""}</span>`).join("") + (!says ? "" : `<span class="lab own${back ? " back" : ""}" style="left:${(100 * share).toFixed(2)}%">${clocked(state.time, 0)}${saved ? `<br><em>saved ${esc(saved)}</em>` : ""}</span>`) : ended(run, share);
   return panel("far", over ? "How it went" : "How far", over ? "green" : "lime", "", `<div class="in"><div class="came"><div class="line"><b class="big huge">${count(run.update)}</b><span>${run.of ? `<b>of ${count(run.of)}</b>` : ""}<br><span class="q">updates</span></span></div><div class="stats">${facts.map(([name, n, unit]) => stat(name, n, unit)).join("")}</div></div>
 <div class="clocked dark" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.floor(run.share * 100)}"><span class="s q">By the clock</span><div class="way">${cells(share)}${share < 1 ? `<s style="left:${(100 * share).toFixed(2)}%"></s>` : ""}</div><div class="times">${clock}</div></div></div>`);
 }
@@ -150,8 +156,8 @@ function learning(run, chosen) {
   const inner = run.measures.filter(m => m.inner), some = (inner.length ? inner : run.measures.filter(m => m.key === "spread" || m.key === "step")).slice(0, 5);
   if (!some.length) return "";
   return panel("learns", "Learning", "violet", "of their highest", `<div class="in">${some.map(m => {
-    const {says, rows} = lately(run, m.key), told = behind(`learns-${m.key}`, rows, says), most = Math.max(...(run.series[m.key] || []).filter(real));
-    return `<button class="learnt" data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"${told.marks}><span class="cut">${esc(m.name)}</span>${bar(high(run, m), hue(m), m.aim && most >= m.aim ? m.aim / most : null)}<b class="big">${shown(run.now[m.key], m.digits)}</b><span class="s q">${m.aim ? `aim ${m.aim}` : NOTES[m.key] ?? ""}</span>${told.more}</button>`;
+    const {says, rows} = lately(run, m.key), told = behind(`learns-${m.key}`, rows, says);
+    return `<button class="learnt" data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"${told.marks}><span class="cut">${esc(m.name)}</span>${bar(high(run, m), hue(m), m.aim ? .5 : null)}<b class="big">${shown(run.now[m.key], m.digits)}</b><span class="s q">${m.aim ? `aim ${m.aim}` : NOTES[m.key] ?? ""}</span>${told.more}</button>`;
   }).join("")}</div>`);
 }
 
@@ -177,7 +183,7 @@ function tests(run, picks) {
 function crashes(run, picks, here) {
   const t = looked(run, picks), told = (run.flights || {})[t.circuit], tracks = run.result.tracks;
   const choice = `<select data-pick="track" aria-label="Track">${tracks.map(x => `<option value="${esc(x.circuit)}"${x === t ? " selected" : ""}>${esc(x.title)}</option>`).join("")}</select>`;
-  let says = "Not flown again yet", shows;
+  let says = "Not flown again yet", shows, bare = "";
   if (told?.state === "made") {
     const most = Math.max(...told.gates), in100 = (some, all) => Math.round(100 * some / all);
     says = told.crashed ? `${count(told.crashed)} of ${count(told.drones)}${most ? `, most on the way to gate ${told.gates.indexOf(most) + 1}` : ""}` : `None of ${count(told.drones)}`;
@@ -188,10 +194,11 @@ function crashes(run, picks, here) {
   else if (told?.state === "waiting") shows = `<div class="empty">${mark("wait")}<b>Waits its turn</b></div>`;
   else {
     const failed = told?.state === "failed";
+    bare = " bare";
     if (failed) says = `<span class="bad">The flight failed</span>`;
     shows = `<div class="empty">${icon("flights")}<b>${failed && told.error ? esc(told.error) : "Flown again, it shows at which gates they crash"}</b>${here && told ? button(failed ? "Try again" : "Fly it", ` data-make="${esc(t.circuit)}"`, {look: "main", sign: "play"}) : `<span>${here ? "Its pilot isn't kept here" : "Only on the dashboard's own computer"}</span>`}</div>`;
   }
-  return panel("crashes", "Crashes", "red", "", `<div class="asks-for"><b>${says}</b>${choice}</div><div class="dark strips">${shows}</div>`);
+  return panel(`crashes${bare}`, "Crashes", "red", "", `<div class="asks-for"><b>${says}</b>${choice}</div><div class="dark strips">${shows}</div>`);
 }
 // More of that track, as rows.
 function numbered(run, picks) {
@@ -211,16 +218,17 @@ const SPAN = .06;  // of all drones: a difference as large fills half the bar
 // How two sets of tests differ, track by track: `judged` is as pilots.py says it.
 export function differ(judged, id) {
   if (judged.why) return judged.why.map(t => `<p class="q s">${esc(t.title)}: ${esc(t.says)}</p>`).join("");
-  const named = shorter(judged.tracks);
+  const named = shorter(judged.tracks), long = judged.tracks.some(t => named(t).length > 8) ? " long" : "";
   return judged.tracks.map(t => {
     const told = behind(`${id}-${t.circuit}`, [], t.says), by = Math.max(-1, Math.min(1, t.more / SPAN)), look = t.finish > 0 ? "good" : t.finish < 0 ? "bad" : "q";
-    return `<div class="differs"${told.marks}><span class="cut">${esc(named(t))}</span><div class="both ${t.finish > 0 ? "green" : t.finish < 0 ? "red" : "grey"}"><i style="${by < 0 ? "right" : "left"}:50%;width:${(50 * Math.abs(by)).toFixed(1)}%"></i></div><b class="${look}">${signed(100 * t.more, 1)}</b><span class="${t.speed > 0 ? "good" : t.speed < 0 ? "bad" : "q"} s">${real(t.faster_s) ? signed(-t.faster_s, 2) : ""}</span>${told.more}</div>`;
+    return `<div class="differs${long}"${told.marks}><span class="cut">${esc(named(t))}</span><div class="both ${t.finish > 0 ? "green" : t.finish < 0 ? "red" : "grey"}"><i style="${by < 0 ? "right" : "left"}:50%;width:${(50 * Math.abs(by)).toFixed(1)}%"></i></div><b class="${look}">${signed(100 * t.more, 1)}</b><span class="${t.speed > 0 ? "good" : t.speed < 0 ? "bad" : "q"} s">${real(t.faster_s) ? signed(-t.faster_s, 2) : ""}</span>${told.more}</div>`;
   }).join("");
 }
 export function verdict(judged) {
-  const [word, colour] = judged ? WORDS[judged.verdict] : ["None", "grey"], up = judged?.tracks.filter(t => (t.finish || t.speed) > 0).length || 0, down = judged?.tracks.filter(t => t.finish < 0 || t.speed < 0).length || 0;
+  const [word, colour] = judged ? WORDS[judged.verdict] : ["None", "grey"], on = (well, ill) => judged?.tracks.filter(t => well === (t.finish > 0 || t.speed > 0) && ill === (t.finish < 0 || t.speed < 0)).length || 0;
+  const up = on(true, false), down = on(false, true), both = on(true, true);
   const of = (n, how) => n ? `${n} track${n === 1 ? "" : "s"} ${how}` : `none ${how}`;
-  return {word, colour, says: !judged ? "No track in common" : judged.why ? "They were tested differently" : `<b>${of(up, "better")}</b>,<br><span class="q">${of(down, "worse")}</span>`};
+  return {word, colour, says: !judged ? "No track in common" : judged.why ? "They were tested differently" : `<b>${of(up, "better")}</b>,<br><span class="q">${both ? `${down} worse, ${both} mixed` : of(down, "worse")}</span>`};
 }
 function against(run, picks) {
   const {against: some, counted} = run.result;
@@ -265,8 +273,8 @@ function about(run, state) {
 }
 
 // An event in few words: of tests, how many flew clean in all.
-const short = says => says.replace(/: ([\d, and]+) of ([\d,]+) flew clean$/, (_, flew, of) => { const all = flew.match(/\d+(,\d{3})*/g).map(n => +n.replace(/,/g, "")); return `, ${percent(all.reduce((a, b) => a + b) / all.length / +of.replace(/,/g, ""))} clean`; }).replace(/ began: .*/, " began");
-const happened = state => panel("happened", "Happened", "pink", "", `<div class="in">${state.events.map(e => `<div class="event" title="${esc(`${e.at}: ${e.says}`)}"><time class="q">${esc(brief(e.at).replace(/(\D) \d\d:\d\d$/, "$1"))}</time>${chip(HUES[e.look] || "grey")}<span class="cut">${esc(short(e.says))}</span></div>`).join("") || `<p class="q s">Nothing yet</p>`}</div>`);
+const short = ({says, clean: flew}) => says.replace(/: [\d, and]+ of [\d,]+ flew clean$/, real(flew) ? `, ${percent(flew)} clean` : "").replace(/ began: .*/, " began");
+const happened = state => panel("happened", "Happened", "pink", "", `<div class="in">${state.events.map(e => `<div class="event" title="${esc(`${e.at}: ${e.says}`)}"><time class="q">${esc(brief(e.at).replace(/(\D) \d\d:\d\d$/, "$1"))}</time>${chip(HUES[e.look] || "grey")}<span>${esc(short(e))}</span></div>`).join("") || `<p class="q s">Nothing yet</p>`}</div>`);
 
 // ---- A run that failed or was ended early.
 
@@ -337,7 +345,7 @@ export function now(model) {
   const left = state_of(run, state) + list(state, run, picks.find), cut = !run.alive && !run.waits && !run.result, chosen = (run.measures.find(x => x.key === picks.measure) || run.measures[0])?.key;
   const more = run.why && !run.error.length ? `<section class="p why ${run.look === "r" ? "red" : "orange"}"><p>${esc(run.why)}</p></section>` : "";
   if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here)}${numbered(run, picks)}</div>`, right: all_in(run) + against(run, picks) + taken(state) + about(run, state) + happened(state)});
-  const below = cut && (run.error.length || run.said.length) ? lines(run) : far(run, state) + `<div class="low">${tiles(run, chosen)}${learning(run, chosen)}</div>`;
+  const below = cut && (run.error.length || run.said.length) ? lines(run) : far(run, state) + (run.measures.length ? `<div class="low">${tiles(run, chosen)}${learning(run, chosen)}</div>` : "");
   const right = (run.checks.length ? healthy(run) : "") + (cut ? (run.error.length ? broke(run) : "") + last_of(run) : run.result ? all_in(run) + against(run, picks) : run.machine ? "" : card(state, run)) + (cut || run.result ? taken(state) : "") + machines(state, run) + (run.machine && run.chips?.length ? card(state, run) : "") + about(run, state) + happened(state);
   return page({left, middle: more + curve(run, picks, sizes, state) + below, right});
 }

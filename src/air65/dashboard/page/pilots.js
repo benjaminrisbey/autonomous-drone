@@ -5,7 +5,7 @@
 import {brief, count, esc, fix, kv, real, scatter, shorter, signed, sized, strip, sure, tenth} from "./draw.js";
 import {behind, details} from "./details.js";
 import {icon} from "./icons.js";
-import {bar, big, button, chip, flag, link, panel, plate} from "./plates.js";
+import {bar, big, button, chip, flag, link, panel, plate, title} from "./plates.js";
 
 // Each verdict in a word, with its colour and what it comes to.
 export const VERDICTS = {
@@ -32,13 +32,14 @@ function flown(row, track, on) {
 }
 function line(row, tracks, track, on, picked) {
   const [word, colour] = word_of(row), key = row.key ?? row.name, ticked = picked.includes(row.key);
-  return `<div class="tr${on ? " on" : ""}"><div class="whose">${row.key ? `<input type="checkbox" class="tick" data-tick="${esc(row.key)}" aria-label="Compare ${esc(row.name)}"${ticked ? " checked" : ""}${!ticked && picked.length >= 3 ? " disabled" : ""}>` : "<i></i>"}<button class="whole big cut" data-pilot="${esc(key)}" title="${esc([row.name, row.parent ? `from ${row.parent}` : "", ...row.tries, brief(row.when)].filter(Boolean).join(", "))}"${on ? ` aria-current="true"` : ""}>${esc(row.name)}</button>${flag(on && row.racing ? "ink" : colour, word)}</div>${tracks.map(t => flown(row, t, t === track)).join("")}</div>`;
+  return `<div class="tr${on ? " on" : ""}"><div class="whose">${row.key ? `<input type="checkbox" class="tick" data-tick="${esc(row.key)}" aria-label="Compare ${esc(row.name)}"${ticked ? " checked" : ""}${!ticked && picked.length >= 3 ? " disabled" : ""}>` : "<i></i>"}<button class="whole" data-pilot="${esc(key)}" title="${esc([row.name, row.parent ? `from ${row.parent}` : "", ...row.tries, brief(row.when)].filter(Boolean).join(", "))}"${on ? ` aria-current="true"` : ""}>${title(row.name)}</button>${colour === "grey" ? "" : flag(on && row.racing ? "ink" : colour, word)}</div>${tracks.map(t => flown(row, t, t === track)).join("")}</div>`;
 }
-function wall(told, track, on, picked) {
-  const {tracks} = told;
-  const heads = `<div class="tr hd"><span></span>${tracks.map(t => `<button class="c${t === track ? " in" : ""}" data-track="${esc(t.circuit)}" aria-pressed="${t === track}" title="${esc(t.full)}">${esc(t.title)}${t === track ? icon("down", "small") : ""}</button>`).join("")}</div>`;
-  const best = `<div class="tr human"><span>Best human, three laps</span>${tracks.map(t => `<b class="c">${real(human(t)) ? `${fix(human(t), 2)} s` : "–"}</b>`).join("")}</div>`;
-  const groups = told.groups.map(g => `<div class="group"><span class="cut">${esc(g.how)}</span><span>${count(g.rows.length)}</span></div>${g.rows.map(r => line(r, tracks, track, (r.key ?? r.name) === (on.key ?? on.name), picked)).join("")}`).join("");
+// A track that was chosen puts those that flew it first, the surest one on top.
+function wall(told, track, on, picked, sorted) {
+  const {tracks} = told, on_it = r => r.tracks[track.circuit]?.share ?? -1, inOrder = rows => sorted ? [...rows].sort((a, b) => on_it(b) - on_it(a)) : rows;
+  const heads = `<div class="tr hd"><span></span>${tracks.map(t => `<button class="c${t === track ? " in" : ""}" data-track="${esc(t.circuit)}" aria-pressed="${t === track}" title="${esc(t.full)}">${esc(t.title)}${t === track && sorted ? icon("down", "small") : ""}</button>`).join("")}</div>`;
+  const best = `<div class="tr human"><span class="cut">Best human, three laps</span>${tracks.map(t => `<b class="c">${real(human(t)) ? `${fix(human(t), 2)} s` : "–"}</b>`).join("")}</div>`;
+  const groups = told.groups.map(g => `<div class="group"><span class="cut">${esc(g.how)}</span><span>${count(g.rows.length)}</span></div>${inOrder(g.rows).map(r => line(r, tracks, track, (r.key ?? r.name) === (on.key ?? on.name), picked)).join("")}`).join("");
   const key = [["green", "95 and up"], ["cyan", "80 and up"], ["orange", "65 and up"], ["red", "less"]].map(([colour, says]) => `<span class="key">${chip(colour)}${says}</span>`).join("") + `<span class="key">${icon("best", "small")}beats the human</span>`;
   return `<section class="p wall fills"><div class="h"><h2 class="tag cyan">Pilots</h2><i class="hatch cyan"></i><span class="says-so cut">flew clean in %, and the middle drone's three laps in seconds</span><div class="right">${key}</div></div><div class="scroll table" data-keep="pilots" style="--tracks:${tracks.length}">${heads}${best}${groups}</div></section>`;
 }
@@ -85,5 +86,5 @@ export function pilots(model) {
   }
   const track = told.tracks.find(t => t.circuit === picks.track) || told.tracks.find(t => on.tracks[t.circuit]) || told.tracks[0], own = run && run.name === on.name ? run : null, [word, colour] = word_of(on);
   const top = plate({word: on.name, colour, name: word, value: `${tenth(mean(on))} %`, says: on.racing ? "Fly uses it" : on.against ? `${VERDICTS[on.against.verdict]?.[2] || on.against.word} against ${told.race?.name}` : on.how});
-  return `<div class="page pilots" id="pilots"><div class="side">${top}${pilot(told, on, own)}</div><div class="mid" data-keep="mid">${wall(told, track, on, picks.compare)}<div class="low">${fast(told, track, on, sizes)}${numbered(track, on, own)}<div class="stack">${verdicts(told)}${others(told)}</div></div></div></div>`;
+  return `<div class="page pilots" id="pilots"><div class="side">${top}${pilot(told, on, own)}</div><div class="mid" data-keep="mid">${wall(told, track, on, picks.compare, track.circuit === picks.track)}<div class="low">${fast(told, track, on, sizes)}${numbered(track, on, own)}<div class="stack">${verdicts(told)}${others(told)}</div></div></div></div>`;
 }

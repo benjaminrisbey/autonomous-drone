@@ -415,18 +415,20 @@ def test_a_training_without_tests_has_no_result(left):
 
 
 def test_what_happened_lately_is_listed_the_newest_first(left):
-    left.run("through", SHORT, then=[left.test("track1", 870)])
+    left.run("through", SHORT, then=[left.test("track1", 870), left.test("track2", 990)])
     left.run("broke", SHORT, upto=50, then=ERROR)
     for age, name in enumerate(("broke", "through"), start=2):
         then = time.time() - 100 * age
         os.utime(left.folder / f"{name}.log", (then, then))
     left.run("live", replace(SHORT, last_crash=-8.0), upto=50)
     runs, now = left.look(alive=["live"])
-    assert [(event["look"], event["says"]) for event in shown.events(runs, now)] == [
+    happened = shown.events(runs, now)
+    assert [(event["look"], event["says"]) for event in happened] == [
         ("r", "broke failed at update 45 of 100"),
-        ("g", "through finished: 870 of 1,000 flew clean"),
+        ("g", "through finished: 870 and 990 of 1,000 flew clean"),
         ("y", "live began: a crash costs 8 points"),
     ]
+    assert [event["clean"] for event in happened] == [None, pytest.approx(0.93), None]
 
 
 def test_a_batch_that_began_together_is_one_event(left):

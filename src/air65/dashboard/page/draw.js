@@ -154,7 +154,7 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     const stack = up => some.filter(([, by]) => up ? by > 0 : by < 0).map(([x, by]) => { const n = Math.round(Math.abs(by) * CELLS); return n ? `M${px(x).toFixed(1)} ${none + (up ? -2 : 2)}v${(up ? -1 : 1) * (n * CELL - 1.5)}` : ""; }).join("");
     svg += `<path d="M${left} ${none}H${left + pw}" stroke="${FAINT}" fill="none"/>`;
     for (const [up, colour] of [[true, GREEN], [false, ORANGE]]) svg += `<path d="${stack(up)}" stroke="${colour}" stroke-width="${step - 2.5}" stroke-dasharray="${CELL - 1.5} 1.5" fill="none"/>`;
-    words += `<div class="lab good" style="left:${left + 4}px;top:${foot + 6}px">Ahead of ${esc(lines[1].name)}</div><div class="lab warn" style="left:${left + 4}px;top:${ground - 18}px">Behind</div>`;
+    words += `<div class="lab good clear" style="left:${left + 4}px;top:${foot + 6}px">Ahead of ${esc(lines[1].name)}</div><div class="lab warn clear" style="left:${left + 4}px;top:${ground - 18}px">Behind</div>`;
   }
   svg += `<path d="M${left} ${ground}H${left + pw}" stroke="${FAINT}" fill="none"/>`;
   for (const [i, l] of [...lines.entries()].reverse()) {
@@ -241,7 +241,7 @@ export const leaning = (x, y, r) => `M${(x - r * .7).toFixed(1)} ${(y - r).toFix
 
 // Where a drawing of that size has its dots, and back from a place to the two numbers there.
 export function spreads({w, h, dots, lines = []}) {
-  const left = 40, right = 14, top = 12, bottom = 52, pw = w - left - right, ph = h - top - bottom;
+  const left = 40, right = 14, top = 16, bottom = 52, pw = w - left - right, ph = h - top - bottom;
   const across = [...dots.map(d => d.x), ...lines.map(l => l.x)].filter(real), up = dots.map(d => d.y).filter(real);
   if (!across.length || !up.length) return null;
   const xs = ticks(Math.min(...across), Math.max(...across), pw < 300 ? 3 : 5), ys = ticks(Math.min(...up), Math.max(...up), ph < 150 ? 3 : 5);
@@ -307,6 +307,6 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     taken.push(box);
     words += `<div class="lab${m.ring ? " own" : ""}" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
   }
-  words += `<div class="lab" style="left:0;bottom:4px">${esc(yName)}</div><div class="lab" style="right:0;bottom:4px">${esc(xName)}</div>`;
+  words += `<div class="lab" style="left:8px;bottom:5px">${esc(yName)}</div><div class="lab" style="right:12px;bottom:5px">${esc(xName)}</div>`;
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
 }

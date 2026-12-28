@@ -343,6 +343,10 @@ def test_the_other_machines_are_counted_and_missed(left, cluster):
         "heard": "20 s ago",
     }
     assert told[1]["value"].startswith("1 running, fetched today ")
+    # The one of a queue that runs on this very machine is counted there, so none is said to run.
+    waits = [run for run in runs if run.name in "qr"]
+    assert shown.machines(book.machines, waits, now)[0]["value"].startswith("2 waiting, fetched")
+    assert shown.machines(book.machines, [], now)[0]["value"].startswith("0 running, fetched")
     says = [event["says"] for event in shown.events(runs, now)]
     assert "p began on Cluster" in says
     assert "over finished on Cluster: 870 of 1,000 flew clean" in says

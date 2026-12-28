@@ -6,7 +6,7 @@ import {CYAN, LILAC, LIME, apart, brief, chart, count, esc, fix, percent, real, 
 import {icon} from "./icons.js";
 import {measured} from "./now.js";
 import {clean} from "./order.js";
-import {big, button, chip, flag, panel, plate, slats, stage, tabs} from "./plates.js";
+import {big, button, chip, flag, panel, plate, slats, stage, tabs, title} from "./plates.js";
 import {VERDICTS} from "./pilots.js";
 import {plotted} from "./reading.js";
 
@@ -21,7 +21,7 @@ function slots(model) {
   const slot = (run, i) => {
     const [word] = i ? word_of(told, i) : [""], about = [model.state.race?.made_by === run.name ? "Standard" : run.group, brief(run.heard)].filter(Boolean).join(", ");
     // The drop-down lies unseen over the whole plate, for its own text would be cut where a name is long.
-    return `<div class="slot ${COLOURS[i]}"><label><span class="line"><b class="big cut">${esc(run.name)}</b>${i ? flag("ink", word) : `<span class="s">the first</span>`}</span><span class="cut" title="${esc(apart(run))}">${esc(about)}</span><span class="between"><b>${run.tests.length ? `${tenth(clean(run))} % clean` : run.alive ? `${percent(run.share)} done` : "not tested"}</b><span>${real(run.hours) ? `${fix(run.hours, 1)} h` : ""}</span></span><select data-slot="${i}" aria-label="${["First", "Second", "Third"][i]} run">${options(run)}</select></label><button class="off" data-drop="${i}" aria-label="Take ${esc(run.name)} away">${icon("shut", "small")}</button></div>`;
+    return `<div class="slot ${COLOURS[i]}"><label><span class="line">${title(run.name)}</span><span class="between"><span class="cut" title="${esc(apart(run))}">${esc(about)}</span>${i ? flag("ink", word) : `<span class="s">the first</span>`}</span><span class="between"><b>${run.tests.length ? `${tenth(clean(run))} % clean` : run.alive ? `${percent(run.share)} done` : "not tested"}</b><span>${real(run.hours) ? `${fix(run.hours, 1)} h` : ""}</span></span><select data-slot="${i}" aria-label="${["First", "Second", "Third"][i]} run">${options(run)}</select></label><button class="off" data-drop="${i}" aria-label="Take ${esc(run.name)} away">${icon("shut", "small")}</button></div>`;
   };
   return told.runs.map(slot).join("") + (told.runs.length < 3 ? `<div class="slot add"><label>${icon("plus", "small")}<b>Add a run</b><select data-slot="${told.runs.length}" aria-label="Add a run">${options(null, "Add a run")}</select></label></div>` : "");
 }
@@ -29,9 +29,10 @@ function slots(model) {
 function differs(told) {
   const [first, ...others] = told.runs;
   if (!others.length) return "";
-  return `<div class="between s"><b>Is it better?</b><span class="q">against ${esc(first.name)}</span></div>${others.map((run, i) => {
+  if (!first.tests.length) return `<p class="q s">${esc(first.name)} is not tested yet</p>`;
+  return `<div class="between s"><b>Is it better?</b><span class="q cut">against ${esc(first.name)}</span></div>${others.map((run, i) => {
     const j = told.judged[i];
-    if (!run.tests.length || !first.tests.length) return `<p class="q s">${esc((run.tests.length ? first : run).name)} is not tested yet</p>`;
+    if (!run.tests.length) return `<p class="q s">${esc(run.name)} is not tested yet</p>`;
     if (!j) return `<p class="q s">${esc(run.name)} flew no track in common</p>`;
     if (j.why) return `<p class="s"><b>${esc(run.name)}</b> was tested differently</p>${j.why.map(t => `<p class="q s">${esc(t.title)}: ${esc(t.says)}</p>`).join("")}`;
     return `<div class="by hd s"><b>${chip(COLOURS[i + 1])} ${esc(run.name)}</b><span>in 100</span><span>three laps</span></div>${j.tracks.map(t => `<div class="by" title="${esc(t.says)}"><span class="cut">${esc(shorter(j.tracks)(t))}</span><b class="${t.finish > 0 ? "good" : t.finish < 0 ? "bad" : "q"}">${signed(100 * t.more, 1)}</b><b class="${t.speed > 0 ? "good" : t.speed < 0 ? "bad" : "q"}">${real(t.faster_s) ? `${signed(-t.faster_s, 2)} s` : "–"}</b></div>`).join("")}`;

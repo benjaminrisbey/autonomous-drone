@@ -18,7 +18,7 @@ export const plate = ({word, colour, name = "", value = "", says = "", more = ""
 
 // The head of a panel: its name on a plate, and what stands at its right end, which is text of the
 // page and not of somebody else.
-export const head = (name, colour, right = "") => `<div class="h"><h2 class="tag ${colour}">${name}</h2><i class="hatch ${colour}"></i><div class="right">${right}</div></div>`;
+export const head = (name, colour, right = "") => `<div class="h"><h2 class="tag ${colour}">${name}</h2><i class="hatch ${colour}"></i><div class="right">${/</.test(right) ? right : `<span class="cut">${right}</span>`}</div></div>`;
 export const panel = (look, name, colour, right, body, more = "") => `<section class="p ${look}"${more}>${head(name, colour, right)}${body}</section>`;
 // The large dark one in the middle of a page, with what it shows, in what, and what else there is of it.
 export const stage = (look, name, colour, unit, right, body) => `<section class="p stage ${look}"><div class="h"><h2 class="tag ${colour}">${name}</h2>${unit ? `<span class="unit">${unit}</span>` : ""}<div class="right">${right}</div></div>${body}</section>`;
@@ -46,6 +46,10 @@ export const slats = (share, colour) => `<div class="slats ${colour}"><i style="
 
 // A number in the large letters with its unit in small ones.
 export const big = (value, unit = "") => `<b class="big">${esc(value)}${unit ? `<small>${esc(unit)}</small>` : ""}</b>`;
+// The name of a run in the large letters. Runs that differ by their last letters alone are often long,
+// so where one has too little room it is cut before those.
+const TAIL = 3, LONG = 8;
+export const title = (name, marks = "") => { const at = name.length > LONG ? name.length - TAIL : name.length; return `<b class="big titled"${marks}><span class="cut">${esc(name.slice(0, at))}</span>${esc(name.slice(at))}</b>`; };
 // The same under its name.
 export const stat = (name, value, unit = "", more = "") => `<div class="stat"${more}><span>${esc(name)}</span>${big(value, unit)}</div>`;
 // A value as a program said it, in its number and its unit: "67 °C", "1 h 40 min".
