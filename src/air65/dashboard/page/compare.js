@@ -13,6 +13,8 @@ import {plotted} from "./reading.js";
 // Not green, orange or red: on these screens those say how something is doing.
 export const COLOURS = ["lilac", "lime", "cyan"];
 const INKS = [LILAC, LIME, CYAN], ACROSS = [["update", "By update"], ["hours", "By hours"]];
+// The end of a name that has too little room, for by that sister runs are told apart.
+const tail = (name, most = 16) => name.length > most ? `…${name.slice(2 - most)}` : name;
 const word_of = (told, i) => { const run = told.runs[i], j = told.judged[i - 1]; return !run.tests.length ? ["Untested", "grey"] : !told.runs[0].tests.length || !j ? ["No verdict", "grey"] : VERDICTS[j.verdict] || [j.word, "grey"]; };
 
 function slots(model) {
@@ -30,7 +32,7 @@ function differs(told) {
   const [first, ...others] = told.runs;
   if (!others.length) return "";
   if (!first.tests.length) return `<p class="q s">${esc(first.name)} is not tested yet</p>`;
-  return `<div class="between s"><b>Is it better?</b><span class="q cut">against ${esc(first.name)}</span></div>${others.map((run, i) => {
+  return `<div class="between s"><b class="nobr">Is it better?</b><span class="q cut" title="${esc(first.name)}">against ${esc(tail(first.name))}</span></div>${others.map((run, i) => {
     const j = told.judged[i];
     if (!run.tests.length) return `<p class="q s">${esc(run.name)} is not tested yet</p>`;
     if (!j) return `<p class="q s">${esc(run.name)} flew no track in common</p>`;
@@ -74,8 +76,7 @@ function tests(told) {
 }
 
 const PLATE = 24;  // letters of two names that have room beside each other on it
-// Over narrow columns: the end of a long name, for by that sister runs are told apart.
-const heads = runs => runs.map((r, i) => `<span>${flag(COLOURS[i], r.name.length > 7 ? `…${r.name.slice(-5)}` : r.name, ` title="${esc(r.name)}"`)}</span>`).join("");
+const heads = runs => runs.map((r, i) => `<span>${flag(COLOURS[i], tail(r.name, 7), ` title="${esc(r.name)}"`)}</span>`).join("");
 // The best of a row stands out, where the runs differ in it.
 function at_last(told, all) {
   const {runs} = told, printed = runs[0].measures.filter(m => !m.inner);
