@@ -13,6 +13,7 @@ import {show} from "./patch.js";
 import {big, button, end, flag, head, panel, plate, stage, stat} from "./plates.js";
 import {chosen, counted, spanned, toggled} from "./sieve.js";
 import {chips, choices, slid, spread, ticks} from "./sifting.js";
+import {groupOf} from "./tracks.js";
 
 const NONE = {only: "", within: "", find: ""};  // sifts nothing out
 const ORDERS = [["score", "Best score"], ["score turned", "Worst score"], ["time", "Quickest"], ["time turned", "Slowest"], ["date", "Newest"], ["date turned", "Oldest"]];
@@ -240,7 +241,7 @@ export function listing({playing, open, compare, widened}) {
     take(now, known = tracks) {
       const said = JSON.stringify(now);
       if (said === drawnAt && known === tracks) return;
-      [runs, tracks, drawnAt] = [now, known, said];
+      [runs, tracks, drawnAt] = [now.map(r => ({...r, season: groupOf(known[r.track] || {})})), known, said];
       draw();
     },
     find: key => runs.find(r => r.key === key),

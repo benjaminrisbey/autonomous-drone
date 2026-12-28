@@ -5,8 +5,10 @@
 import {like} from "./order.js";
 
 export const OWN = "own";
-const groupOf = t => t.maker === OWN ? "mine" : t.season ? String(t.season) : "others";
+export const groupOf = t => t.maker === OWN ? "mine" : t.season ? String(t.season) : "others";
 const NAMES = {mine: "Mine", others: "Others"};
+// The same where the name has to say by itself what it is.
+export const whole = id => ({mine: "My tracks", others: "Other flights"})[id] || `Season ${id}`;
 
 // RaceGOW's from the newest season back, then our own, each as [its id, its name, its tracks].
 export function groups(tracks) {

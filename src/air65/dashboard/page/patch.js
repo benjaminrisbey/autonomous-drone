@@ -48,11 +48,12 @@ export function patch(old, now) {
     if (node.nodeType !== ELEMENT) continue;
     const chosen = node.nodeName === "SELECT" || node.nodeName === "INPUT";
     if (chosen && same === same.ownerDocument.activeElement) continue;
+    const value = chosen && node.value;  // before its options are taken from it
     attributes(same, node);
     if (node.hasAttribute("data-own")) continue;
     patch(same, node);
     if (node.type === "checkbox") same.checked = node.hasAttribute("checked");
-    else if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed
+    else if (chosen && same.value !== value) same.value = value;  // which its marks alone no longer decide once someone chose or typed
   }
 }
 

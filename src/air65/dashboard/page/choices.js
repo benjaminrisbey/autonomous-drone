@@ -2,7 +2,7 @@
 // as that and right under it, and so that J and K go along it: in the browser's own they are letters
 // to look for. The drop-down itself stays the browser's, with its value and what
 // it tells the page. On a phone, and while motors run, so does its list. An option that says with
-// data-n how many there are of it has that at its end.
+// data-n how many there are of it has that at its end, and one with data-over stands over those below it.
 
 import {esc} from "./draw.js";
 
@@ -82,7 +82,7 @@ export function choices(off) {
     const [back, fore, edge] = worn(around), own = getComputedStyle(field);
     box.style.cssText = `--back:${back};--fore:${fore};--edge-of:${edge};font-size:${parseFloat(own.fontSize) * larger / k}px;font-weight:${own.fontWeight};min-width:${r.width / k}px`;
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
-    box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}"${option.dataset.n === "0" ? ` class="none"` : ""}>${esc(option.label)}${option.dataset.n ? `<b>${option.dataset.n}</b>` : ""}</div>`).join("");
+    box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}" class="${[option.dataset.n === "0" && "none", "over" in option.dataset && "over"].filter(Boolean).join(" ")}">${esc(option.label)}${option.dataset.n ? `<b>${option.dataset.n}</b>` : ""}</div>`).join("");
     box.hidden = false;
     beside(box, r, k, false, within?.getBoundingClientRect().bottom);
     mark(field.selectedIndex);

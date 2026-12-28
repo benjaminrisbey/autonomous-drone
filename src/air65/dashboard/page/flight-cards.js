@@ -1,17 +1,17 @@
 // The flights as cards to choose from, as text: on each the pipes of its track with the way that was
-// really flown, and beside them all that there is to say of the one that is marked. What sifts them is
-// always in sight. What a press or a key does there is in flight-picker.js.
+// really flown, and beside them all that there is to say of the one that is marked. The steps before
+// them, seasons and tracks, are in season-cards.js. What sifts them is always in sight. What a press or a key does there is in flight-picker.js.
 
 import {esc, fix, real} from "./draw.js";
 import {flownOn} from "./drawings.js";
-import {ENDS, FILTERS, LAST, by, ended, found, named, simulated} from "./finding.js";
+import {ENDS, FILTERS, LAST, by, ended, found, named, simulated, wrong} from "./finding.js";
 import {human} from "./fly-parts.js";
 import {icon} from "./icons.js";
 import {standing} from "./order.js";
 import {bar, big, button, field, flag} from "./plates.js";
-import {chosen, counted, picked} from "./sieve.js";
+import {COLOURS, PLACES, anywhere, back, facts, seasons, seasonsOf, step, titled, tracks, words} from "./season-cards.js";
+import {chosen, counted, meets, picked} from "./sieve.js";
 
-const COLOURS = ["blue", "pink", "orange", "cyan", "green", "lilac", "lime"];  // in turn; dark are those that went wrong
 const FELL = {lost: "Lost", pipe: "Hit", video: "No video", missed: "Missed", stopped: "Stopped", battery: "Battery"};
 export const TABS = [["", "All"], ["went=well", "Went well"], ["went=wrong", "Went wrong"], ["flown=real", "Real"]];
 const DAYS = [[":0", "Today"], ["1:1", "Yesterday"], [":7", "Last 7 days"], [":30", "Last 30 days"]];
@@ -19,7 +19,6 @@ const LIMITS = [["score=90:", "Score over 90"], ["score=75:", "Score over 75"], 
 const FASTEST = 8, SPEED = {wide: 236, high: 60, cell: 5};  // m/s at least at the top of the columns, and their size
 const LAPS = 3;  // of a flight that has more, its quickest ones in a row
 
-const wrong = r => r.passed === false;
 const large = words => words ? words[0].toUpperCase() + words.slice(1) : "";
 const cut = (within, id) => within.split("~").filter(one => one && one.startsWith("days=") === (id === "days")).join("~");
 
@@ -34,13 +33,22 @@ export const limited = (within, id, said) => [cut(within, id === "days" ? "" : "
 
 // ---- The drop-downs over the cards. Each says how many there would be.
 
-function option(value, says, n, on) { return `<option value="${esc(value)}"${n == null ? "" : ` data-n="${n}"`}${on ? " selected" : ""}>${esc(says)}</option>`; }
+function option(value, says, n, on, over = false) { return `<option value="${esc(value)}"${n == null ? "" : ` data-n="${n}"`}${over ? " data-over" : ""}${on ? " selected" : ""}>${esc(says)}</option>`; }
 function picker(id, name, colour, set, options) {
   return `<div class="picker ${colour}${set ? " set" : ""}"><label for="p-${id}">${name}</label><select id="p-${id}" data-pick="${id}">${options.join("")}</select></div>`;
 }
-function pickers({runs, shown, shortly}, orders) {
+// Every season with its tracks, so that one press leads straight to either.
+function places(model, left) {
+  const {shown, shortly} = model, others = FILTERS.filter(f => !PLACES.includes(f)), n = Map.groupBy(left.filter(r => meets(r, others, shown.only)), r => r.track), flown = new Set(model.runs.map(r => r.track));
+  const [on, over] = ["track", "season"].map(id => words(shown.only, id)), several = on.length > 1 ? on.length : !on.length && over.length > 1 ? over.length : 0;
+  const all = seasonsOf(model).map(([id, name, some]) => [id, name, some.filter(t => flown.has(t.title))]).filter(([, , some]) => some.length), many = some => some.reduce((sum, t) => sum + (n.get(t.title)?.length || 0), 0);
+  return picker("track", "Track", "lime", on.length || over.length, [option("", "Any track", null, !on.length && !over.length), ...several ? [option("+", `${several} chosen`, null, true)] : [],
+    ...all.flatMap(([id, name, some]) => [option(`season=${id}`, name, many(some), !several && !on.length && over[0] === id, true), ...some.map(t => option(`track=${t.title}`, t.title === LAST ? "Log files" : shortly(t.title), many([t]), !several && on[0] === t.title))])]);
+}
+function pickers(model, orders) {
+  const {runs, shown, shortly} = model;
   const names = named(runs, shortly), left = found(runs, {...shown, only: ""}, shortly), many = within => found(runs, {...shown, within}, shortly).length;
-  const words = (id, name, any, colour) => {
+  const said = (id, name, any, colour) => {
     const filter = FILTERS.find(f => f.id === id), n = counted(left, FILTERS, shown.only, filter), on = chosen(shown.only).filter(([kind]) => kind === id).map(([, word]) => word);
     const all = Object.entries(names[id]).filter(([word]) => id !== "end" || n.get(word) || on.includes(word) || runs.some(r => ended(r) === word));
     return picker(id, name, colour, on.length, [option("", any, null, !on.length), ...on.length > 1 ? [option("+", `${on.length} chosen`, null, true)] : [], ...all.map(([word, [says]]) => option(word, says, n.get(word) || 0, on.length === 1 && on[0] === word))]);
@@ -50,7 +58,7 @@ function pickers({runs, shown, shortly}, orders) {
     const own = now && !known.some(([said]) => said === now) ? [option("+", "As it was set", null, true)] : [];
     return picker(id, name, colour, now, [option("", any, null, !now), ...own, ...known.map(([said, says]) => option(said, says, many(with_(said)), said === now))]);
   };
-  return `<div class="six">${words("track", "Track", "Any track", "lime")}${words("pilot", "Pilot", "Any pilot", "pink")}${words("end", "How it ended", "Any way", "orange")}${within("days", "When", "Any day", "cyan", DAYS.map(([said, says]) => [`days=${said}`, says]))}${within("numbers", "Score, speed, air", "Any", "green", LIMITS)}${picker("by", "Order", "indigo", shown.by !== "score", orders.map(([value, name]) => option(value, name, null, value === shown.by)))}</div>`;
+  return `<div class="six">${places(model, left)}${said("pilot", "Pilot", "Any pilot", "pink")}${said("end", "How it ended", "Any way", "orange")}${within("days", "When", "Any day", "cyan", DAYS.map(([said, says]) => [`days=${said}`, says]))}${within("numbers", "Score, speed, air", "Any", "green", LIMITS)}${picker("by", "Order", "indigo", shown.by !== "score", orders.map(([value, name]) => option(value, name, null, value === shown.by)))}</div>`;
 }
 
 // ---- The cards.
@@ -68,7 +76,6 @@ export const picture = (r, track, told) => track?.pipes ? flownOn(track, told?.w
 
 // ---- The one that is marked.
 
-const kv = (name, value) => `<div class="kv"><span>${name}</span><b>${value}</b></div>`;
 // How fast it was all along, as columns of small cells, with a line where each lap begins.
 function speeds({speeds: all, seconds, crossings}) {
   const {wide, high, cell} = SPEED, n = Math.floor(wide / cell), top = Math.max(FASTEST, ...all);
@@ -87,18 +94,31 @@ function about(r, model) {
   const time = (name, s, colour) => s ? `<div class="time"><span>${name}</span>${big(s.toFixed(2))}${bar(s / most, colour)}</div>` : "";
   const why = wrong(r) ? large((r.reason || "").replace(/,? ?gate \d+, lap \d+/, "").replace(/^lost: /, "")) : "";
   const kind = box ? "Log file" : simulated(r) ? r.source || "Simulated" : "Real";
-  const facts = [["Score", r.most ? `${r.points} of ${r.most}` : ""], ["Gates passed", wrong(r) && way?.passed != null ? way.passed : ""], ["Closest to a pipe", real(r.closest_m) ? `${fix(100 * r.closest_m, 0)} cm` : ""], ["Top speed", real(r.top_mps) ? `${fix(r.top_mps, 1)} m/s` : ""], ["Lowest battery", real(r.least_volts) ? `${fix(r.least_volts, 2)} V` : ""]];
-  return `<section class="about told-of"><div class="scroll"><p class="q cut">${esc(`${kind}, ${when(r)}`)}</p><h3 class="big">${esc(box ? r.file : shortly(r.track))}</h3><div class="fate ${hue}">${big(says)}<span class="cut">${esc(wrong(r) ? where(r) : by(r))}</span></div>${why ? `<p class="why-so">${esc(why)}</p>` : time("Three laps", r.best_s, "blue")}${time("Best human", record, "lilac")}${time("My best here", mine, "cyan")}${box ? "" : `<div class="dark speeds"><div class="between"><span>Speed</span><span>${way ? `${fix(way.seconds, 1)} s` : ""}</span></div>${way ? speeds(way) : `<svg viewBox="0 0 ${SPEED.wide} ${SPEED.high}"></svg>`}</div>`}${way ? lapped(way) : ""}<div class="rows">${facts.filter(([, value]) => value !== "").map(([name, value]) => kv(name, value)).join("")}</div></div><div class="acts">${button(r.key === key ? "Keep it" : "Open it", ` data-opens="${esc(r.key)}"`, {look: "main", sign: "Enter"})}${box ? "" : button(two === r.key ? "Don't compare" : two ? "Compare the two" : "Compare", ` data-holds="${esc(r.key)}"`, {sign: "x"})}</div></section>`;
+  const rows = [["Score", r.most ? `${r.points} of ${r.most}` : ""], ["Gates passed", wrong(r) && way?.passed != null ? way.passed : ""], ["Closest to a pipe", real(r.closest_m) ? `${fix(100 * r.closest_m, 0)} cm` : ""], ["Top speed", real(r.top_mps) ? `${fix(r.top_mps, 1)} m/s` : ""], ["Lowest battery", real(r.least_volts) ? `${fix(r.least_volts, 2)} V` : ""]];
+  return `<section class="about told-of"><div class="scroll"><p class="q cut">${esc(`${kind}, ${when(r)}`)}</p><h3 class="big">${esc(box ? r.file : shortly(r.track))}</h3><div class="fate ${hue}">${big(says)}<span class="cut">${esc(wrong(r) ? where(r) : by(r))}</span></div>${why ? `<p class="why-so">${esc(why)}</p>` : time("Three laps", r.best_s, "blue")}${time("Best human", record, "lilac")}${time("My best here", mine, "cyan")}${box ? "" : `<div class="dark speeds"><div class="between"><span>Speed</span><span>${way ? `${fix(way.seconds, 1)} s` : ""}</span></div>${way ? speeds(way) : `<svg viewBox="0 0 ${SPEED.wide} ${SPEED.high}"></svg>`}</div>`}${way ? lapped(way) : ""}<div class="rows">${facts(rows)}</div></div><div class="acts">${button(r.key === key ? "Keep it" : "Open it", ` data-opens="${esc(r.key)}"`, {look: "main", sign: "Enter"})}${box ? "" : button(two === r.key ? "Don't compare" : two ? "Compare the two" : "Compare", ` data-holds="${esc(r.key)}"`, {sign: "x"})}</div></section>`;
 }
 
-// ---- All of it. `model` is {runs, all (those that are left, in their order), tracks, ways, shown, key,
-// against, mark, two, shortly, when}, `orders` what they can be put in order by, `empty` what is said
-// where none is left, and `means` what the typed letters may mean.
-export function cards(model, {orders, empty, means}) {
-  const {runs, all, shown, mark} = model, on = tabbed(shown.only), {best} = standing(runs.filter(r => r.track !== LAST)), newest = runs.reduce((a, b) => a && a.at >= b.at ? a : b, null)?.key;
-  const sifts = shown.only || shown.within || shown.find, count = word => word ? runs.filter(r => FILTERS.some(f => `${f.id}=${f.of(r)}` === word)).length : runs.length;
+// ---- All of it. `model` is {runs, all (those that are left, in their order), tracks, ways, shown, flat
+// (all flights of a place, without its steps), key, against, mark, two, shortly, when}, `orders` what they
+// can be put in order by, `empty` what is said where none is left, and `means` what the typed letters may mean.
+
+function flights(model, {empty, sifts}) {
+  const {runs, all, mark} = model, {best} = standing(runs.filter(r => r.track !== LAST)), newest = runs.reduce((a, b) => a && a.at >= b.at ? a : b, null)?.key, marked = all.find(r => r.key === mark);
   let turn = 0;
-  const some = all.map(r => card(r, wrong(r) ? "dark" : COLOURS[turn++ % COLOURS.length], {...model, best, newest})), marked = all.find(r => r.key === mark);
-  return `<header><h2 class="big">${sifts ? `${all.length} found` : `${runs.length} flight${runs.length === 1 ? "" : "s"}`}</h2><div class="seg" role="group" aria-label="Which flights">${TABS.map(([word, name]) => `<button data-tab-of="${word}" aria-pressed="${word === on}">${name} <i>${count(word)}</i></button>`).join("")}</div><button class="btn small" data-wide="1">Map and table</button>${field("p-find", "Find a flight", shown.find)}<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>${means ? `<div class="means">${means}</div>` : ""}</header>`
-    + `${pickers(model, orders)}<div class="deck"><div class="posters">${some.join("") || empty}</div>${marked ? about(marked, model) : ""}</div><div class="deck-foot"><b data-rest data-own></b><span>h j k l moves, Enter opens, x marks two to compare</span></div>`;
+  const some = all.map(r => card(r, wrong(r) ? "dark" : COLOURS[turn++ % COLOURS.length], {...model, best, newest}));
+  return {
+    body: `<div class="deck"><div class="posters" data-list="flights ${esc(words(model.shown.only, "track").join(", "))}">${some.join("") || empty}</div>${marked ? about(marked, model) : ""}</div>`,
+    foot: `<b data-rest data-own></b><span>h j k l moves, Enter opens, x marks two to compare${sifts ? ", b goes back" : ""}</span>`,
+  };
+}
+export function cards(model, {orders, empty, means}) {
+  const {runs, all, shown, tracks: known, shortly, flat} = model, on = tabbed(shown.only), at = all.length ? step(shown, flat) : "flights", before = back(shown, flat, known);
+  const here = runs.filter(r => meets(r, PLACES, shown.only)), count = word => word ? here.filter(r => FILTERS.some(f => `${f.id}=${f.of(r)}` === word)).length : here.length;
+  const sifts = Boolean(anywhere(shown.only) || shown.within || shown.find), name = shown.find ? "" : titled(shown, flat, shortly);
+  const title = all.length && name && (at !== "flights" || words(shown.only, "track").length === 1) ? name : sifts || !flat ? `${all.length} found` : `${all.length} flight${all.length === 1 ? "" : "s"}`;
+  const {body, foot} = at === "seasons" ? seasons(model, {mark: model.mark, sifts, went: words(shown.only, "went").length}) : at === "tracks" ? tracks(model, {mark: model.mark, sifts}) : flights(model, {empty, sifts: before});
+  const up = before && `<button class="up" data-up title="Back: b">${icon("back", "small")}<span>${esc(titled(before, before.flat, shortly) || "Back")}</span><kbd>b</kbd></button>`;
+  const flatly = at === "flights" ? "" : `<button class="link" data-flat title="All flights: a">${all.length === 1 ? "1 flight" : `All ${all.length} flights`}</button>`;
+  return `<header>${up || ""}<h2 class="big">${esc(title)}</h2><div class="seg" role="group" aria-label="Which flights">${TABS.map(([word, name]) => `<button data-tab-of="${word}" aria-pressed="${word === on}">${name} <i>${count(word)}</i></button>`).join("")}</div><button class="btn small" data-wide="1">Map and table</button>${field("p-find", "Find a flight", shown.find)}<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>${means ? `<div class="means">${means}</div>` : ""}</header>`
+    + `${pickers(model, orders)}${body}<div class="deck-foot">${flatly}${foot}</div>`;
 }

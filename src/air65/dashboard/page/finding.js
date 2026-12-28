@@ -5,6 +5,7 @@ import {fix, real} from "./draw.js";
 import {like} from "./order.js";
 import {flown} from "./parts.js";
 import {chosen, keeps, meets, spanned, toggled} from "./sieve.js";
+import {whole} from "./tracks.js";
 
 export const LAST = "No track";  // what a blackbox file has instead of one
 const DAY_S = 86400;
@@ -19,6 +20,7 @@ export const ended = r => (SAYS.find(([, is]) => is(r)) || ["other"])[0];
 
 // The kept runs all are of the simulator, and only a real drone writes blackbox files.
 export const simulated = r => r.kind === "run" || Boolean(r.simulated);
+export const wrong = r => r.passed === false;
 // What flew it, in a word or two.
 export const by = r => r.pilot ? flown({pilot: r.pilot}).small.replace(/ of \d.*$/, "") : "";
 
@@ -26,8 +28,9 @@ export const FILTERS = [
   {id: "end", name: "How it ended", of: ended},
   {id: "flown", name: "Flown", of: r => simulated(r) ? "sim" : "real"},
   {id: "pilot", name: "Pilot", of: by},
+  {id: "season", name: "Season", of: r => r.season || []},  // which flight-list.js gives it
   {id: "track", name: "Track", of: r => r.track},
-  {id: "went", name: "How it went", of: r => r.kind === "blackbox" ? [] : r.passed === false ? "wrong" : "well"},
+  {id: "went", name: "How it went", of: r => r.kind === "blackbox" ? [] : wrong(r) ? "wrong" : "well"},
 ];
 export const WENT = {well: ["Went well", "green"], wrong: ["Went wrong", "red"]};
 export const FLOWN = {real: ["Real", "orange"], sim: ["Simulated", "cyan"]};
@@ -51,6 +54,7 @@ export function named(all, name) {
   return {
     end: ENDS, flown: FLOWN, went: WENT,
     pilot: Object.fromEntries(words(by).sort((a, b) => b.localeCompare(a, "en", {numeric: true})).map(pilot => [pilot, [pilot, "lilac"]])),
+    season: Object.fromEntries(words(r => r.season).sort((a, b) => (+b || 0) - (+a || 0)).map(id => [id, [whole(id), "lime"]])),
     track: Object.fromEntries(words(r => r.track).map(track => [track, [name(track), "indigo"]])),
   };
 }
