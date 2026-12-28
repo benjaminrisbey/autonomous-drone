@@ -50,14 +50,14 @@ function state(model) {
   if (gone) return plate({word: "No answer", colour: "red", name: number(s), says: s.motors ? "A flight ends by itself then" : "The ground station is silent"});
   const sim = scene.real === false, [word, usual] = WORDS[s.state] || [s.state || "Loading", "lilac"], colour = sim && s.motors ? "cyan" : usual, {plan, laps: want = 0} = scene.choice || {}, all = s.checks || [], left = all.filter(c => !c.ok);
   const lap = plan === "hover" ? `${fix(s.height, 2)} m` : `Lap ${Math.min((s.laps || []).length + 1, want || 1)} of ${want || 1}`, gate = plan === "hover" ? clock(s.t || 0) : real(s.next_gate) && s.gates ? `Gate ${s.next_gate + 1} of ${s.gates}` : "";
-  const over = `${(s.laps || []).length} lap${(s.laps || []).length === 1 ? "" : "s"}`, time = s.best_three ? `${fix(s.best_three, 2)} s` : clock(s.t || 0);
+  const over = plan === "hover" ? "Hover" : `${(s.laps || []).length} lap${(s.laps || []).length === 1 ? "" : "s"}`, time = s.best_three ? `${fix(s.best_three, 2)} s` : clock(s.t || 0);
   const says = {
     "ready": commands(model) ? "Hold Space for one second to start" : "Ready at the flying computer",
     "not ready": left.length ? plain(left.find(c => !c.waits)?.fix || left[0].says) : gist(s.why),
     "racing": sim ? "Practice. No real motors run" : "Stop cuts the motors. The drone falls",
   }[s.state] || (s.motors && sim ? "Practice. No real motors run" : "") || (s.ended && can(model, "clear") ? "Enter makes ready for the next flight" : gist(s.why));
   const [name, value] = s.ended ? [s.state === "landed" ? over : `${plan === "hover" ? "Hover" : `After ${over}`}`, time] : s.state === "ready" ? [planned(next(model)), `${all.length - left.length} of ${all.length} checks`]
-    : s.checks ? [planned(next(model)), left.length ? `${left.length} to do` : ""] : ["slow lap", "racing"].includes(s.state) ? [lap, gate] : ["flying back", "landing"].includes(s.state) ? [`${over} flown`, time] : s.motors ? [`${fix(s.height, 2)} m`, clock(s.t || 0)] : [planned(next(model)), ""];
+    : s.checks ? [planned(next(model)), left.length ? `${left.length} to do` : ""] : ["slow lap", "racing"].includes(s.state) ? [lap, gate] : ["flying back", "landing"].includes(s.state) ? [plan === "hover" ? over : `${over} flown`, time] : s.motors ? [`${fix(s.height, 2)} m`, clock(s.t || 0)] : [planned(next(model)), ""];
   return `<div class="is${s.state === "racing" && !sim ? " warned" : ""}">${plate({word, colour, name, value, says, more: s.why})}</div>`;
 }
 

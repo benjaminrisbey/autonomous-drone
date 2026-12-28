@@ -13,21 +13,22 @@
 <link rel="stylesheet" href="/page/site.css">
 <style>
 body{display:grid;place-items:center;height:auto;min-height:100vh;min-height:100dvh;padding:24px 16px;overflow:auto}
-form{display:grid;gap:16px;width:min(100%,360px)}
-h1{margin-bottom:4px;font-size:22px;line-height:30px;font-weight:600}
-label{display:grid;gap:6px;color:var(--quiet)} label .field{height:44px;padding:0 4px 0 12px;font-size:16px} label .btn{width:36px;height:36px}
-.why{display:flex;align-items:center;gap:8px;margin:-8px 0 0;font-size:13px;line-height:18px;color:var(--quiet)} .why.bad{color:var(--red)} .why:empty{display:none}
-#go{height:44px;font-size:15px}
+form{display:grid;gap:8px;width:min(100%,400px)} form .plate{height:190px} form .state h1{font-size:112px} form .p>.in{display:grid;gap:14px;padding:16px 18px 24px}
+label{display:grid;gap:5px;color:var(--quiet)} label .field{height:46px;padding:0 5px 0 12px} label .field input{font-size:17px} label .btn{--h:36px}
+.why{display:flex;align-items:center;gap:8px;margin:-6px 0 0;font-size:13.500px;color:var(--quiet)} .why.bad{color:var(--bad)} .why:empty{display:none}
+#go{--h:50px;width:100%;margin-top:2px;font-size:16px}
 </style>
 </head>
 <body>
 <form id="door">
-<h1 id="asks">Sign in</h1>
+<section class="plate"><div class="state lilac"><h1 style="--letters:6">Locked</h1><p><b>Autonomous drone</b></p></div><div class="says" id="asks">Sign in to look at it</div></section>
+<section class="p"><div class="in">
 <input type="text" name="username" autocomplete="username" value="drone" hidden>
 <label>Password<span class="field"><input id="password" type="password" name="password" autocomplete="current-password" maxlength="200" required autofocus aria-describedby="why"><button type="button" class="btn bare only" data-shows="password"></button></span></label>
 <label id="twice" hidden>Again<span class="field"><input id="again" type="password" autocomplete="new-password" maxlength="200" aria-describedby="why"><button type="button" class="btn bare only" data-shows="again"></button></span></label>
 <p class="why" id="why" role="alert"></p>
-<button class="btn main" id="go">Sign in</button>
+<button class="btn two main word" id="go"><span id="does">Sign in</span><span class="end"><kbd>Enter</kbd></span></button>
+</div></section>
 </form>
 <script type="module" src="/page/door.js"></script>
 </body>

@@ -42,7 +42,10 @@ export const TIPS = [
     ["L", "Land"],
     ["Space", "Start: hold for a second"],
     ["R", "The room is clear"],
-    ["Enter", "Next flight"],
+    ["Enter", "Connect, next flight"],
+    ["t", "Tracks"],
+    ["[ ]", "Season before, after"],
+    ["p", "Practise, play the last flight"],
     ["c", "Camera or track large"],
   ], "In the air only Esc, L and c work."],
 ];

@@ -35,7 +35,7 @@ function check() {
 
 function waits(on) {
   go.disabled = on;
-  go.innerHTML = on ? `${mark("busy")}Signing in` : asked;
+  at("does").textContent = on ? "Signing in" : asked;
 }
 
 for (const button of document.querySelectorAll("[data-shows]")) {

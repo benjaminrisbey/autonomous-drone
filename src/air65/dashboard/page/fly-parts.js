@@ -138,8 +138,8 @@ export function curves(model, {w, h}) {
     + (line ? `<path d="${line}V${foot}H0z" fill="${ORANGE}" fill-opacity=".35"/><path d="${line}" fill="none" stroke="${ORANGE}" stroke-width="2"/>` : "") + (over || !now.length ? "" : `<path d="M${to.toFixed(1)} 0V${foot}" stroke="${LIME}" stroke-width="2"/>`) + "</svg>";
 }
 export function thisLap(model) {
-  const {state: s, lately, sizes = {}} = model, over = !s.motors, last = over ? lately?.best?.rows.at(-1) : null, hover = model.scene.choice?.plan === "hover";
-  return panel("this-lap", over ? "Best lap" : hover || !real(s.this_lap) ? "Lately" : "This lap", "cyan", lately?.top ? `top ${fix(lately.top)} m/s` : "",
+  const {state: s, lately, sizes = {}} = model, over = !s.motors, kept = over && lately?.best, last = over ? (kept ? lately.best.rows : lately?.rows || []).at(-1) : null, hover = model.scene.choice?.plan === "hover";
+  return panel("this-lap", over ? kept ? "Best lap" : "Flight" : hover || !real(s.this_lap) ? "Lately" : "This lap", "cyan", lately?.top ? `top ${fix(lately.top)} m/s` : "",
     `<div class="dark curves"><div class="now-of">${stat("Speed", fix(over ? last?.speed : s.speed), "m/s")}${stat("Height", fix(over ? last?.height : s.height, 2), "m")}</div><div data-room="curves">${curves(model, sizes.curves || {w: 330, h: 110})}</div></div>`);
 }
 

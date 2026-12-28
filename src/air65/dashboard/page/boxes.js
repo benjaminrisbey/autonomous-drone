@@ -15,15 +15,16 @@
 
 import {toast} from "./dialogs.js";
 
-const ACROSS = ".page,.low,.halves", DOWN = ".mid,.rail,.f-mid";  // what holds columns, and what holds parts
+const ACROSS = ".page,.low,.halves", DOWN = ".mid,.rail";  // what holds columns, and what holds parts
 const FIXED = ".hh,.far,.tiles,.slots,.tabs,.gates,.play,.f-done";  // parts whose height stays
 const PLAIN = ["p", "page", "mid", "rail"];  // classes that tell no part from another
 // How small a part can be made, in the page's own pixels, where that is not LEAST.
 const LEAST = {wide: 180, high: 80};
-const LEASTS = {"f-one": 260, "list": 240, "mid": 380, "f-mid": 380, "rail": 230};
+const LEASTS = {"side": 240, "list": 240, "mid": 380, "rail": 230};
 const MOST_HIGH = 4000;
-const NEAR = {before: 3, after: 5};  // of a line, in the same pixels, it is taken hold of: less on the side with a scroll bar
-const PRESSED = "button,a,select,input,summary,label,.f-acts";
+const GAP = 8;  // between two parts, in the same pixels, in which the line runs
+const NEAR = {before: GAP + 1, after: 1};  // of where the second one begins, it is taken hold of
+const PRESSED = "button,a,select,input,summary,label,.acts-of";
 const STARTS = 3;  // the window's pixels that a drag has to go before it is one
 const KEPT = "part sizes";
 const WINDOWS = ["(min-width:1700px)", "(min-width:1301px) and (max-width:1699px)", "(min-width:1100px) and (max-width:1300px)"];
@@ -65,7 +66,7 @@ const whereIs = part => part.matches(".page") ? screenOf(part) === `#${part.clos
 function between(parts, at, start, k) {
   const all = parts.map(part => ({part, from: part.getBoundingClientRect()[start]})).sort((a, b) => a.from - b.from);
   const i = all.findIndex(({from}, i) => i && at >= from - NEAR.before * k && at <= from + NEAR.after * k);
-  return i < 0 ? null : {i, line: all[i].from, all: all.map(({part}) => part)};
+  return i < 0 ? null : {i, line: all[i].from - GAP / 2 * k, all: all.map(({part}) => part)};
 }
 const holds = (holder, target, x, y) => {
   const r = holder.getBoundingClientRect();
