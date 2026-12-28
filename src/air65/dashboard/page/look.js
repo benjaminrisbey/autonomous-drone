@@ -6,7 +6,7 @@
 import {add, between, cross, dot, length, rotate, unit} from "./vectors.js";
 
 export const PIXELS = [320, 240];  // of the drone's own camera
-export const LINES = 180;  // of them that the large view shows, the middle ones
+const LINES = 180;  // of them that the large view shows, the middle ones
 export const VIEWS = ["Chase", "On board", "Around", "Above", "Trackside", "Free"];
 const WIDE_DEG = 50, WALK_MPS = 3;
 const [HIGH_M, BESIDE_M, EYES_M] = [4, 3.2, 1.3];  // over the track, beside it, and above the floor there

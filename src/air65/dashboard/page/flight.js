@@ -169,7 +169,8 @@ export class Run {
     if (rows.link) put(first(i => rows.link[i] < 50), "Weak radio link", "orange");
     for (const [at, says] of told.events ?? []) if (at >= this.seconds - BEFORE_S && at < this.seconds - .02) out.push({at, says: says[0].toUpperCase() + says.slice(1), look: "orange"});
     out.sort((a, b) => a.at - b.at);
-    return this.wrong = [...out, {at: this.seconds, says: ENDS[ended({kind: "log", passed: false, reason: told.verdict?.reason || told.ended || ""})][0], look: "red"}];
+    const says = ENDS[ended({kind: "log", passed: false, reason: told.verdict?.reason || told.ended || ""})][0];
+    return this.wrong = [...out.filter(cause => cause.says !== says), {at: this.seconds, says, look: "red"}];
   }
 
   // How long after its first lap began it went through each gate, one after the other.

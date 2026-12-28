@@ -59,7 +59,7 @@ export function poster({pipes, guide}) {
   const way = smooth(guide.map(near)).map(seen), stand = pipes.map(pipe => pipe.map(seen)), all = [...stand.flat(), ...way];
   const [low, high] = [Math.min, Math.max].map(end => [0, 1].map(i => end(...all.map(p => p[i]))));
   const scale = Math.min((WIDE - 2 * ROOM) / (high[0] - low[0]), (HIGH - 2 * ROOM) / (high[1] - low[1]));
-  const size = [0, 1].map(i => Math.ceil((high[i] - low[i]) * scale + 2 * ROOM));
+  const size = [0, 1].map(i => Math.round((high[i] - low[i]) * scale + 2 * ROOM));
   const put = p => p.map((v, i) => ((v - low[i]) * scale + ROOM).toFixed(1)).join(" "), path = some => `M${some.map(put).join("L")}`;
   const holds = pipes.flatMap(([a, b]) => { const long = Math.hypot(...a.map((v, i) => b[i] - v)), to = (from, end) => from.map((v, i) => v + (end[i] - v) * Math.min(.5, HOLDS / long)); return [[a, to(a, b)], [b, to(b, a)]]; });
   const line = (d, colour, width, more = "") => `<path d="${d}" stroke="${colour}" stroke-width="${width}"${more}/>`;

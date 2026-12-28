@@ -185,11 +185,13 @@ def test_the_page_and_every_file_of_it_are_served(ask):
     assert start.body == (PAGE / "index.html").read_bytes()
     assert start.headers["Cache-Control"] == "no-store"  # a browser never shows an old answer
     assert re.findall(r'(?:href|src)="([^"]+)"', start.body.decode()) == [
+        "/page/theme.js",  # the first, so that a black page never shows white
         "/page/favicon.ico",
         "/page/icon-192.png",
         "/page/apple-touch-icon.png",
         "/page/site.css",
         "/page/style.css",
+        "/page/flying.css",
         "/page/fly.css",
         "/page/main.js",
     ]
@@ -228,7 +230,7 @@ def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
         needs = re.findall(r'(?:href|src)="/page/([^"]+)"', file.read_text(encoding="utf-8"))
         assert {"favicon.ico", "icon-192.png", "apple-touch-icon.png"} <= set(needs), file.name
         named |= set(needs)
-    assert {"Plex.woff2", "screen.js", "draw.js"} <= named
+    assert {"Saira800.woff2", "screen.js", "draw.js"} <= named
     for name in sorted(named):
         assert ask(f"/page/{name}").status == 200, name
 

@@ -16,7 +16,7 @@ export function ticks(filter, all, sieves, only, names, every = false) {
 }
 
 // What the limits of a number say.
-export const spanning = (n, [from, to]) => from == null && to == null ? "any" : to == null ? `${n.says(from)} or more` : from == null ? `up to ${n.says(to)}` : `${n.says(from)} to ${n.says(to)}`;
+const spanning = (n, [from, to]) => from == null && to == null ? "any" : to == null ? `${n.says(from)} or more` : from == null ? `up to ${n.says(to)}` : `${n.says(from)} to ${n.says(to)}`;
 
 // How many have a number how large, in a few steps, with two handles for its limits: all of them in
 // grey, and those that are left in its colour.

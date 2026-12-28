@@ -40,7 +40,7 @@ import {pathToFileURL} from "node:url";
 const [page, given] = process.argv.slice(2);
 const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
 const [{Run, quickly}, {aboard, see}] = [await from("flight"), await from("look")];
-const {ordered} = await from("order");
+const [{ordered}, {found}] = [await from("order"), await from("finding")];
 const {told, times, points, pose, list, asked} = JSON.parse(readFileSync(given, "utf8"));
 const run = new Run(told);
 console.log(JSON.stringify({
@@ -60,7 +60,8 @@ console.log(JSON.stringify({
   text: run.text,
   homing: times.map(t => run.homing(t)),
   homeward: run.homeward,
-  listed: (asked ?? []).map(how => ordered(list, how).map(r => r.key)),
+  listed: (asked ?? []).map(({by, turned, ...sift}) =>
+    ordered(found(list, sift, track => `Track ${track}`), by, turned).map(r => r.key)),
 }));
 """
 
@@ -72,18 +73,14 @@ import {pathToFileURL} from "node:url";
 
 const [page, given] = process.argv.slice(2);
 const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
-const [{Run}, {Viewpoint, see}, {within}] = [
-  await from("flight"), await from("look"), await from("scene"),
-];
-const {told, room} = JSON.parse(readFileSync(given, "utf8"));
+const [{Run}, {Viewpoint, see}] = [await from("flight"), await from("look")];
+const {told} = JSON.parse(readFileSync(given, "utf8"));
 const run = new Run(told), places = told.track.joints;
-const near = new Uint16Array(room.pieces[0] * room.pieces[1] + room.pieces[1]).fill(65535);
 const edge = looked => Math.max(...see(looked, places).map(p =>
   p.ahead > 0 ? Math.max(Math.abs(p.x - .5), Math.abs(p.y - .5)) * 2 : 9));
 const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
   const point = new Viewpoint(name);
   point.watch(places);
-  point.inside = within(room, near);
   const [first, later] = [0, 1].map(t =>
     point.from(run.state(t), told.lens, run.back(t), shape, .1));
   const stays = String(first.eye) === String(later.eye);
@@ -256,11 +253,9 @@ def test_the_page_knows_how_the_laps_stand(work_out):
 
 
 @needs_node
-def test_the_views_that_stay_show_the_whole_track_and_go_out_of_the_room_when_asked_to(tmp_path):
+def test_the_views_that_stay_show_the_whole_track_and_go_further_off_when_asked_to(tmp_path):
     script, given = tmp_path / "stays.mjs", tmp_path / "given.json"
     script.write_text(STAYS, encoding="utf-8")
-    # A room whose walls are all 3 m from its middle, 1 m above the floor.
-    room = {"pieces": [18, 36], "spot": [0, 0, -1], "turn": 0.4, "size": 1.5, "most": 0.5}
     lens, joints = Lens(), np.array(a_run()["track"]["joints"])
     looking = {"position": [-1.5, 0.0, -0.5], "attitude": [1.0, 0.0, 0.0, 0.0]}
     told = a_run(kind="log")
@@ -273,7 +268,7 @@ def test_the_views_that_stay_show_the_whole_track_and_go_out_of_the_room_when_as
     first = int((spots[0] - middle).norm(dim=1).where(inside[0], torch.inf).argmin())
     x, y = spots[0, first].tolist()
     told["pictures"] = [{"at": 0, "came": 4, "marks": [[x + 2, y], [x + 40, y + 60]]}]
-    given.write_text(json.dumps({"told": told, "room": room}), encoding="utf-8")
+    given.write_text(json.dumps({"told": told}), encoding="utf-8")
     done = subprocess.run(
         [NODE or "node", script, PAGE, given], check=True, capture_output=True, timeout=60
     )
@@ -281,12 +276,64 @@ def test_the_views_that_stay_show_the_whole_track_and_go_out_of_the_room_when_as
     for view in answer["views"]:
         assert view["stays"]
         assert 0.4 < view["edge"] < 1
-        assert math.dist(view["eye"], (0, 1, 0)) < 3
-        # Further off, one looks from outside of the room, and sees more round the track.
-        assert math.dist(view["out"], (0, 1, 0)) > 4
+        # Further off, one sees more round the track.
+        assert math.dist(view["out"], (0, 1, 0)) > 2 * math.dist(view["eye"], (0, 1, 0))
         assert view["small"] < 0.6 * view["edge"]
     ((*found,),) = answer["known"]
     assert joints[first].tolist() in found and len(found) < inside.sum()
+
+
+COMPARES = """
+import {readFileSync} from "node:fs";
+const {Run} = await import("file://" + process.argv[2] + "/flight.js");
+const {quick, slow, log} = Object.fromEntries(Object.entries(
+  JSON.parse(readFileSync(process.argv[3], "utf8"))).map(([name, told]) => [name, new Run(told)]));
+console.log(JSON.stringify({
+  stages: [quick, log].map(run => run.stages.map(s => [s.name, s.from, s.to])),
+  causes: log.causes.map(c => [c.says, c.at]), failed: [quick.failed, log.failed],
+  late: [0, 15, 30].map(i => log.late(i)),
+  through: slow.through, beside: [0, .5, 2.55].map(t => quick.beside(t, slow)),
+  ahead: [0, .7, 1.7].map(t => quick.ahead(t, slow)), behind: slow.ahead(2, quick),
+}));
+"""
+
+
+@needs_node
+def test_a_flight_says_what_went_wrong_and_stands_beside_another(tmp_path):
+    log = a_run(
+        kind="log",
+        planned=2,
+        ended="crashed",
+        verdict={"passed": False, "reason": "it hit a pipe"},
+        events=[[2.0, "the pilot hangs"], [0.05, "too long ago"]],
+    )
+    phases = ["look"] * 10 + ["race"] * 160 + ["landing"] * 90
+    log["rows"] |= {"phase": phases, "link": [90] * 210 + [40] * 50, "picture": [0] * 260}
+    log["pictures"][0]["at"] = 0
+    log["rows"] |= {"doubt": [0.05] * 150 + [0.2] * 110, "air": [0.2] * 250 + [0.0] * 10}
+    flights = {"quick": a_run(), "slow": a_run(crossings=[0.3, 1.5, 2.2]), "log": log}
+    (tmp_path / "given.json").write_text(json.dumps(flights), encoding="utf-8")
+    told = answer(tmp_path, COMPARES, str(tmp_path / "given.json"))
+    quick, logged = told["stages"]
+    laps = [["Lap 1", 0.1, 1.1], ["Lap 2", 1.1, 1.6]]
+    assert quick == [["race", 0, 0.1], *laps, ["race", 1.6, pytest.approx(2.59)]]
+    assert logged[0] == ["look", 0, 0.1] and logged[1:3] == laps
+    assert logged[-1] == ["landing", 1.7, pytest.approx(2.59)]
+    assert told["failed"] == [False, True]
+    assert told["late"] == [0, 1, 2]
+    # The first one is the likeliest cause. How it ended is said once, and last.
+    assert told["causes"] == [
+        ["Video 2.59 s late", 0.1],
+        ["20 cm unsure of its place", 1.5],
+        ["The pilot hangs", 2],
+        ["Weak radio link", pytest.approx(2.1)],
+        ["Touched a pipe", pytest.approx(2.59)],
+    ]
+    # Both are held against each other from the start of their race on, gate by gate.
+    assert told["through"] == pytest.approx([0.3, 0.8, 1.3])
+    assert told["beside"] == pytest.approx([0, 0.3, 2.35])
+    assert told["ahead"] == [None, pytest.approx(0.3), pytest.approx(0.3)]
+    assert told["behind"] == pytest.approx(-0.3)
 
 
 @needs_node
@@ -401,87 +448,84 @@ def test_the_list_is_filtered_and_in_the_order_that_is_asked_for(work_out):
     flights = [
         flight("a", 70, 9.0, 1) | {"kind": "run"},
         flight("b", 80, 8.5, 2, track="two") | {"kind": "log", "simulated": False},
-        flight("c", 20, 8.0, 3, passed=False) | {"kind": "log", "simulated": True},
+        flight("c", 20, 8.0, 3, passed=False)
+        | {"kind": "log", "simulated": True, "reason": "It hit a pipe"},
         flight("d", None, None, 4, passed=None) | {"kind": "blackbox"},
     ]
-    all_of_them = {"tracks": [], "passed": "", "pilot": "", "by": "score", "turned": False}
+    all_of_them = {"only": "", "within": "", "find": "", "by": "score", "turned": False}
     asked = [
         all_of_them,
         all_of_them | {"turned": True},
         all_of_them | {"by": "time"},
         all_of_them | {"by": "date"},
-        all_of_them | {"passed": "no"},
-        all_of_them | {"tracks": ["two"]},
-        all_of_them | {"tracks": ["two", "one"]},
+        all_of_them | {"only": "end=pipe"},
+        all_of_them | {"only": "track=two"},
+        all_of_them | {"only": "track=two~track=one"},
         all_of_them | {"find": "TWO"},
-        all_of_them | {"real": "yes"},
-        all_of_them | {"real": "no"},
+        all_of_them | {"only": "flown=real"},
+        all_of_them | {"only": "flown=sim"},
+        all_of_them | {"only": "flown=sim~track=two"},
+        all_of_them | {"within": "score=50:"},
+        all_of_them | {"within": "score=50:~laps=:8.5"},
     ]
     told = work_out(told=a_run(), times=[], points=[], pose=LOOKING, list=flights, asked=asked)
     # What has no score or time comes last, however the list is turned.
     listed = ["".join(keys) for keys in told["listed"]]
-    assert listed == ["bacd", "cabd", "cbad", "dcba", "c", "b", "bacd", "b", "bd", "ac"]
+    assert listed[:4] == ["bacd", "cabd", "cbad", "dcba"]
+    # Of one kind any will do, but every kind that is asked for has to be met, and what has no
+    # score or time keeps no limit of it.
+    assert listed[4:] == ["c", "b", "bacd", "b", "bd", "ac", "", "ba", "b"]
 
 
 @needs_node
-def test_a_track_that_is_pressed_is_shown_alone_and_the_next_one_with_it(tmp_path):
+def test_a_track_that_is_ticked_is_shown_alone_and_the_next_one_with_it(tmp_path):
     asks = """
-const {picked} = await import("file://" + process.argv[2] + "/order.js");
-const all = ["one", "two", "three"];
-let chosen = [];
-const pressed = process.argv.slice(3);
-console.log(JSON.stringify(pressed.map(track => chosen = picked(chosen, track, all))));
+const {chosen, toggled} = await import("file://" + process.argv[2] + "/sieve.js");
+let only = "flown=sim";
+console.log(JSON.stringify(process.argv.slice(3).map(track => {
+  only = toggled(only, "track", track);
+  return chosen(only).map(([kind, word]) => `${kind} ${word}`);
+})));
 """
-    pressed = ["two", "one", "two", "one", "one", "two", "three"]
-    # None is every one: after the last that was chosen is let go, and after all were chosen.
-    expected = [["two"], ["two", "one"], ["one"], [], ["one"], ["one", "two"], []]
-    assert answer(tmp_path, asks, *pressed) == expected
+    pressed = ["two", "a = b", "two", "a = b"]
+    # What is ticked of another kind stays, and a name may have the signs that hold it together.
+    expected = [["track two"], ["track two", "track a = b"], ["track a = b"], []]
+    assert answer(tmp_path, asks, *pressed) == [["flown sim", *some] for some in expected]
 
 
 @needs_node
-def test_the_tracks_are_filtered_by_who_made_them_and_by_season(tmp_path):
+def test_the_tracks_stand_by_season_and_are_found_among_all_of_them(tmp_path):
     asks = """
-const {EVERY, fits, groups, sieve, sifted, tiles} =
-  await import("file://" + process.argv[2] + "/tracks.js");
-const of = (season, number) => ({title: `RaceGOW ${season}, Track ${number}`,
-  maker: "RaceGOW", season, number});
-const own = title => ({title, maker: "own", season: null, number: null});
-const all = [of(6, 2), own("Orbit"), of(5, 1), {title: "No <track>"}, of(6, 1), own("Box")];
-const pressed = [["season", "5"], ["maker", "own"], ["maker", "RaceGOW"], ["season", "6"],
-  ["maker", "RaceGOW"], ["season", "0"], ["maker", ""]];
-let sift = EVERY;
-const steps = pressed.map(([what, value]) => {
-  sift = sifted(sift, what, value);
-  return [sift.maker, sift.season, all.filter(t => fits(t, sift)).length];
-});
-const drawn = some => tiles(all, some, {on: t => t.season === 6});
-const mine = {maker: "own", season: 0};
-console.log(JSON.stringify({steps, drawn: [drawn(EVERY), drawn(mine), drawn({...mine, season: 9})],
-  groups: groups(all, EVERY).map(([name, some]) => [name, some.map(t => t.title)]),
-  sieves: [sieve(all, EVERY), sieve(all, mine)]}));
+const {groups, marked, seasonOf} = await import("file://" + process.argv[2] + "/tracks.js");
+const of = (season, number) => ({id: `${season}-${number}`, maker: "RaceGOW", season, number,
+  title: `RaceGOW ${season}, Track ${number}`});
+const own = title => ({id: title, title, maker: "own", season: null, number: null});
+const all = [of(6, 2), own("Orbit"), of(5, 1), {id: "x", title: "No <track>"}, of(6, 1),
+  own("Box")];
+const names = some => some.map(t => t.id);
+console.log(JSON.stringify({
+  groups: groups(all).map(([id, name, some]) => [id, name, names(some)]),
+  seasons: ["5-1", "Box", "x", "gone"].map(id => seasonOf(all, id)),
+  marked: [["5"], ["mine"], ["gone"], ["6", "track 1"], ["6", "MINE"], ["6", " "], ["6", "zz"]]
+    .map(([season, find]) => names(marked(all, {season, find}))),
+  none: marked([], {season: "6"}),
+}));
 """
     told = answer(tmp_path, asks)
-    # A season is one of RaceGOW's, so choosing one chooses them, and to leave them lets it go.
-    assert told["steps"] == [
-        *(["RaceGOW", 5, 1], ["own", 0, 2], ["RaceGOW", 0, 3], ["RaceGOW", 6, 2]),
-        *(["RaceGOW", 6, 2], ["RaceGOW", 0, 3], ["", 0, 6]),
-    ]
+    newest = ["6-1", "6-2"]
     assert told["groups"] == [
-        ["Mine", ["Orbit", "Box"]],
-        ["Season 6", ["RaceGOW 6, Track 1", "RaceGOW 6, Track 2"]],
-        ["Season 5", ["RaceGOW 5, Track 1"]],
-        ["Others", ["No <track>"]],
+        ["6", "Season 6", newest],
+        ["5", "Season 5", ["5-1"]],
+        ["mine", "Mine", ["Orbit", "Box"]],
+        ["others", "Others", ["x"]],
     ]
-    every, mine, none = told["drawn"]
-    assert [faults(one) for one in (every, mine, *told["sieves"])] == [[]] * 4
-    assert re.findall(r"<h3[^>]*>(.*?)</h3>", every) == ["Mine", "Season 6", "Season 5", "Others"]
-    assert re.findall(r"<b>(.*?)</b>", every)[2:5] == ["Track 1", "Track 2", "Track 1"]
-    assert every.count('aria-pressed="true"') == 2
-    assert "<h3" not in mine, "one group needs no name"
-    assert "<button" not in none
-    seasons = re.findall(r"<option[^>]*>(.*?)</option>", told["sieves"][0])
-    assert seasons == ["Every season", "Season 6", "Season 5"]
-    assert ["disabled" in one for one in told["sieves"]] == [False, True]
+    assert told["seasons"] == ["5", "mine", "others", ""]
+    # While something is typed it is looked for in every season.
+    assert told["marked"] == [
+        *(["5-1"], ["Orbit", "Box"], newest),
+        *(["6-1", "5-1"], ["Orbit", "Box"], newest, []),
+    ]
+    assert told["none"] == []
 
 
 @needs_node
@@ -511,11 +555,12 @@ console.log(JSON.stringify([[...best], [...newest]]));
 def test_every_track_has_a_drawing_of_its_own(tmp_path, ask):
     asks = """
 import {readFileSync} from "node:fs";
-const {lines, drawings, drawing} = await import("file://" + process.argv[2] + "/drawings.js");
+const {lines, drawings, drawing, poster} =
+  await import("file://" + process.argv[2] + "/drawings.js");
 const tracks = JSON.parse(readFileSync(process.argv[3], "utf8"));
 console.log(JSON.stringify({
   drawn: drawings(tracks), used: Object.keys(tracks).map(drawing),
-  lines: Object.values(tracks).map(track => lines(track, true)),
+  lines: Object.values(tracks).map(lines), posters: Object.values(tracks).map(poster),
 }));
 """
     tracks = ask("/flights/tracks")[2]
@@ -526,11 +571,19 @@ console.log(JSON.stringify({
     assert symbols == [re.findall(r'href="#([^"]+)"', used)[0] for used in told["used"]]
     pictures = re.findall(r"<path.*?(?=</symbol>)", told["drawn"])
     assert len(set(pictures)) == len(json.loads(tracks)) == len(symbols) == len(set(symbols))
-    # Only the tracks round the same box show the way that is flown.
-    assert told["drawn"].count("--accent") == 3
+    # The way that is flown tells apart those that stand on the same pipes.
+    assert told["drawn"].count("--way") == len(symbols)
     for drawn in told["lines"]:
-        places = [float(x) for x in re.findall(r"-?[\d.]+", drawn["pipes"] + drawn["way"])]
-        assert (min(places) >= 3, max(places) <= 37) == (True, True)
+        places = [float(x) for x in re.findall(r"-?[\d.]+", "".join(drawn.values()))]
+        assert (min(places) >= 0, max(places) <= 37) == (True, True)
+    assert len(set(told["posters"])) == len(symbols)
+    for drawn in told["posters"]:
+        assert faults(drawn) == []
+        wide, high = map(float, re.findall(r'viewBox="0 0 (\d+) (\d+)"', drawn)[0])
+        assert wide <= 220 and high <= 160
+        drew = " ".join(re.findall(r' d="([^"]+)"', drawn))
+        for x, y in re.findall(r"(-?[\d.]+) (-?[\d.]+)", drew):
+            assert 0 < float(x) < wide and 0 < float(y) < high
 
 
 @needs_node
@@ -550,7 +603,7 @@ def test_the_page_has_every_part_that_its_code_asks_for():
     assert len(asked) > 30
     assert asked <= ids
     assert '<meta name="darkreader-lock">' in page
-    assert asked >= {"found", "motors", "thinks"}  # what a flight can't be debugged without
+    assert asked >= {"found", "power", "thinks"}  # what a flight can't be debugged without
 
 
 def test_the_style_has_rules_only_for_what_the_site_has():
@@ -560,8 +613,9 @@ def test_the_style_has_rules_only_for_what_the_site_has():
     classes = {name for head in heads for name in re.findall(r"\.([a-z][\w-]*)", head)}
     files = [*PAGE.glob("*.html"), *PAGE.glob("*.js")]
     used = set(re.findall(r"[\w-]+", "".join(file.read_text("utf-8") for file in files)))
-    # A column of the runs has its number's name behind this.
-    assert {name for name in classes - used if not name.startswith("c-")} == set()
+    # Behind these stands the name of a column of the runs, of a menu of Fly, and how many rows.
+    made = ("c-", "of-", "rows-")
+    assert {name for name in classes - used if not name.startswith(made)} == set()
 
 
 @pytest.fixture

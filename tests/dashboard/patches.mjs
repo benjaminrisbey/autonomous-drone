@@ -92,4 +92,11 @@ held.activeElement = null;
 patch(sift, read(field("09:04", "")));
 typed.cleared = input.value;
 
-console.log(JSON.stringify({tried, wrong, numbers, order, open, value: select.value, typed}));
+// A picture that the page's own code draws into its box.
+const box = says => `<b>${says}</b><div data-own="camera" data-room="${says}"></div>`;
+const drawn = read(box("large")), camera = marked(drawn, "data-own", "camera");
+camera.insertBefore(new Node(1, "CANVAS"), null);
+patch(drawn, read(box("small")));
+const own = {left: says(camera.firstChild), room: camera.getAttribute("data-room")};
+
+console.log(JSON.stringify({tried, wrong, numbers, order, open, value: select.value, typed, own}));

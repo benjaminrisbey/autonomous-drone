@@ -492,7 +492,8 @@ def nearest(flight: Flight, limits: Limits) -> dict[str, float]:
         return {}
     end = frames[-1]["t"]
     near = {"video_s": flight.longest_wait, "flight_s": end}
-    near["slow_s"] = max(0.0, *(f["late"] for f in frames if f["phase"] != "look"))
+    if late := [f["late"] for f in frames if f["phase"] != "look" and "late" in f]:
+        near["slow_s"] = max(late)
     if volts := [f["volts"] for f in frames if math.isfinite(f["volts"])]:
         near["volts"] = min(volts)
     # Pictures that fit what it believes, as the guard counts them, and the longest wait for one.
@@ -501,9 +502,7 @@ def nearest(flight: Flight, limits: Limits) -> dict[str, float]:
     begun = min(looks, default=0.0)
     flown = [p for p in flight.pictures if p["t"] >= begun]
     shares = [p["fitted"] / len(p["corners"]) for p in flown if p["corners"]]
-    fits = [
-        p["t"] for p in flown if p["fitted"] >= max(2, limits.fit * max(1, len(p["corners"])))
-    ]
+    fits = [p["t"] for p in flown if p["fitted"] >= max(2, limits.fit * max(1, len(p["corners"])))]
     if fits:
         near["fit"] = median(shares)
         near["unsure_slowly_s" if _slow(flight) else "unsure_s"] = _longest([begun, *fits, end])

@@ -15,8 +15,8 @@
 
 import {toast} from "./dialogs.js";
 
-const ACROSS = ".page,.low,.halves", DOWN = ".mid,.rail";  // what holds columns, and what holds parts
-const FIXED = ".hh,.far,.tiles,.slots,.tabs,.gates,.play,.f-done";  // parts whose height stays
+const ACROSS = ".page,.low", DOWN = ".mid,.rail";  // what holds columns, and what holds parts
+const FIXED = ".far,.clock";  // parts whose height stays
 const PLAIN = ["p", "page", "mid", "rail"];  // classes that tell no part from another
 // How small a part can be made, in the page's own pixels, where that is not LEAST.
 const LEAST = {wide: 180, high: 80};
@@ -26,7 +26,7 @@ const GAP = 8;  // between two parts, in the same pixels, in which the line runs
 const NEAR = {before: GAP + 1, after: 1};  // of where the second one begins, it is taken hold of
 const PRESSED = "button,a,select,input,summary,label,.acts-of";
 const STARTS = 3;  // the window's pixels that a drag has to go before it is one
-const KEPT = "part sizes";
+const KEPT = "sizes";  // not "part sizes", which are of the pages as they were before
 const WINDOWS = ["(min-width:1700px)", "(min-width:1301px) and (max-width:1699px)", "(min-width:1100px) and (max-width:1300px)"];
 
 // `shares` once `by` went from the one at `b` to the one at `a`, or back where it is less than

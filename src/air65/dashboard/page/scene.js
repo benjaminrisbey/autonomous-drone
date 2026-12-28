@@ -331,7 +331,7 @@ class Program {
 
 // The corners of the room, from how near it is in every direction: {corners, where, faces}. With
 // `coarse` only every so many of the pieces that there are.
-export function skin(told, near, coarse = 1) {
+function skin(told, near, coarse = 1) {
   const [high, wide] = told.pieces, rows = high / coarse, columns = wide / coarse, many = (rows + 1) * (columns + 1);
   const corners = new Float32Array(3 * many), where = new Uint16Array(2 * many), faces = new Uint32Array(6 * rows * columns), spot = up(told.spot);
   for (let i = 0, n = 0; i <= rows; i++) {

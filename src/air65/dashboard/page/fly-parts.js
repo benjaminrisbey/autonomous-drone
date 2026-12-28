@@ -8,7 +8,7 @@ import {when} from "./flight-list.js";
 import {tilted} from "./flight.js";
 import {by} from "./finding.js";
 import {icon, mark} from "./icons.js";
-import {bar, big, button, chip, head, link, panel, stat} from "./plates.js";
+import {bar, big, button, chip, link, panel, stat} from "./plates.js";
 
 const NONE = "–", SHOWN = 6;  // laps, in the column at the left
 export const EMPTY_V = 2.8, FULL_V = 4.35;  // the ends of the battery's bar

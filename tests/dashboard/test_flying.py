@@ -134,8 +134,11 @@ def test_many_who_look_ask_the_station_once(station, until, monkeypatch):
     assert {json.loads(station.look("state") or b"")["asked"] for _ in range(5)} == {1}
 
 
+FLY = ("fly.js", "fly-screen.js", "fly-parts.js", "fly-menus.js")
+
+
 def test_the_page_knows_the_orders_of_the_station():
-    code = "".join((PAGE / name).read_text("utf-8") for name in ("fly.js", "fly-screen.js"))
+    code = "".join((PAGE / name).read_text("utf-8") for name in FLY)
     ordered = set(re.findall(r'(?:order\(|button\(|data-order=)"([a-z-]+)"', code))
     assert ordered == ORDERS
 

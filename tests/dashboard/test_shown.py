@@ -466,6 +466,7 @@ def test_everything_about_one_run(left, jobs):
         "name": "Goes on from",
         "value": "nothing: it starts from scratch",
         "tried": False,
+        "before": None,
     }
     assert [fact["name"] for fact in told["facts"]][:2] == ["Goes on from", "Tracks"]
     assert told["series"]["update"][-1] == 95

@@ -79,7 +79,7 @@ function drone(model, open) {
   ].filter(([, value]) => value != null && value !== "");
   return `<div class="front lime"><div class="between"><b class="big">Air65</b><span class="cut" title="${esc(about.file || "")}">${sim ? "simulated" : esc(about.file?.split(/[\\/]/).at(-1) || "no setup file read yet")}</span></div></div>`
     + `<div class="told"><div class="twos">${facts.map(([name, value]) => `<div class="kv"><span>${name}</span><b class="cut" title="${esc(value)}">${esc(value)}</b></div>`).join("")}</div>`
-    + (sim && choice ? `<div class="between"><span title="Each number is a drone that is a little different">Simulated drone, number</span>${stepper("number", {unit: "", step: 1}, choice.number, null, open)}</div>` : "")
+    + (sim && choice ? `<div class="between"><span title="Each number is a drone that is a little different">Simulated drone, number</span>${stepper("number", {name: "Number", unit: "", step: 1}, choice.number, null, open)}</div>` : "")
     + `<div class="between"><span>Colours</span><button class="btn small" data-theme>Light or black</button></div></div>`
     + `<div class="ends">${button(sim ? "End practice" : "Disconnect", ` data-end="station"${state?.motors ? " disabled" : ""}`, {sign: "shut"})}${button("Done", " data-shut", {look: "main", sign: "Esc"})}</div>`;
 }

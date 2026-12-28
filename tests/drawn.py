@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import subprocess
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, override
@@ -29,7 +30,7 @@ class Tags(HTMLParser):
 
     @override
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag not in {"img", "input"}:
+        if tag not in {"br", "img", "input"}:
             self.open.append(tag)
         self.marks |= {name.removeprefix("data-") for name, _ in attrs if name.startswith("data-")}
 
@@ -51,6 +52,18 @@ def faults(screen: str) -> list[str]:
     tags that are not closed in their turn."""
     tags = read(screen)
     return [slip for slip in SLIPS if slip in screen] + tags.wrong + tags.open
+
+
+def panel(screen: str, name: str) -> str:
+    """The panel of a screen that has this name among its classes, or nothing."""
+    found = re.search(rf'<section class="p (?:[\w-]+ )*{name}[ "].*?</section>', screen, re.DOTALL)
+    return found[0] if found else ""
+
+
+def words(screen: str) -> str:
+    """What a screen says, without its drawings: each text of its own between two bars."""
+    texts = re.split(r"<[^>]*>", re.sub(r"<svg\b.*?</svg>", "", screen, flags=re.DOTALL))
+    return "|".join(["", *(said for text in texts if (said := unescape(text).strip())), ""])
 
 
 def answer(folder: Path, script: str, *given: str) -> Any:
@@ -75,7 +88,7 @@ def titled(folder: Path, address: str, window: str, *flags: str) -> Any:
 
 def measured(folder: Path, window: str, body: str, script: str) -> Any:
     """What a script measures of a body in the site's own looks."""
-    names = ("site", "style", "fly")
+    names = ("site", "style", "flying", "fly")
     looks = "".join(f"<style>{(PAGE / f'{name}.css').read_text('utf-8')}</style>" for name in names)
     page = folder / "measured.html"
     head = f'<!doctype html><title></title>{looks}<header style="height:var(--head)"></header>'

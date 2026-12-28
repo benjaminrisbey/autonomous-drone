@@ -104,7 +104,7 @@ export const keys = model => !model.state || !commands(model) ? "" : `${STOP}${l
 // ---- The middle: what the drone sees, or the track with the drone in it. The other one is small.
 
 export const VIEWS = [["camera", "Camera"], ["track", "Track"]];
-export const ANGLES = [["Round", "Free"], ["Above", "Top"], ["Trackside", "Side"], ["Chase", "Follow"]];
+const ANGLES = [["Round", "Free"], ["Above", "Top"], ["Trackside", "Side"], ["Chase", "Follow"]];
 const swaps = view => `<button class="swaps" data-view="${view}" title="Make it large">${icon("best", "small")}<kbd>C</kbd></button>`;
 const holds = (view, room) => `<div data-own="${view}" data-room="${room}"></div>`;
 const angles = model => tabs(ANGLES, model.from, "from", "From where the track is looked at");

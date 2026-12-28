@@ -81,17 +81,11 @@ KINDS = {
     ".woff2": "font/woff2",
     ".ico": "image/x-icon",
     ".png": "image/png",
-    ".webp": "image/webp",
     ".txt": "text/plain; charset=utf-8",
 }
 JPEG = "image/jpeg"
-PACKED = (
-    KINDS[".woff2"],
-    KINDS[".ico"],
-    KINDS[".png"],
-    KINDS[".webp"],
-    JPEG,
-)  # what is as small as it gets already
+# What is as small as it gets already.
+PACKED = (KINDS[".woff2"], KINDS[".ico"], KINDS[".png"], JPEG)
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is

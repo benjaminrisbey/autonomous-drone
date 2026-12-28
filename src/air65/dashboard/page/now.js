@@ -44,7 +44,7 @@ function list(state, run, find) {
 function state_of(run, state) {
   const left = row(run, "Time left"), ends = row(run, "Ends at about"), done = run.share == null ? "" : percent(run.share), over = !run.alive && !run.waits;
   const says = left ? `Ends ${ends}, in ${left.replace(/^about /, "")}` : over && race(state) === run.name ? `Standard pilot, ${brief(run.heard)}` : over ? `${run.heard}${real(run.hours) ? `, after ${lasted(run.hours)}` : ""}` : run.tag || run.line;
-  return plate({word: run.banner, colour: HUES[run.look] || "grey", name: run.name, value: run.result ? `${tenth(clean(run))} %` : over ? `at ${done}` : done, says, more: run.why || run.line});
+  return plate({word: run.banner, colour: HUES[run.look] || "grey", name: run.name, value: run.result ? `${tenth(clean(run))} %` : over && done ? `at ${done}` : done, says, more: run.why || run.line});
 }
 const lasted = hours => { const m = Math.round(60 * hours); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
 
@@ -186,8 +186,8 @@ function crashes(run, picks, here) {
   else if (told?.state === "waiting") shows = `<div class="empty">${mark("wait")}<b>Waits its turn</b></div>`;
   else {
     const failed = told?.state === "failed";
-    if (failed) says = `<span class="bad" title="${esc(told.error)}">The flight failed</span>`;
-    shows = `<div class="empty">${icon("flights")}<b>Flown again, it shows at which gates they crash</b>${here && told ? button(failed ? "Try again" : "Fly it", ` data-make="${esc(t.circuit)}"`, {look: "main", sign: "play"}) : `<span>${here ? "Its pilot isn't kept here" : "Only on the dashboard's own computer"}</span>`}</div>`;
+    if (failed) says = `<span class="bad">The flight failed</span>`;
+    shows = `<div class="empty">${icon("flights")}<b>${failed && told.error ? esc(told.error) : "Flown again, it shows at which gates they crash"}</b>${here && told ? button(failed ? "Try again" : "Fly it", ` data-make="${esc(t.circuit)}"`, {look: "main", sign: "play"}) : `<span>${here ? "Its pilot isn't kept here" : "Only on the dashboard's own computer"}</span>`}</div>`;
   }
   return panel("crashes", "Crashes", "red", "", `<div class="asks-for"><b>${says}</b>${choice}</div><div class="dark strips">${shows}</div>`);
 }
@@ -238,20 +238,23 @@ function healthy(run) {
   }).join("")}</div>`);
 }
 const numbersOf = (state, run) => (run?.machine && run.alive ? run.chips : state.chips) || [];
+// By no training: it may be a game, or a program of somebody else's.
+const isTaken = state => state.card_in_use && !state.runs.some(r => r.alive && !r.machine);
 export function card(state, run) {
   const chips = numbersOf(state, run), drawn = lastHour(chips);
-  if (!chips.length) return "";
-  // It may be a game, or a program of somebody else's.
-  const taken = state.card_in_use && !state.runs.some(r => r.alive && !r.machine) ? `<p class="s warn">Something else uses the card</p>` : "";
-  return panel("card", "Card", "orange", drawn ? "the last hour" : "", `${atWork(chips)}${drawn && `<div class="in">${drawn}<div class="between"><b class="cut">${esc(named(chips))}</b>${KEY}</div>${taken}</div>`}`);
+  const other = isTaken(state) ? `<p class="s warn">Something else uses the card</p>` : "";
+  if (!chips.length && !other) return "";
+  return panel("card", "Card", "orange", drawn ? "the last hour" : "", `${atWork(chips)}${drawn || other ? `<div class="in">${drawn && `${drawn}<div class="between"><b class="cut">${esc(named(chips))}</b>${KEY}</div>`}${other}</div>` : ""}`);
 }
+// A run that is over has no part of it, but for that.
+const taken = state => isTaken(state) ? card(state, null) : "";
 const machines = (state, run) => (run.place ? panel("place", esc(run.place.name), "orange", esc(run.place.heard || ""), `<div class="in">${kv(run.place.rows)}</div>`) : "")
   + (state.machines?.length ? panel("machines", "Machines", "orange", "", `<div class="in">${kv(state.machines)}</div>`) : "");
 
 // What it is and what is new in it, with where else there is more of it.
 export function facts(run) {
   const of = name => run.facts.find(r => r.name === name)?.value, own = run.tries.filter(t => !t.startsWith("goes on from")).join(", "), began = run.origin?.rows.find(r => r.name === "Began")?.value;
-  return [["Goes on from", of("Goes on from")], ["Tracks", of("Tracks")], ["New in it", own], ["Drones", run.settings.find(r => r.key === "drones")?.value], ["On", run.machine], ["Began", began && brief(began)], ...run.alive ? [] : [["Ended", brief(run.heard)]], ["Flown so far", row(run, "Flown so far")]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
+  return [["Goes on from", of("Goes on from")], ["Tracks", of("Tracks")], ["New in it", own], ["Drones", run.settings.find(r => r.key === "drones")?.value], ["On", run.machine], ["Began", began && brief(began)], ...run.alive ? [] : [run.waits ? ["Sent", brief(run.heard).replace(/^sent /, "")] : ["Ended", brief(run.heard)]], ["Flown so far", row(run, "Flown so far")]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
 }
 const compareTo = (run, state) => `#tab=compare&compare=${encodeURIComponent([run.key, run.beside.find(r => r.name === run.parent)?.key || state.race?.made_by].filter((key, i, some) => key && some.indexOf(key) === i).join(","))}`;
 function about(run, state) {
@@ -315,7 +318,7 @@ const none = state => `<div class="page now" id="now"><div class="side">${plate(
 
 const showsTests = (run, picks) => run.result && picks.view !== "curves" && !run.alive;
 // Nothing learns, nothing is wrong, and no run was asked for.
-export const isQuiet = ({state, run, picks}) => !picks.watch && !!run && !state.runs.some(r => r.alive || r.waits) && run.look !== "r";
+const isQuiet = ({state, run, picks}) => !picks.watch && !!run && !state.runs.some(r => r.alive || r.waits) && run.look !== "r";
 // The curves of this screen for reading.js, by what their boxes are marked with.
 export function plots(model) {
   const {run, picks} = model;
@@ -331,8 +334,8 @@ export function now(model) {
   if (isQuiet(model)) return page(quiet(state));
   const left = state_of(run, state) + list(state, run, picks.find), cut = !run.alive && !run.waits && !run.result, chosen = (run.measures.find(x => x.key === picks.measure) || run.measures[0])?.key;
   const more = run.why && !run.error.length ? `<section class="p why ${run.look === "r" ? "red" : "orange"}"><p>${esc(run.why)}</p></section>` : "";
-  if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here)}${numbered(run, picks)}</div>`, right: all_in(run) + against(run, picks) + about(run, state) + happened(state)});
+  if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here)}${numbered(run, picks)}</div>`, right: all_in(run) + against(run, picks) + taken(state) + about(run, state) + happened(state)});
   const below = cut && (run.error.length || run.said.length) ? lines(run) : far(run, state) + `<div class="low">${tiles(run, chosen)}${learning(run, chosen)}</div>`;
-  const right = (run.checks.length ? healthy(run) : "") + (cut ? (run.error.length ? broke(run) : "") + last_of(run) : run.result ? all_in(run) + against(run, picks) : run.machine ? "" : card(state, run)) + machines(state, run) + (run.machine && run.chips?.length ? card(state, run) : "") + about(run, state) + happened(state);
+  const right = (run.checks.length ? healthy(run) : "") + (cut ? (run.error.length ? broke(run) : "") + last_of(run) : run.result ? all_in(run) + against(run, picks) : run.machine ? "" : card(state, run)) + (cut || run.result ? taken(state) : "") + machines(state, run) + (run.machine && run.chips?.length ? card(state, run) : "") + about(run, state) + happened(state);
   return page({left, middle: more + curve(run, picks, sizes, state) + below, right});
 }

@@ -1,8 +1,8 @@
-// How long the simulated drones have flown in training, all of them together: a clock over the list
-// of runs. The program says where it stands, and how fast it goes while trainings run. Between two
-// answers of the program main.js has it go on.
+// How long the simulated drones have flown in training, all of them together: a clock at the
+// top of the pages. The program says where it stands, and how fast it goes while trainings run. Between two
+// answers of the program heading.js has it go on.
 
-import {count, esc} from "./draw.js";
+import {count} from "./draw.js";
 
 const DAY = 86400, YEAR = 365.25 * DAY;
 const UNITS = [["year", YEAR], ["day", DAY], ["hour", 3600], ["minute", 60], ["second", 1]];
@@ -26,11 +26,4 @@ export function faces(seconds) {
     left -= n * size;
     return size < DAY ? [String(n).padStart(2, "0"), unit + "s"] : [count(n), n === 1 ? unit : unit + "s"];
   });
-}
-
-// The clock as it `shows` that many seconds, with what there is to say of it.
-export function clock(told, shows) {
-  const units = faces(shows ?? told.s).map(([n, unit]) => `<div><b>${n}</b><span>${unit}</span></div>`).join("");
-  const going = told.adds ? `. ${count(told.drones)} drones in the air add ${told.adds} every second` : "";
-  return `<div class="flown" title="${esc(`All drones together, in ${told.trained} of training${going}`)}"><div class="clock" role="timer">${units}</div><span class="q">flown</span></div>`;
 }

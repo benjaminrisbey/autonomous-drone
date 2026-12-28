@@ -10,6 +10,7 @@ import socket
 import sys
 import threading
 import time
+from dataclasses import fields
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
@@ -28,6 +29,7 @@ from air65.records import fit
 from air65.records.flightlog import Flight, FlightLog, read
 from air65.station import station as st
 from air65.station.station import HOVER, RACE, SLOW, Choice, LapClock, Station
+from air65.tracks.circuit import load
 from air65.vision.camera import HEIGHT, WIDTH
 from shared import EXAMPLE_SETUP, READY, recording, there
 
@@ -131,6 +133,31 @@ def test_the_wait_that_ends_a_flight_counts(seconds, video_until, longest_ms, tm
     said = [found for found in findings if "Longest wait" in found["what"]]
     waited = f"Longest wait for a picture: {longest_ms} ms."
     assert said == [{"what": waited, "bad": longest_ms > 100}]
+
+
+def test_how_near_a_flight_came_to_what_stops_it_is_told(tmp_path):
+    near = st.nearest(a_flight(tmp_path, 5.0, 4.69), Limits())
+    assert near["video_s"] == pytest.approx(0.31, abs=0.02)
+    assert (near["volts"], near["flight_s"]) == (3.8, pytest.approx(4.99))
+    assert near["fit"] == 1.0 and near["unsure_s"] == near["video_s"]
+    assert near["stuck_s"] == pytest.approx(4.99), "it went through no gate"
+    # Its log has neither how late its orders were nor how large its room is.
+    assert not {"slow_s", "outside_m"} & set(near)
+    assert set(near) <= {f.name for f in fields(Limits)}
+    with FlightLog(tmp_path / "empty.jsonl") as log:
+        log.event(0.0, "no video")
+    assert st.nearest(read(log.path), Limits()) == {}
+
+
+def test_the_page_is_told_the_opening_of_each_gate():
+    course = load(["track1"])
+    gates = torch.tensor(st.openings(course))
+    used = int(course.gates[0])
+    assert gates.shape == (used, 4, 3)
+    assert torch.allclose(gates.mean(1), course.middle[0, :used], atol=2e-3)
+    # One after the other round it, so opposite sides are as long as each other.
+    sides = (gates.roll(-1, 1) - gates).norm(dim=-1)
+    assert torch.allclose(sides[:, :2], sides[:, 2:], atol=3e-3) and bool((sides > 0.3).all())
 
 
 def test_every_way_a_flight_ends_has_something_to_say():

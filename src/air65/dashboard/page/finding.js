@@ -32,7 +32,7 @@ export const FLOWN = {real: ["Real", "orange"], sim: ["Simulated", "cyan"]};
 
 const midnight = now => { const day = new Date(now); day.setHours(0, 0, 0, 0); return day / 1000; };
 // Of today 0, of yesterday 1, and so on.
-export const daysAgo = (r, now = Date.now()) => Math.max(0, Math.ceil((midnight(now) - r.at) / DAY_S));
+const daysAgo = (r, now = Date.now()) => Math.max(0, Math.ceil((midnight(now) - r.at) / DAY_S));
 const ago = days => days === 0 ? "today" : days === 1 ? "yesterday" : `${fix(days, 0)} days ago`;
 export const NUMBERS = [
   {id: "score", name: "Score", of: r => r.most ? r.points : null, says: v => fix(v, 0), colour: "green", step: 1, axis: "Score"},

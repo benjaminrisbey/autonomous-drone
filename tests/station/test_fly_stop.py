@@ -14,14 +14,16 @@ DRAWS = """
 import {pathToFileURL} from "node:url";
 
 const [page] = process.argv.slice(2);
-const {fly} = await import(pathToFileURL(`${page}/fly-screen.js`).href);
+const load = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const {fly} = await load("fly-screen"), {Lately} = await load("lately");
 const says = [
   ["ready", "", false],
   ["racing", "Lap 1."],
   ["slow lap", "Flying slowly. Gate 2 is next, and after that it looks for the one behind it."],
   ["motors stopped", "No picture agreed with where it believed it was. ".repeat(6)],
 ];
-const model = {here: true, scene: {real: false}, held: 0, wish: {}, past: null, gone: false};
+const model = {here: true, scene: {real: false}, held: 0, wish: {}, gone: false, view: "camera",
+  from: "Round", lately: new Lately(), tracks: {}};
 console.log(JSON.stringify(says.map(([state, why, motors = true]) =>
   fly({...model, state: {state, why, motors, can: [motors ? "land" : "start"]}}))));
 """
@@ -33,12 +35,12 @@ for (const screen of SCREENS) {
   for (const width of wide) {
     document.getElementById("fly-screen").innerHTML = screen;
     // On a narrower page the parts lie under each other, and none is dragged.
-    const columns = innerWidth >= 1100 ? `${width}px 1fr 1fr` : "";
-    document.querySelector(".f-deck").style.gridTemplateColumns = columns;
+    const columns = innerWidth >= 1100 ? `${width}px minmax(0,1fr) 264px` : "";
+    document.querySelector(".page").style.gridTemplateColumns = columns;
     const [stop, land] = [lies('[data-order="stop"]'), lies('[data-order="land"]')];
-    const seen = lies(".f-acts").bottom <= innerHeight, why = lies(".f-why");
+    const seen = lies(".acts-of").bottom <= innerHeight, why = lies(".plate .says");
     found.push([stop.left, stop.top, stop.height, land.top, land.height,
-      seen, !why || why.bottom <= lies(".f-now").bottom]);
+      seen, !why || why.bottom <= lies(".plate").bottom]);
   }
 }
 document.title = JSON.stringify(found);
@@ -49,7 +51,8 @@ document.title = JSON.stringify(found);
 def test_stop_and_land_stay_where_they_are_however_wide_their_column_is(window, tmp_path):
     screens = answer(tmp_path, DRAWS)
     script = MEASURES.replace("SCREENS", json.dumps(screens).replace("</", "<\\/"))
-    body = '<div class="scr" id="fly"><div id="fly-screen"></div></div>'
+    body = '<script>document.body.className = "on-fly"</script>'
+    body += '<main class="scr" id="fly"><div id="fly-screen"></div></main>'
     places = measured(tmp_path, window, body, script)
     assert len(places) == 4 * 6
     assert {tuple(place) for place in places} == {tuple(places[0])}

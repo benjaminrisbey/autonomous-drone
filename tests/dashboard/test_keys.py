@@ -211,7 +211,7 @@ def test_the_list_is_as_wide_as_the_box_around_a_drop_down(pressed):
       const [open, its] = [list, box].map(node => node.getBoundingClientRect());
       found.list = [open.left - its.left, open.width - its.width, open.top > its.bottom];
     """)
-    assert found["alone"] == [True, "calc(100% - 10px)"]  # its arrow
+    assert found["alone"] == [True, "0px, calc(100% - 9px)"]  # its arrow
     assert found["list"] == [0, 0, True]
 
 
@@ -253,18 +253,38 @@ def test_every_key_is_told_of(pressed):
       found.air = help.open;
     """)
     assert found["open"]
-    assert found["names"] == ["Everywhere", "Training", "Flights", "Fly"]
-    assert found["on"] == ["Training"]
+    assert found["names"] == ["Everywhere", "Runs and pilots", "Flights", "Fly"]
+    assert found["on"] == ["Runs and pilots"]
     assert found["keys"] == [
-        *("j k", "g g", "G", "Enter", "/", "Esc", "?", "1 to 4"),
+        *("j k", "g g", "G", "Enter", "1 to 6", "/", "Esc", "?", "f", "x"),
         *("Space", "\u2190 \u2192", "Shift + \u2190 \u2192", "Alt + \u2190 \u2192"),
-        *("Ctrl + \u2190 \u2192", "Home", "1 to 6", "o", "W A S D", "Q E", "t"),
-        *("Esc", "L", "Space", "R", "Enter", "1 2"),
+        *("Ctrl + \u2190 \u2192", "Home", "v", "f", "o", "W A S D", "Q E", "t"),
+        *("Esc", "L", "Space", "R", "Enter", "t", "[ ]", "p", "c"),
     ]
     assert not found["shut"]
     assert found["left"] == [True, ["key Escape"]]
     assert found["goes"] == [True, None, False], "the page under it has no keys"
     assert not found["air"]
+
+
+def test_a_dialog_that_has_keys_of_its_own_keeps_them(pressed):
+    found = pressed("""
+      const own = document.createElement("dialog");
+      own.innerHTML = `<button data-run="x">x</button><button data-run="y">y</button>`;
+      document.body.append(own);
+      const moves = marked => {
+        own.toggleAttribute("data-moves", marked);
+        own.showModal();
+        own.querySelector("button").focus();
+        const left = press("j"), at = document.activeElement.dataset.run;
+        own.close();
+        return [left, at];
+      };
+      found.own = moves(true);
+      found.others = moves(false);
+    """)
+    assert found["own"] == [True, "x"], "the key is left to it"
+    assert found["others"] == [False, "y"]
 
 
 def test_no_key_does_anything_in_the_air(pressed):

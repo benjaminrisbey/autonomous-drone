@@ -18,7 +18,7 @@ const DAY_S = 86400;
 
 // What runs are sifted by, each word of it with its name and its colour.
 const STATES = {learning: ["Learning", "lime"], waiting: ["Waiting", "grey"], finished: ["Finished", "green"], cut: ["Cut short", "orange"], failed: ["Failed", "red"]};
-export const GROUPS = {Racing: "indigo", Slow: "cyan", "Unseen tracks": "pink", "First flights": "lilac", Detector: "orange"};
+const GROUPS = {Racing: "indigo", Slow: "cyan", "Unseen tracks": "pink", "First flights": "lilac", Detector: "orange"};
 const lineage = runs => { const up = tree(runs); return r => up(r).map(one => one.name); };
 export const filters = runs => {
   const line = lineage(runs);
@@ -48,7 +48,7 @@ const COLUMNS = [
   {key: "gave_up", name: "Gave up/s", order: least(r => r.now.gave_up), says: number("gave_up", 3), figure: true, spare: true},
   {key: "hours", name: "Hours", order: most(r => r.hours), says: r => fix(r.hours, 1), figure: true},
   {key: "flown", name: "Flown", order: most(r => r.flown_s), says: r => esc(r.flown || "–"), spare: true},
-  {key: "time", name: "When", order: most(r => r.heard_at), says: r => esc(r.alive && r.left ? `${r.left} left` : r.waits ? "waits" : brief(r.heard))},
+  {key: "time", name: "When", order: (a, b) => least(r => r.left_s)(a, b) || most(r => r.heard_at)(a, b), says: r => esc(r.alive && r.left ? `${r.left} left` : r.waits ? "waits" : brief(r.heard))},
   {key: "from", name: "Goes on from", order: (a, b) => (a.parent || "~").localeCompare(b.parent || "~", "en", {numeric: true}), says: r => `<span class="cut">${esc(r.parent || "–")}</span>`},
   {key: "new", name: "New in it", order: (a, b) => fresh(b).length - fresh(a).length, says: r => `<span class="cut" title="${esc(fresh(r))}">${esc(fresh(r))}</span>${r.machine ? `<span class="q s">${esc(r.machine)}</span>` : ""}`},
 ];
@@ -114,7 +114,7 @@ export function runs(model) {
   const mark = some.find(r => r.key === row) || some[0], sieving = !!(only || within || find);
   const names = {state: STATES, group: Object.fromEntries(Object.entries(GROUPS).map(([word, colour]) => [word, [word, colour]])), on: places(all), line: lines(all, state)};
   const alive = all.filter(r => r.alive).length, waits = all.filter(r => r.waits).length, hours = some.reduce((sum, r) => sum + (r.hours || 0), 0), of = name => sieves.find(f => f.id === name);
-  const top = plate({word: String(some.length), colour: some.length ? "lime" : "orange", name: sieving ? "runs found" : "runs", value: sieving ? `of ${all.length}` : `${count(hours)} hours`, says: sieving ? chosen(only).map(([id, word]) => names[id]?.[word]?.[0] || word).join(", ") || find || `${count(hours)} hours trained` : [alive ? `${alive} learn${alive === 1 ? "s" : ""}` : "", waits ? `${waits} wait${waits === 1 ? "s" : ""}` : "", `${all.length - alive - waits} are over`].filter(Boolean).join(", ")});
+  const top = plate({word: String(some.length), colour: some.length ? "lime" : "orange", name: sieving ? "runs found" : "runs", value: sieving ? `of ${all.length}` : `${count(hours)} hour${count(hours) === "1" ? "" : "s"}`, says: sieving ? chosen(only).map(([id, word]) => names[id]?.[word]?.[0] || word).join(", ") || find || `${count(hours)} hours trained` : [alive ? `${alive} learn${alive === 1 ? "s" : ""}` : "", waits ? `${waits} wait${waits === 1 ? "s" : ""}` : "", all.length - alive - waits === 1 ? "1 is over" : `${all.length - alive - waits} are over`].filter(Boolean).join(", ")});
   const sift = panel("list sifting", wide ? "Filters" : "Find", "indigo", sieving ? `<button class="link" data-anew>Show all</button>` : "", `${wide ? "" : `<div class="seeks">${field("find", "Find a run", find)}<button class="btn main only small" data-wide="1" aria-label="More filters" title="More filters">${icon("sieve", "small")}</button></div>`}<div class="scroll" data-keep="sift">${ticks(of("state"), all, sieves, only, names.state, true)}${ticks(of("group"), all, sieves, only, names.group)}${ticks(of("on"), all, sieves, only, names.on)}${wide || Object.keys(names.on).length < 3 ? ticks(of("line"), all, sieves, only, names.line) : ""}</div>${tray(all, picked)}`);
   const order = `<select data-pick="sort" aria-label="Order">${ORDERS.map(([key, name]) => `<option value="${key}"${key === (sort || "") ? " selected" : ""}>${name}</option>`).join("")}${sort && !ORDERS.some(([key]) => key === sort) ? `<option value="${sort}" selected>By ${column?.name.toLowerCase()}</option>` : ""}</select>`;
   const which = `<details class="menu" data-menu><summary>Columns</summary><div>${COLUMNS.filter(c => c.says).map(c => `<label><input type="checkbox" class="tick" data-column="${c.key}"${columns.includes(c) ? " checked" : ""}><span>${c.name}</span></label>`).join("")}</div></details>`;

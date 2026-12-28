@@ -121,7 +121,8 @@ def test_the_figures_that_flights_are_sifted_by():
     low, high = [[0.0, 0.0, 0.0]] * 100, [[0.0, 0.0, -0.6]] * (k - 100)
     rows = {
         "position": low + high,
-        "air": [0.0] * 100 + [0.07] + [0.2] * (k - 101),  # on the floor beside a pipe, then past one
+        # On the floor beside a pipe, then past one.
+        "air": [0.0] * 100 + [0.07] + [0.2] * (k - 101),
         "velocity": [[3.0, 0.0, 4.0]] * k,
         "volts": [4.2] * 500 + [3.71] * (k - 500),
     }

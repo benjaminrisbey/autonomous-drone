@@ -8,7 +8,7 @@ const names = some => some.join(", ").replace(/^(.)(.*)$/, (_, first, rest) => f
 
 // [the part of the site it is for, or "" for all of them, its name, [[keys, what they do]]]. Of the
 // keys, what stands between spaces is one, but for + and "to".
-export const TIPS = [
+const TIPS = [
   ["", "Everywhere", [
     ["j k", "Down, up"],
     ["g g", "First"],

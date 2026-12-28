@@ -148,7 +148,7 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
     svg += `<path d="M${px(x).toFixed(1)} ${ground}v5" stroke="${FAINT}" fill="none"/>`;
     words += `<div class="lab${over ? "" : " c"}" style="${over ? "right:0" : `left:${px(x).toFixed(0)}px`};top:${ground + 9}px">${says}</div>`;
   }
-  for (const m of marks) svg += `<path d="M${px(m.x).toFixed(1)} ${top}V${foot}" stroke="${FAINT}" stroke-dasharray="3 4" fill="none"/>`;
+  for (const m of marks) svg += `<path d="M${px(m.x).toFixed(1)} ${top}V${foot}" stroke="${FAINT}" stroke-dasharray="3 4" fill="none"><title>${esc(m.says)}</title></path>`;
   if (band && lines.length > 1) {
     const none = foot + band / 2, step = 9, some = ahead(lines, xMax, step / pw * xMax);
     const stack = up => some.filter(([, by]) => up ? by > 0 : by < 0).map(([x, by]) => { const n = Math.round(Math.abs(by) * CELLS); return n ? `M${px(x).toFixed(1)} ${none + (up ? -2 : 2)}v${(up ? -1 : 1) * (n * CELL - 1.5)}` : ""; }).join("");
@@ -310,4 +310,3 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
   words += `<div class="lab" style="left:0;bottom:4px">${esc(yName)}</div><div class="lab" style="right:0;bottom:4px">${esc(xName)}</div>`;
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
 }
-export * from "./tmpold.js";

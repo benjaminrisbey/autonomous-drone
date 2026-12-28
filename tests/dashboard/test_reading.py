@@ -6,7 +6,7 @@ from drawn import NODE, answer
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
-# Two curves of a chart, one of which begins later, and a small one. `backs` leads from places of
+# Two curves of a chart, one of which begins later. `backs` leads from places of
 # the chart to updates and back again. `run` has the numbers of a quarter of an hour.
 ASKS = """
 import {pathToFileURL} from "node:url";
@@ -14,14 +14,14 @@ import {pathToFileURL} from "node:url";
 const [page] = process.argv.slice(2);
 const load = name => import(pathToFileURL(`${page}/${name}.js`).href);
 const {scales} = await load("draw");
-const {big, little, there} = await load("reading");
+const {plotted, there} = await load("reading");
 const {lately} = await load("details");
 const m = {key: "reward", name: "Reward", digits: 2, better: "higher", says: "What it earns."};
 const lines = [
   {name: "a", xs: [10, 20, 30, 40], ys: [1, 2, null, 4], colour: "red"},
   {name: "b", xs: [30, 40, 50], ys: [5, 6, 7], colour: "blue"},
 ];
-const plot = big(lines, 100, m), place = plot.place({w: 800, h: 300});
+const plot = plotted(lines, 100, m), place = plot.place({w: 800, h: 300});
 const run = {
   measures: [m, {key: "gates", name: "Gates", digits: 2, better: "higher", says: "Its gates."}],
   series: {
@@ -30,14 +30,12 @@ const run = {
   now: {reward: 4, gates: 2, crashes: .05},
   beside: [{name: "other", series: {update: [3, 4], reward: [8, 9]}}],
 };
-const row = little({...run, share: .5}, m, "red", "sparks"), low = row.place({w: 200, h: 50});
 const whole = scales({w: 800, h: 300, lines, xMax: 100, whole: true});
 console.log(JSON.stringify({
   at: [20, 41, 30, 90].map(at => there(plot, at).map(p => [p.name, p.at, p.says])),
   says: plot.says(1200),
   backs: [0, 25, 100].map(at => place.at(place.x(at))),
   beside: [place.at(place.x(0) - 1), place.at(place.x(100) + 1)],
-  small: [0, low.x(4), 199].map(x => low.at(x) ?? null),
   whole: [whole.py(0), whole.top + whole.ph, whole.px(100), whole.left + whole.pw],
   reward: lately(run, "reward"), gates: lately(run, "gates").rows.map(r => r.name),
   none: lately({...run, series: {update: []}}, "reward"),
@@ -62,7 +60,6 @@ def test_each_curve_says_its_nearest_number_and_none_where_it_has_none(read):
 def test_a_place_on_a_chart_leads_back_to_the_update_that_is_drawn_there(read):
     assert read["backs"] == pytest.approx([0, 25, 100])
     assert read["beside"] == [None, None]
-    assert read["small"] == [1, 4, None]  # half as wide as its training has got
 
 
 def test_a_chart_of_the_whole_of_something_stands_on_nothing_and_fills_its_width(read):

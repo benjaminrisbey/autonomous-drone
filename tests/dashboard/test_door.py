@@ -12,9 +12,12 @@ from air65.dashboard.door import COOKIE, FREE_TRIES, LINK_S, STAYS_S, Door, Refu
 SITE, PASSWORD = "drone.example.com", "a long password"
 SEEN_BY_ALL = (
     "site.css",
+    "theme.js",
     "door.js",
     "icons.js",
-    "Plex.woff2",
+    "Saira800.woff2",
+    "Chakra600.woff2",
+    "Chakra700.woff2",
     "favicon.ico",
     "apple-touch-icon.png",
 )

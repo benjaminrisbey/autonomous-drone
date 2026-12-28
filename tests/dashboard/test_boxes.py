@@ -59,6 +59,7 @@ def test_every_part_that_is_named_is_on_a_page():
     named |= set(re.findall(r'"([\w-]+)": \d', leasts))
     files = [path for path in PAGE.iterdir() if path.suffix in (".html", ".js")]
     drawn = "".join(path.read_text("utf-8") for path in files if path.name != "boxes.js")
-    marks = {name for some in re.findall(r'class="([^"]+)"', drawn) for name in some.split()}
+    some = re.findall(r'class="([^"]+)"', drawn) + re.findall(r'panel\("([\w -]+)"', drawn)
+    marks = {name for names in some for name in names.split()}
     assert named - marks == set()
-    assert "f-acts" in named  # Land and Stop are never taken hold of
+    assert "acts-of" in named  # Land and Stop are never taken hold of

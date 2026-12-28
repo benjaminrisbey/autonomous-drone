@@ -10,7 +10,7 @@ import {show} from "./patch.js";
 const STAYS_MS = 4000;  // a short message, and one with something to press for longer
 const STAYS_LONGER_MS = 12000;
 
-export const shutter = `<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>`;
+const shutter = `<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>`;
 export const head = (name, more = "") => `<div class="head"><h2 class="grow cut">${name}</h2>${more}${shutter}</div>`;
 
 // A new dialog of the page, of that class. Its `draw(html)` changes what is in it in place.
