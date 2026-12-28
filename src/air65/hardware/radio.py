@@ -179,7 +179,7 @@ def _read(shared: Shared) -> list[float] | None:
         shared.get_lock().release()
 
 
-def _open(name: str, baud: int) -> "serial.Serial":
+def open_port(name: str, baud: int) -> "serial.Serial":
     """The serial port. pyserial 3.5 can't set unusual speeds, such as CRSF's own, on a Linux with
     glibc 2.42 or later, so there it is done by hand."""
     import serial  # only needed with a real port
@@ -225,7 +225,7 @@ def _run(
     if pilot is None:
         raise RuntimeError("the sending process has no pilot to watch: start it with Radio")
     try:
-        with _open(port_name, baud) as port:
+        with open_port(port_name, baud) as port:
             sender = Transmitter(time.monotonic())
             due, stuck_at = time.monotonic(), -math.inf
             emptied = due  # when nothing last waited in the port

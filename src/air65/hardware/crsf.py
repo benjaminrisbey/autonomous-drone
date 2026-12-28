@@ -17,6 +17,9 @@ STARTS = (SYNC, TO_MODULE, 0xEA)  # what a frame may begin with
 MOST_BYTES = 64
 
 BATTERY, LINK, CHANNELS, ATTITUDE, FLIGHT_MODE = 0x08, 0x14, 0x16, 0x1E, 0x21
+# What a handset's menu asks the module, and what it answers.
+PING, DEVICE, PARAMETER, READ, WRITE = 0x28, 0x29, 0x2B, 0x2C, 0x2D
+HANDSET, RECEIVER = 0xEA, 0xEC  # and who else can be asked, besides TO_MODULE
 CHANNEL_COUNT, CHANNEL_BITS = 16, 11
 LOWEST, MIDDLE, HIGHEST = 172, 992, 1811  # 988, 1500 and 2012 microseconds
 STEP_US = 1024 / (HIGHEST - LOWEST)

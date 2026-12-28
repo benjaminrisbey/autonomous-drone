@@ -31,6 +31,7 @@ COMMANDS = {
     "marking": "air65.training.marking",
     "measuring": "air65.training.measuring",
     "modal": "air65.clusters.modal",
+    "module": "air65.hardware.module",
     "preflight": "air65.flight.preflight",
     "publish": "air65.dashboard.publish",
     "rates": "air65.hardware.rates",

@@ -210,7 +210,7 @@ def test_the_port_gets_the_speed_it_was_asked_for(module, baud):
     import fcntl
 
     line = module()
-    with radio._open(line.port, baud) as port:  # noqa: SLF001
+    with radio.open_port(line.port, baud) as port:
         numbers = fcntl.ioctl(port.fileno(), 0x802C542A, bytes(44))
     assert struct.unpack("4I20B2I", numbers)[-2:] == (baud, baud)
 

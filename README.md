@@ -104,6 +104,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `clock_in_video.py` | How late that video is, with the test picture of `video-sender/` |
 | `settings.py` | Reads a real drone's settings, for the simulator, `rates.py` and `preflight.py` |
 | `rates.py` | Prints the settings that give a drone turn rates for flights by computer |
+| `module.py` | Shows a radio module's settings, sets them for flights, and pairs a drone |
 | `setup.py` | Reads a setup file such as `real.example.toml` |
 | `pipes.py` | Where a track's joints were measured to stand |
 
@@ -1382,6 +1383,25 @@ during a flight. **It hasn't received a real drone yet.** To build it yourself, 
 
 Any other program can send pictures in the same way: 320 x 240 x 3 bytes of red, green and blue each, with
 nothing in between.
+
+### The radio module
+
+A RadioMaster Ranger Micro takes sticks over its USB plug, once its pins say so. Plug it in with its antenna
+on, wait a minute for its light to breathe green, and join its Wi-Fi `ExpressLRS TX` (password `expresslrs`).
+On `http://10.0.0.1/hardware.html`, set both CRSF pins, RX to 3 and TX to 1, and untick Enable Backpack.
+Save, and plug it in again. Both pins were 13, which is the way back to a handheld radio. In the setup
+file, `baud` is 115200.
+
+```bash
+uv run air65 module --setup my-drone.toml             # what it is set to
+uv run air65 module --setup my-drone.toml --prepare   # set what flights need
+uv run air65 module --setup my-drone.toml --pair      # pair it with the drone
+```
+
+Start it within a minute of plugging the module in, before it opens its Wi-Fi again. `--prepare` sets
+10 mW, 250 packets a second, Wide, and telemetry in one packet of eight. For `--pair`, plug the drone's
+battery in, out, in, out and in again. Nothing here sends sticks, so the motors can't start. **It hasn't been
+tried with a real module yet.**
 
 ### Turn rates for the computer
 
