@@ -12,7 +12,8 @@ export const degrees = x => minus(`${Math.round(x) || 0}°`);
 export const facts = some => `<div class="stats">${some.map(([name, value, unit = "", look = ""]) => `<div class="stat${look && ` ${look}`}"><span>${name}</span>${big(value, unit)}</div>`).join("")}</div>`;
 
 // How it is turned and how fast it turns, in words, under the drone itself.
-export const turns = ({roll, pitch, yaw}, rate) => `<div class="turns">${[["Roll", degrees(roll)], ["Pitch", degrees(pitch)], ["Yaw", yaw == null ? "–" : degrees(yaw)], ["Turning", rate == null ? "–" : `${degrees(rate)}/s`]].map(([name, says]) => `<span><span class="q">${name}</span><b>${says}</b></span>`).join("")}</div>`;
+// `last` is what stands at the end: how fast it turns in all, in degrees a second, or a name with what it says.
+export const turns = ({roll, pitch, yaw}, last) => `<div class="turns">${[["Roll", degrees(roll)], ["Pitch", degrees(pitch)], ["Yaw", yaw == null ? "–" : degrees(yaw)], Array.isArray(last) ? last : ["Turning", last == null ? "–" : `${degrees(last)}/s`]].map(([name, says]) => `<span><span class="q">${name}</span><b>${says}</b></span>`).join("")}</div>`;
 
 // ---- The sticks. They are roll, pitch, yaw, which go from -1 to 1, and the throttle, from 0.
 

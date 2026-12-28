@@ -31,3 +31,37 @@ export function drawings(tracks) {
 }
 
 export const drawing = title => `<svg class="pic" viewBox="0 0 ${SIZE} ${SIZE}" aria-hidden="true"><use href="#${named(title)}"/></svg>`;
+
+// ---- A large one, for a poster: seen a little from above, with the way as one smooth line and at every
+// joint the short pieces that hold the pipes.
+
+const WIDE = 220, HIGH = 160, ROOM = 6;  // of it, and what stays free round it
+const [TURN, LIFT] = [.52, .36];  // how far round the track and how far above it one stands
+const HOLDS = .15, STEPS = 6;  // of a joint along each pipe, in gates, and pieces of the way between two of its points
+
+const [cosT, sinT, cosL, sinL] = [Math.cos(TURN), Math.sin(TURN), Math.cos(LIFT), Math.sin(LIFT)];
+const seen = ([x, y, z]) => { const deep = x * sinT - y * cosT; return [x * cosT + y * sinT, deep * sinL - z * cosL]; };
+// A round of points as a curve through all of them.
+function smooth(points) {
+  const n = points.length, at = i => points[(i + n) % n], some = [];
+  for (let i = 0; i < n; i++) {
+    const [p, a, b, q] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    for (let k = 0; k < STEPS; k++) {
+      const t = k / STEPS;
+      some.push(a.map((v, j) => .5 * (2 * v + (b[j] - p[j]) * t + (2 * p[j] - 5 * v + 4 * b[j] - q[j]) * t * t + (3 * v - p[j] - 3 * b[j] + q[j]) * t ** 3)));
+    }
+  }
+  return [...some, some[0]];
+}
+export function poster({pipes, guide}) {
+  const middle = [0, 1].map(i => { const at = pipes.flat().map(p => p[i]); return (Math.min(...at) + Math.max(...at)) / 2; });
+  const near = ([x, y, z]) => [middle[0] + (x - middle[0]) * .8, middle[1] + (y - middle[1]) * .8, z];
+  const way = smooth(guide.map(near)).map(seen), stand = pipes.map(pipe => pipe.map(seen)), all = [...stand.flat(), ...way];
+  const [low, high] = [Math.min, Math.max].map(end => [0, 1].map(i => end(...all.map(p => p[i]))));
+  const scale = Math.min((WIDE - 2 * ROOM) / (high[0] - low[0]), (HIGH - 2 * ROOM) / (high[1] - low[1]));
+  const size = [0, 1].map(i => Math.ceil((high[i] - low[i]) * scale + 2 * ROOM));
+  const put = p => p.map((v, i) => ((v - low[i]) * scale + ROOM).toFixed(1)).join(" "), path = some => `M${some.map(put).join("L")}`;
+  const holds = pipes.flatMap(([a, b]) => { const long = Math.hypot(...a.map((v, i) => b[i] - v)), to = (from, end) => from.map((v, i) => v + (end[i] - v) * Math.min(.5, HOLDS / long)); return [[a, to(a, b)], [b, to(b, a)]]; });
+  const line = (d, colour, width, more = "") => `<path d="${d}" stroke="${colour}" stroke-width="${width}"${more}/>`;
+  return `<svg class="pic" viewBox="0 0 ${size.join(" ")}" aria-hidden="true"><g fill="none" stroke-linejoin="round">${line(path(way), "var(--way,var(--blue))", 2.400)}${line(stand.map(path).join(""), "var(--pipes,var(--edge))", 3.600)}${line(holds.map(some => path(some.map(seen))).join(""), "var(--joints,var(--pink))", 6, ` stroke-linecap="round"`)}</g></svg>`;
+}

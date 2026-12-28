@@ -67,7 +67,7 @@ export class Hologram {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.uniform4fv(this.at.attitude, attitude);
-    gl.uniform2fv(this.at.shape, [.9 * Math.min(1, high / wide), .9 * Math.min(1, wide / high)]);
+    gl.uniform2fv(this.at.shape, [1.250 * Math.min(1, high / wide), 1.250 * Math.min(1, wide / high)]);
     gl.drawArrays(gl.TRIANGLES, 0, this.count);
   }
 }

@@ -10,7 +10,7 @@ import {parts, tells} from "./parts.js";
 import {show} from "./patch.js";
 
 export const heading = document.getElementById("heading");
-const model = {on: "now", state: null, station: null, gone: false, compared: null, keys: "", shut: false, note: "", urgent: false};
+const model = {on: "now", state: null, station: null, gone: false, compared: null, keys: "", shut: false, note: "", urgent: false, heads: null};
 let seek = () => {}, list = () => {};  // what the search and the plate with "?" do
 let came = 0, showed = 0;  // when the dashboard last said how long all drones have flown, and what the clock shows
 
@@ -32,10 +32,11 @@ export function tell(changes) {
   Object.assign(model, changes);
   const {state, station} = model;
   document.documentElement.classList.toggle("only-shows", !!state?.only_shows);
-  show(heading, `<div class="along">${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
-<button class="seek" data-seek aria-label="Search">${icon("search")}<span>Find anything</span><kbd>/</kbd></button>
-<div class="facts">${state ? clock(state) + fact("Time", esc(state.time.replace(/:\d\d$/, "")), ` id="time"`) : ""}</div>
-${computer(state, station)}<button class="plain" data-theme aria-label="Light or black" title="Light or black">${icon("shade")}</button><button class="plain" data-keys aria-label="All keys" title="All keys"><b>?</b></button></div>`
+  const own = model.on === "fly" ? model.heads : null;  // Fly has facts and numbers of its own
+  show(heading, `<div class="along${own ? " flies" : ""}">${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
+${own ? "" : `<button class="seek" data-seek aria-label="Search">${icon("search")}<span>Find anything</span><kbd>/</kbd></button>`}
+${own ? own.facts.replace(/^(<button.*?<\/button>)?/, "$1<div class=\"facts\">") : `<div class="facts">`}${state ? (own ? "" : clock(state)) + fact("Time", esc(state.time.replace(/:\d\d$/, "")), ` id="time"`) : ""}</div>
+${own ? `<div class="numbers">${own.chips}</div>` : computer(state, station)}<button class="plain" data-theme aria-label="Light or black" title="Light or black">${icon("shade")}</button><button class="plain" data-keys aria-label="All keys" title="All keys"><b>?</b></button></div>`
     + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${icon("warn")}${esc(model.note)}</p>` : ""));
   opened(state);
 }

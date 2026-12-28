@@ -414,6 +414,15 @@ def _rounded(rows: Tensor, digits: int = 3) -> list[list[float]]:
     return [[round(v, digits) for v in row] for row in rows.tolist()]
 
 
+def openings(course: Circuits) -> list[list[list[float]]]:
+    """The four corners of each gate's opening, one after the other round it."""
+    used = int(course.gates[0])
+    middle, across, upright = (x[0, :used] for x in (course.middle, course.across, course.upright))
+    sides = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    corners = torch.stack([middle + a * across + u * upright for a, u in sides], 1)
+    return [_rounded(gate) for gate in corners]
+
+
 def scene(course: Circuits, title: str, records: dict[str, float]) -> dict[str, Any]:
     """What stands in the room, for the page to draw."""
     used = int(course.gates[0])
@@ -429,6 +438,8 @@ def scene(course: Circuits, title: str, records: dict[str, float]) -> dict[str, 
         "joints": _rounded(course.joints[0][course.joints[0, :, 2] < FAR_BELOW_M / 2]),
         "line": _rounded(course.guide[0, ::4]),
         "gates": _rounded(torch.cat((course.middle[0, :used], heading[:, None]), -1)),
+        "openings": openings(course),
+        "start": [*course.start[0, :2].tolist(), math.degrees(float(course.facing[0]))],
         "walls": [low[0], high[0], low[1], high[1]],
         "view": [north0 - AROUND_M, north1 + AROUND_M, east0 - AROUND_M, east1 + AROUND_M],
         "ceiling_m": -low[2],
@@ -470,6 +481,52 @@ def summary(flight: Flight) -> dict[str, Any]:
         "gates": gates,
         "film": flight.start.get("film", ""),
     }
+
+
+def nearest(flight: Flight, limits: Limits) -> dict[str, float]:
+    """How near a flight came to what would have stopped its motors: the most of each, or the least
+    of what must not get too small, by the names that `Limits` has for them. What its log doesn't
+    tell is not there."""
+    frames = flight.frames
+    if not frames:
+        return {}
+    end = frames[-1]["t"]
+    near = {"video_s": flight.longest_wait, "flight_s": end}
+    near["slow_s"] = max(0.0, *(f["late"] for f in frames if f["phase"] != "look"))
+    if volts := [f["volts"] for f in frames if math.isfinite(f["volts"])]:
+        near["volts"] = min(volts)
+    # Pictures that fit what it believes, as the guard counts them, and the longest wait for one.
+    # On the floor, and until it has seen where it stands, it waits for none.
+    looks = [e["t"] for e in flight.events if e["what"] == "phase" and e["to"] != "look"]
+    begun = min(looks, default=0.0)
+    flown = [p for p in flight.pictures if p["t"] >= begun]
+    shares = [p["fitted"] / len(p["corners"]) for p in flown if p["corners"]]
+    fits = [
+        p["t"] for p in flown if p["fitted"] >= max(2, limits.fit * max(1, len(p["corners"])))
+    ]
+    if fits:
+        near["fit"] = median(shares)
+        near["unsure_slowly_s" if _slow(flight) else "unsure_s"] = _longest([begun, *fits, end])
+    raced = [f for f in frames if f["phase"] == "race"]
+    if raced:
+        through = [b["t"] for a, b in pairwise(raced) if b["passed"] != a["passed"]]
+        near["stuck_s"] = _longest([raced[0]["t"], *through, raced[-1]["t"]])
+    room = flight.start.get("setup", {}).get("room")
+    if room:
+        beyond = (
+            max(abs(f["position"][i]) - room[i] / 2 for f in frames for i in (0, 1)),
+            max(-f["position"][2] - room[2] for f in frames),
+        )
+        near["outside_m"] = max(0.0, *beyond)
+    return {name: round(value, 3) for name, value in near.items() if math.isfinite(value)}
+
+
+def _slow(flight: Flight) -> bool:
+    return not any(f["phase"] == "race" for f in flight.frames)
+
+
+def _longest(marks: list[float]) -> float:
+    return max((b - a for a, b in pairwise(marks)), default=0.0)
 
 
 def diagnosis(flight: Flight, limits: Limits | None = None) -> dict[str, Any]:
@@ -534,6 +591,7 @@ def diagnosis(flight: Flight, limits: Limits | None = None) -> dict[str, Any]:
         "look_at": look_at,
         "seconds": round(end, 2),
         "findings": findings,
+        "nearest": nearest(flight, limits),
         "events": told[-EVENTS:],
         "film": flight.start.get("film", ""),
     }
@@ -1137,6 +1195,7 @@ class Station:
                 "policies": list(known),
                 "limits": {f.name: f.default for f in fields(Limits)},
                 "camera": [WIDTH, HEIGHT],
+                "lens": {f.name: float(getattr(lens, f.name)) for f in fields(Lens)},
                 "setup": self._about_setup(),
             }
             self.picture = None

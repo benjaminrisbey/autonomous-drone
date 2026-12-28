@@ -26,7 +26,8 @@ function attributes(old, now) {
 
 // Makes `old`, which is on the page, the same as `now`, which is not. The nodes of `now` that are
 // new are taken from it. A list to choose from that has the keyboard may be open, so it is left
-// as it is until it is let go, and so is what is being typed.
+// as it is until it is let go, and so is what is being typed. What is inside an element marked with
+// data-own was put there by the page's own code, which alone changes it.
 export function patch(old, now) {
   const waiting = new Map();
   for (const node of now.childNodes) waiting.set(known(node), (waiting.get(known(node)) || 0) + 1);
@@ -48,6 +49,7 @@ export function patch(old, now) {
     const chosen = node.nodeName === "SELECT" || node.nodeName === "INPUT";
     if (chosen && same === same.ownerDocument.activeElement) continue;
     attributes(same, node);
+    if (node.hasAttribute("data-own")) continue;
     patch(same, node);
     if (node.type === "checkbox") same.checked = node.hasAttribute("checked");
     else if (chosen && same.value !== node.value) same.value = node.value;  // which its marks alone no longer decide once someone chose or typed

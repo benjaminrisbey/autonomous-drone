@@ -26,8 +26,9 @@ export const stage = (look, name, colour, unit, right, body) => `<section class=
 // A button is two plates: what it does, and at its end the key for it or a sign. `marks` is what the
 // element carries, as text that starts with a space. A link looks the same.
 export const end = (sign = "next") => `<span class="end">${sign.length === 1 || /^(Esc|Space|Enter)$/.test(sign) ? `<kbd>${sign}</kbd>` : icon(sign)}</span>`;
-export const button = (says, marks, {look = "", sign = "next"} = {}) => `<button class="btn two${look && ` ${look}`}"${marks}><span class="cut">${says}</span>${end(sign)}</button>`;
-export const link = (says, href, {look = "", sign = "next", marks = ""} = {}) => `<a class="btn two${look && ` ${look}`}" href="${esc(href)}"${marks}><span class="cut">${says}</span>${end(sign)}</a>`;
+const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Space|Enter)$/.test(sign) ? " word" : ""}`;
+export const button = (says, marks, {look = "", sign = "next"} = {}) => `<button class="${looks(look, sign)}"${marks}><span class="cut">${says}</span>${end(sign)}</button>`;
+export const link = (says, href, {look = "", sign = "next", marks = ""} = {}) => `<a class="${looks(look, sign)}" href="${esc(href)}"${marks}><span class="cut">${says}</span>${end(sign)}</a>`;
 
 // A few things to choose from, as slanted tabs. `what` is what a press on one chooses.
 export const tabs = (kinds, chosen, what, says) => `<div class="seg" role="group" aria-label="${says}">${kinds.map(([key, name]) => `<button data-${what}="${esc(key)}" aria-pressed="${key === chosen}">${esc(name)}</button>`).join("")}</div>`;
