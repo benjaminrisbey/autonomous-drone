@@ -34,7 +34,7 @@ function pilot(model, open) {
     return `<button data-policy="${esc(value)}" aria-pressed="${chosen}"${open ? "" : " disabled"}><span class="who"><b class="big">${esc(title)}</b><span>${says}</span></span>${t ? some.map(([n, b]) => `<span>${n}${b}</span>`).join("") : `<span class="none">Never tested on this track</span>`}</button>`;
   };
   const [first, ...others] = known;
-  return `${top("Pilot", `in practice on ${esc(titled(model, on.track))}`)}<div class="options pilots"><p><span></span><span>Lands</span><span>Three laps${record ? `, human ${fix(record, 2)}` : ""}</span><span>Fastest</span></p>${first ? line(first, "", called(first), esc(first.slice(called(first).length + 1) || "The usual one")) : ""}${others.map(name => line(name, name, called(name), name === "any-pipes.pt" ? "For any track" : "Another one")).join("")}${known.length ? "" : `<div class="empty">Its pilots are known once the track is loaded</div>`}</div>`;
+  return `${top("Pilot", `in practice on ${esc(titled(model, on.track))}`)}<div class="options flyers"><p><span></span><span>Lands</span><span>Three laps${record ? `, human ${fix(record, 2)}` : ""}</span><span>Fastest</span></p>${first ? line(first, "", called(first), esc(first.slice(called(first).length + 1) || "The usual one")) : ""}${others.map(name => line(name, name, called(name), name === "any-pipes.pt" ? "For any track" : "Another one")).join("")}${known.length ? "" : `<div class="empty">Its pilots are known once the track is loaded</div>`}</div>`;
 }
 
 // ---- The battery, and what stops the motors.
