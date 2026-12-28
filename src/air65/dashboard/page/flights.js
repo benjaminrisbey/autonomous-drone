@@ -146,17 +146,17 @@ function walks(ahead, right, up, passed) {
   return true;
 }
 
-// From on board, what the camera took is the large picture, and the space is beside it. Where its
-// pictures weren't kept, the large one is that space through its lens, in the room it was flown in.
+// From on board, what the camera took is the large picture, and the room is beside it. Where its
+// pictures weren't kept, the large one is that room through its lens.
 const aboard = () => point.view === "On board" && !run?.box, filmed = () => Boolean(run?.told.sheets), swapped = () => aboard() && filmed();
 function views() {
   const some = VIEWS.filter(name => !run?.box || name !== "On board");
   show($("views"), tabs(some.map(name => [name, name]), point.view, "view", "From where to look"));
-  $("eye").classList.toggle("stage", aboard());
+  $("eye").classList.toggle("stage", aboard() || !run?.box && Boolean(scene?.room));
   const [large, little] = swapped() ? [$("lens"), $("world")] : [$("world"), $("lens")];
   if (large.parentNode !== $("eye")) $("eye").prepend(large);
   if (little.parentNode !== $("small")) $("small").append(little);
-  if (aboard() && !filmed()) furnish();
+  if (run && !run.box) furnish();
 }
 
 const kinds = () => TABS.filter(([id]) => !run?.box || OF_BOX.includes(id));
@@ -316,15 +316,16 @@ function world(now, next, passed, picture) {
   const sharp = Math.min(PHONE.matches ? 1.5 : 2, devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide), size = [wide, high].map(x => Math.round(x * sharp));
   if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
   const small = swapped(), eye = small ? beyond : point;
+  eye.inside = place => run.box ? place : scene.inside(place);
   look = eye.from(now, run.told.lens, run.back(time), wide / high, passed);
   const drones = [{...now, trail: run.trail(time, BEHIND_S), speeds: run.pace(time, BEHIND_S), paint: OWN_PAINT}];
   if (run.box) drones.push({...run.state(time, "sim_position"), paint: OTHERS, ghost: true, trail: run.trail(time, BEHIND_S, "sim_position")});
   if (other) { const at = other.beside(time, run); drones.push({...other.state(at), paint: OTHERS, ghost: true, trail: other.trail(at, BEHIND_S)}); }
-  const real = aboard() && !small;
-  scene.draw(look, {drones, size: eye.size, home: run.told.home, gate: next >= 0 && !real ? run.corners(next) : null, night: document.documentElement.classList.contains("black"), real});
+  const own = aboard() && !small;
+  scene.draw(look, {drones, size: eye.size, home: run.told.home, gate: next >= 0 && !own ? run.corners(next) : null, night: document.documentElement.classList.contains("black"), bare: Boolean(run.box)});
   $("ahead").setAttribute("viewBox", `0 0 ${wide} ${high}`);
   const edge = next < 0 ? [] : run.outline(next);
-  show($("ahead"), next < 0 || !real ? "" : `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/><path d="${path(look, edge, wide, high)}" fill="none" stroke="var(--lime)" stroke-width="4"/>${picture ? corners(see(look, run.known(picture.number)).filter(p => p.ahead > 0).map(p => [p.x * wide, p.y * high]), 14, 3) : ""}`);
+  show($("ahead"), next < 0 || !own ? "" : `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/><path d="${path(look, edge, wide, high)}" fill="none" stroke="var(--lime)" stroke-width="4"/>${picture ? corners(see(look, run.known(picture.number)).filter(p => p.ahead > 0).map(p => [p.x * wide, p.y * high]), 14, 3) : ""}`);
   const inside = small ? [] : see(look, edge).filter(p => p.ahead > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1), label = $("gatename");
   label.hidden = !inside.length || !["Around", "Above", "Trackside", "Free"].includes(point.view);
   if (label.hidden) return;
@@ -571,11 +572,12 @@ async function build() {
   scene.model(drone);
   try { hologram = new Hologram($("drone"), drone); } catch { /* it isn't needed to read the flight */ }
 }
-// And the scanned room with its light, which is large, so only once it is to be seen.
+// And the scanned room with its light, which is large, so only once a flight is to be seen in it.
 function furnish() {
   room ??= (async () => {
     const told = await ask("/flights/room"), [numbers, picture] = await Promise.all([ask("/flights/room.bin", "arrayBuffer"), told.name && ask("/flights/room.jpg", "blob").then(createImageBitmap)]);
     scene?.furnish(told, numbers, picture);
+    views();
     stale = true;
   })().catch(error => { room = null; toast(`The room could not be drawn (${error.message})`, "no"); });
 }

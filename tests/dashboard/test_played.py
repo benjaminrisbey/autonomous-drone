@@ -73,14 +73,18 @@ import {pathToFileURL} from "node:url";
 
 const [page, given] = process.argv.slice(2);
 const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
-const [{Run}, {Viewpoint, see}] = [await from("flight"), await from("look")];
-const {told} = JSON.parse(readFileSync(given, "utf8"));
+const [{Run}, {Viewpoint, see}, {within}] = [
+  await from("flight"), await from("look"), await from("scene"),
+];
+const {told, room} = JSON.parse(readFileSync(given, "utf8"));
 const run = new Run(told), places = told.track.joints;
+const near = new Uint16Array(room.pieces[0] * room.pieces[1] + room.pieces[1]).fill(65535);
 const edge = looked => Math.max(...see(looked, places).map(p =>
   p.ahead > 0 ? Math.max(Math.abs(p.x - .5), Math.abs(p.y - .5)) * 2 : 9));
 const views = ["Above", "Trackside"].flatMap(name => [1.5, .6].map(shape => {
   const point = new Viewpoint(name);
   point.watch(places);
+  point.inside = within(room, near);
   const [first, later] = [0, 1].map(t =>
     point.from(run.state(t), told.lens, run.back(t), shape, .1));
   const stays = String(first.eye) === String(later.eye);
@@ -253,9 +257,11 @@ def test_the_page_knows_how_the_laps_stand(work_out):
 
 
 @needs_node
-def test_the_views_that_stay_show_the_whole_track_and_go_further_off_when_asked_to(tmp_path):
+def test_the_views_that_stay_show_the_whole_track_and_go_out_of_the_room_when_asked_to(tmp_path):
     script, given = tmp_path / "stays.mjs", tmp_path / "given.json"
     script.write_text(STAYS, encoding="utf-8")
+    # A room whose walls are all 3 m from its middle, 1 m above the floor.
+    room = {"pieces": [18, 36], "spot": [0, 0, -1], "turn": 0.4, "size": 1.5, "most": 0.5}
     lens, joints = Lens(), np.array(a_run()["track"]["joints"])
     looking = {"position": [-1.5, 0.0, -0.5], "attitude": [1.0, 0.0, 0.0, 0.0]}
     told = a_run(kind="log")
@@ -268,7 +274,7 @@ def test_the_views_that_stay_show_the_whole_track_and_go_further_off_when_asked_
     first = int((spots[0] - middle).norm(dim=1).where(inside[0], torch.inf).argmin())
     x, y = spots[0, first].tolist()
     told["pictures"] = [{"at": 0, "came": 4, "marks": [[x + 2, y], [x + 40, y + 60]]}]
-    given.write_text(json.dumps({"told": told}), encoding="utf-8")
+    given.write_text(json.dumps({"told": told, "room": room}), encoding="utf-8")
     done = subprocess.run(
         [NODE or "node", script, PAGE, given], check=True, capture_output=True, timeout=60
     )
@@ -276,8 +282,9 @@ def test_the_views_that_stay_show_the_whole_track_and_go_further_off_when_asked_
     for view in answer["views"]:
         assert view["stays"]
         assert 0.4 < view["edge"] < 1
-        # Further off, one sees more round the track.
-        assert math.dist(view["out"], (0, 1, 0)) > 2 * math.dist(view["eye"], (0, 1, 0))
+        assert math.dist(view["eye"], (0, 1, 0)) < 3
+        # Further off, one looks from outside of the room, and sees more round the track.
+        assert math.dist(view["out"], (0, 1, 0)) > 4
         assert view["small"] < 0.6 * view["edge"]
     ((*found,),) = answer["known"]
     assert joints[first].tolist() in found and len(found) < inside.sum()
