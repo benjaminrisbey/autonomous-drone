@@ -2,6 +2,7 @@
 // and, ten times a second, the ground station. Each tells what it knows, and only what is another
 // than before is changed on the page, so that a press on Land or Stop is never lost.
 
+import {faces, reads} from "./airtime.js";
 import {computer, opened} from "./computer.js";
 import {esc} from "./draw.js";
 import {icon} from "./icons.js";
@@ -9,22 +10,45 @@ import {parts, tells} from "./parts.js";
 import {show} from "./patch.js";
 
 export const heading = document.getElementById("heading");
-const model = {on: "training", tab: "", state: null, station: null, gone: false, keys: "", shut: false, note: "", urgent: false};
-let seek = () => {}, list = () => {};  // what the search and the keys at the foot do
+const model = {on: "now", state: null, station: null, gone: false, compared: null, keys: "", shut: false, note: "", urgent: false};
+let seek = () => {}, list = () => {};  // what the search and the plate with "?" do
+let came = 0, showed = 0;  // when the dashboard last said how long all drones have flown, and what the clock shows
 
-// `on` is the part that is open and `tab` the screen of Training, `state` the dashboard's answer to
-// /state, `station` and `gone` the ground station's and whether its answers stay away. `note` is a
-// word to whoever pressed what can't be done now, or, where it is `urgent`, a warning. The rest is
-// as in parts.js.
+const fact = (name, says, more = "") => `<div class="fact"${more}><span>${name}</span><b>${says}</b></div>`;
+// How long the simulated drones have flown in training, all of them together, as airtime.js counts it.
+function clock({flown}) {
+  if (!flown) return "";
+  showed = reads(flown, Date.now() - came, showed);
+  const going = flown.adds ? `. ${flown.drones.toLocaleString("en-GB")} drones in the air add ${flown.adds} every second` : "";
+  return fact("Flown in training", faces(showed).map(([n, unit]) => `<i>${n}</i> ${unit[0]}`).join(" "), ` id="flown" title="${esc(`All drones together, in ${flown.trained} of training${going}`)}"`);
+}
+
+// `on` is the page that is open, `state` the dashboard's answer to /state, `station` and `gone` the
+// ground station's and whether its answers stay away, `compared` how many runs are held against each
+// other. `note` is a word to whoever pressed what can't be done now, or, where it is `urgent`, a
+// warning. The rest is as in parts.js.
 export function tell(changes) {
+  if (changes.state && changes.state !== model.state) came = changes.state.came || Date.now();
   Object.assign(model, changes);
-  const {state} = model;
+  const {state, station} = model;
   document.documentElement.classList.toggle("only-shows", !!state?.only_shows);
-  show(heading, `<div class="side"><button class="it seek" data-seek>${icon("search")}<span>Search</span><em>/</em></button>${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
-<div class="foot">${computer(state)}<button class="it keys-it" data-keys>${icon("more")}<span>Keys</span><em>?</em></button></div></div>`
+  show(heading, `<div class="along">${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
+<button class="seek" data-seek aria-label="Search">${icon("search")}<span>Find anything</span><kbd>/</kbd></button>
+<div class="facts">${state ? clock(state) + fact("Time", esc(state.time.replace(/:\d\d$/, "")), ` id="time"`) : ""}</div>
+${computer(state, station)}<button class="plain" data-theme aria-label="Light or black" title="Light or black">${icon("shade")}</button><button class="plain" data-keys aria-label="All keys" title="All keys"><b>?</b></button></div>`
     + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${icon("warn")}${esc(model.note)}</p>` : ""));
   opened(state);
 }
+
+// Has the clock go on between two answers while trainings run. Nothing else is drawn for that.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
+const TICK_MS = 100;
+setInterval(() => {
+  const {flown} = model.state || {}, shows = flown?.a_second && !document.hidden && !calm.matches ? document.querySelectorAll("#flown i") : [];
+  if (!shows.length) return;
+  showed = reads(flown, Date.now() - came, showed);
+  faces(showed).forEach(([n], i) => { const text = shows[i]?.firstChild; if (text && text.data !== n) text.data = n; });
+}, TICK_MS);
 
 // The dashboard's last answer to /state.
 export const state = () => model.state;

@@ -1,0 +1,64 @@
+// A picture of which run went on from which: each stands at the day it ended and as high as its
+// drones flew clean, and a line leads to it from the run it goes on from. The line of the one that is
+// marked stands out. One that was never tested stands at the foot, and one that still learns as high
+// as the run it came from.
+
+import {behind} from "./details.js";
+import {FAINT, GROUND, LIME, LINE, brief, count, esc, leaning, percent, real, ticks} from "./draw.js";
+import {clean, how} from "./order.js";
+
+const DAY_S = 86400;
+const LEFT = 42, RIGHT = 34, TOP = 20, BOTTOM = 34, ROW_PX = 15;
+
+// Gives of a run itself and all the runs that it comes from, the nearest first. Of two runs with one
+// name the one on the same machine counts.
+export function tree(runs) {
+  const named = Map.groupBy(runs, r => r.name), before = r => { const some = (named.get(r.parent) || []).filter(o => o !== r); return some.find(o => o.machine === r.machine) || some[0]; };
+  return run => { const line = []; for (let r = run; r && !line.includes(r); r = before(r)) line.push(r); return line; };
+}
+
+export function family({w, h, runs, seen, on, groups, race}) {
+  const up = tree(runs), known = runs.filter(r => real(r.heard_at) && !r.waits);
+  if (!known.length) return "";
+  const share = r => clean(r) ?? (r.alive ? up(r).slice(1).map(clean).find(real) ?? null : null), shares = known.map(share).filter(real);
+  const from = Math.min(...known.map(r => r.heard_at)), to = Math.max(...known.map(r => r.heard_at), from + DAY_S), floor = Math.floor(Math.min(.9, ...shares) * 10 - .5) / 10;
+  const pw = w - LEFT - RIGHT, ph = h - TOP - BOTTOM, px = at => LEFT + (at - from) / (to - from) * pw, py = s => TOP + (1 - s) / (1 - floor) * (ph - 16);
+  const place = new Map(known.map(r => { const s = share(r); return [r, [px(r.heard_at), s == null ? TOP + ph - 4 : py(s)]]; })), own = on ? up(on) : [];
+  let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`, words = "";
+  for (const y of ticks(100 * floor, 100, h < 220 ? 3 : 4).filter(y => y <= 100 && y > 100 * floor)) {
+    svg += `<path d="M${LEFT} ${py(y / 100).toFixed(1)}H${w - RIGHT / 2}" stroke="${LINE}" fill="none"/>`;
+    words += `<div class="lab r" style="right:${w - LEFT + 8}px;top:${(py(y / 100) - 8).toFixed(0)}px">${y}</div>`;
+  }
+  // The days, as many as there is room for.
+  const day = new Date(1000 * from), days = [];
+  day.setHours(24, 0, 0, 0);
+  for (; day / 1000 < to; day.setDate(day.getDate() + 1)) days.push(+day / 1000);
+  const every = Math.ceil(days.length / Math.max(1, pw / 58));
+  days.forEach((at, i) => {
+    svg += `<path d="M${px(at).toFixed(1)} ${TOP}V${TOP + ph}" stroke="${LINE}" fill="none"/>`;
+    if (i % every === 0) words += `<div class="lab c" style="left:${px(at).toFixed(0)}px;top:${h - 22}px">${new Date(1000 * at).toLocaleDateString("en-GB", {day: "numeric", month: days.length > 25 ? "short" : undefined})}</div>`;
+  });
+  const way = (a, b) => { const [x0, y0] = place.get(a), [x1, y1] = place.get(b), mid = (x1 - x0) / 2; return `M${x0.toFixed(1)} ${y0.toFixed(1)}C${(x0 + mid).toFixed(1)} ${y0.toFixed(1)} ${(x1 - mid).toFixed(1)} ${y1.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  const pairs = known.map(r => [up(r)[1], r]).filter(([a]) => a && place.has(a));
+  for (const [a, b] of pairs.filter(([, b]) => !own.includes(b))) svg += `<path d="${way(a, b)}" stroke="${FAINT}" stroke-opacity="${seen.includes(b) ? .75 : .25}" stroke-width="1.300" fill="none"/>`;
+  for (const [a, b] of pairs.filter(([a, b]) => own.includes(b) && own.includes(a))) svg += `<path d="${way(a, b)}" stroke="${LIME}" stroke-width="3" fill="none"/>`;
+  if (on?.alive && place.has(on)) { const [x, y] = place.get(on); svg += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}V${TOP + ph}" stroke="${LIME}" stroke-width="2" stroke-dasharray="3 4" fill="none"/>`; }
+  const dots = known.map(r => {
+    const [x, y] = place.get(r), colour = own.includes(r) ? LIME : `var(--${groups[r.group] || "indigo"})`, r_px = r === on ? 9 : 6, faded = seen.includes(r) ? "" : ` opacity=".25"`;
+    if (share(r) == null) svg += `<path d="M${x - 5} ${y - 5}l10 10M${x + 5} ${y - 5}l-10 10" stroke="var(--${how(r) === "failed" ? "red" : "orange"})" stroke-width="2.500" fill="none"${faded}/>`;
+    else if (r.alive) svg += `<path d="${leaning(x, y, r_px)}" fill="${GROUND}" stroke="${colour}" stroke-width="3"${faded}/>`;
+    else svg += `<path d="${leaning(x, y, r_px)}" fill="${colour}" stroke="${GROUND}" stroke-width="1.500"${faded}/>`;
+    const told = behind(`family-${r.key}`, [{name: "Flew clean", value: real(clean(r)) ? percent(clean(r)) : "not tested"}, {name: "Ended", value: r.alive ? "still learns" : brief(r.heard)}, ...r.parent ? [{name: "Goes on from", value: r.parent}] : []], r.key + (r.tries.length ? `: ${r.tries.filter(t => !t.startsWith("goes on")).join(", ")}` : ""));
+    return `<button class="dot-of" data-line="${esc(r.key)}" aria-label="${esc(r.key)}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px"${told.marks.replace(` tabindex="0"`, ` tabindex="-1"`)}>${told.more}</button>`;
+  }).join("");
+  // The names of the marked one and of its line, each where it covers no other.
+  const taken = [];
+  for (const r of [on, runs.find(r => r.name === race), ...own.slice(1), ...known.filter(r => !up(r)[1])].filter((r, i, all) => r && place.has(r) && all.indexOf(r) === i)) {
+    const [x, y] = place.get(r), wide = 8 * r.name.length + (r === on ? 30 : 4), left = Math.max(LEFT, Math.min(w - wide - 4, x - wide / 2)), free = top => !taken.some(b => left < b.x + b.w + 6 && b.x < left + wide + 6 && Math.abs(b.y - top) < ROW_PX + (r === on ? 10 : 0));
+    const top = [y - 30, y + 14, y - 46, y + 30].find(top => top > 0 && top < h - BOTTOM && free(top) && !known.some(o => { const [ox, oy] = place.get(o); return o !== r && ox > left - 6 && ox < left + wide + 6 && oy > top - 4 && oy < top + 20; }));
+    if (top == null && r !== on) continue;
+    taken.push({x: left, y: top ?? y - 34, w: wide});
+    words += r === on ? `<b class="tagged" style="--of:${LIME};left:${left.toFixed(0)}px;top:${(top ?? y - 34).toFixed(0)}px">${esc(r.name)}</b>` : `<div class="lab${own.includes(r) ? " own" : ""}" style="left:${left.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</div>`;
+  }
+  return `<div class="chart" style="width:${w}px;height:${h}px" role="group" aria-label="${count(known.length)} runs by when they ended and how many drones flew clean">${svg}</svg>${words}${dots}</div>`;
+}

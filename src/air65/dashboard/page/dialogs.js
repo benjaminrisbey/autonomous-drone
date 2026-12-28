@@ -4,13 +4,13 @@
 // None of them stays open while a drone is in the air: nothing may stand between a person and Stop.
 
 import {esc} from "./draw.js";
-import {icon, mark} from "./icons.js";
+import {mark} from "./icons.js";
 import {show} from "./patch.js";
 
 const STAYS_MS = 4000;  // a short message, and one with something to press for longer
 const STAYS_LONGER_MS = 12000;
 
-export const shutter = `<button class="btn bare only shut" data-shut aria-label="Close">${icon("shut")}</button>`;
+export const shutter = `<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>`;
 export const head = (name, more = "") => `<div class="head"><h2 class="grow cut">${name}</h2>${more}${shutter}</div>`;
 
 // A new dialog of the page, of that class. Its `draw(html)` changes what is in it in place.
@@ -32,7 +32,7 @@ export const shutAll = () => { for (const box of document.querySelectorAll("dial
 export function agreed(asks, says, yes, {no = "Cancel", look = "main"} = {}) {
   const box = dialog("asks", asks);
   box.setAttribute("role", "alertdialog");
-  box.draw(`<div><h2 class="n3">${esc(asks)}</h2><p>${esc(says)}</p><div class="ends"><button class="btn" data-shut>${esc(no)}</button><button class="btn ${look}" data-yes>${esc(yes)}</button></div></div>`);
+  box.draw(`<div><h2>${esc(asks)}</h2><p>${esc(says)}</p><div class="ends"><button class="btn" data-shut>${esc(no)}</button><button class="btn ${look}" data-yes>${esc(yes)}</button></div></div>`);
   return new Promise(done => {
     let agrees = false;
     box.addEventListener("click", event => { if (event.target.closest("[data-yes]")) { agrees = true; box.close(); } });
@@ -54,7 +54,7 @@ export function toast(says, look = "ok", act = null) {
   [...all.children].find(one => one.querySelector("span").textContent === says)?.remove();  // said again, it stands there once
   const one = all.appendChild(document.createElement("div"));
   one.className = "toast";
-  one.innerHTML = `${mark(look)}<span class="grow">${esc(says)}</span>${act ? `<button class="btn bare hot">${esc(act[0])}</button>` : ""}`;
+  one.innerHTML = `${mark(look)}<span class="grow">${esc(says)}</span>${act ? `<button class="btn bare">${esc(act[0])}</button>` : ""}`;
   const go = () => one.remove();
   one.querySelector("button")?.addEventListener("click", () => { go(); act[1](); });
   if (look !== "busy") setTimeout(go, act ? STAYS_LONGER_MS : STAYS_MS);

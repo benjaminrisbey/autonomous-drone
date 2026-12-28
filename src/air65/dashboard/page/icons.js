@@ -24,22 +24,30 @@ const PATHS = {
   warn: "M12 4L2.800 20h18.400zM12 10v4.500M12 17.300h.01",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
   lock: "M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3",
+  enter: "M19 6v7H6M10 8.500L5.500 13l4.500 4.500",
+  up: "M6 14.500l6-6 6 6",
+  sieve: "M4 6h16M4 12h16M4 18h16M16 3.500v5M8 9.500v5M13 15.500v5",
+  shade: "M12 21a9 9 0 1 0 0-18zM12 3a9 9 0 0 1 0 18z",
+  keys: "M3 6.500h18v11H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8",
+  best: "M12 19V6M6.500 11.500L12 6l5.500 5.500",
   eye: "M2.500 12c4-7.500 15-7.500 19 0-4 7.500-15 7.500-19 0zM12 14.800a2.800 2.800 0 1 0 0-5.600 2.800 2.800 0 0 0 0 5.600",
 };
 export const icon = (name, look = "") => `<svg class="icon${look && ` ${look}`}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;
 
-const ROUND = 2 * Math.PI * 6.500;  // of the ring that shows how far something is
-const disc = (colour, shape) => `<circle cx="8" cy="8" r="8" fill="${colour}"/><path d="${shape}" fill="none" stroke="var(--panel)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`;
-const ring = share => `<circle cx="8" cy="8" r="6.500" fill="none" stroke="var(--edge)" stroke-width="2.400"/><circle cx="8" cy="8" r="6.500" fill="none" stroke="var(--yellow)" stroke-width="2.400" stroke-linecap="round" stroke-dasharray="${(ROUND * share).toFixed(1)} ${ROUND.toFixed(1)}" transform="rotate(-90 8 8)"/>`;
+// A state's mark is a slanted plate with a sign on it, or, of what is still to come, only its edge.
+const plate = (colour, sign) => `<path d="M4 0h12l-4 16H0z" fill="${colour}"/><path d="${sign}" fill="none" stroke="var(--dark)" stroke-width="2"/>`;
+const edge = (colour, more = "") => `<path d="M4.700 1h10l-3.500 14h-10z" fill="none" stroke="${colour}" stroke-width="1.700"${more}/>`;
+// How far something is: the same edge, filled from below.
+const filled = share => { const up = 14 * share; return `<path d="M1.200 15h10l${(up / 4).toFixed(1)} ${(-up).toFixed(1)}h-10z" fill="var(--blue)"/>${edge("var(--ink)")}`; };
 const MARKS = {
-  ok: disc("var(--green)", "M4.800 8.200l2.200 2.200 4.200-4.600"),
-  no: disc("var(--red)", "M5.500 5.500l5 5M10.500 5.500l-5 5"),
-  warn: disc("var(--yellow)", "M8 4.200v4.600M8 11.600h.01"),
-  cut: disc("var(--faint)", "M5 8h6"),
-  wait: `<circle cx="8" cy="8" r="7" fill="none" stroke="var(--faint)" stroke-width="1.800" stroke-dasharray="2.200 2.200"/>`,
-  todo: `<circle cx="8" cy="8" r="7" fill="none" stroke="var(--yellow)" stroke-width="1.800"/>`,
-  busy: ring(0.3).replace("--yellow", "--accent"),
+  ok: plate("var(--green)", "M4.500 8.200l2.500 2.500 4.600-5.200"),
+  no: plate("var(--red)", "M5 5l6 6M11 5l-6 6"),
+  warn: plate("var(--orange)", "M8.500 3.500L7.700 9M7.400 11l-.4 2"),
+  cut: plate("var(--edge)", "M4.500 8h7"),
+  wait: edge("var(--edge)", ` stroke-dasharray="2.400 2.200"`),
+  todo: edge("var(--edge)"),
+  busy: filled(.5),
 };
 // The mark of a state: "ok", "no", "warn", "cut" for what was ended early, "wait", "todo" and "busy",
 // or "go" for what is `share` of its way. `says` is what it is for whoever hears the page read out.
-export const mark = (kind, says = "", share = 0) => `<svg class="mark${kind === "busy" ? " turns" : ""}" viewBox="0 0 16 16" ${says ? `role="img" aria-label="${says}"` : `aria-hidden="true"`}>${kind === "go" ? ring(Math.max(0.04, share)) : MARKS[kind]}</svg>`;
+export const mark = (kind, says = "", share = 0) => `<svg class="mark${kind === "busy" ? " waits" : ""}" viewBox="0 0 16 16" ${says ? `role="img" aria-label="${says}"` : `aria-hidden="true"`}>${kind === "go" ? filled(Math.max(.06, share)) : MARKS[kind]}</svg>`;

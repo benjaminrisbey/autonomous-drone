@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from air65.clusters.record import WAITING
+from air65.tracks.layouts import OWN, about, names
 from air65.training import journal as journals
 from air65.training.figures import CLIP, FADES_FROM, KL_TARGET, Crashes
 from air65.training.logs import Step
@@ -36,6 +37,7 @@ from .words import NONE, clock, lasting, listed, many, percent, roughly, when
 
 POINTS = 500  # in a curve on the screen
 BESIDE_POINTS = 200  # in the curve of another run drawn behind it
+SMALL = 24  # in the curve of a run in a list
 TREND_LINES = 30  # five minutes of a pilot's lines, against which its last minute is held
 TREND = 0.02  # a change smaller than this share is level
 HOLDING = 0.1  # the share below its best at which a training has slipped
@@ -69,6 +71,7 @@ class Measure:
     digits: int | None  # after the point, as the training prints it; None for one like 1e-05
     says: str
     whole: bool = False  # drawn from nothing up, so that a small change looks as small as it is
+    aim: float | None = None  # where the training tries to keep it
 
 
 MEASURES = {
@@ -116,6 +119,7 @@ MEASURES = {
         "",
         3,
         f"How far an update moved the pilot's choices. It aims at {KL_TARGET:g}.",
+        aim=KL_TARGET,
     ),
     journals.FORESEEN: Measure(
         "Foreseen",
@@ -212,7 +216,7 @@ def measures(run: Run) -> list[dict[str, Any]]:
         told = measure(key, last.counts)
         found.append({"key": key, "name": told.name, "unit": told.unit, "better": told.better})
         found[-1] |= {"digits": told.digits, "says": told.says, "whole": told.whole}
-        found[-1] |= {"inner": key in noted}
+        found[-1] |= {"inner": key in noted, "aim": told.aim}
     return found
 
 
@@ -313,10 +317,14 @@ def facts(run: Run) -> list[dict[str, Any]]:
     return rows
 
 
-def settings(run: Run) -> list[dict[str, Any]]:
-    """Every setting, with the ones marked that set it apart from its sisters."""
-    apart = tried(run)
-    return [row | {"tried": row["key"] in apart} for row in lessons.told(run.settings)]
+def settings(run: Run, before: Run | None = None) -> list[dict[str, Any]]:
+    """Every setting, with the ones marked that set it apart from its sisters, and beside each what
+    the run `before` it was told, where it went on from one that saved that."""
+    apart, theirs = tried(run), before.settings if before else {}
+    return [
+        row | {"tried": row["key"] in apart, "before": lessons.words(theirs, row["key"])}
+        for row in lessons.told(run.settings)
+    ]
 
 
 def _check(name: str, ok: bool, well: str, ill: str, value: str = "") -> dict[str, Any]:
@@ -694,6 +702,30 @@ def _chips(run: Run, now: float) -> list[dict[str, Any]] | None:
     return gauges.of_card(card, run.name, far.at) if (card := far.card(run.name)) else None
 
 
+def _small(run: Run) -> list[float]:
+    """How a run went from its first line to its last, in few enough numbers for a curve as small
+    as a row of a list: its reward, or for one that has none its loss."""
+    return [
+        value
+        for step in thinned(run.log.steps, SMALL)
+        if math.isfinite(value := step.values.get("reward", step.values.get("loss", math.nan)))
+    ]
+
+
+def _group(run: Run) -> str:
+    """What a run is for, in a word or two by which the page can sift them."""
+    told = run.settings
+    if run.kind != "pilot":
+        return "Detector"
+    if told.get("made_up"):
+        return "Unseen tracks"
+    if told.get("pace"):
+        return "Slow"
+    circuits = told.get("circuits") or []
+    own = [name for name in circuits if name in names() and about(name)["maker"] == OWN]
+    return "First flights" if own else "Racing"
+
+
 def summary(run: Run, now: float) -> dict[str, Any]:
     """What the lists and the banner show of a run."""
     state, last, share = run.state(now), run.last, run.share
@@ -727,6 +759,9 @@ def summary(run: Run, now: float) -> dict[str, Any]:
         "now": (run.journal.now | last.values | {"speed": last.speed}) if last else {},
         "tries": _tries(run),
         "parent": parent(run),
+        "group": _group(run),
+        "hours": last.elapsed_s / 3600 if last else None,
+        "curve": _small(run),
         "tests": [pilots.track(circuit) | pilots.cell(test) for circuit, test in tests.items()],
     }
 
@@ -760,7 +795,7 @@ def detail(
         "progress": progress(run, state, now),
         "cells": cells(run),
         "facts": facts(run),
-        "settings": settings(run),
+        "settings": settings(run, before[0] if before else None),
         "origin": origin(run, now),
         "place": place(run, now),
         "checks": checks(run, now, card_full) if state in (*LEARNING, "stalled") else [],

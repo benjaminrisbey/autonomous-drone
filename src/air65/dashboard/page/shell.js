@@ -12,7 +12,7 @@ import {searching} from "./palette.js";
 // much the window is wider from outside than the page finds it from within.
 function enlarge() {
   const set = outerWidth > 0 ? outerWidth / innerWidth : 1;
-  document.documentElement.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1920, innerHeight * set / 1080)).toFixed(3));
+  document.documentElement.style.setProperty("--larger", Math.max(1, Math.min(innerWidth * set / 1440, innerHeight * set / 900)).toFixed(3));
 }
 
 // Called once by each page's own code. `state()` is the dashboard's last answer to /state, and the

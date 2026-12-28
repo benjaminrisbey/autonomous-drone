@@ -5,7 +5,7 @@ import {esc, percent} from "./draw.js";
 import {drawing} from "./drawings.js";
 import {icon, mark} from "./icons.js";
 import {clean, stands} from "./order.js";
-import {PARTS, TABS, flown} from "./parts.js";
+import {PAGES, flown} from "./parts.js";
 import {show} from "./patch.js";
 
 const MOST = 6;  // of each kind, once something is looked for
@@ -22,8 +22,7 @@ function lit(says, typed) {
 
 // The groups of what is found: [its name, [{href, icon, name, says, value, look}]].
 export function found({runs = [], flights = [], tracks = {}, race = null, flies = true}, typed) {
-  const screens = [...TABS.map(([id, name]) => ({href: `/#tab=${id}`, icon: icon("training"), name, says: "Training"})),
-    ...PARTS.slice(1).filter(([id]) => flies || id !== "fly").map(([id, name, href]) => ({href, icon: icon(id), name, says: ""}))];
+  const screens = PAGES.map(([id, name, href], i) => ({id, href, icon: icon({flights: "flights", fly: "fly", compare: "compare"}[id] || "training"), name, says: `Key ${i + 1}`})).filter(({id}) => flies || id !== "fly");
   const run = r => { const {kind, share} = stands(r); return {href: `/#tab=now&watch=${encodeURIComponent(r.key)}`, icon: mark(kind, "", share), name: r.key, says: [r.banner, r.heard, race === r.name ? "standard pilot" : ""].filter(Boolean).join(", "), value: r.tests.length ? percent(clean(r)) : r.alive ? percent(r.share) : "", more: `${r.parent || ""} ${r.machine || ""}`}; };
   const flight = f => ({href: `/flights#run=${encodeURIComponent(f.key)}`, icon: f.track ? drawing(f.track) : icon("file"), name: tracks[f.track]?.short || f.track || f.file || f.key, says: [f.track ? flown(f).small.replace(`, ${f.track}`, "") : "", f.written].filter(Boolean).join(", "), value: f.most ? `${Math.round(f.points)}` : "", look: f.passed ? "good" : f.passed === false ? "bad" : "", more: `${f.key} ${f.track || ""}`});
   const groups = [["Runs", runs.map(run)], ["Flights", flights.map(flight)], ["Screens", screens]];

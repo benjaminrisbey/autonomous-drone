@@ -1,20 +1,27 @@
-// The numbers of the computer that trains: two of them stand at the foot of the menu, and a press
-// there opens all of them, each with what there is to say more of it and how the last hour went.
+// The numbers of the computer that trains: a few of them stand at the right end of the menu, each on
+// a plate of its own, and a press there opens all of them, with what there is to say more of each and
+// how the last hour went.
 
 import {esc, kv, hour} from "./draw.js";
 import {icon} from "./icons.js";
+import {big, cells, chip as mark, head, split, stat} from "./plates.js";
 
-const LOOKS = {g: "", n: "", y: "warn", r: "bad"};  // what is as it should be has no colour
+const LOOKS = {g: "green", n: "green", y: "orange", r: "red"};
 const chip = (chips, name) => (chips || []).find(c => c.name === name);
 const alone = value => value.replace(/ (busy|full|free)$/, "");
 
-// Its line in the menu. Nothing on a site on the internet, which stands on a computer of no interest.
-export function computer(state) {
+// What stands in the menu, as [the number, what it is called there]. The heat has the colour of what
+// is warm unless it is too much.
+const SHOWN = [["Card", "Card"], ["Card heat", "Heat"], ["Card memory", "Memory"], ["Disk", "Disk"]];
+// Its plates, with whether motors run at the end. On a site on the internet, which stands on a computer
+// of no interest, there are none.
+export function computer(state, station) {
   const chips = state?.chips || [];
   if (!chips.length) return "";
-  const card = chip(chips, "Card"), heat = chip(chips, "Card heat"), ill = chips.find(c => c.look === "r") || chips.find(c => c.look === "y");
-  const says = [card && `<span class="${card.look === "r" ? "bad" : "hot"}">${esc(alone(card.value))}</span>`, heat && `<span class="${LOOKS[heat.look]}">${esc(heat.value)}</span>`].filter(Boolean).join(" ") || `<span>${esc(alone(chips[0].value))}</span>`;
-  return `<button class="it computer-it" data-computer aria-haspopup="dialog"${ill ? ` title="${esc(ill.name)}: ${esc(ill.value)}"` : ""}>${icon(ill ? "warn" : "card", ill ? LOOKS[ill.look] : "")}<span>${card ? "Card" : "Computer"}</span><em class="s">${says}</em></button>`;
+  const some = SHOWN.map(([name, says]) => [chip(chips, name), says]).filter(([c]) => c), ill = chips.find(c => c.look === "r") || chips.find(c => c.look === "y");
+  const plates = some.map(([c, says]) => `<span class="number ${says === "Heat" && c.look !== "r" ? "orange" : LOOKS[c.look]}${c.look === "y" ? " near" : ""}"><span>${says}</span><b>${esc(alone(c.value))}</b></span>`).join("");
+  const motors = station?.motors;
+  return `<button class="numbers" data-computer aria-haspopup="dialog" aria-label="The computer's numbers"${ill ? ` title="${esc(ill.name)}: ${esc(ill.value)}"` : ""}>${plates}${state.only_shows ? "" : `<span class="number ${motors ? "red" : "grey"}"><span>Motors</span><b>${motors ? "On" : "Off"}</b></span>`}</button>`;
 }
 
 // How far up its scale a number is, for its bar: the last of its hour, or what it says in per cent.
@@ -23,21 +30,30 @@ function share({value, more}) {
   return last ?? (said ? said[1] / 100 : null);
 }
 function number(one) {
-  const {name, value, look, more} = one, far = share(one), rows = more?.rows || [];
-  return `<details class="gauge" data-gauge="${esc(name)}"><summary><span>${esc(name)}</span><b class="${LOOKS[look]}">${esc(value)}</b>${icon("down", "small")}${far == null ? "" : `<div class="bar ${LOOKS[look] ? look : ""}"><i style="width:${(100 * far).toFixed(0)}%"></i></div>`}</summary>${more?.why ? `<p class="${LOOKS[look]}">${esc(more.why)}</p>` : ""}${kv(rows)}</details>`;
+  const {name, value, look, more} = one, far = share(one), rows = more?.rows || [], [n, unit] = split(value);
+  return `<details class="gauge" data-gauge="${esc(name)}"><summary><span>${esc(name)}</span>${far == null ? "<i></i>" : cells(far)}<b class="${look === "r" ? "bad" : look === "y" ? "warn" : ""}">${big(n, unit)}</b>${icon("down", "small")}</summary>${more?.why ? `<p class="${look === "r" ? "bad" : "warn"}">${esc(more.why)}</p>` : ""}${kv(rows)}</details>`;
 }
 
 // The last hour of the card: how busy it was, and how warm.
 export function lastHour(chips) {
   const card = chip(chips, "Card")?.more?.hour, heat = chip(chips, "Card heat")?.more?.hour;
   if (!card) return "";
-  return `<div class="hour" role="img" aria-label="How busy and how warm the graphics card was in the last hour">${hour(card.shares, heat?.shares)}</div><div class="between q s"><span>${esc(card.since)}</span><span>now</span></div>`;
+  return `<div class="hour" role="img" aria-label="How busy and how warm the graphics card was in the last hour">${hour(card.shares, heat?.shares)}</div>`;
 }
 
+// What the card says at this moment, as large numbers beside each other.
+export const atWork = chips => {
+  const of = name => chip(chips, name), watts = of("Card")?.more?.rows.find(r => r.name === "Draws")?.value.split(" ")[0];
+  const some = [["Busy", of("Card")?.value], ["Heat", of("Card heat")?.value], ["Memory", of("Card memory")?.value], ["Power", watts && `${watts} W`]].filter(([, value]) => value);
+  return `<div class="stats">${some.map(([name, value]) => stat(name, ...split(alone(value)))).join("")}</div>`;
+};
+// What the card is called, without its maker.
+export const named = chips => (chip(chips, "Card")?.more?.rows.find(r => r.name === "Graphics card")?.value || "").replace(/^NVIDIA (GeForce )?/, "");
+export const KEY = `<div class="under-hour"><span>${mark("green")}busy</span><span>${mark("orange")}heat</span></div>`;
+
 export function numbers(state) {
-  const chips = state?.chips || [], name = chip(chips, "Card")?.more?.rows.find(r => r.name === "Graphics card")?.value;
-  const drawn = lastHour(chips);
-  return `<div class="body">${name ? `<div class="h"><h2>Computer</h2><span class="s">${esc(name)}</span></div>` : ""}${chips.map(number).join("")}${drawn && `<div class="went"><div class="h"><h2>Last hour</h2><span class="s"><i class="hot">busy</i>, <i class="warn">warm</i></span></div>${drawn}</div>`}</div>`;
+  const chips = state?.chips || [], drawn = lastHour(chips);
+  return `<div class="body">${head("Computer", "green", esc(named(chips)))}${chips.map(number).join("")}${drawn && `<div class="went">${head("Last hour", "orange", `since ${esc(chip(chips, "Card").more.hour.since)}`)}${drawn}${KEY}</div>`}</div>`;
 }
 
 // ---- In the browser.

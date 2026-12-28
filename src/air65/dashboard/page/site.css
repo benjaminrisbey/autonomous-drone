@@ -1,168 +1,183 @@
-/* What every page of the site has alike: its letters, its colours, its small pieces, and the menu at
-   the left that leads from one part of it to the others, which parts.js draws. The site is dark and
-   nothing else.
-   --page        what lies behind the page, and the ground of a field
-   --panel       the page itself              --raised      what is chosen on it, and a button
-   --over        a menu or a dialog over it   --over-line   the edge of that
-   --line        between parts and rows       --edge        the edge of a button or a field, and the
-                                                            part of a bar that is not filled
-   --ink --quiet text, and quiet text         --faint       lines and marks only, never text to read
-   --accent      what is chosen, what is pressed first, and the run or the drone that is looked at
-   --green --yellow --red   how something is doing. --stop is the ground of a button that ends something
-   --second --third         the other two of up to three runs that are held side by side
-   --dark        text on the accent and on a state's colour */
-@font-face{font-family:Plex;font-weight:400 700;src:url(Plex.woff2) format("woff2");font-display:swap}
-:root{color-scheme:dark;--page:#0E0F11;--panel:#17181B;--raised:#222428;--over:#1C1D21;--over-line:#30323A;--line:#282A2F;--edge:#2A2C31;
-  --ink:#ECEDEF;--quiet:#989CA5;--faint:#5C6068;--dark:#101114;--white:#FFFFFF;
-  --accent:#8E96FF;--green:#4CC38A;--yellow:#E8B44C;--red:#E5685E;--stop:#C93F36;--second:#5AC8D8;--third:#E88FC4;
-  --on-green:#1F3329;--on-yellow:#372D1C;--on-red:#3A2223;--on-accent:#25273F;
-  --ring:0 0 0 2px var(--page),0 0 0 4px var(--accent);--pop:0 18px 50px rgba(0,0,0,.55);--side:200px;
-  --left:env(safe-area-inset-left);--right:env(safe-area-inset-right);--foot:env(safe-area-inset-bottom)}
+/* What every page of the site has alike: its letters, its colours, its small pieces, and the menu
+   along the top, which parts.js draws. The site is light, or black where theme.js was told so.
+   --page        the ground behind all             --panel      a panel on it
+   --raised      a row or a field on a panel       --edge       the edge of what isn't chosen
+   --ink --quiet text, and quiet text              --line       between rows, and what is not filled
+   --blue        where the keyboard or the pointer is
+   --plate       the dark plates that pictures and curves stand on, dark in both looks. In one, .dark,
+                 the names above mean what is right on it. --grid and --dim are lines there
+   --lime --cyan --orange --green --violet --pink --lilac --indigo --red
+                 each stands for a subject, and what stands on one is --dark, in both looks
+   --good --warn --bad   words that say how something is doing, on a panel
+   Nothing is round: corners are cut, and what leans leans as much as a button's end does. */
+@font-face{font-family:Saira;font-weight:800;src:url(Saira800.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Chakra;font-weight:600;src:url(Chakra600.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Chakra;font-weight:700;src:url(Chakra700.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light;--page:#DEDEDC;--panel:#F9F9F8;--raised:#FFFFFF;--ink:#141414;--quiet:#50504E;--line:#E1E1DF;--edge:#92928F;--black:#141414;--on-ink:#FFFFFF;
+  --lime:#C8F31D;--cyan:#12C4E8;--orange:#FF9A1F;--green:#2BD17E;--violet:#B07CFF;--pink:#FF6FBE;--lilac:#B9A8FF;--indigo:#8E98FF;--red:#FF4133;--blue:#2B3BFF;--grey:#92928F;
+  --good:#0B7A43;--warn:#9A5200;--bad:#C9261A;--dark:#141414;--white:#FFFFFF;--plate:#141414;--grid:#333332;--dim:#8A8A87;
+  --side:272px;--gap:8px;--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);--foot:env(safe-area-inset-bottom)}
+:root.black{color-scheme:dark;--page:#070707;--panel:#1A1A19;--raised:#2B2B2A;--ink:#FFFFFF;--quiet:#B7B7B3;--line:#343433;--edge:#63635F;--black:#2B2B2A;--on-ink:#141414;--blue:#4456FF;--good:#2BD17E;--warn:#FF9A1F;--bad:#FF8074}
+.dark,.stage{--panel:#141414;--raised:#2B2B2A;--ink:#FFFFFF;--quiet:#C9C9C6;--line:#333332;--edge:#63635F;--on-ink:#141414;--good:#2BD17E;--warn:#FF9A1F;--bad:#FF8074;color:var(--ink)}
+.lime{--of:var(--lime)} .cyan{--of:var(--cyan)} .orange{--of:var(--orange)} .green{--of:var(--green)} .violet{--of:var(--violet)} .pink{--of:var(--pink)} .lilac{--of:var(--lilac)} .indigo{--of:var(--indigo)} .red{--of:var(--red)} .grey{--of:var(--grey)}
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
-body{font-family:Plex,sans-serif;font-size:14px;line-height:20px;color:var(--ink);background:var(--page);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+body{font-family:Chakra,sans-serif;font-size:14px;line-height:18px;font-weight:600;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
 button,select,input{font:inherit;color:inherit} button{border:0;background:none;text-align:inherit;cursor:pointer}
-a{color:inherit;text-decoration:none} b{font-weight:600} i{font-style:normal} h1,h2,h3{font:inherit;font-weight:600} svg{display:block;flex:none}
+a{color:inherit;text-decoration:none} b{font-weight:700} i,em{font-style:normal} h1,h2,h3{font:inherit;font-weight:700} svg{display:block;flex:none}
 [hidden]{display:none!important}
-:is(button,a,summary,[role=link],[tabindex]):focus-visible{outline:none;box-shadow:var(--ring);z-index:1}
-.q{color:var(--quiet)} .good{color:var(--green)} .warn{color:var(--yellow)} .bad{color:var(--red)} .hot{color:var(--accent)}
-.s{font-size:13px;line-height:18px} .xs{font-size:12px;line-height:16px}
-.n1{font-size:30px;line-height:38px;font-weight:600;letter-spacing:-.5px;white-space:nowrap} .n2{font-size:22px;line-height:28px;font-weight:600;white-space:nowrap} .n3{font-size:18px;line-height:26px;font-weight:600}
+:is(button,a,summary,[role=link],[tabindex]):focus-visible{outline:3px solid var(--blue);outline-offset:2px;z-index:2}
+.q{color:var(--quiet)} .good{color:var(--good)} .warn{color:var(--warn)} .bad{color:var(--bad)}
+.s{font-size:13px;line-height:17px}
+.big{font-family:Saira,Chakra,sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:-.005em;line-height:.86;white-space:nowrap} .big small{margin-left:3px;font:600 12.500px/1 Chakra,sans-serif;text-transform:none;letter-spacing:0}
 .cut{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .grow{flex:1 1 0;min-width:0}
 /* The name of a run that is too long for its line goes on in a second one, for it is the end of a name
    that tells sister runs apart. */
 .long{white-space:normal;overflow-wrap:anywhere;line-height:16px;text-align:left}
-.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round} .icon.small{width:16px;height:16px}
+.icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.250} .icon.small{width:16px;height:16px;stroke-width:2.500}
 
-/* Buttons. Of those side by side at most one is the first to press. */
-.btn{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:32px;height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:8px;background:var(--raised);font-weight:500;white-space:nowrap;user-select:none;transition:background-color .12s,border-color .12s}
-.btn.main{border-color:var(--accent);background:var(--accent);color:var(--dark);font-weight:600} .btn.stop{border-color:var(--stop);background:var(--stop);color:var(--white);font-weight:600} .btn.go{border-color:var(--green);background:var(--green);color:var(--dark);font-weight:600}
-.btn.bare{border-color:transparent;background:none;color:var(--quiet)} .btn.only{width:32px;padding:0} .btn.big{height:56px;padding:0 16px;border-radius:10px;font-size:18px}
-.btn:active{background:#1B1C1F} .btn.main:active{background:#7B83EE} .btn.stop:active{background:#A9342C} .btn.go:active{background:#3FA877}
-.btn:is(:disabled,[aria-disabled=true]){border-color:var(--line);background:none;color:var(--faint);cursor:default}
-.link{color:var(--accent);font-weight:500} 
-@media (hover:hover){.btn:hover:not(:disabled,[aria-disabled=true],:active){background:#2C2E33} .btn.bare:hover:not(:disabled){color:var(--ink)} .btn.main:hover:not(:disabled,:active){background:#A3A9FF} .btn.stop:hover:not(:disabled,:active){background:#D94F45} .btn.go:hover:not(:disabled,[aria-disabled=true],:active){background:#62D59F} .link:hover{text-decoration:underline}}
-kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 6px;border:1px solid var(--faint);border-radius:5px;font:500 12px/16px Plex,sans-serif;color:var(--quiet);white-space:nowrap} .btn:is(.main,.go,.stop) kbd{border-color:rgba(0,0,0,.35);color:inherit}
+/* A shape with an edge is the edge's colour cut out, and on it what is inside, cut out a little
+   smaller: .btn, .seg button. What the keyboard is on has a line around it that nothing cuts. */
+.btn{--h:38px;--in:var(--page);--rim:var(--ink);--cut:calc(var(--h)*.22);flex:none;position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:var(--h);height:var(--h);padding:0 14px;font-size:13px;font-weight:700;letter-spacing:.01em;text-transform:uppercase;white-space:nowrap;user-select:none}
+.btn::before,.btn::after{content:"";position:absolute;z-index:-2;inset:0;background:var(--rim);clip-path:polygon(0 0,100% 0,100% 100%,var(--cut) 100%,0 calc(100% - var(--cut)))} .btn::after{z-index:-1;inset:2px;background:var(--in)}
+.btn.main{--in:var(--ink);color:var(--on-ink)} .btn.stop{--in:var(--red);--rim:var(--red);color:var(--dark)} .btn.go{--in:var(--lime);--rim:var(--lime);color:var(--dark)}
+.btn.bare{--in:transparent;--rim:transparent} .btn.only{width:var(--h);padding:0} .btn.small{--h:30px;font-size:12.500px;padding:0 11px} .btn.large{--h:48px;font-size:16px}
+/* With its end: a second plate that shares one slanted cut with the first. */
+.btn.two{--lean:calc(var(--h)*.36);--end:calc(var(--h)*.74);justify-content:flex-start;padding:0 calc(var(--end) + 10px + var(--lean)*.6) 0 calc(var(--h)*.28)}
+.btn.two::before,.btn.two::after{right:calc(var(--end) + 5px);clip-path:polygon(0 0,100% 0,calc(100% - var(--lean)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)))} .btn.two::after{right:calc(var(--end) + 7.500px)}
+.end{position:absolute;right:0;top:0;width:calc(var(--end) + var(--lean));height:100%;display:grid;place-items:center;padding-left:calc(var(--lean)*.6);background:var(--rim);color:var(--on-ink);clip-path:polygon(var(--lean) 0,100% 0,100% 100%,0 100%)} .end .icon{width:16px;height:16px;stroke-width:3} .btn kbd{all:unset;font:700 13px/1 Chakra,sans-serif}
+.main>.end,.go>.end{isolation:isolate;color:var(--ink)} .main>.end::before{content:"";position:absolute;z-index:-1;inset:2px 2px 2px 3px;background:var(--page);clip-path:polygon(calc(var(--lean) - 1px) 0,100% 0,100% 100%,0 100%)} .go>.end,.stop>.end{background:var(--dark);color:var(--white)}
+.btn:active:not(:disabled){--in:var(--edge);color:var(--dark)}
+.btn:is(:disabled,[aria-disabled=true]){--rim:var(--edge);--in:var(--panel);color:var(--quiet);opacity:.55;cursor:default} .btn:is(:disabled,[aria-disabled=true]) .end{background:var(--edge);color:var(--panel)} .btn:is(:disabled,[aria-disabled=true]) .end::before{display:none}
+@media (hover:hover){.btn:hover:not(:disabled,[aria-disabled=true]) .end{background:var(--blue);color:var(--white)} .btn:hover:not(:disabled,[aria-disabled=true]) .end::before{background:var(--blue)} .btn:not(.two,.bare):hover:not(:disabled,[aria-disabled=true]){--rim:var(--blue)} .btn.bare:hover:not(:disabled){color:var(--blue)} .black .btn.bare:hover:not(:disabled){color:var(--indigo)}}
+kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;padding:0 6px;background:var(--black);color:var(--white);font:700 12.500px/18px Chakra,sans-serif;white-space:nowrap;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
 
-/* Fields and drop-downs. A drop-down looks the same in every browser; the list it opens is that of
-   choices.js. A few choices are a row of buttons in one box instead. */
-:root{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9.5l6 6 6-6' fill='none' stroke='%23989CA5' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
-select,.field{height:32px;min-width:0;max-width:100%;border:1px solid var(--edge);border-radius:8px;background-color:var(--page);transition:border-color .12s}
-select{appearance:none;padding:0 32px 0 11px;background-image:var(--arrow);background-repeat:no-repeat;background-position:right 10px center;background-size:14px;text-overflow:ellipsis;cursor:pointer} select option{background:var(--over);color:var(--ink)}
-.field{display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--quiet)} .field input{flex:1 1 0;min-width:0;height:100%;border:0;background:none;color:var(--ink);outline:none} .field input::placeholder{color:var(--quiet);opacity:1} input[type=search]::-webkit-search-cancel-button{display:none}
-.field.wrong{border-color:var(--red)} select:focus-visible,.field:focus-within{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(142,150,255,.25)} select:disabled{color:var(--faint);cursor:default}
-@media (hover:hover){select:hover:enabled,.field:hover:not(:focus-within){border-color:var(--faint)}}
-.seg{flex:none;display:inline-flex;padding:2px;border:1px solid var(--edge);border-radius:8px;background:var(--page)} .seg button{flex:1 0 auto;height:26px;padding:0 12px;border-radius:6px;color:var(--quiet);font-weight:500;text-align:center;white-space:nowrap} .seg :is(.on,[aria-pressed=true]){background:var(--raised);color:var(--ink)} .seg button:disabled{color:var(--faint);cursor:default}
-.tick{flex:none;appearance:none;width:16px;height:16px;border:1.5px solid var(--faint);border-radius:4px;background:center/14px no-repeat;cursor:pointer} .tick:checked{border-color:var(--accent);background-color:var(--accent);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.300l2.700 2.700 5.300-5.700' fill='none' stroke='%23101114' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")} .tick:focus-visible{outline:none;box-shadow:var(--ring)}
-@media (hover:hover){.seg button:hover:enabled{color:var(--ink)} .tick:hover{border-color:var(--accent)}}
+/* Fields and drop-downs, with their lower right corner cut. A drop-down looks the same in every
+   browser; the list it opens is that of choices.js. */
+:root{--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 9l7 7 7-7' fill='none' stroke='%23141414' stroke-width='3'/%3E%3C/svg%3E");--arrow-white:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 9l7 7 7-7' fill='none' stroke='%23fff' stroke-width='3'/%3E%3C/svg%3E")} .black,.dark,.stage{--arrow:var(--arrow-white)}
+select,.field{--rim:var(--edge);--corner:linear-gradient(-45deg,var(--rim) 7.200px,transparent 7.200px);height:30px;min-width:0;max-width:100%;border:1.500px solid var(--rim);border-radius:0;background-color:var(--raised);background-image:var(--corner);background-origin:border-box;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)}
+select{appearance:none;padding:0 30px 0 9px;background-image:var(--corner),var(--arrow);background-repeat:no-repeat;background-position:0 0,right 9px center;background-size:auto,14px;font-size:13.500px;font-weight:700;text-overflow:ellipsis;cursor:pointer} select option{background:var(--raised);color:var(--ink)}
+.field{--rim:var(--ink);display:flex;align-items:center;gap:6px;padding:0 8px;cursor:text} .field input{flex:1 1 0;min-width:0;width:0;height:100%;border:0;background:none;color:var(--ink);font-size:13.500px;outline:none} .field input::placeholder{color:var(--quiet);opacity:1} input[type=search]{appearance:none} input[type=search]::-webkit-search-cancel-button{display:none} .field:focus-within kbd{visibility:hidden}
+.field.wrong{--rim:var(--red)} select:focus-visible,.field:focus-within{outline:none;--rim:var(--blue);box-shadow:inset 0 0 0 1.500px var(--blue)} select:disabled{color:var(--edge);border-style:dashed;cursor:default}
+@media (hover:hover){select:hover:enabled{--rim:var(--ink)} .field:hover:not(:focus-within){box-shadow:inset 0 0 0 1px var(--ink)}}
+/* A few choices as slanted tabs. */
+.seg{flex:none;display:flex} .seg>*{--rim:var(--edge);--in:var(--page);--cut:8px;flex:0 1 auto;position:relative;isolation:isolate;min-width:0;height:28px;margin-left:-4px;padding:0 13px;font-size:13.500px;font-weight:700;letter-spacing:.02em;line-height:28px;text-align:center;text-transform:uppercase;white-space:nowrap;cursor:pointer}
+.seg>*::before,.seg>*::after{content:"";position:absolute;z-index:-2;inset:0;background:var(--rim);clip-path:polygon(var(--cut) 0,100% 0,calc(100% - var(--cut)) 100%,0 100%)} .seg>*::after{z-index:-1;inset:1.500px 2px;background:var(--in)}
+.seg>:first-child{margin-left:0} .seg>:first-child::before,.seg>:first-child::after{clip-path:polygon(0 0,100% 0,calc(100% - var(--cut)) 100%,0 100%)} .seg>:last-child::before,.seg>:last-child::after{clip-path:polygon(var(--cut) 0,100% 0,100% 100%,0 100%)} .seg>:only-child::before,.seg>:only-child::after{clip-path:none}
+.seg>:is(.on,[aria-pressed=true],[aria-selected=true]){--rim:var(--ink);--in:var(--ink);color:var(--on-ink)} .stage .seg>*{--in:var(--white);--rim:var(--dim);color:var(--dark)} .black .stage .seg>*{--in:var(--raised);color:var(--white)} .stage .seg>:is(.on,[aria-pressed=true],[aria-selected=true]){--rim:var(--lime);--in:var(--lime);color:var(--dark)!important} .seg>:disabled{color:var(--edge);cursor:default}
+@media (hover:hover){.seg>*:hover:enabled{--rim:var(--ink)} .stage .seg>*:hover:not([aria-pressed=true]){--rim:var(--cyan)}}
+.tick{flex:none;appearance:none;width:18px;height:14px;background:no-repeat center/18px 14px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 14'%3E%3Cpath d='M5.200 .8h12L12.800 13.200H.8z' fill='none' stroke='%23808080' stroke-width='1.500'/%3E%3C/svg%3E");cursor:pointer} .tick:checked{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 14'%3E%3Cpath d='M4.600 0H18L13.400 14H0z' fill='%232B3BFF'/%3E%3Cpath d='M5.500 7l2.500 3 4.500-6' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E")} .tick:focus-visible{outline:3px solid var(--blue);outline-offset:2px} .tick:disabled{opacity:.4;cursor:default}
 
 /* Small pieces. A row of .kv is a name and its value. */
-.dot{flex:none;width:8px;height:8px;border-radius:4px;background:var(--faint)} .mark{flex:none;width:16px;height:16px} .mark.turns{animation:turn 1.2s linear infinite} @keyframes turn{to{transform:rotate(1turn)}}
-.flag{flex:none;display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:5px;background:var(--raised);color:var(--quiet);font-size:12px;line-height:16px;font-weight:500;white-space:nowrap} .flag.g{background:var(--on-green);color:var(--green)} .flag.y{background:var(--on-yellow);color:var(--yellow)} .flag.r{background:var(--on-red);color:var(--red)} .flag:is(.b,.new){background:var(--on-accent);color:var(--accent)} .flag.race{background:var(--accent);color:var(--dark);font-weight:600}
-.h{flex:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 12px;min-height:24px;margin-bottom:6px} .h>:is(h2,b:first-child){font-weight:600} .h>span:not([class]),.h>.s{color:var(--quiet)}
-.kv{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:32px;padding:4px 0} .kv>span{flex:0 1 auto;min-width:0;color:var(--quiet)} .kv>b{flex:0 0 auto;max-width:66%;font-weight:400;text-align:right;overflow-wrap:anywhere} .kv.tried>b{color:var(--yellow)} .ruled>.kv+.kv{border-top:1px solid var(--line)}
-.bar{flex:none;position:relative;width:100%;height:4px;border-radius:2px;background:var(--edge);overflow:hidden} .bar i{position:absolute;left:0;top:0;height:100%;border-radius:2px;background:var(--accent)} .bar.g i{background:var(--green)} .bar.y i{background:var(--yellow)} .bar.r i{background:var(--red)} .bar.n i{background:var(--faint)}
-.level{display:flex;align-items:center;gap:10px;min-height:30px} .level>span{flex:1 1 auto;min-width:0;color:var(--quiet);white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .level .bar{flex:0 100 44px;min-width:20px} .level b{flex:none;min-width:62px;font-weight:400;text-align:right;white-space:nowrap}
-.gates{display:flex;gap:4px} .gates>div{flex:1 1 0;min-width:0;height:40px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:6px;background:var(--raised);color:var(--quiet);overflow:hidden} .gates b{font-size:13px;line-height:16px} .gates span{font-size:12px;line-height:14px} .gates .g{background:var(--on-green);color:var(--green)} .gates .y{background:var(--yellow);color:var(--dark)}
-.note{color:var(--quiet)}
-.code{position:relative;padding:12px 14px;border:1px solid var(--line);border-radius:8px;background:var(--page);font-size:13px;line-height:22px;white-space:pre-wrap;overflow-wrap:anywhere}
-.tabs{display:flex;gap:20px;overflow-x:auto;scrollbar-width:none} .tabs::-webkit-scrollbar{display:none} .tabs>*{flex:none;height:40px;border-bottom:2px solid transparent;color:var(--quiet);font-weight:500;white-space:nowrap} .tabs>:is(.on,[aria-selected=true]){border-color:var(--accent);color:var(--ink)} .tabs>:focus-visible{border-radius:5px;box-shadow:inset 0 0 0 2px var(--accent)}
-.empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:48px 20px;color:var(--quiet);text-align:center} .empty>.icon{width:30px;height:30px;margin-bottom:10px;color:var(--faint)} .empty>.icon.bad{color:var(--red)} .empty b{color:var(--ink);font-size:16px;line-height:24px} .empty .btn{margin-top:12px} .empty .code{margin-top:12px;padding:8px 12px}
-.bone{border-radius:5px;background:var(--raised);animation:wait 1.4s ease-in-out infinite alternate} @keyframes wait{to{opacity:.45}}
-@media (hover:hover){.tabs>:hover{color:var(--ink)}}
+.mark{flex:none;width:14px;height:14px} .mark.waits{animation:wait 1s ease-in-out infinite alternate}
+.chip{flex:none;display:inline-block;width:12px;height:12px;background:var(--of,var(--grey));clip-path:polygon(30% 0,100% 0,70% 100%,0 100%)}
+.flag{flex:none;display:inline-block;height:17px;padding:0 7px;background:var(--of);color:var(--dark);font-size:12px;line-height:17px;font-weight:700;white-space:nowrap;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
+.kv{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:27px;padding:3px 0;font-size:13.500px} .kv+.kv{border-top:1px solid var(--line)} .kv>span{flex:0 1 auto;min-width:0;color:var(--quiet)} .kv>b{flex:0 1 auto;max-width:68%;text-align:right;overflow-wrap:anywhere}
+.kv.tried{margin:0 -8px;padding:3px 8px;background:var(--lilac);color:var(--dark);clip-path:polygon(0 0,100% 0,calc(100% - 6px) 100%,0 100%)} .kv.tried>span{color:inherit}
+.stat>span{display:block;color:var(--quiet);font-size:12.500px;line-height:15px;white-space:nowrap} .stat .big{display:block;margin-top:4px;font-size:27px} .stats{display:flex;justify-content:space-between;gap:10px;padding:5px 12px 10px 10px}
+.slab{position:relative;height:16px;background:var(--line);clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)} .slab i{position:absolute;left:0;top:0;height:100%;background:var(--of);clip-path:polygon(0 0,100% 0,calc(100% - 4px) 100%,0 100%)} .slab s{position:absolute;top:0;width:4px;height:100%;margin-left:-2px;background:var(--ink);transform:skewX(-14deg)}
+/* Small cells and slats are one colour let through by a pattern of them. */
+.cells{position:relative;height:14px;--cell:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='7' height='7'%3E%3Cpath d='M1.500 0H5.500L4 5.500H0z'/%3E%3C/svg%3E")} .cells::before,.cells i{content:"";position:absolute;inset:0;background:var(--line);-webkit-mask:var(--cell);mask:var(--cell)} .cells i{background:linear-gradient(90deg,var(--blue),var(--cyan) 45%,var(--lime))} .dark .cells::before{background:#383837}
+.slats{position:relative;--slat:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 7' preserveAspectRatio='none'%3E%3Cpath d='M2 0H100L98 5H0z'/%3E%3C/svg%3E")} .slats::before,.slats i{content:"";position:absolute;inset:0;background:#2B2B2A;-webkit-mask:var(--slat) 0 100%/100% 7px;mask:var(--slat) 0 100%/100% 7px} .slats i{background:var(--of,linear-gradient(0deg,var(--blue),var(--cyan) 45%,var(--lime)))} .slats.tall{--of:initial}
+.code{position:relative;padding:10px 14px;background:var(--plate);color:#C9C9C6;font-size:13px;line-height:21px;white-space:pre-wrap;overflow-wrap:anywhere;clip-path:polygon(0 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%)} .code b{color:#FF8074}
+.empty{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:32px 20px;color:var(--quiet);text-align:center} .empty>.icon{width:30px;height:30px;color:var(--edge)} .empty>.icon.bad{color:var(--red)} .empty b{color:var(--ink);font-size:17px;line-height:24px} .empty .btn{margin-top:8px}
+.bone{background:var(--line);animation:wait 1.200s ease-in-out infinite alternate} @keyframes wait{to{opacity:.4}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
-/* Whatever scrolls has a bar of our own, darker than the page it stands on. Chromium and Safari let
-   every part of it be drawn. Firefox has its own slim bar, whose colours alone can be said. */
-::-webkit-scrollbar{width:12px;height:12px;background:transparent} ::-webkit-scrollbar-corner{background:transparent}
-::-webkit-scrollbar-thumb{min-height:40px;min-width:40px;border:3px solid transparent;border-radius:6px;background:var(--page) padding-box;box-shadow:inset 0 0 0 1px var(--edge)} ::-webkit-scrollbar-thumb:is(:hover,:active){background:var(--edge) padding-box}
-@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--page) transparent} :root{scrollbar-color:var(--edge) var(--page)}}
+/* Whatever scrolls has a slim bar of our own. Chromium and Safari let every part of it be drawn.
+   Firefox has its own slim bar, whose colours alone can be said. */
+::-webkit-scrollbar{width:8px;height:8px;background:transparent} ::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{min-height:40px;min-width:40px;border:2px solid transparent;background:var(--edge) padding-box} ::-webkit-scrollbar-thumb:is(:hover,:active){background:var(--ink) padding-box}
+@supports (-moz-appearance:none){*{scrollbar-width:thin;scrollbar-color:var(--edge) transparent}}
 
-/* The site is its menu and the page beside it, which fills the window and scrolls within itself. */
-body{display:flex;height:100vh;height:100dvh;overflow:hidden}
-.scr{--high:calc(100dvh/var(--larger,1) - 16px);zoom:var(--larger,1);position:relative;flex:1 1 0;min-width:0;height:var(--high);display:flex;flex-direction:column;margin:8px 10px 8px 0;border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
-#heading{flex:none;zoom:var(--larger,1);position:relative;z-index:12;width:calc(12px + var(--side))}
-.side{display:flex;flex-direction:column;width:100%;height:calc(100dvh/var(--larger,1));padding:16px 12px 14px;overflow:hidden auto;scrollbar-width:none} .side::-webkit-scrollbar{display:none}
-.it{flex:none;display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:8px;color:var(--quiet);font-weight:500;white-space:nowrap;cursor:pointer} .it em{min-width:0;margin-left:auto;font-style:normal;overflow:hidden;text-overflow:ellipsis} .it.on{color:var(--ink)} .it.on:not(:has(+.inside)),.inside .it.on{background:var(--raised)} .it.waits{color:var(--faint);cursor:default}
-.it.seek{height:34px;margin-bottom:14px;border:1px solid var(--line);background:var(--panel)}
-.inside{flex:none;margin:2px 0 12px 18px;padding-left:8px;border-left:1px solid var(--line)}
-.side .foot{margin-top:auto;padding-top:12px}
-@media (hover:hover){.it:not(.on,.waits):hover{background:var(--panel);color:var(--ink)}}
-/* While motors run, Stop and Land stand in the menu of every page but Fly, which has its own. */
-.air{margin-bottom:10px;padding:12px;border:1px solid var(--yellow);border-radius:10px;background:var(--panel)} .air>div{display:flex;justify-content:space-between;gap:8px} .air .q{margin:2px 0 10px} .air .btn{width:100%;justify-content:space-between} .air .stop{height:44px;margin-bottom:8px}
+/* The site is the menu along the top and the page under it, which fills the window and scrolls
+   within itself. */
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+.scr{zoom:var(--larger,1);flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding:0 calc(12px + var(--right)) calc(12px + var(--foot)) calc(12px + var(--left))}
+#heading{flex:none;zoom:var(--larger,1);position:relative;z-index:12}
+.along{display:flex;align-items:center;gap:10px;height:64px;padding:10px calc(12px + var(--right)) 10px calc(12px + var(--left))}
+.parts{flex:none;display:flex} .it{--rim:var(--edge);--in:var(--page);--lean:14px;position:relative;isolation:isolate;min-width:88px;height:44px;margin-left:-9px;padding:4px 20px 0 22px;line-height:18px;white-space:nowrap}
+.it::before,.it::after{content:"";position:absolute;z-index:-2;inset:0;background:var(--rim);clip-path:polygon(var(--lean) 0,100% 0,calc(100% - var(--lean)) 100%,0 100%)} .it::after{z-index:-1;inset:1.500px 2px;background:var(--in)} .it:first-child{margin-left:0;padding-left:12px} .it:first-child::before,.it:first-child::after{clip-path:polygon(0 0,100% 0,calc(100% - var(--lean)) 100%,0 100%)} .it:last-child::before,.it:last-child::after{clip-path:polygon(var(--lean) 0,100% 0,100% 100%,0 100%)}
+.it b{display:block;font-size:13.500px;letter-spacing:.02em;text-transform:uppercase} .it b i{margin-right:6px;opacity:.6} .it span{display:block;margin-left:-6px;color:var(--quiet);font-size:12.500px;line-height:16px;min-height:16px} .it:first-child span{margin-left:0}
+.it.on{--rim:var(--black);--in:var(--black);color:var(--white)} .it.on span{color:var(--white)} .black .it.on{--rim:var(--white);--in:var(--white);color:var(--dark)} .black .it.on span{color:var(--dark)} .it.red:not(.on){--in:var(--red);--rim:var(--red);color:var(--dark)} .it.orange:not(.on){--in:var(--orange);--rim:var(--orange);color:var(--dark)} .it.live:not(.on){--in:var(--lime);--rim:var(--lime);color:var(--dark)} .it:is(.red,.orange,.live):not(.on) span{color:inherit} .it.waits{opacity:.5;cursor:default}
+.seek{flex:1 1 210px;min-width:44px;max-width:460px;position:relative;isolation:isolate;display:flex;align-items:center;gap:10px;height:44px;padding:0 24px 0 28px;color:var(--quiet);font-size:15px;white-space:nowrap;overflow:hidden} .seek::before,.seek::after{content:"";position:absolute;z-index:-2;inset:0;background:var(--edge);clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)} .seek::after{z-index:-1;inset:1.500px 2px;background:var(--raised)} .seek .icon{color:var(--ink)} .seek kbd{height:26px;margin-left:auto;padding:0 10px;font-size:15px;line-height:26px;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.facts{flex:none;display:flex;gap:22px;margin:0 6px} .fact{white-space:nowrap} .fact>*{display:block} .fact span{color:var(--quiet);font-size:12.500px;line-height:15px} .fact b{margin-top:1px;font-size:16px;line-height:22px}
+.numbers{flex:none;display:flex} .number{min-width:68px;height:44px;margin-left:-8px;padding:5px 14px 0 11px;background:var(--of);color:var(--dark);white-space:nowrap;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)} .number>*{display:block} .number span{padding-left:4px;font-size:12.500px;line-height:15px} .number b{font-size:14.500px;line-height:19px} .number:last-child{clip-path:polygon(12px 0,100% 0,100% 100%,0 100%)} .number.near{background:repeating-linear-gradient(-45deg,var(--orange) 0 6px,#FFB352 6px 12px)}
+.plain{flex:none;width:30px;height:44px;display:grid;place-items:center;font-size:17px} .plain+.plain{margin-left:-8px}
+@media (hover:hover){.it:hover:not(.on,.waits),.seek:hover{--rim:var(--ink)} .seek:hover::before{background:var(--ink)} .numbers:hover .number{filter:brightness(1.080)} .plain:hover{background:var(--ink);color:var(--on-ink)}}
+/* While motors run, Stop and Land stand at the bottom left of every page, where Fly has them. */
+.air{position:fixed;z-index:13;left:calc(12px + var(--left));bottom:calc(12px + var(--foot));width:var(--side);padding:12px;background:var(--lime);color:var(--dark);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)} .air p{margin:2px 0 10px;font-size:13px} .air .btn{--rim:var(--dark);width:100%} .air .btn+.btn{margin-top:8px} .air .btn:not(.stop){--in:var(--white);color:var(--dark)} .air .stop{--h:64px;--in:var(--red);--rim:var(--red);font-size:24px} .air .end{background:var(--dark);color:var(--white)}
 /* A word to whoever pressed what can't be done now, or a warning that all has to be left for. */
-.warns{position:fixed;z-index:60;top:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:14px;min-height:48px;padding:10px 18px;border-radius:10px;background:var(--yellow);color:var(--dark);font-weight:600;box-shadow:var(--pop)} .warns.urgent{background:var(--stop);color:var(--white);font-size:18px;line-height:26px}
+.warns{position:fixed;z-index:60;top:72px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:12px;min-height:46px;padding:10px 26px;background:var(--orange);color:var(--dark);font-size:15px;font-weight:700;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)} .warns.urgent{background:var(--red);font-size:19px;line-height:26px}
 
-/* A page is columns side by side with a line between them, each of which scrolls by itself. In a
-   column stand parts under each other, .p, with lines between those too. */
-.page{flex:1 1 auto;min-height:0;display:grid;grid-template-rows:minmax(0,1fr)} .page>*{min-width:0;min-height:0} .page>*+*{border-left:1px solid var(--line)}
-.mid,.rail{display:flex;flex-direction:column;overflow:hidden auto} .mid>*,.rail>*{flex:none}
-.hh{flex:none;display:flex;align-items:center;gap:12px;height:52px;padding:0 20px;border-bottom:1px solid var(--line);white-space:nowrap} .mid>.hh,.table>.hd{position:sticky;top:0;z-index:4;background:var(--panel)}
-.p{padding:16px 20px} .mid>.p+.p{border-top:1px solid var(--line)} .rail>.p+.p{padding-top:6px} .scroll{min-height:0;overflow:hidden auto}
-.between{display:flex;align-items:center;justify-content:space-between;gap:12px} .key{display:flex;align-items:center;gap:8px}
-.group{display:flex;justify-content:space-between;color:var(--quiet);font-size:13px;line-height:18px}
+/* A page is columns side by side, each of which scrolls by itself, and a column is panels, .p. */
+.page{flex:1 1 auto;min-height:0;display:grid;grid-template:minmax(0,1fr)/var(--side) minmax(0,1fr) 264px;gap:var(--gap)} .page>*{min-width:0;min-height:0}
+.mid,.rail{display:flex;flex-direction:column;gap:var(--gap);overflow:hidden auto;scrollbar-width:none} .mid::-webkit-scrollbar,.rail::-webkit-scrollbar{display:none} .mid>*,.rail>*{flex:none} .fills{flex:1 0 auto!important}
+.p{--k:14px;position:relative;display:flex;flex-direction:column;min-width:0;background:var(--panel);clip-path:polygon(0 0,calc(100% - var(--k)) 0,100% var(--k),100% 100%,var(--k) 100%,0 calc(100% - var(--k)))} .p>.in{padding:6px 10px 10px}
+.stage{--k:26px;background:var(--plate);color:var(--white)}
+.h{flex:none;display:flex;align-items:flex-start;min-height:21px;white-space:nowrap} .tag{flex:none;min-width:118px;height:21px;padding:0 20px 0 9px;background:var(--of);color:var(--dark);font-size:13.500px;line-height:21px;letter-spacing:.02em;text-transform:uppercase;clip-path:polygon(0 0,100% 0,calc(100% - 12px) 100%,0 100%)}
+.hatch{flex:none;width:38px;height:21px;margin-left:-6px;background:repeating-linear-gradient(-45deg,var(--of) 0 3px,transparent 3px 5.660px);clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)} .right{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:8px;margin-left:auto;padding:4px 16px 0 8px;color:var(--quiet);font-size:13px;line-height:17px;overflow:hidden}
+.stage>.h{min-height:36px} .stage>.h>.tag{height:28px;line-height:28px;font-size:14px;padding-right:26px;clip-path:polygon(0 0,100% 0,calc(100% - 16px) 100%,0 100%)} .unit{flex:0 1 auto;min-width:0;height:28px;margin-left:-11px;padding:0 30px 0 22px;overflow:hidden;text-overflow:ellipsis;background:var(--white);color:var(--dark);font-size:13.500px;line-height:28px;clip-path:polygon(16px 0,100% 0,calc(100% - 16px) 100%,0 100%)} .stage>.h>.right{flex:0 0 auto;padding:8px 40px 0 12px;overflow:visible}
+.between{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.group{display:flex;justify-content:space-between;padding:2px 2px 1px;color:var(--quiet);font-size:13px;line-height:17px;font-weight:700} .scroll{min-height:0;overflow:hidden auto}
+/* What goes on, in one word as wide as its plate. */
+.plate{flex:none;container-type:inline-size;height:170px;display:flex;flex-direction:column;gap:4px} .state{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:0 12px 17px;background:var(--of);color:var(--dark);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);overflow:hidden} .state::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;background:repeating-linear-gradient(-45deg,var(--dark) 0 5px,transparent 5px 10px)}
+.state h1{flex:1 1 0;display:flex;align-items:center;margin:8px 0 0 -3px;font:800 min(98px,calc(238cqw/var(--letters)))/.86 Saira,Chakra,sans-serif;text-transform:uppercase;letter-spacing:-.005em;white-space:nowrap} .state p{display:flex;justify-content:space-between;gap:10px;font-size:16px;line-height:20px;white-space:nowrap} .says{flex:none;height:26px;padding:0 12px;background:var(--black);color:var(--white);font-size:13.500px;line-height:26px;font-weight:700}
 
-/* What opens over the page: a menu, a dialog, a drawer from the right, a short message. */
-dialog{margin:auto;border:1px solid var(--over-line);border-radius:12px;background:var(--over);color:var(--ink);box-shadow:var(--pop);zoom:var(--larger,1);overflow:hidden} dialog[open]{display:flex;flex-direction:column;animation:show .14s ease-out} dialog::backdrop{background:rgba(6,7,8,.55)} @keyframes show{from{opacity:0;transform:translateY(6px)}}
-dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(100dvh/var(--larger,1) - 24px)} .drawer{width:480px;height:calc(100dvh/var(--larger,1) - 16px);max-height:none;margin:8px 8px 8px auto} .drawer[open]{animation-name:slide} @keyframes slide{from{opacity:0;transform:translateX(24px)}}
-.head{flex:none;display:flex;align-items:center;gap:12px;min-height:52px;padding:0 20px;border-bottom:1px solid var(--line);white-space:nowrap} dialog .head{border-color:var(--over-line)} .head h1,.head h2{font-size:18px;line-height:26px} .head .shut{margin-right:-7px}
-.body{flex:1 1 auto;min-height:0;padding:14px 20px 20px;overflow:hidden auto} .ends{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 20px;border-top:1px solid var(--over-line)}
-.asks{width:416px} .asks>div{padding:22px 24px 20px} .asks p{margin:6px 0 22px;color:var(--quiet)} .asks .ends{padding:0;border:0}
-.pops{position:fixed;z-index:20;border:1px solid var(--over-line);border-radius:12px;background:var(--over);box-shadow:var(--pop)}
-.toasts{position:fixed;z-index:50;right:20px;bottom:calc(20px + var(--foot));display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 32px));margin:0;padding:0;border:0;background:none;overflow:visible} .toast{display:flex;align-items:center;gap:12px;min-height:48px;padding:8px 8px 8px 16px;border:1px solid var(--over-line);border-radius:10px;background:var(--over);color:var(--ink);box-shadow:var(--pop);animation:show .14s ease-out}
+/* What opens over the page: a dialog, a drawer from the right, a short message. */
+dialog{margin:auto;border:0;background:var(--panel);color:var(--ink);zoom:var(--larger,1);overflow:hidden;clip-path:polygon(22px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 22px)} dialog[open]{display:flex;flex-direction:column;animation:show .14s ease-out} dialog::backdrop{background:rgba(20,20,20,.55)} .black dialog::backdrop{background:rgba(0,0,0,.7)} @keyframes show{from{opacity:0;transform:translateY(6px)}}
+dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(100dvh/var(--larger,1) - 24px)} .drawer{width:560px;height:calc(100dvh/var(--larger,1) - 24px);max-height:none;margin:12px 12px 12px auto} .drawer[open]{animation-name:slide} @keyframes slide{from{opacity:0;transform:translateX(24px)}}
+.head{flex:none;display:flex;align-items:center;gap:16px;padding:22px 26px 14px 28px;white-space:nowrap} .head h2{min-width:0;font:800 42px/.86 Saira,Chakra,sans-serif;text-transform:uppercase} .shut kbd{height:28px;min-width:44px;font-size:13.500px;line-height:28px;clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)} .shut{flex:none;display:grid;padding:4px 0} @media (hover:hover){.shut:hover kbd{background:var(--blue)}}
+.body{flex:1 1 auto;min-height:0;padding:0 24px 24px 16px;overflow:hidden auto} .body>.h{margin-bottom:8px} .body>.h:not(:first-child){margin-top:20px} .body>:not(.h){margin-left:10px} .ends{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.asks{width:440px} .asks>div{padding:28px 28px 24px} .asks h2{font:800 34px/.95 Saira,Chakra,sans-serif;text-transform:uppercase} .asks p{margin:12px 0 24px;color:var(--quiet);font-size:15px;line-height:21px}
+.pops{position:fixed;z-index:20;background:var(--plate);border-left:5px solid var(--cyan);color:var(--white)}
+.toasts{position:fixed;z-index:50;right:12px;bottom:calc(12px + var(--foot));display:flex;flex-direction:column;gap:6px;width:min(340px,calc(100vw - 24px));margin:0;padding:0;border:0;background:none;overflow:visible} .toast{display:flex;align-items:center;gap:12px;min-height:44px;padding:4px 8px 4px 14px;background:var(--plate);color:var(--white);border-left:5px solid var(--lime);animation:show .14s ease-out} .toast .btn{color:var(--lime)}
 /* The search over everything. */
-.palette{width:640px;margin-top:max(24px,14vh)} .palette .find{flex:none;display:flex;align-items:center;gap:14px;height:60px;padding:0 20px;border-bottom:1px solid var(--over-line);color:var(--quiet)} .palette input{flex:1 1 0;min-width:0;height:100%;border:0;background:none;color:var(--ink);font-size:18px;outline:none} .palette input::placeholder{color:var(--quiet)} .palette .find .btn{display:none}
-.hits{overflow:hidden auto;padding:0 8px 8px} .hits h3{padding:14px 12px 4px;font-weight:400;font-size:13px;line-height:18px;color:var(--quiet)} .hits a{display:flex;align-items:center;gap:14px;min-height:44px;padding:4px 12px;border-radius:8px;scroll-margin:36px} .hits a[aria-selected=true]{background:var(--raised)} .hits a>.icon,.hits a>.pic{width:20px;height:20px;color:var(--quiet)} .hits u{text-decoration:none;color:var(--accent)} .hits .empty{padding:32px}
+.palette{width:660px;margin-top:max(24px,12vh);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,22px 100%,0 calc(100% - 22px))} .palette .find{flex:none;display:flex;align-items:center;gap:14px;height:64px;padding:0 34px 0 22px;border-bottom:2px solid var(--ink)} .palette input{flex:1 1 0;min-width:0;height:100%;border:0;background:none;color:var(--ink);font-size:19px;outline:none} .palette input::placeholder{color:var(--quiet)}
+.hits{overflow:hidden auto;padding:0 12px 18px} .hits h3{padding:12px 10px 4px;font-size:13px;line-height:17px;color:var(--quiet)} .hits a{display:flex;align-items:center;gap:12px;min-height:40px;padding:4px 14px 4px 10px;border-bottom:1px solid var(--line);scroll-margin:36px} .hits a[aria-selected=true]{background:var(--lime);color:var(--dark);clip-path:polygon(0 0,100% 0,calc(100% - 8px) 100%,0 100%)} .hits a[aria-selected=true] .q{color:var(--dark)} .hits a>:is(.icon,.pic){width:20px;height:20px} .hits u{text-decoration-thickness:2px;text-underline-offset:3px}
 /* Every key of the site, on "?": tips.js says what is in it. */
-.all-keys{width:1060px} .all-keys .body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:0 48px;padding:20px 24px 28px} .all-keys [data-of=all]{grid-area:1/1} .all-keys [data-of=training]{grid-area:2/1;margin-top:20px} .all-keys [data-of=flights]{grid-area:1/2/3} .all-keys [data-of=fly]{grid-area:1/3/3} .all-keys h2{margin-bottom:6px} .all-keys .on h2{color:var(--accent)}
-.all-keys dl>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;color:var(--quiet)} .all-keys dt{order:1;display:flex;align-items:center;gap:5px} .all-keys p{margin-top:12px;color:var(--yellow);font-size:13px;line-height:18px}
+.all-keys{width:1060px} .all-keys .body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:0 36px;padding:0 30px 30px 18px} .all-keys .body>*{margin:0} .all-keys [data-of=flights]{grid-area:1/2/3} .all-keys [data-of=fly]{grid-area:1/3/3} .all-keys [data-of=training]{grid-area:2/1;margin-top:20px}
+.all-keys dl{padding:6px 0 0 10px} .all-keys dl>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:31px;border-bottom:1px solid var(--line)} .all-keys dt{order:1;display:flex;align-items:center;gap:3px} .all-keys p{margin:10px 0 0 10px;color:var(--warn)}
 @media (max-width:899px){.all-keys .body{display:block} .all-keys section+section{margin-top:20px}}
 /* The list of a drop-down: choices.js. */
-.choices{position:fixed;z-index:70;overflow:auto;padding:4px;border:1px solid var(--over-line);border-radius:12px;background:var(--over);color:var(--ink);box-shadow:var(--pop);line-height:1.43;cursor:pointer;user-select:none} .choices>div{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:2.3em;padding:.3em .8em;border-radius:8px;white-space:nowrap} .choices>.group{min-height:0;padding-top:.7em;color:var(--quiet);font-size:.93em;cursor:default}
-.choices [aria-selected=true]{color:var(--accent);font-weight:600} .choices [aria-selected=true]::after{content:"";width:.9em;height:.5em;margin-top:-.25em;border:solid;border-width:0 0 2px 2px;transform:rotate(-45deg)} .choices .at{background:var(--raised)}
-/* The tracks to choose from, with what filters them over them: tracks.js. */
+.choices{position:fixed;z-index:70;overflow:auto;padding:4px;border:2px solid var(--ink);background:var(--raised);color:var(--ink);line-height:1.430;cursor:pointer;user-select:none} .choices>div{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:2.200em;padding:.25em .8em;white-space:nowrap} .choices>.group{min-height:0;padding-top:.7em;font-size:.93em;cursor:default}
+.choices [aria-selected=true]{background:var(--lime);color:var(--dark)} .choices .at{background:var(--ink);color:var(--on-ink)} .choices .at[aria-selected=true]{background:var(--lime);color:var(--dark);box-shadow:inset 5px 0 var(--dark)}
+/* The tracks to choose from: tracks.js. */
 .drawings{position:absolute;width:0;height:0} .pic{width:36px;height:36px;flex:none;display:block}
-.sieve{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;margin-bottom:12px}
-.tracks{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;overflow:hidden auto} .tracks h3{grid-column:1/-1;margin-top:6px;font-weight:400;font-size:13px;line-height:18px;color:var(--quiet)} .tracks h3:first-child{margin-top:0} .tracks .nothing{grid-column:1/-1}
-.tracks button{min-width:0;min-height:96px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px 6px;border:1px solid var(--edge);border-radius:10px;background:var(--page);color:var(--quiet);text-align:center} .tracks button .pic{width:44px;height:44px} .tracks [aria-pressed=true]{border-color:var(--accent);background:var(--on-accent);color:var(--ink)} .tracks span{min-width:0;max-width:100%} .tracks :is(b,i){display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:17px} .tracks b{font-weight:500} .tracks i{font-size:12px;color:var(--quiet)}
-@media (hover:hover){.tracks button:hover{border-color:var(--faint)} .tracks [aria-pressed=true]:hover{border-color:var(--accent)}}
 /* What is dragged to make a part larger: boxes.js lays it over the line that the pointer is on. */
 .grip{position:fixed;z-index:11;touch-action:none} .grip[hidden]{display:none} .grip.wide{cursor:col-resize} .grip.high{cursor:row-resize} .grip.both{cursor:move}
-.grip::before,.grip::after{position:absolute;background:var(--accent)} .grip:is(.wide,.both)::after{content:"";top:0;bottom:0;left:calc(50% - 1px);width:2px} .grip:is(.high,.both)::before{content:"";left:0;right:0;top:calc(50% - 1px);height:2px}
+.grip::before,.grip::after{position:absolute;background:var(--blue)} .grip:is(.wide,.both)::after{content:"";top:0;bottom:0;left:calc(50% - 1.500px);width:3px} .grip:is(.high,.both)::before{content:"";left:0;right:0;top:calc(50% - 1.500px);height:3px}
 
+/* Curves and dots, whose words are laid over the drawing: draw.js. */
+.fit{flex:1 1 0;min-height:200px;position:relative;overflow:hidden} .chart{position:relative} .chart svg{position:absolute;inset:0} .chart.none{display:grid;place-items:center;color:#C9C9C6}
+.lab{position:absolute;white-space:nowrap;font-size:12.500px;line-height:16px;color:#C9C9C6;pointer-events:none} .lab.c{transform:translateX(-50%)} .lab.over{font-size:12px} .lab.own{color:var(--lime);font-weight:700} .lab.good{color:var(--green);font-weight:700} .lab.warn{color:var(--orange);font-weight:700} .tagged{position:absolute;height:26px;padding:0 16px;background:var(--of);color:var(--dark);font-size:14px;line-height:26px;white-space:nowrap;clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%);pointer-events:none}
+.spark{display:block;width:100%;overflow:visible} .stacks{height:34px;width:120px;max-width:100%}
 /* Where curves are read, and what is behind a number: reading.js and details.js. */
-[data-read]{touch-action:pan-y;cursor:crosshair} .read-marks{position:fixed;inset:0;z-index:19;pointer-events:none} .read-marks i{position:fixed;width:1px;background:var(--quiet)} .read-marks b{position:fixed;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border:2px solid var(--panel);border-radius:50%}
-.details{max-width:calc(100vw - 12px);pointer-events:none} .details>div{zoom:var(--larger,1);padding:10px 14px} .details .kv{min-height:26px;padding:2px 0;gap:24px;white-space:nowrap} .details p{max-width:320px;margin-bottom:6px} .details strong{display:block;margin-bottom:4px;font-weight:400;font-size:13px;line-height:18px;color:var(--quiet)}
+[data-read]{touch-action:pan-y;cursor:crosshair} .read-marks{position:fixed;inset:0;z-index:19;pointer-events:none} .read-marks i{position:fixed;width:2px;background:var(--white)} .read-marks b{position:fixed;width:11px;height:11px;margin:-5.500px 0 0 -5.500px;outline:2px solid var(--plate);transform:rotate(45deg)}
+.details{max-width:calc(100vw - 12px);pointer-events:none} .details>div{zoom:var(--larger,1);padding:12px 16px} .details .kv{min-height:23px;padding:1px 0;gap:24px;border:0;white-space:nowrap} .details .kv>span{display:flex;align-items:center;gap:8px;color:#C9C9C6} .details p{max-width:320px;margin-bottom:6px;color:#C9C9C6} .details strong{display:block;margin-bottom:6px;font-size:14px}
 
-/* Narrower: the menu is a row of icons at the side, and the page scrolls as a whole. */
-.top{display:none}
+/* Narrower: one column after the other, and the page scrolls as a whole. */
+@media (max-width:1279px){.facts #flown{display:none}}
 @media (max-width:1099px){
-  :root{--side:72px} body{display:block;height:auto;min-height:100dvh;overflow:visible;padding-left:calc(var(--side) + var(--left))}
-  #heading{position:fixed;left:var(--left);top:0;bottom:0;width:var(--side)} .side{align-items:center;padding:16px 6px;gap:4px}
-  .it{flex-direction:column;justify-content:center;gap:4px;height:56px;padding:0;font-size:12px;line-height:16px} .it em,.inside,.keys-it{display:none} .it.on:has(+.inside){background:var(--raised)} .it.seek{height:56px;margin:0;border:0;background:none} .it .icon{width:20px;height:20px}
-  .computer-it em{display:block;margin:0;text-align:center} .computer-it em>span{display:block} .computer-it .icon,.computer-it>span{display:none} .side .foot{width:100%}
-  .scr{height:auto;min-height:calc(100dvh - 16px);margin:8px 8px 8px 0;overflow:visible}
-  .page{display:block} .page>*+*{border-left:0} .page>.rail{border-top:1px solid var(--line)} .mid,.rail{overflow:visible} .mid>.hh{position:static}
-  .top{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;height:56px;padding:0 20px;border-bottom:1px solid var(--line)} .top .tabs>*{height:56px;font-size:15px} .top h1{display:none} .top .only{display:none}
-  .air{position:fixed;z-index:13;left:calc(var(--side) + var(--left) + 16px);right:16px;bottom:16px;margin:0;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:0 12px;box-shadow:var(--pop)} .air>div{grid-column:1} .air .q{margin:0} .air .btn{width:auto;height:48px;margin:0;grid-row:1/3} .air .stop{grid-column:2;min-width:200px} .air .land{grid-column:3} body:has(.air) .scr{padding-bottom:104px}
+  body{display:block;height:auto;min-height:100dvh;overflow:visible}
+  #heading{position:sticky;top:0;background:var(--page)} .facts,.seek span,.seek kbd{display:none} .seek{flex:0 0 64px;padding:0 0 0 22px} .numbers{margin-left:auto}
+  .page{display:block} .page>*+*{margin-top:var(--gap)} .mid,.rail{overflow:visible} .plate{height:130px} .state h1{font-size:min(76px,calc(238cqw/var(--letters)))}
+  body:has(.air) .scr{padding-bottom:210px}
 }
-/* On a phone it is at the foot, and the page reaches the edges. */
+@media (max-width:899px){.number:not(:nth-child(-n+2),:last-child){display:none}}
+/* On a phone the menu is at the foot. */
 @media (max-width:699px){
-  .gates{display:grid;grid-template-columns:repeat(auto-fit,minmax(26px,1fr));gap:2px} .gates span{font-size:11px;letter-spacing:-.2px}
-  :root{--side:0px;--panel:#0E0F11} body{padding:0 var(--right) calc(72px + var(--foot)) var(--left);font-size:15px}
-  #heading{top:auto;left:0;right:0;width:auto} .side{flex-direction:row;height:calc(72px + var(--foot));padding:0 0 var(--foot);gap:0;overflow:visible;border-top:1px solid #282A2F;background:#17181B} .side>nav{flex:1 1 0;display:flex} .side>nav>.it{flex:1 1 0;height:71px;border-radius:0;font-size:14px;line-height:18px} .side .it.on:has(+.inside),.side .it.on{background:none!important} .side .it .icon{width:23px;height:23px} .side .it.live{color:var(--yellow)}
-  .side>.seek,.side .foot>.it{display:none} .side .foot{width:auto;padding:0}
-  .scr{min-height:calc(100dvh - 73px - var(--foot));margin:0;border:0;border-radius:0}
-  .top{flex-wrap:wrap;height:auto;gap:0;padding:0 16px} .top h1{display:block;flex:1 1 auto;height:56px;font-size:18px;line-height:56px} .top .only{display:inline-flex} .top .tabs{flex:1 0 100%;gap:24px} .top .tabs>*{height:44px}
-  .head,.hh{padding:0 16px} .p{padding:16px}
-  .air{left:8px;right:8px;bottom:calc(80px + var(--foot));grid-template-columns:2fr 1fr;gap:10px 8px;background:#17181B} .air>div{grid-column:1/3} .air .stop,.air .land{grid-column:auto;grid-row:auto;min-width:0;width:100%;height:56px;justify-content:center;font-size:17px} .air kbd{display:none} .air .q{display:inline}
+  :root{--side:calc(100vw - 16px - var(--left) - var(--right))} body{font-size:14.500px}
+  .scr{padding:0 calc(8px + var(--right)) calc(68px + var(--foot)) calc(8px + var(--left))} .along{height:56px;padding:6px 8px} #heading{position:static}
+  .parts{position:fixed;z-index:12;left:0;right:0;bottom:0;height:calc(60px + var(--foot));padding:6px calc(6px + var(--right)) calc(6px + var(--foot)) calc(6px + var(--left));background:var(--page);border-top:2px solid var(--ink)} .it{--lean:9px;flex:1 1 0;min-width:0;height:48px;margin-left:-6px;padding:7px 4px 0 6px!important;text-align:center} .it b{font-size:12px;letter-spacing:0} .it b i{display:none} .it span{margin:0;font-size:11px;overflow:hidden;text-overflow:clip}
+  .air{left:calc(8px + var(--left));bottom:calc(68px + var(--foot));padding:10px} .air p{display:none} .air .between{margin-bottom:8px} .air .btn+.btn{margin-top:6px} .air .stop{--h:58px} body:has(.air) .scr{padding-bottom:calc(250px + var(--foot))}
   /* What opens comes up from the foot. */
-  dialog[class]{width:100%;max-width:none;height:auto;max-height:calc(100dvh - 40px);margin:auto 0 0;border-radius:16px 16px 0 0;border-width:1px 0 0;padding-bottom:var(--foot)} dialog[open]{animation-name:rise} @keyframes rise{from{transform:translateY(40px);opacity:0}} dialog.palette{height:100dvh;max-height:none;margin:0;border-radius:0} .palette .find{padding:0 8px 0 20px} .palette kbd{display:none} .palette .find .btn{display:inline-flex}
-  .toasts{left:16px;right:16px;bottom:calc(88px + var(--foot));width:auto}
+  dialog[class]{width:100%;max-width:none;height:auto;max-height:calc(100dvh - 40px);margin:auto 0 0;padding-bottom:var(--foot);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,0 100%)} dialog[open]{animation-name:rise} @keyframes rise{from{transform:translateY(40px);opacity:0}} dialog.palette{height:100dvh;max-height:none;margin:0;clip-path:none} .head{padding:18px 30px 12px 18px} .body{padding:0 16px 20px 8px}
+  .toasts{left:8px;right:8px;bottom:calc(72px + var(--foot));width:auto} .right{padding-right:12px}
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:699px),(pointer:coarse){
-  .btn{height:40px;padding:0 14px} .btn.only{width:40px} .btn.big{height:56px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg button{height:36px} .tick{width:20px;height:20px}
+  .btn{--h:44px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg>*{height:36px;line-height:36px} .tick{width:24px;height:20px;background-size:22px 17px}
 }
 /* A site on the internet has every flight already, and takes no files. */
 .only-shows #open{display:none}

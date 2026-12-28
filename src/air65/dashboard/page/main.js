@@ -1,38 +1,38 @@
 // The page in the browser: it asks the dashboard's program what there is, draws it, and takes
 // the clicks. All drawing is in screen.js; nothing here knows how a screen looks.
 
-import {reads, faces} from "./airtime.js";
 import {screen} from "./screen.js";
 import {patch} from "./patch.js";
 import {resizable} from "./boxes.js";
 import {detailed} from "./details.js";
 import {reading} from "./reading.js";
-import {command, plots as plotsNow, settings} from "./now.js";
+import {command, plots as plotsNow, settings, wrote} from "./now.js";
+import {chosen as chosenPilot} from "./pilots.js";
 import {plots as plotsCompared} from "./compare.js";
 import {copy, dialog, head, toast} from "./dialogs.js";
-import {icon} from "./icons.js";
+import {boxed} from "./boxing.js";
 import {esc} from "./draw.js";
 import {heading, tell} from "./heading.js";
-import {TABS, remember} from "./parts.js";
-import {MOST_COMPARED} from "./runs.js";
+import {TABS, numbers, remember} from "./parts.js";
+import {MOST_COMPARED, NUMBERS, mapped, sifted} from "./runs.js";
 import {shell} from "./shell.js";
+import {spanned, spans, toggled} from "./sieve.js";
 import {airborne, attend} from "./fly.js";
 
 const app = document.getElementById("app");
 const EVERY_MS = 2000;  // between two looks at the state
 const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
 const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
-const TICK_MS = 50;  // between two steps of the clock on Runs
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", view: "", measure: "", beside: "", track: "", across: "update", show: "", at: "", find: "", sort: ""};
+const SAID = {tab: "now", watch: "", view: "", measure: "", beside: "", than: "", track: "", pilot: "", across: "update", find: "", only: "", within: "", wide: "", row: "", sort: "", columns: ""};
 const picks = {...SAID, compare: []};
-// `sizes` is the room that each drawing has, and `told` which settings the drawer shows.
-// `waits` is whether the screen has nothing to show yet.
-// `flown` is what the clock on Runs shows, in seconds.
-const model = {tab: "now", state: null, flown: 0, watch: "", run: null, pilots: null, compare: null, picks, waits: false, told: "", sizes: {}};
-const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
+// `sizes` is the room that each drawing has, `told` which part of the drawer is open, and `seeks` what
+// is looked for among the settings there. `waits` is whether the screen has nothing to show yet, and
+// `pilot` the training that made the pilot that is marked on Pilots.
+const model = {tab: "now", state: null, watch: "", run: null, pilots: null, pilot: null, compare: null, picks, waits: false, told: "", seeks: "", sizes: {}};
+const STACKED = matchMedia("(max-width:1099px)");  // where what is marked stands far from its row
 
 const kept = new Map();  // answers by address, each with when it came
 const places = new Map();  // how far down each screen was, for when it is come back to
@@ -117,7 +117,13 @@ async function look() {
   const tab = wanted();
   const answers = {};
   if (tab === "now") answers.run = await detail(watch);
-  if (tab === "pilots") answers.pilots = await ask("/pilots", FRESH_MS.pilots);
+  if (tab === "pilots") {
+    answers.pilots = await ask("/pilots", FRESH_MS.pilots);
+    // Of the one that is marked there is more, which comes as soon as it is there.
+    const {key} = chosenPilot(answers.pilots, picks) || {};
+    if (model.pilots && known(key)) answers.pilot = await detail(key);
+    else again = true;
+  }
   if (tab === "compare") answers.compare = await ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare);
   Object.assign(model, answers, {state, tab, watch, waits: false});
 }
@@ -169,37 +175,18 @@ function reveal(row) {
   if (at.top < top + at.height || at.bottom > end) list.scrollTop += (at.top + at.bottom - top - end) / 2;
 }
 
-// Brings the clock on Runs up to now.
-function tick() {
-  const {flown, came} = model.state;
-  if (flown) model.flown = reads(flown, Date.now() - came, model.flown);
-}
-
-// Has it go on while trainings run. Nothing else is drawn for that.
-function goOn() {
-  const going = model.tab === "runs" && model.state?.flown?.a_second && !document.hidden && !calm.matches;
-  const shows = going ? app.querySelectorAll(".clock>div") : [];
-  if (!shows.length) return;
-  tick();
-  faces(model.flown).forEach((says, i) => says.forEach((said, j) => {
-    const text = shows[i].children[j].firstChild;
-    if (text.data !== said) text.data = said;
-  }));
-}
-
 // While the first answers are on their way, the shape of what is to come.
-const BONES = `<div class="hh top-of"><i class="bone" style="width:180px;height:20px"></i></div><div class="bones">${[92, 70, 84, 58, 76, 64, 88].map(w => `<i class="bone" style="width:${w}%"></i>`).join("")}</div>`;
-const SILENT = `<div class="empty">${icon("warn", "bad")}<b>The dashboard's program is not answering</b><span>It is started with</span><div class="code">air65 dashboard</div></div>`;
+const BONES = `<div class="page bones"><div class="side"><i class="bone" style="height:170px"></i><i class="bone fills"></i></div><i class="bone wide"></i></div>`;
+const SILENT = `<section class="p opens fills"><h1 class="big">No answer</h1><p>The dashboard's program is not running. It is started with</p><div class="code">air65 dashboard</div></section>`;
 
 const now = () => model.tab === "now" ? `now ${model.watch}` : model.tab;  // what is shown, by a name for it
 const lists = () => [...app.querySelectorAll("[data-keep]")];
 function draw() {
   const fly = model.tab === "fly";
-  tell(fly ? {on: "fly", tab: "", state: model.state} : {on: "training", tab: model.tab, state: model.state});
+  tell({on: model.tab, state: model.state, compared: picks.compare.length});
   if (!model.state) { show(SILENT); return; }
   attend(model.tab, model.state);
   if (model.waits) { show(model.state.lost ? SILENT : BONES); return; }
-  tick();
   const other = now() !== shown, was = other && {page: scrollY, lists: Object.fromEntries(lists().map(list => [list.dataset.keep, list.scrollTop]))};
   show(screen(model));
   if (measured()) show(screen(model));
@@ -216,14 +203,12 @@ function draw() {
 
 // The settings of the open run.
 const drawer = dialog("drawer", "What the run was told");
-const told = () => head(`${esc(model.run.name)}, settings`) + settings(model.run, model.told);
+const told = () => head(esc(model.run.name)) + settings(model.run, model.told, model.seeks);
 
 // What J and K go along: the runs, the pilots, or what is compared, and from there up to what stands
 // over them. On Fly they scroll.
-const ROWS = ".pick[data-watch],.whole[data-watch],[data-slot]", ABOVE = "select[data-pick]:enabled";
+const ROWS = ".pick[data-watch],[data-line].whole,.whole[data-pilot],[data-slot]", ABOVE = "select[data-pick]:enabled";
 const seen = some => [...document.querySelectorAll(some)].filter(node => node.offsetParent);
-// And what its own keys do: a number opens the screen in that place of the menu.
-const SCREENS = Object.fromEntries(TABS.map(([id], i) => [i + 1, () => go({tab: id})]));
 
 // Draws at once what a choice changes, where nothing new has to be asked for.
 function sift(changes) {
@@ -259,67 +244,119 @@ const compared = (i, key) => {
   if (key) keys[i] = key; else keys.splice(i, 1);
   return [...new Set(keys.filter(Boolean))];
 };
-const COPIES = {error: () => copy(model.run.error.join("\n"), "Error copied"), command: () => copy(command(model.run), "Command copied")};
+const COPIES = {error: () => copy(wrote(model.run), "Copied"), command: () => copy(command(model.run), "Command copied")};
 function copyLink() {
   const said = new URLSearchParams({tab: "compare", compare: compared(-1, "none").filter(key => key !== "none").join(",")});
   copy(`${location.origin}/#${said}`, "Link copied");
 }
 
+// Marks a run for Compare, or no longer. Where there are as many as it holds, the first makes room.
+const ticked = key => picks.compare.includes(key) ? picks.compare.filter(one => one !== key) : [...picks.compare, key].slice(-MOST_COMPARED);
+// A press on a run in the table marks it, and one on the marked run opens it. Where the page is stacked,
+// what is said of the marked one is out of sight, so there it opens at once.
+const line = key => picks.row === key || STACKED.matches ? go({tab: "now", watch: key}) : sift({row: key});
 // What a press on each kind of thing does, by what it is marked with.
 const DOES = {
   make: circuit => make(circuit),
-  settings: () => { model.told = ""; drawer.draw(told()); drawer.showModal(); },
+  settings: () => { Object.assign(model, {told: "", seeks: ""}); drawer.draw(told()); drawer.showModal(); },
+  told: part => { model.told = part; draw(); },
   copy: what => what === "link" ? copyLink() : COPIES[what](),
   drop: i => choose({compare: compared(+i)}),
-  clear: () => sift({compare: []}),
-  anew: () => sift({show: "", at: "", find: ""}),
+  clear: () => choose({compare: []}),
+  anew: () => sift({only: "", within: "", find: ""}),
+  forget: () => sift({find: ""}),
+  only: said => { const at = said.indexOf("="); sift({only: toggled(picks.only, said.slice(0, at), said.slice(at + 1))}); },
+  free: id => sift({within: spanned(picks.within, id)}),
+  wide: on => sift({wide: on}),
   sort: by => sift({sort: by === picks.sort ? "" : by}),  // a second press, and it is as it was
-  beside: key => sift({beside: key}),
   view: which => sift({view: which}),
   across: which => sift({across: which}),
+  page: id => go({tab: id}),
   tab: id => go({tab: id}),
   watch: key => go({tab: "now", watch: key}),
+  line,
+  pilot: (key, el) => choose({pilot: key, ...el.dataset.of ? {track: el.dataset.of} : {}}),
+  track: circuit => sift({track: circuit}),
   measure: key => sift({measure: key}),
 };
 const PRESSED = Object.keys(DOES).map(name => `[data-${name}]`).join(",");
 function press(event) {
   const el = event.target.closest(PRESSED), link = event.target.closest("a");
-  if (!el || link && (link !== el || event.ctrlKey || event.metaKey || event.shiftKey)) return;  // a link opens by itself
+  if (!el || el.matches("input,select") || link && (link !== el || event.ctrlKey || event.metaKey || event.shiftKey)) return;  // a link opens by itself
+  if (el.dataset.page && el.dataset.page !== "fly" && !TABS.some(([id]) => id === el.dataset.page)) return;  // another page of the browser
   event.preventDefault();
   const name = Object.keys(DOES).find(name => el.dataset[name] != null);
-  DOES[name](el.dataset[name]);
+  el.closest("[data-menu]")?.removeAttribute("open");
+  DOES[name](el.dataset[name], el);
 }
 for (const part of [app, heading, drawer]) part.addEventListener("click", press);
+// A menu shuts once something beside it is pressed.
+addEventListener("click", event => { for (const menu of document.querySelectorAll("[data-menu][open]")) if (!menu.contains(event.target)) menu.removeAttribute("open"); }, true);
+addEventListener("keydown", event => { if (event.key === "Escape") for (const menu of document.querySelectorAll("[data-menu][open]")) menu.removeAttribute("open"); });
+// The keyboard marks the run that it comes to.
+app.addEventListener("focusin", event => { const {line: key} = event.target.dataset; if (key && event.target.matches(".whole:focus-visible") && key !== picks.row) sift({row: key}); });
 
+// One end of a limit was dragged: an end that stands at the end of its scale is no limit, and neither
+// passes the other.
+function slid(el) {
+  const [id, end] = el.dataset.span.split(":"), [from, to] = spans(picks.within)[id] || [null, null], value = +el.value;
+  const kept = end === "from" ? Math.min(value, to ?? Infinity) : Math.max(value, from ?? -Infinity), free = kept === +(end === "from" ? el.min : el.max);
+  el.value = kept;
+  sift({within: end === "from" ? spanned(picks.within, id, free ? null : kept, to) : spanned(picks.within, id, from, free ? null : kept)});
+}
 app.addEventListener("input", event => {
   if (event.target.id === "find") sift({find: event.target.value.trim()});
+  else if (event.target.dataset.span) slid(event.target);
+});
+drawer.addEventListener("input", event => { if (event.target.id === "find-told") { model.seeks = event.target.value.trim(); draw(); } });
+
+const DRAWN = ["sort", "measure", "track", "beside", "than"];  // what needs no other answer to be shown
+app.addEventListener("change", event => {
+  const el = event.target, {pick, tick, slot, only, column, moreOf} = el.dataset;
+  if (tick != null) { sift({compare: ticked(tick)}); return; }
+  if (only != null) { DOES.only(only); return; }
+  if (column) { const turned = picks.columns ? picks.columns.split(",") : []; sift({columns: (turned.includes(column) ? turned.filter(one => one !== column) : [...turned, column]).join(",")}); return; }
+  if (el.id === "find" || el.dataset.span) return;  // it was followed as it went
+  el.blur();
+  if (moreOf && el.value) DOES.only(`${moreOf}=${el.value}`);
+  else if (DRAWN.includes(pick)) sift({[pick]: el.value});
+  else if (slot != null && el.value) choose({compare: compared(+slot, el.value)});
 });
 
-const DRAWN = ["show", "at", "sort", "measure", "track"];  // what needs no other answer to be shown
-for (const part of [app, drawer]) part.addEventListener("change", event => {
-  const el = event.target, {pick, tick: run, slot} = el.dataset;
-  if (run != null) { sift({compare: el.checked ? [...picks.compare, run].slice(-MOST_COMPARED) : picks.compare.filter(key => key !== run)}); return; }
-  if (el.id === "find") return;  // it was followed letter by letter
-  el.blur();
-  if (pick === "told") { model.told = el.value; draw(); }
-  else if (pick === "watch") go({watch: el.value});
-  else if (DRAWN.includes(pick)) sift({[pick]: el.value});
-  else if (slot != null) choose({compare: compared(+slot, el.value)});
+// A box that is drawn on the map of the runs sets the limits of both its numbers. A press on a dot
+// marks its run.
+boxed(app, "[data-box]", {
+  drawn: name => { const {dots, ...axes} = mapped(model.state.runs, sifted(model.state, picks), picks.row, model.state); return {...axes, dots, size: model.sizes[name]}; },
+  chose: ({x, y}, box) => {
+    const [across, up] = box.dataset.box.split(":"), round = (id, v, way) => { const {step} = NUMBERS.find(n => n.id === id); return way(v / step) * step; };
+    sift({within: spanned(spanned(picks.within, across, Math.max(0, round(across, x[0], Math.floor)), round(across, x[1], Math.ceil)), up, Math.max(0, round(up, y[0], Math.floor)), Math.min(100, round(up, y[1], Math.ceil)))});
+  },
+  pressed: key => sift({row: key}),
 });
 for (const touch of ["pointerdown", "keydown", "scroll"]) addEventListener(touch, () => { touched = Date.now(); }, {capture: true, passive: true});
 addEventListener("hashchange", () => { readAddress(); refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 setInterval(() => { if (!document.hidden) refresh(); }, EVERY_MS);  // a hidden page asks nothing
-setInterval(goOn, TICK_MS);
 history.scrollRestoration = "manual";  // draw() knows where each screen was
 readAddress();
 remember();
 resizable();
 detailed();
 readAgain = reading(() => model.waits || !model.state ? {} : ({now: plotsNow, compare: plotsCompared}[model.tab] || (() => ({})))(model));
+// The keys of the lists: F looks in the one that is open, and X marks what the keyboard is on.
+function find() {
+  const field = seen("#find")[0];
+  if (!field) return false;
+  field.focus();
+}
+function mark() {
+  const key = model.tab === "runs" ? picks.row || document.querySelector(".tr.on")?.dataset.row : document.activeElement.closest(".tr")?.querySelector("[data-tick]")?.dataset.tick;
+  if (!key) return false;
+  sift({compare: ticked(key)});
+}
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),
-  own: () => model.tab === "fly" ? {} : SCREENS,
+  own: () => ({...numbers(), ...model.tab === "fly" ? {} : {f: find, x: mark}}),
 });
 refresh();
