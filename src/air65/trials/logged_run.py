@@ -169,6 +169,15 @@ def _summary(side: Side) -> dict[str, Any]:
     }
 
 
+def _links(side: Side, times: np.ndarray) -> list[float] | None:
+    """How good the drone said its radio link was at each time, %. None if it never said it."""
+    said = [(r["t"], r["link"]) for r in side.flight.records if r["kind"] == "said" and "link" in r]
+    if not said:
+        return None
+    at = [t for t, _ in said]
+    return [said[max(bisect_right(at, t) - 1, 0)][1] for t in times.tolist()]
+
+
 def told(path: Path) -> dict[str, Any]:
     """All that is known of a logged flight."""
     side = Side(_round_pipes(path))
@@ -206,6 +215,8 @@ def told(path: Path) -> dict[str, Any]:
         "picture": newest,
         "video_frames": [pictures[i]["came"] - pictures[i]["at"] if i >= 0 else 0 for i in newest],
     }
+    if links := _links(side, times + late):
+        rows["link"] = links
     track = track_of(circuits, start["circuit"])
     return about | {
         "kind": "log",

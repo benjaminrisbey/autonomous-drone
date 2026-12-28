@@ -6,10 +6,11 @@
 import {HUES, brief, count, esc, fix, kv, percent, real, scatter, sized, sure} from "./draw.js";
 import {family, tree} from "./family.js";
 import {icon} from "./icons.js";
-import {clean, how, like} from "./order.js";
+import {clean, how, like, saying} from "./order.js";
 import {standard, stood, whenever} from "./now.js";
 import {bar, big, button, chip, field, link, panel, plate, stage} from "./plates.js";
 import {chosen, counted, keeps, meets, spans} from "./sieve.js";
+import {chips, spread, ticks} from "./sifting.js";
 
 export const MOST_COMPARED = 3;
 const HERE = "This computer";
@@ -61,12 +62,6 @@ function line(r, state, columns, picked, on) {
   return `<div class="tr${ticked ? " ticked" : ""}${on ? " on" : ""}" data-row="${esc(r.key)}"><input type="checkbox" class="tick" data-tick="${esc(r.key)}" aria-label="Compare ${esc(r.name)}"${ticked ? " checked" : ""}${full ? ` disabled title="Up to ${MOST_COMPARED} at once"` : ""}><div class="c-name"><button class="whole cut" data-line="${esc(r.key)}" title="${esc(r.line)}"${on ? ` aria-current="true"` : ""}>${esc(r.key)}</button>${standard(r, state)}</div>${cells}</div>`;
 }
 
-// A filter as a list of ticks, each with a bar for how many runs it would leave.
-function ticks(filter, all, sieves, only, names, most = Infinity) {
-  const n = counted(all, sieves, only, filter), on = chosen(only).filter(([id]) => id === filter.id).map(([, word]) => word), top = Math.max(1, ...n.values());
-  const some = Object.entries(names).filter(([word]) => n.get(word) || on.includes(word) || filter.id === "state").slice(0, most);
-  return `<section class="sifts" aria-label="${filter.name}"><h3>${filter.name}</h3>${some.map(([word, [name, colour]]) => `<label class="${n.get(word) ? "" : "nothing"}"><input type="checkbox" class="tick" data-only="${esc(filter.id)}=${esc(word)}"${on.includes(word) ? " checked" : ""}><span class="part ${colour}"><i style="width:${(100 * (n.get(word) || 0) / top).toFixed(1)}%"></i><b class="cut">${esc(name)}</b></span><b>${count(n.get(word) || 0)}</b></label>`).join("")}</section>`;
-}
 const places = runs => Object.fromEntries([[HERE, [HERE, "orange"]], ...[...new Set(runs.map(r => r.machine).filter(Boolean))].map(name => [name, [name, "violet"]])]);
 function lines(runs, state) {
   const tips = [state.race?.made_by, state.runs.find(r => r.alive)?.name, ...runs.filter(r => !runs.some(o => o.parent === r.name)).map(r => r.name)].filter(Boolean);
@@ -90,27 +85,6 @@ export function marked(r, state) {
 
 // ---- The larger filters.
 
-// How many of them have a number how large, in a few steps, with two handles for its limits.
-const STEPS = 18;
-function spread(n, all, left, within) {
-  const known = all.map(r => n.of(r)).filter(real);
-  if (known.length < 2) return "";
-  const lo = Math.floor(Math.min(...known) / n.step) * n.step, hi = Math.ceil(Math.max(...known) / n.step) * n.step, step = (hi - lo) / STEPS || 1;
-  const [from, to] = spans(within)[n.id] || [null, null], in_step = v => Math.min(STEPS - 1, Math.floor((v - lo) / step));
-  const heap = some => some.reduce((sums, v) => { sums[in_step(v)]++; return sums; }, Array(STEPS).fill(0)), grey = heap(known), lit = heap(left.map(r => n.of(r)).filter(real)), top = Math.max(...grey);
-  const says = from == null && to == null ? "any" : to == null ? `${n.says(from)} or more` : from == null ? `up to ${n.says(to)}` : `${n.says(from)} to ${n.says(to)}`;
-  const slide = (end, value) => `<input type="range" data-span="${n.id}:${end}" min="${lo}" max="${hi}" step="${n.step}" value="${value}" aria-label="${n.name}, ${end === "from" ? "least" : "most"}" aria-valuetext="${esc(n.says(value))}">`;
-  return `<section class="spread ${n.colour}"><div class="between"><b>${n.name}</b><b class="says-it">${esc(says)}</b></div><div class="heap-of">${grey.map((g, i) => `<i style="height:${(100 * g / top).toFixed(0)}%"><s style="height:${g ? (100 * lit[i] / g).toFixed(0) : 0}%"></s></i>`).join("")}</div><div class="slides">${slide("from", from ?? lo)}${slide("to", to ?? hi)}</div></section>`;
-}
-// What was ticked, each to be taken off again.
-function chips(only, within, find, names) {
-  const some = chosen(only).map(([id, word]) => [`<button class="chosen ${names[id]?.[word]?.[1] || "pink"}" data-only="${esc(id)}=${esc(word)}">`, (id === "line" ? "Line of " : "") + (names[id]?.[word]?.[0] || word)]);
-  for (const [id, [from, to]] of Object.entries(spans(within))) {
-    const n = NUMBERS.find(n => n.id === id);
-    if (n) some.push([`<button class="chosen ${n.colour}" data-free="${id}">`, `${n.name} ${from == null ? `up to ${n.says(to)}` : to == null ? `${n.says(from)} or more` : `${n.says(from)} to ${n.says(to)}`}`]);
-  }
-  return some.map(([open, says]) => `${open}<span class="cut">${esc(says)}</span>${icon("shut", "small")}</button>`).join("");
-}
 const TOLD = 11;  // of what trainings were told, before the drop-down with all of it
 function told(all, sieves, only) {
   const filter = sieves.find(f => f.id === "told"), n = counted(all, sieves, only, filter), on = chosen(only).filter(([id]) => id === "told").map(([, word]) => word);
@@ -130,7 +104,7 @@ export const mapped = (runs, left, on, state) => ({
 
 export function sifted(state, {only, within, find}) {
   const sieves = filters(state.runs);
-  return state.runs.filter(r => meets(r, sieves, only) && keeps(r, NUMBERS, within) && (!find || like(r, find)));
+  return state.runs.filter(r => meets(r, sieves, only) && keeps(r, NUMBERS, within) && (!find || like(saying(r), find)));
 }
 export function runs(model) {
   const {state, picks, sizes} = model, all = state.runs, {only, within, find, sort, row, wide, columns: hidden} = picks, sieves = filters(all);
@@ -141,7 +115,7 @@ export function runs(model) {
   const names = {state: STATES, group: Object.fromEntries(Object.entries(GROUPS).map(([word, colour]) => [word, [word, colour]])), on: places(all), line: lines(all, state)};
   const alive = all.filter(r => r.alive).length, waits = all.filter(r => r.waits).length, hours = some.reduce((sum, r) => sum + (r.hours || 0), 0), of = name => sieves.find(f => f.id === name);
   const top = plate({word: String(some.length), colour: some.length ? "lime" : "orange", name: sieving ? "runs found" : "runs", value: sieving ? `of ${all.length}` : `${count(hours)} hours`, says: sieving ? chosen(only).map(([id, word]) => names[id]?.[word]?.[0] || word).join(", ") || find || `${count(hours)} hours trained` : [alive ? `${alive} learn${alive === 1 ? "s" : ""}` : "", waits ? `${waits} wait${waits === 1 ? "s" : ""}` : "", `${all.length - alive - waits} are over`].filter(Boolean).join(", ")});
-  const sift = panel("list sifting", wide ? "Filters" : "Find", "indigo", sieving ? `<button class="link" data-anew>Show all</button>` : "", `${wide ? "" : `<div class="seeks">${field("find", "Find a run", find)}<button class="btn main only small" data-wide="1" aria-label="More filters" title="More filters">${icon("sieve", "small")}</button></div>`}<div class="scroll" data-keep="sift">${ticks(of("state"), all, sieves, only, names.state)}${ticks(of("group"), all, sieves, only, names.group)}${ticks(of("on"), all, sieves, only, names.on)}${wide || Object.keys(names.on).length < 3 ? ticks(of("line"), all, sieves, only, names.line) : ""}</div>${tray(all, picked)}`);
+  const sift = panel("list sifting", wide ? "Filters" : "Find", "indigo", sieving ? `<button class="link" data-anew>Show all</button>` : "", `${wide ? "" : `<div class="seeks">${field("find", "Find a run", find)}<button class="btn main only small" data-wide="1" aria-label="More filters" title="More filters">${icon("sieve", "small")}</button></div>`}<div class="scroll" data-keep="sift">${ticks(of("state"), all, sieves, only, names.state, true)}${ticks(of("group"), all, sieves, only, names.group)}${ticks(of("on"), all, sieves, only, names.on)}${wide || Object.keys(names.on).length < 3 ? ticks(of("line"), all, sieves, only, names.line) : ""}</div>${tray(all, picked)}`);
   const order = `<select data-pick="sort" aria-label="Order">${ORDERS.map(([key, name]) => `<option value="${key}"${key === (sort || "") ? " selected" : ""}>${name}</option>`).join("")}${sort && !ORDERS.some(([key]) => key === sort) ? `<option value="${sort}" selected>By ${column?.name.toLowerCase()}</option>` : ""}</select>`;
   const which = `<details class="menu" data-menu><summary>Columns</summary><div>${COLUMNS.filter(c => c.says).map(c => `<label><input type="checkbox" class="tick" data-column="${c.key}"${columns.includes(c) ? " checked" : ""}><span>${c.name}</span></label>`).join("")}</div></details>`;
   const heads = columns.map(c => `<button class="c c-${c.key}${c.figure ? " fig" : ""}" data-sort="${c.key}" aria-pressed="${c === column}">${c.name}${c === column || !column && c.key === "time" ? icon("down", "small") : ""}</button>`).join("");
@@ -151,7 +125,7 @@ export function runs(model) {
     : `<div class="top">${stage("family", "Family", "pink", "up: flew clean, in %", `<span class="key">${chip("lime")}This one's line</span>${Object.entries(GROUPS).filter(([word]) => all.some(r => r.group === word)).map(([word, colour]) => `<span class="key">${chip(colour)}${word.split(" ")[0]}</span>`).join("")}`, `<div class="fit" data-fit="family">${family({...sized(sizes, "family", 864, 270), runs: all, seen: some, on: mark, groups: GROUPS, race: state.race?.made_by})}</div>`)}${marked(mark, state)}</div>`;
   return `<div class="page runs${wide ? " wider" : ""}" id="runs"><div class="side">${top}${sift}</div><div class="mid" data-keep="mid">${middle}${table}</div></div>`;
 }
-const typing = (only, within, find, names) => `<div class="typing"><label class="field large">${icon("search")}${chips(only, within, find, names)}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></label>${button("Close", ` data-wide=""`, {look: "main", sign: "up"})}</div>`;
+const typing = (only, within, find, names) => `<div class="typing"><label class="field large">${icon("search")}${chips(only, within, names, NUMBERS)}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></label>${button("Close", ` data-wide=""`, {look: "main", sign: "up"})}</div>`;
 
 // Nothing meets all that was asked for: what there would be without each of it.
 function nothing(all, sieves, picks, names) {

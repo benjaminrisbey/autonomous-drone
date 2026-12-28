@@ -4,15 +4,13 @@
 import {esc, percent} from "./draw.js";
 import {drawing} from "./drawings.js";
 import {icon, mark} from "./icons.js";
-import {clean, stands} from "./order.js";
+import {clean, like, stands} from "./order.js";
 import {PAGES, flown} from "./parts.js";
 import {show} from "./patch.js";
 
 const MOST = 6;  // of each kind, once something is looked for
 
-// Whether every word that was typed is somewhere in it, in any order.
 const words = typed => typed.toLowerCase().split(/\s+/).filter(Boolean);
-export const like = (said, typed) => { const all = said.toLowerCase(); return words(typed).every(word => all.includes(word)); };
 
 // What is found of it stands out.
 function lit(says, typed) {
@@ -27,7 +25,7 @@ export function found({runs = [], flights = [], tracks = {}, race = null, flies 
   const flight = f => ({href: `/flights#run=${encodeURIComponent(f.key)}`, icon: f.track ? drawing(f.track) : icon("file"), name: tracks[f.track]?.short || f.track || f.file || f.key, says: [f.track ? flown(f).small.replace(`, ${f.track}`, "") : "", f.written].filter(Boolean).join(", "), value: f.most ? `${Math.round(f.points)}` : "", look: f.passed ? "good" : f.passed === false ? "bad" : "", more: `${f.key} ${f.track || ""}`});
   const groups = [["Runs", runs.map(run)], ["Flights", flights.map(flight)], ["Screens", screens]];
   // Whose name is like that comes before those of which something else is.
-  const fits = all => all.filter(one => like(`${one.name} ${one.says} ${one.more || ""}`, typed)).sort((a, b) => like(b.name, typed) - like(a.name, typed));
+  const fits = all => all.filter(one => like([one.name, one.says, one.more || ""], typed)).sort((a, b) => like([b.name], typed) - like([a.name], typed));
   return groups.map(([name, all]) => [name, fits(all).slice(0, typed ? MOST : 4)]).filter(([, some]) => some.length);
 }
 

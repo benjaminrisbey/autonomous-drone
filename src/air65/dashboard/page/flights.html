@@ -12,52 +12,56 @@
 <link rel="icon" href="/page/icon-192.png" sizes="192x192" type="image/png">
 <link rel="apple-touch-icon" href="/page/apple-touch-icon.png">
 <link rel="stylesheet" href="/page/site.css">
+<link rel="stylesheet" href="/page/style.css">
 <link rel="stylesheet" href="/page/flights.css">
 </head>
 <body>
 <header id="heading"></header>
-<main class="scr blank" id="scr">
+<main class="scr waits" id="scr">
   <svg class="drawings" id="drawings" aria-hidden="true"></svg>
-  <div class="page">
-    <section class="list" id="list" aria-label="Flights">
-      <div class="hh"><h1>Flights</h1><span class="q grow" id="many"></span><button class="btn" id="open"></button></div>
-      <div class="finds"><button class="btn" id="filter" aria-haspopup="dialog"></button><select id="f-by" aria-label="Order"><option value="score">Best score</option><option value="score turned">Worst score</option><option value="time">Quickest</option><option value="time turned">Slowest</option><option value="date">Newest</option><option value="date turned">Oldest</option></select><button class="btn bare only" id="finds" aria-expanded="false" aria-controls="finding" aria-label="Find a flight"></button></div>
-      <div class="finding" id="finding" hidden><label class="field"><input type="search" id="f-find" placeholder="Track, pilot, date" aria-label="Find a flight" autocomplete="off" spellcheck="false"></label></div>
-      <div class="scroll" id="flights"><div class="bones"><i class="bone"></i><i class="bone"></i><i class="bone"></i><i class="bone"></i><i class="bone"></i><i class="bone"></i></div></div>
-    </section>
-    <section class="mid" id="one" aria-label="The flight">
-      <div class="hh"><button class="btn bare only" id="back" aria-label="All flights"></button><button class="picker" id="picker" aria-haspopup="true"></button><h2 class="n3 cut" id="title"></h2><span class="q cut" id="about"></span><span class="grow"></span><b id="points"></b><select id="views" aria-label="From where to look"></select></div>
-      <div class="eye" id="eye">
-        <canvas id="view"></canvas>
-        <svg id="ahead" aria-hidden="true"></svg>
-        <div class="gatename" id="gatename"></div>
-        <div class="doing" id="doing"></div>
-        <p class="flat" id="flat" hidden></p>
+  <div class="page flights">
+    <div class="side">
+      <div id="state"></div>
+      <button class="btn two" id="picker" aria-controls="list"></button>
+      <section class="p list" id="list" aria-label="Flights"></section>
+    </div>
+    <div class="mid" id="one">
+      <section class="p replay" id="eye" aria-label="The flight">
+        <div class="world" id="world"><canvas id="view"></canvas><svg id="ahead" aria-hidden="true"></svg><p class="flat" id="flat" hidden></p></div>
+        <div class="h"><h2 class="tag cyan">Replay</h2><span class="unit" id="doing"></span><div class="right" id="views"></div></div>
+        <div class="over-it" id="over"></div>
+        <div class="gatename" id="gatename" hidden></div>
+        <div class="against" id="against"></div>
+      </section>
+      <section class="p clock" id="clock" aria-label="Time">
+        <div class="h"><h2 class="tag lime">Time</h2><i class="hatch lime"></i></div>
+        <div class="when"><b class="big" id="now">0.00</b><p><b id="total"></b><span class="q" id="record"></span></p></div>
+        <div class="buttons"><button class="btn only" data-do="lap-back" aria-label="One lap back" title="One lap back: Shift and left"></button><button class="btn main" id="go" data-do="go"></button><button class="btn only" data-do="lap-on" aria-label="One lap on" title="One lap on: Shift and right"></button><select id="pace" aria-label="Speed"></select></div>
+        <div class="line-of" id="line" role="slider" tabindex="0" aria-label="Where in the flight" aria-valuemin="0"></div>
+      </section>
+      <div class="low" id="low">
+        <section class="p flight" id="flight"><div class="h" id="tabs"></div>
+          <div class="under" id="under">
+            <div data-of="laps" id="laps"></div>
+            <div data-of="movement" class="moves dark"><svg id="turning" role="img" aria-label="How fast the drone turns, and how fast it was asked to"></svg><div class="key s"><span><i class="chip cyan"></i>Drone</span><span class="of-box"><i class="chip lilac"></i>Simulator, same sticks</span><span><i class="dotted"></i>Asked for</span></div></div>
+            <div data-of="whole" class="dark" id="whole"></div>
+            <div data-of="seen" class="sees"><div id="sees"></div><svg id="thinks" class="dark" viewBox="0 0 150 150" role="img" aria-label="How far from the truth it believes it is"></svg></div>
+            <div data-of="text" class="texts"><div id="t-now"></div><div class="scroll" id="t-lines"></div></div>
+          </div>
+        </section>
+        <section class="p passed" id="gates"></section>
       </div>
-      <div class="gates" id="strip"></div>
-      <div class="play" id="play">
-        <div class="buttons"><button class="btn only" data-do="lap-back" aria-label="One lap back" title="One lap back: Shift and left"></button><button class="btn main only" id="go" data-do="go" title="Play or pause: Space"></button><button class="btn only" data-do="lap-on" aria-label="One lap on" title="One lap on: Shift and right"></button>
-          <div class="time cut grow"><b id="now"></b> <span class="q" id="total"></span></div><select id="pace" aria-label="Speed"></select></div>
-        <svg class="line-of" id="line" role="slider" tabindex="0" aria-label="Where in the flight" aria-valuemin="0"></svg>
-      </div>
-      <div class="tabs" id="tabs" role="tablist" aria-label="More of the flight"></div>
-      <div class="under" id="under">
-        <section data-of="laps" class="halves"><div class="laps" id="laps"></div>
-          <div class="sees"><div class="seen"><canvas id="seen" width="320" height="240"></canvas><svg id="marks" viewBox="0 0 320 240" aria-hidden="true"></svg><p class="flat" id="unseen" hidden></p></div>
-            <div class="told"><div class="h"><h3>What it sees</h3></div><div id="found"></div></div>
-            <div class="where"><div class="h"><h3 id="where"></h3></div><svg id="thinks" viewBox="0 0 150 150" role="img" aria-label="How far from the truth it believes it is"></svg></div></div></section>
-        <section data-of="movement" class="moves"><svg id="turning" role="img" aria-label="How fast the drone turns, and how fast it was asked to"></svg><div class="key s"><i class="dot"></i>Drone<i class="dot of-box"></i><span class="of-box">Simulator, same sticks</span><i class="dot"></i><span class="q">Asked for</span></div></section>
-        <section data-of="whole" class="halves"><div id="whole"></div><div class="table-of" id="each"></div></section>
-        <section data-of="text" class="halves"><div class="now" id="t-now"></div><div class="scroll" id="t-lines"></div></section>
-      </div>
-      <div class="empty" id="blank" hidden></div>
-    </section>
+    </div>
     <aside class="rail" id="numbers" aria-label="Numbers">
+      <section class="p camera" id="camera"><div class="h" id="c-head"></div><div class="small" id="small"><div class="lens" id="lens"><canvas id="seen" width="320" height="240"></canvas><svg id="marks" viewBox="0 0 320 240" aria-hidden="true"></svg><p class="flat" id="unseen" hidden></p></div></div><p class="between s" id="found"></p></section>
       <section class="p" id="score"></section>
-      <section class="p" id="tilt"><div class="h"><h3>Tilt and sticks</h3><span class="s" id="t-says"></span></div><div class="dials" id="dials"></div><div class="two"><div><span class="q s" id="n-speed"></span><span><b class="n2" id="speed"></b><span class="q"> m/s</span></span></div><div><span class="q s" id="n-height"></span><span><b class="n2" id="height"></b><span class="q"> m</span></span></div></div></section>
-      <section class="p of-motors"><div class="h"><h3>Motors</h3></div><div id="motors"></div></section>
-      <section class="p of-power"><div class="h"><h3 id="n-power"></h3></div><div id="power"></div></section>
+      <section class="p" id="attitude"><div class="h"><h2 class="tag cyan">Attitude</h2><i class="hatch cyan"></i><div class="right" id="a-says"></div></div><div class="dark holo"><canvas id="drone"></canvas><div class="stat"><span>Power</span><b class="big" id="n-power"></b></div><div class="stat"><span>Tilt</span><b class="big" id="n-tilt"></b></div></div><div id="turns"></div></section>
+      <section class="p" id="sticks"><div class="h"><h2 class="tag violet">Sticks</h2><i class="hatch violet"></i><div class="right" id="s-says"></div></div><div id="both"></div></section>
+      <section class="p" id="battery"><div class="h"><h2 class="tag green">Battery</h2><i class="hatch green"></i><div class="right" id="b-says"></div></div><div id="power"></div><div class="volts" id="volts"></div></section>
     </aside>
+    <div class="mid wide" id="wide" hidden></div>
+    <div class="hints" id="hints" hidden></div>
+    <section class="p wide opens" id="blank" hidden></section>
   </div>
 </main>
 <input type="file" id="file" accept=".bbl,.bfl,.txt,.jsonl" hidden>

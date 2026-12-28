@@ -7,7 +7,7 @@ import {CYAN, FAINT, GREEN, HUES, LILAC, LIME, ORANGE, PINK, RED, VIOLET, apart,
 import {KEY, atWork, lastHour, named} from "./computer.js";
 import {behind, details, gone, lately} from "./details.js";
 import {icon, mark} from "./icons.js";
-import {clean, grouped, like, stands} from "./order.js";
+import {clean, grouped, like, saying, stands} from "./order.js";
 import {bar, big, button, cells, chip, field, flag, link, panel, plate, slats, split, stage, stat, tabs} from "./plates.js";
 import {plotted} from "./reading.js";
 
@@ -34,7 +34,7 @@ function line(r, state, on) {
   return `<button class="pick${on ? " on" : ""}" data-watch="${esc(r.key)}"${on ? ` aria-current="true"` : ""} title="${esc(r.line)}">${went(r)}<span class="who"><span class="line"><b class="big">${esc(r.name)}</b>${standard(r, state)}</span><span class="cut s${ill}">${esc([whenever(r), r.machine].filter(Boolean).join(", "))}</span></span><span class="how"><b class="big">${n}</b><span class="s">${of}</span></span></button>`;
 }
 function list(state, run, find) {
-  const all = state.runs, some = find ? all.filter(r => like(r, find)) : all;
+  const all = state.runs, some = find ? all.filter(r => like(saying(r), find)) : all;
   return panel("list", "Runs", "indigo", some.length === all.length ? count(all.length) : `${count(some.length)} of ${count(all.length)}`, `<div class="seeks">${field("find", "Find a run", find)}<button class="btn main only small" data-tab="runs" aria-label="All filters" title="All filters">${icon("sieve", "small")}</button></div>
 <div class="scroll" data-keep="runs">${grouped(some).map(([name, those]) => `<div class="group"><span>${name}</span><span>${count(those.length)}</span></div>${those.map(r => line(r, state, r.key === run?.key)).join("")}`).join("") || `<div class="empty">${icon("search")}<b>No run is like that</b></div>`}</div><div class="foot s"><span></span><span>j k, then Enter</span></div>`);
 }

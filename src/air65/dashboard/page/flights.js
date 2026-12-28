@@ -1,45 +1,63 @@
-// The page that plays flights: it draws one in its room, live, and round that what was so at the
-// moment that is shown. Beside it are all flights there are, in one list, which flight-list.js keeps.
+// The page that plays flights: it draws one in the space it was flown in, live, and round that what
+// was so at the moment that is shown. Beside it are all flights there are, which flight-list.js keeps.
 // What is said of the flight is in flight-parts.js; nothing here knows what that looks like.
 
 import {Flown} from "./blackbox.js";
 import {resizable} from "./boxes.js";
 import {detailed} from "./details.js";
 import {toast} from "./dialogs.js";
-import {dials, gates, motors, tilted} from "./dials.js";
+import {gates, motors, sticks, turns} from "./dials.js";
 import {esc} from "./draw.js";
 import {drawings} from "./drawings.js";
-import {FOUND, MISTAKEN, Run, quickly} from "./flight.js";
-import {by, listing, when} from "./flight-list.js";
-import {against, doing, filed, lapped, laps, lines, moment, plots, power, score, seen, strip, thinks, whole, wholes} from "./flight-parts.js";
-import {attendTo, state, tell} from "./heading.js";
+import {by} from "./finding.js";
+import {Run, quickly} from "./flight.js";
+import {listing, when} from "./flight-list.js";
+import {against, beside, doing, drawn, filed, laps, left, lines, moment, over, passed, plots, power, score, seen, sees, thinks, volts, went, whole, wholes, why} from "./flight-parts.js";
+import {attendTo, state} from "./heading.js";
+import {Hologram} from "./hologram.js";
 import {icon} from "./icons.js";
 import {logs} from "./logs.js";
 import {VIEWS, Viewpoint, path, see} from "./look.js";
 import {ASKED, DRONE, SIMULATED, compared, curves, most} from "./motion.js";
 import {remember} from "./parts.js";
+import {show} from "./patch.js";
+import {button, end, head, plate, tabs} from "./plates.js";
 import {reading} from "./reading.js";
 import {NO_3D, Scene} from "./scene.js";
 import {shell} from "./shell.js";
+import {placed, timeline} from "./timeline.js";
 import {length} from "./vectors.js";
 
 const $ = id => document.getElementById(id);
 const PACES = [.1, .25, .5, .75, 1, 1.5, 2, 4];  // times as fast as it was flown
 const BEHIND_S = 1.6;  // of the way it came
-const PAINTS = [[.56, .59, 1], [.91, .71, .3]];  // of the drone's way, and of the simulated one's
+const LATELY_S = .5, LATELY = 14;  // of the sticks' way, and in how many pieces
+const [OWN_PAINT, OTHERS] = [[.071, .769, .910], [.725, .659, 1]];  // of a way that has no speed's colours
 const HOLD_S = .35;  // a step that is held goes on after so long, and then ever quicker
 const REST_S = 1;  // how long a flight stands still at its end before it begins again
+const BATTERY = {least: 14, lap: 9};  // percent: when it has to land, and what a racing lap takes, an estimate
 const ONE_COLUMN = matchMedia("(max-width: 1099px)"), PHONE = matchMedia("(max-width: 699px)");  // as in site.css
-const TABS = [["numbers", "Numbers"], ["laps", "Laps"], ["movement", "Movement"], ["whole", "Whole flight"], ["text", "Text"]];  // under the picture
+const TABS = [["laps", "Laps"], ["movement", "Movement"], ["whole", "Whole flight"], ["seen", "Seen"], ["text", "Text"]];
+const OF_BOX = ["movement", "text"];  // a blackbox file has no track, and so no laps, and no camera
 const say = (id, text) => { const node = $(id); if (node.textContent !== text) node.textContent = text; };
-const fill = (id, html) => { const node = $(id); if (node.said !== html) node.innerHTML = node.said = html; };
 const ask = async (path, as = "json") => { const answer = await fetch(path); if (!answer.ok) throw new Error(`${answer.status}`); return answer[as](); };
 
-let run = null, key = null, time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
-let scene = null, look = null, tab = "laps", held = "", human = null, over = [];  // over: the curves of the whole flight
+let run = null, key = null, other = null, rival = "", time = 0, rate = 1, playing = false, last = 0, stale = true, rested = 0, stepping = null;
+let scene = null, hologram = null, look = null, tab = "laps", held = "", human = null, curved = [], hand = null, room = null;
 let point = new Viewpoint();
 const keys = new Set();
-const list = listing({chosen: () => key});
+const list = listing({
+  playing: () => ({key, against: other && rival}),
+  open: chosen => start(chosen),
+  compare: (one, two) => start(one, 0, two),
+  widened: on => {
+    $("scr").classList.toggle("wide", on);
+    $("wide").hidden = !on;
+    if (on) play(false);
+    plated();
+    stale = true;
+  },
+});
 
 // ---- The clock. A flight begins again when it is over.
 
@@ -65,7 +83,7 @@ function tick(now) {
 function play(on) {
   playing = on;
   stale = true;
-  $("go").innerHTML = icon(on ? "pause" : "play");
+  show($("go"), `${icon(on ? "pause" : "play")}<kbd>Space</kbd>`);
   $("go").setAttribute("aria-label", on ? "Pause" : "Play");
   if (!on) address();
 }
@@ -119,189 +137,224 @@ function chosen() {
   views();
   stale = true;
 }
-const views = () => {
-  fill("views", VIEWS.map(name => `<option${run?.box && name === "On board" ? " disabled" : ""}>${name}</option>`).join(""));
-  $("views").value = point.view;
-};
-function walks(ahead, right, over, passed) {
-  if (!ahead && !right && !over) return false;
+function walks(ahead, right, up, passed) {
+  if (!ahead && !right && !up) return false;
   if (point.view === "On board") choose("Free");
   const was = point.view;
-  point.walk([ahead, right, over], passed, keys.has("ShiftLeft"));
+  point.walk([ahead, right, up], passed, keys.has("ShiftLeft"));
   if (was !== point.view) chosen();
   return true;
 }
 
-// What stands under the picture. In one column the numbers are the first of it, and else they have a
-// column of their own. A blackbox file has no track, and so neither laps nor gates.
-const tabs = () => TABS.filter(([id]) => id === "numbers" ? ONE_COLUMN.matches : !run?.box || !["laps", "whole"].includes(id));
+// From on board, what the camera took is the large picture, and the space is beside it. Where its
+// pictures weren't kept, the large one is that space through its lens, in the room it was flown in.
+const aboard = () => point.view === "On board" && !run?.box, filmed = () => Boolean(run?.told.sheets), swapped = () => aboard() && filmed();
+function views() {
+  const some = VIEWS.filter(name => !run?.box || name !== "On board");
+  show($("views"), tabs(some.map(name => [name, name]), point.view, "view", "From where to look"));
+  $("eye").classList.toggle("stage", aboard());
+  const [large, little] = swapped() ? [$("lens"), $("world")] : [$("world"), $("lens")];
+  if (large.parentNode !== $("eye")) $("eye").prepend(large);
+  if (little.parentNode !== $("small")) $("small").append(little);
+  if (aboard() && !filmed()) furnish();
+}
+
+const kinds = () => TABS.filter(([id]) => !run?.box || OF_BOX.includes(id));
+const shown = () => kinds().some(([id]) => id === tab) ? tab : kinds()[0][0];
 function turnTo(name) {
   tab = name;
   keep("tab", name);
   arrange();
 }
 function arrange() {
-  const there = tabs(), on = there.some(([id]) => id === tab) ? tab : there[0][0];
-  (ONE_COLUMN.matches ? $("under") : document.querySelector(".page")).append($("numbers"));
-  if (PHONE.matches) $("tabs").before($("tilt")); else $("score").after($("tilt"));
-  fill("tabs", there.map(([id, name]) => `<button role="tab" data-tab="${id}" aria-selected="${id === on}">${name}</button>`).join(""));
-  for (const part of [...$("under").children, $("numbers")]) part.classList.toggle("on", (part.dataset.of || part.id) === on);
-  $("tabs").querySelector("[aria-selected=true]").scrollIntoView({block: "nearest", inline: "nearest"});
+  const on = shown();
+  show($("tabs"), `<h2 class="tag orange">Flight</h2><i class="hatch orange"></i>${tabs(kinds(), on, "tab", "More of the flight")}`);
+  for (const part of $("under").children) part.hidden = part.dataset.of !== on;
   lines.on = -1;
   if (run) line();
   stale = true;
 }
 
-// Whether the list is seen where it has no room beside the flight: on a tablet over it, on a phone
-// in its place.
+// Whether the list is seen where it has no room beside the flight: there it takes its place.
 function showList(on) {
   $("scr").classList.toggle("listed", on);
+  show($("picker"), `<span>${on ? "Back to the flight" : "All flights"}</span>${end(on ? "back" : "next")}`);
   $("picker").setAttribute("aria-expanded", String(on));
-  if (on) reread();
+  if (on) { play(false); reread(); }
   stale = true;
 }
 
 // The flight and the moment stand in the address, so that one comes back to them.
-const place = () => `#run=${encodeURIComponent(key)}&t=${time.toFixed(3)}`;
-function address() { if (key && !(PHONE.matches && $("scr").classList.contains("listed"))) history.replaceState(null, "", place()); }
-const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); return {run: said.get("run"), t: Number(said.get("t")) || 0, pilot: said.get("pilot")}; };
+const place = () => `#run=${encodeURIComponent(key)}&t=${time.toFixed(3)}${other ? `&with=${encodeURIComponent(rival)}` : ""}`;
+function address() { if (key && !(ONE_COLUMN.matches && $("scr").classList.contains("listed"))) history.replaceState(null, "", place()); }
+const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); return {run: said.get("run"), t: Number(said.get("t")) || 0, pilot: said.get("pilot"), other: said.get("with")}; };
 
 // ---- What stands still while a flight plays.
 
-function still() {
-  const {told} = run, r = list.find(key), box = Boolean(run.box);
-  $("scr").classList.remove("blank");
-  $("scr").classList.toggle("box", box);
-  $("blank").hidden = true;
-  say("total", `of ${run.seconds.toFixed(1)} s`);
-  say("title", box ? told.file : list.name(told.track.title));
-  $("title").title = box ? "" : told.track.title;
-  say("about", box ? `flight ${told.number}, ${told.firmware}` : [by(told) || told.pilot, run.logged ? told.source.toLowerCase() : "simulated", r && when(r)].filter(Boolean).join(", "));
-  fill("picker", `<span class="cut">${esc([$("title").textContent, r && when(r)].filter(Boolean).join(", "))}</span>`);
-  say("n-speed", box ? "Speed, about" : "Speed");
-  say("n-height", box ? "Height, about" : "Height");
-  say("n-power", box ? "Battery and file" : "Air and battery");
-  fill("t-lines", lines(run));
-  if (box) { say("points", ""); fill("score", `<div class="h"><h3>Against the simulator</h3></div>${against(told)}`); return; }
-  const {verdict} = told;
-  say("points", verdict.most ? String(verdict.points) : "");
-  $("points").classList.toggle("bad", !verdict.passed);
-  fill("score", score(verdict));
-  human = Math.min(...Object.entries(told.track.records).filter(([name]) => /human/i.test(name)).map(([, s]) => s));
-  if (!Number.isFinite(human)) human = null;
-  over = whole(run);
-  fill("whole", wholes(over));
-  fill("each", lapped(run));
-  say("where", run.knows ? "Where it thinks it is" : "Its own estimate");
-  $("seen").getContext("2d").clearRect(0, 0, 320, 240);
-  $("unseen").hidden = Boolean(told.sheets);
-  say("unseen", run.logged && (!told.hall || /simulated/i.test(told.hall)) ? "Drawn only for the best and the newest flight of a track" : "Its pictures were not kept");
+const told = r => ({name: r ? list.name(r.track) : "", when: r ? when(r) : ""});
+function plated() {
+  if (list.wide || !run) return;
+  const r = list.find(key), {name, when: at} = told(r || {track: run.told.track?.title || "", written: "", at: 0});
+  const pilot = run.box ? "" : by(run.told) || run.told.pilot, how = run.logged ? run.told.source.toLowerCase() : run.box ? "" : "simulated";
+  show($("state"), plate(went(run, {name, when: r ? at : "", by: [pilot, how].filter(Boolean).join(", ")})));
 }
 
-// The bar to jump in: the flight's speed, its laps, and a line under the best three.
-let playhead = null;
+function still() {
+  const {told} = run, box = Boolean(run.box);
+  $("scr").classList.remove("blank", "waits");
+  $("scr").classList.toggle("box", box);
+  $("blank").hidden = true;
+  plated();
+  say("total", `of ${run.seconds.toFixed(1)} s`);
+  show($("t-lines"), lines(run));
+  say("a-says", told.lens?.tilt_deg ? `camera ${Math.round(told.lens.tilt_deg)}°` : "");
+  say("s-says", `${Math.round(1 / told.dt)} a second`);
+  curved = whole(run);
+  show($("whole"), wholes(curved));
+  $("volts").hidden = !run.rows.volts || !box && !run.logged;
+  if (box) {
+    show($("score"), `${head("Against the simulator", "lilac")}<div class="in">${against(told)}</div>`);
+    show($("camera"), `${head("File", "indigo")}<div class="in">${filed(run)}</div>`);
+    return;
+  }
+  human = Math.min(...Object.entries(told.track.records).filter(([name]) => /human/i.test(name)).map(([, s]) => s));
+  if (!Number.isFinite(human)) human = null;
+  const scored = score(told.verdict);
+  show($("score"), run.failed ? `${head("Why", "red", told.verdict.most ? `score ${told.verdict.points}` : "")}${why(run.causes)}` : `${head("Score", "green", scored.says)}${scored.body}`);
+  $("seen").getContext("2d").clearRect(0, 0, 320, 240);
+  $("unseen").hidden = filmed();
+  say("unseen", run.logged && (!told.hall || /simulated/i.test(told.hall)) ? "Drawn only for the best and the newest flight of a track" : "Its pictures were not kept");
+}
+// The panel of the camera is another one for a file that has none, so it is put back for the next.
+const CAMERA = [...$("camera").childNodes];
+const restored = () => { if (!$("camera").contains(CAMERA[0])) { $("camera").replaceChildren(...CAMERA); $("camera").said = null; } };
+
+// Which other flight it is held against.
+function versus() {
+  const like = run.box ? [] : list.like(key);
+  if (!other) show($("against"), like.length ? `<select id="f-with" aria-label="Compare with"><option value="">Compare with</option>${like.map(r => `<option value="${esc(r.key)}">${esc([by(r), when(r), r.best_s ? `${r.best_s.toFixed(2)} s` : ""].filter(Boolean).join(", "))}</option>`).join("")}</select>` : "");
+}
+async function compare(chosen) {
+  other = null;
+  rival = chosen;
+  try {
+    if (chosen) other = new Run(await ask(`/flights/run?run=${encodeURIComponent(chosen)}`));
+  } catch (error) { toast(`That flight could not be read (${error.message})`, "no"); }
+  versus();
+  list.draw();
+  line();
+  address();
+  stale = true;
+}
+const otherName = () => { const r = list.find(rival); return [by(other.told) || other.told.pilot, other.logged ? other.told.source.toLowerCase() : "simulated", r && when(r)].filter(Boolean).join(", "); };
+
+// The line of time is drawn once for a flight and a width.
 function line() {
-  const wide = $("line").clientWidth || 1000, high = $("line").clientHeight || 54, x = t => t / run.seconds * wide, y = v => high - 8 - v / run.fastest * (high - 28);
-  const curve = run.speeds.map((v, i) => i % 3 ? "" : `${x(i * run.told.dt).toFixed(1)} ${y(Math.min(v, run.fastest)).toFixed(1)}`).filter(Boolean).join("L");
-  const n = run.told.laps.length, [from, to] = run.told.best_laps || [], lines = run.crossings.slice(0, n + 1);
-  const room = Math.min(...lines.slice(1).map((t, i) => x(t) - x(lines[i])));  // of the shortest lap
-  const called = i => i >= n || room < 18 ? "" : room < 44 ? `${i + 1}` : `Lap ${i + 1}`;
-  const at = (t, says, more = "") => `<path d="M${x(t).toFixed(1)} 0V${high}" stroke="var(--edge)"/>${says && `<text${more} x="${(x(t) + 6).toFixed(1)}" y="12" font-size="12" fill="var(--quiet)">${says}</text>`}`;
-  const laps = lines.map((t, i) => at(t, called(i), ` data-lap="${i + 1}"`)).join("");
-  const back = run.homeward === null ? "" : at(run.homeward, wide - x(run.homeward) > 34 ? "Back" : "");
-  const best = !from ? "" : `<rect x="${x(run.crossings[from - 1]).toFixed(1)}" y="${high - 3}" width="${(x(run.crossings[to]) - x(run.crossings[from - 1])).toFixed(1)}" height="3" rx="1.5" fill="var(--accent)" fill-opacity=".5"/>`;
-  $("line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
-  $("line").innerHTML = `${laps}${back}${best}<path d="M${curve}" stroke="var(--faint)" stroke-width="1.6" fill="none"/><clipPath id="flown"><rect height="${high}" width="0"/></clipPath><path d="M${curve}" stroke="var(--accent)" stroke-width="2.2" fill="none" clip-path="url(#flown)"/><path id="hand" stroke="var(--ink)" stroke-width="1.5"/><circle id="knob" r="6" fill="var(--ink)"/>`;
-  $("line").setAttribute("aria-valuemax", run.seconds.toFixed(1));
-  playhead = {x, y, high, flown: $("line").querySelector("clipPath rect"), hand: $("hand"), knob: $("knob"), laps: [...$("line").querySelectorAll("[data-lap]")]};
+  const box = $("line"), wide = box.clientWidth;
+  if (!wide || !run) return;
+  box.innerHTML = timeline(run, wide, {other});
+  box.setAttribute("aria-valuemax", run.seconds.toFixed(1));
+  hand = {...placed(run, wide), flown: box.querySelector("clipPath rect"), hand: box.querySelector("#hand"), stages: [...box.querySelectorAll("[data-stage]")]};
+  if (run.failed) {
+    const {causes} = run, first = causes[0], end = causes.at(-1);
+    box.insertAdjacentHTML("beforeend", `<div class="broke-at" style="left:${(hand.end + 16).toFixed(0)}px" title="${esc(run.told.verdict.reason)}"><b class="big">${esc(end.says)}</b>${first === end ? "" : `<span class="cut">${esc(first.says)}</span>`}</div>`);
+  }
 }
 
 // ---- What changes with every moment.
 
-const shows = part => $(part).classList.contains("on") || part === "numbers" && !ONE_COLUMN.matches;
-const under = name => $("under").querySelector(`[data-of="${name}"]`).classList.contains("on");
+const under = name => !$("under").querySelector(`[data-of="${name}"]`).hidden;
 
 function paint(passed = 0) {
   if (!$("one").offsetParent) return;
-  const {rows} = run, i = run.frame(time), now = run.state(time), stand = run.laps(time), next = rows.gate[i];
-  const picture = run.box ? null : run.picture(time), homing = !run.box && run.homing(time), [colour, says] = doing(run, time, stand);
-  view(now, homing || stand.over, next, passed, picture);
-  fill("doing", `<i class="dot ${colour}"></i>${esc(says)}`);
-  timeline(stand);
-  flying(i, now);
-  if (shows("numbers")) {
-    fill("motors", run.box ? compared(rows, i) : motors(rows.motors[i]));
-    fill("power", run.box ? filed(run, i) : power(run, i));
-  }
+  const {rows} = run, i = run.frame(time), now = run.state(time), stand = run.laps(time), homing = !run.box && run.homing(time), next = run.box || homing || stand.over ? -1 : rows.gate[i];
+  const picture = run.box ? null : run.picture(time);
+  world(now, next, passed, picture);
+  say("doing", doing(run, time, stand));
+  show($("over"), over(run, time, {next, speed: length(now.velocity), height: Math.max(0, -now.position[2])}));
+  if (other) show($("against"), beside(run, other, otherName(), time));
+  clock();
   if (under("movement")) turning();
   if (under("text")) text(i);
-  if (run.box) return;
-  fill("strip", gates(strip(run, time, stand, homing ? -1 : next)));
-  if (!under("laps")) return;
-  fill("laps", laps(run, stand, human));
-  gets(picture, i);
+  if ($("numbers").offsetParent) numbers(i, picture);
+  if (run.box) { show($("gates"), `${head("Motors", "cyan", "drone, simulator")}<div class="in">${compared(rows, i)}</div>`); return; }
+  show($("gates"), `${head("Gates", "lime", `${run.gates} in a lap`)}${gates(gatesNow(stand, next))}`);
+  if (under("laps")) show($("laps"), laps(run, stand, {human, other, otherName: other ? otherName() : ""}));
+  if (under("seen")) { show($("sees"), sees(run, i, picture)); show($("thinks"), thinks(run, i, rows.doubt?.[i] ?? 0)); }
 }
+const gatesNow = (stand, next) => passed(run, time, stand, next, other);
 
-// The large picture, with the next gate and the one after it over it.
-function view(now, over, next, passed, picture) {
+// What the column at the right tells of this moment.
+function numbers(i, picture) {
+  const {rows} = run, tilt = run.tilt(time), turned = run.box ? rows.rate : rows.turned;
+  hologram?.draw(run.state(time).attitude);
+  show($("n-power"), `${(100 * rows.sticks[i][3]).toFixed(0)}<small>%</small>`);
+  say("n-tilt", `${Math.round(tilt.lean)}°`);
+  show($("turns"), turns(tilt, turned && length(turned[i])));
+  const from = run.frame(time - LATELY_S), each = Math.max(1, Math.floor((i - from) / LATELY));
+  show($("both"), sticks([...rows.sticks.slice(from, i).filter((_, k) => k % each === 0), rows.sticks[i]]));
+  if (run.box) show($("power"), drawn(run, i));
+  else {
+    show($("power"), power(run, i) + (rows.motors && !run.logged ? motors(rows.motors[i]) : ""));
+    show($("c-head"), `<h2 class="tag ${run.failed && i >= run.frames - 1 ? "red" : "pink"}">${swapped() ? "Track" : "Camera"}</h2><i class="hatch ${run.failed && i >= run.frames - 1 ? "red" : "pink"}"></i><div class="right">${picture ? `<span class="${["", "warn", "bad"][run.late(i)]}">${run.late(i) === 2 ? `${run.age(i).toFixed(2)} s` : `${(1000 * run.age(i)).toFixed(0)} ms`} old</span>` : ""}</div>`);
+    show($("found"), seen(run, i, picture));
+    gets(picture);
+  }
+  if (!$("volts").hidden) show($("volts"), volts(run.box ? perCell : run, i, [244, 52]));
+  const charge = left(run, i), more = run.logged ? Math.max(0, Math.floor((100 * rows.charge[i] - BATTERY.least) / BATTERY.lap)) : 0;
+  say("b-says", run.logged ? `about ${more} lap${more === 1 ? "" : "s"} left` : charge);
+}
+let perCell = null;  // a blackbox file whose volts are those of one cell, as volts() wants them
+
+// The large picture, with the next gate and the one after it in it.
+function world(now, next, passed, picture) {
   const canvas = $("view"), wide = canvas.clientWidth, high = canvas.clientHeight;
-  if (!wide || !scene) return;
+  if (!wide || !scene) { $("gatename").hidden = true; return; }
   const sharp = Math.min(PHONE.matches ? 1.5 : 2, devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / wide), size = [wide, high].map(x => Math.round(x * sharp));
   if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
-  look = point.from(now, run.told.lens, run.back(time), wide / high, passed);
-  const drones = [{...now, paint: PAINTS[0], trail: run.trail(time, BEHIND_S)}];
-  if (run.box) drones.push({...run.state(time, "sim_position"), paint: PAINTS[1], ghost: true, trail: run.trail(time, BEHIND_S, "sim_position")});
-  scene.draw(look, {drones, size: point.size, empty: run.box, home: run.told.home});
+  const small = swapped(), eye = small ? beyond : point;
+  look = eye.from(now, run.told.lens, run.back(time), wide / high, passed);
+  const drones = [{...now, trail: run.trail(time, BEHIND_S), speeds: run.pace(time, BEHIND_S), paint: OWN_PAINT}];
+  if (run.box) drones.push({...run.state(time, "sim_position"), paint: OTHERS, ghost: true, trail: run.trail(time, BEHIND_S, "sim_position")});
+  if (other) { const at = other.beside(time, run); drones.push({...other.state(at), paint: OTHERS, ghost: true, trail: other.trail(at, BEHIND_S)}); }
+  const real = aboard() && !small;
+  scene.draw(look, {drones, size: eye.size, home: run.told.home, gate: next >= 0 && !real ? run.corners(next) : null, night: document.documentElement.classList.contains("black"), real});
   $("ahead").setAttribute("viewBox", `0 0 ${wide} ${high}`);
-  const marked = !run.box && !over, aboard = point.view === "On board", edge = marked ? run.outline(next) : [];
-  fill("ahead", !marked ? "" : (aboard ? `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/>` : "") + `<path d="${path(look, edge, wide, high)}" fill="none" stroke="var(--yellow)" stroke-width="${aboard ? 5 : 3}" stroke-linejoin="round"/>` + (aboard && picture ? squares(look, run.known(picture.number), wide, high) : ""));
-  const inside = see(look, edge).filter(p => p.ahead > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1), label = $("gatename");
-  label.hidden = !inside.length;
+  const edge = next < 0 ? [] : run.outline(next);
+  show($("ahead"), next < 0 || !real ? "" : `<path d="${path(look, run.outline((next + 1) % run.gates), wide, high)}" fill="none" stroke="#fff" stroke-width="2" stroke-dasharray="7 7" opacity=".75"/><path d="${path(look, edge, wide, high)}" fill="none" stroke="var(--lime)" stroke-width="4"/>${picture ? corners(see(look, run.known(picture.number)).filter(p => p.ahead > 0).map(p => [p.x * wide, p.y * high]), 14, 3) : ""}`);
+  const inside = small ? [] : see(look, edge).filter(p => p.ahead > 0 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1), label = $("gatename");
+  label.hidden = !inside.length || !["Around", "Above", "Trackside", "Free"].includes(point.view);
   if (label.hidden) return;
   const top = inside.reduce((a, b) => b.y < a.y ? b : a);
   say("gatename", `Gate ${next + 1}`);
-  label.style.transform = `translate(${Math.max(8, Math.min(wide - 68, top.x * wide - 28)).toFixed(0)}px,${Math.max(46, Math.min(high - 34, top.y * high - 30)).toFixed(0)}px)`;
+  label.style.transform = `translate(${Math.max(8, Math.min(wide - 78, top.x * wide - 34)).toFixed(0)}px,${Math.max(46, Math.min(high - 34, top.y * high - 32)).toFixed(0)}px)`;
 }
-
-// The joints that it found in its newest picture, where they are in the large one now.
-const squares = (look, joints, wide, high) => see(look, joints).filter(p => p.ahead > 0).map(p => `<rect x="${(p.x * wide - 12).toFixed(1)}" y="${(p.y * high - 12).toFixed(1)}" width="24" height="24" rx="2" fill="none" stroke="var(--yellow)" stroke-width="2.5"/>`).join("");
-
-// How it is tilted, where the sticks are, and how fast and high it is.
-function flying(i, now) {
-  if (!$("tilt").offsetParent) return;
-  const tilt = run.tilt(time);
-  say("t-says", tilted(tilt));
-  fill("dials", dials(tilt, run.rows.sticks[i]));
-  say("speed", length(now.velocity).toFixed(1));
-  say("height", Math.max(0, -now.position[2]).toFixed(2));
-}
+const beyond = new Viewpoint("Chase");  // from where the small picture of the space is looked at
 
 // How fast it turns, against how fast the sticks asked it to.
 function turning() {
   const node = $("turning"), {asked, turned, rate: real, sim_rate} = run.rows, size = [node.clientWidth, node.clientHeight];
   if (!size[0]) return;
   node.setAttribute("viewBox", `0 0 ${size.join(" ")}`);
-  fill("turning", curves(run, time, [[asked, ASKED], ...run.box ? [[sim_rate, SIMULATED], [real, DRONE]] : [[turned, DRONE]]], run.most, size, run.box ? real : turned));
+  show(node, curves(run, time, [...run.box ? [[sim_rate, SIMULATED], [real, DRONE]] : [[turned, DRONE]], [asked, ASKED]], run.most, size, run.box ? real : turned));
 }
 
-function timeline({lap: now}) {
-  const x = playhead.x(time), filled = run.filled(time);
-  playhead.flown.setAttribute("width", x.toFixed(1));
-  playhead.hand.setAttribute("d", `M${x.toFixed(1)} 0V${playhead.high}`);
-  playhead.knob.setAttribute("cx", x.toFixed(1));
-  playhead.knob.setAttribute("cy", playhead.y(Math.min(run.fastest, run.speeds[run.frame(time)])).toFixed(1));
-  for (const [i, name] of playhead.laps.entries()) {
-    name.setAttribute("fill", i + 1 === now ? "var(--ink)" : "var(--quiet)");
-    name.setAttribute("font-weight", i + 1 === now ? "600" : "400");
-  }
+function clock() {
+  if (!hand) return;
+  const x = hand.x(time), filled = run.filled(time), number = run.rows.picture?.[run.frame(time)] ?? -1;
+  hand.flown.setAttribute("width", x.toFixed(1));
+  hand.hand.setAttribute("transform", `translate(${x.toFixed(1)} 0)`);
+  if (!run.box) for (const span of hand.stages) { const {from, to} = run.stages[span.dataset.stage]; span.className = time >= to ? "past" : time >= from ? "on" : ""; }
   $("line").setAttribute("aria-valuenow", time.toFixed(1));
-  say("now", time.toFixed(3));
+  $("line").setAttribute("aria-valuetext", `${time.toFixed(1)} s`);
+  const fine = !playing && filled > 0;
+  say("now", time.toFixed(fine ? 3 : 2));
+  $("now").classList.toggle("fine", fine);
   // Only every so often something was written down. Between that the drone is on a straight line.
-  const number = run.rows.picture?.[run.frame(time)] ?? -1, frame = number < 0 ? "" : `, frame ${number + 1}`;
-  say("total", `of ${run.seconds.toFixed(1)} s${playing || PHONE.matches ? "" : filled ? `, ${filled} ms after a record` : frame}`);
+  say("record", fine ? `+${filled} ms` : number < 0 ? "" : `frame ${number + 1}`);
 }
 
-// ---- What the network gets: its picture with what was found in it, and where it thinks it is.
+// ---- What the camera took: its picture with what was found in it.
 
 // The kept pictures come many on a sheet, and the next sheet is asked for ahead of time.
 const sheets = new Map();
@@ -317,26 +370,30 @@ function sheet(number) {
   return sheets.get(named);
 }
 
-const marks = picture => picture.marks.map(([x, y, kind]) => kind === MISTAKEN
-    ? `<path d="M${(x - 6.5).toFixed(1)} ${(y - 6.5).toFixed(1)}l13 13m0 -13l-13 13" stroke="var(--red)" stroke-width="3"/>`
-    : `<rect x="${(x - 7.5).toFixed(1)}" y="${(y - 7.5).toFixed(1)}" width="15" height="15" rx="2" fill="none" stroke-width="2.4" ${kind === FOUND ? 'stroke="var(--yellow)"' : 'stroke="#fff" stroke-dasharray="4 3"'}/>`).join("");
+// Four corners round each of these places, on black so that they are seen on any picture.
+function corners(places, r, thick, colour = "#fff", dashed = false) {
+  const d = places.map(([x, y]) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => `M${(x + i * r).toFixed(1)} ${(y + j * r * .35).toFixed(1)}V${(y + j * r).toFixed(1)}H${(x + i * r * .35).toFixed(1)}`).join("")).join("");
+  return d && `<path d="${d}" fill="none" stroke="#141414" stroke-width="${thick + 2.500}"/><path d="${d}" fill="none" stroke="${colour}" stroke-width="${thick}"${dashed ? ` stroke-dasharray="3 3"` : ""}/>`;
+}
+function marked({marks}) {
+  const of = kind => marks.filter(mark => mark[2] === kind);
+  return corners(of(1), 9, 2, "#fff", true) + corners(of(0), 9, 3) + of(2).map(([x, y]) => `<path d="M${(x - 6.5).toFixed(1)} ${(y - 6.5).toFixed(1)}l13 13m0 -13l-13 13" stroke="var(--red)" stroke-width="3"/>`).join("");
+}
 
-function gets(picture, i) {
+function gets(picture) {
   const kept = run.told.sheets, canvas = $("seen").getContext("2d");
   if (kept && picture) {
     const each = kept.across * kept.down, place = picture.number % each, from = sheet(Math.floor(picture.number / each));
     if (from.complete && from.naturalWidth) canvas.drawImage(from, place % kept.across * 320, Math.floor(place / kept.across) * 240, 320, 240, 0, 0, 320, 240);
     sheet(Math.floor(picture.number / each) + 1);
   }
-  fill("marks", picture ? marks(picture) : "");
-  fill("found", seen(run, i, picture));
-  fill("thinks", thinks(run, i, run.rows.doubt?.[i] ?? 0));
+  show($("marks"), picture ? marked(picture) : "");
 }
 
 // ---- The flight as text. The line of this moment stands in the middle.
 
 function text(i) {
-  fill("t-now", moment(run, time));
+  show($("t-now"), moment(run, time));
   const at = run.text.findLastIndex(line => line.at <= time + 1e-6);
   if (at === lines.on) return;
   lines.on = at;
@@ -347,33 +404,41 @@ function text(i) {
 
 // ---- Which flight.
 
-async function open(chosen, at = 0) {
-  const told = await ask(`/flights/run?run=${encodeURIComponent(chosen)}`);
+let wanted = 0;  // counts what was asked for, so that a slow answer to an old wish changes nothing
+async function open(chosen, at = 0, beside_ = null) {
+  const mine = ++wanted, told = await ask(`/flights/run?run=${encodeURIComponent(chosen)}`);
+  if (mine !== wanted) return;
   run = told.kind === "blackbox" ? new Flown(told) : new Run(told);
   run.most ??= most([told.rows.asked, told.rows.turned]);
+  perCell = run.box && run.rows.volts ? {frames: run.frames, rows: {volts: run.rows.volts.map(v => v / told.cells)}} : run;
   key = chosen;
+  other = null;
   time = Math.min(at, run.seconds);
   sheets.clear();
+  restored();
   still();
   scene?.track(run.box ? null : told.track);
   if (run.box && point.view === "On board") point = new Viewpoint("Chase");
-  point.watch([...run.rows.position.filter((_, i) => i % 5 === 0), ...(run.told.track?.joints || [])]);
-  point.jumps = true;
-  point.inside = place => run.box || !scene ? place : scene.inside(place);
+  for (const eye of [point, beyond]) {
+    eye.watch([...run.rows.position.filter((_, i) => i % 5 === 0), ...(run.told.track?.joints || [])]);
+    eye.jumps = true;
+  }
   views();
+  versus();
   list.draw();
   arrange();
   address();
+  if (beside_ && list.find(beside_)) await compare(beside_);
 }
 
-// Opens one that was chosen, and plays it. On a phone that is a step from the list, which the
-// browser's own button leads back from.
-async function start(chosen, at = 0) {
+// Opens one that was chosen, and plays it. Where the list is a page of its own that is a step, which
+// the browser's own button leads back from.
+async function start(chosen, at = 0, beside_ = null) {
   try {
-    if (PHONE.matches && $("scr").classList.contains("listed")) history.pushState(null, "", `#run=${encodeURIComponent(chosen)}`);
+    if (ONE_COLUMN.matches && $("scr").classList.contains("listed")) history.pushState(null, "", `#run=${encodeURIComponent(chosen)}`);
     showList(false);
     scrollTo(0, 0);
-    await open(chosen, at);
+    await open(chosen, at, beside_);
     play(true);
   } catch (error) { trouble(error); }
 }
@@ -381,14 +446,16 @@ const reread = () => ask("/flights/list").then(runs => list.take(runs)).catch(()
 const bring = logs(async brought => { await reread(); await open(brought); showList(false); play(true); });
 
 // There is no flight to show, and why.
-function blank(html) {
+function blank(name, colour, says, more = "") {
   run = null;
+  $("scr").classList.remove("waits");
   $("scr").classList.add("blank");
   $("blank").hidden = false;
-  fill("blank", html);
+  show($("state"), plate({word: name, colour, name: "", value: "", says: "Flights"}));
+  show($("blank"), `${says}${more && `<div class="acts">${more}</div>`}`);
 }
-const trouble = error => blank(`${icon("warn", "bad")}<b>The flight could not be read</b><span>${esc(error.message)}</span><button class="btn" data-again>Try again</button>`);
-const none = () => blank(`${icon("flights")}<b>No flights yet</b>${state()?.only_shows ? "" : `<a class="btn" href="/#tab=fly">Fly</a>`}`);
+const trouble = error => blank("No answer", "red", `<b class="big huge">It could not be read</b><p>${esc(error.message)}</p>`, button("Try again", " data-again", {look: "main"}));
+const none = () => blank("No flights", "grey", `<b class="big huge">Nothing was flown yet</b>`, `${state()?.only_shows ? "" : `<a class="btn two main" href="/#tab=fly"><span>Fly</span>${end("next")}</a>${button("Open a file", ` id="open"`, {sign: "plus"})}`}`);
 
 // ---- What the page is asked.
 
@@ -397,20 +464,26 @@ document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("run")) return start(at("run"));
   if (at("again") != null) return location.reload();
-  if (at("tab") && event.target.closest("#tabs")) return turnTo(at("tab"));
-  if ($("scr").classList.contains("listed") && !PHONE.matches && !event.target.closest("#list,#picker,dialog")) showList(false);
+  if (event.target.closest("#open")) return bring();
   if (!run) return;
-  if (at("line")) step(run.text[at("line")].at);
+  if (at("against") != null) return compare("");
+  if (at("tab")) return turnTo(at("tab"));
+  if (at("view")) return choose(at("view"));
+  if (at("at")) return step(Number(at("at")));
+  if (at("line") && event.target.closest("#t-lines")) return step(run.text[at("line")].at);
   if (at("do")) DOES[at("do")]();
 });
-$("open").addEventListener("click", bring);
-$("picker").addEventListener("click", () => showList(!$("scr").classList.contains("listed")));
-$("back").addEventListener("click", () => { play(false); history.pushState(null, "", "#"); showList(true); });
+$("picker").addEventListener("click", () => {
+  const on = !$("scr").classList.contains("listed");
+  if (on) history.pushState(null, "", "#");
+  showList(on);
+  if (!on) address();
+});
 $("pace").addEventListener("change", event => { event.target.blur(); pace(Number(event.target.value)); });
-$("views").addEventListener("change", event => { event.target.blur(); if (run) choose(event.target.value); });
+$("against").addEventListener("change", event => { event.target.blur(); if (event.target.value) compare(event.target.value); });
 
-const jump = event => { const box = $("line").getBoundingClientRect(); go((event.clientX - box.left) / box.width * run.seconds); };
-$("line").addEventListener("pointerdown", event => { if (run) { $("line").setPointerCapture(event.pointerId); held = "line"; jump(event); } });
+const jump = event => { const box = $("line").getBoundingClientRect(), k = box.width / $("line").clientWidth; go(hand.at((event.clientX - box.left) / k)); };
+$("line").addEventListener("pointerdown", event => { if (run && hand) { $("line").setPointerCapture(event.pointerId); held = "line"; jump(event); } });
 $("line").addEventListener("pointermove", event => { if (held === "line") jump(event); });
 for (const name of ["pointerup", "pointercancel"]) $("line").addEventListener(name, () => { held = ""; address(); });
 
@@ -423,23 +496,22 @@ function turned(node, {drag, nearer}) {
     if (!old || !run) return;
     const now = [event.clientX, event.clientY], other = [...fingers].find(([id]) => id !== event.pointerId)?.[1];
     fingers.set(event.pointerId, now);
-    if (other) nearer(Math.hypot(now[0] - other[0], now[1] - other[1]) / Math.max(1, Math.hypot(old[0] - other[0], old[1] - other[1])), now);
-    else drag(now[0] - old[0], now[1] - old[1], event.buttons === 2);
+    if (other) nearer(Math.hypot(now[0] - other[0], now[1] - other[1]) / Math.max(1, Math.hypot(old[0] - other[0], old[1] - other[1])));
+    else drag(now[0] - old[0], now[1] - old[1]);
     stale = true;
   });
   for (const name of ["pointerup", "pointercancel"]) node.addEventListener(name, event => fingers.delete(event.pointerId));
-  node.addEventListener("wheel", event => { event.preventDefault(); if (run) { nearer(Math.exp(-.0015 * event.deltaY), [event.clientX, event.clientY]); stale = true; } }, {passive: false});
+  node.addEventListener("wheel", event => { event.preventDefault(); if (run) { nearer(Math.exp(-.0015 * event.deltaY)); stale = true; } }, {passive: false});
   node.addEventListener("contextmenu", event => event.preventDefault());
 }
 turned($("view"), {
-  drag: (across, down) => { if (point.view === "On board" || point.view === "Chase") choose("Around"); point.drag(across, down); },
-  nearer: times => { if (point.view !== "On board") point.nearer(times); },
+  drag: (across, down) => { const eye = swapped() ? beyond : point; if (!swapped() && ["On board", "Chase"].includes(point.view)) choose("Around"); eye.drag(across, down); },
+  nearer: times => { if (swapped()) beyond.nearer(times); else if (point.view !== "On board") point.nearer(times); },
 });
 
 document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;
-  if (event.key === "Escape" && !PHONE.matches) showList(false);
-  if (!run || event.metaKey || event.target.closest("select,input")) return;
+  if (!run || list.wide || event.metaKey || event.target.closest("select,input")) return;
   if (event.ctrlKey) {
     const by = {ArrowLeft: -1, ArrowRight: 1}[event.key];
     if (by) { event.preventDefault(); quicker(by); }
@@ -448,18 +520,21 @@ document.addEventListener("keydown", event => {
   if (/^(Key[WASDQE]|ShiftLeft)$/.test(event.code)) keys.add(event.code);
   const one = way => event.repeat ? null : event.shiftKey ? lap(way) : hold(way, event.altKey);
   const does = {ArrowLeft: () => one(-1), ArrowRight: () => one(1), Home: () => go(0)};
-  if (event.key === " " && !event.target.closest("button:not(#go),a,[role=tab]")) { event.preventDefault(); play(!playing); }
+  if (event.key === " " && !event.target.closest("button:not(#go),a")) { event.preventDefault(); play(!playing); }
   else if (does[event.key]) { event.preventDefault(); does[event.key](); }
 });
 document.addEventListener("keyup", event => { keys.delete(event.code); if (event.key.startsWith("Arrow")) letGo(); });
 
 // And what those of keys.js do here. The list is brought into sight for them, where it isn't.
-const beside = () => ONE_COLUMN.matches && !$("scr").classList.contains("listed");
-const flies = does => () => { if (!run) return false; does(); };
+const hidden = () => ONE_COLUMN.matches && !$("scr").classList.contains("listed");
+const flies = does => () => { if (!run || list.wide) return false; does(); };
+const following = (all, now) => all[(all.indexOf(now) + 1) % all.length];
 const OWN = {
-  ...Object.fromEntries(VIEWS.map((name, i) => [i + 1, flies(() => choose(name))])),
-  o: flies(() => { choose("Free"); point.all(); views(); }),
-  t: flies(() => { const all = tabs().map(([id]) => id), now = all.findIndex(id => $("tabs").querySelector(`[data-tab="${id}"]`).ariaSelected === "true"); turnTo(all[(now + 1) % all.length]); }),
+  v: flies(() => choose(following(VIEWS.filter(name => !run.box || name !== "On board"), point.view))),
+  o: flies(() => { if (point.view === "On board") choose("Free"); point.all(); chosen(); }),
+  t: flies(() => turnTo(following(kinds().map(([id]) => id), shown()))),
+  f: () => { if (hidden()) showList(true); list.seek(); },
+  x: () => { const row = document.activeElement.closest?.("[data-line]"); if (!list.wide || !row) return false; list.mark(row.dataset.line); },
 };
 addEventListener("blur", () => { keys.clear(); letGo(); });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
@@ -467,14 +542,15 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) rere
 addEventListener("pagehide", address);
 addEventListener("popstate", () => {
   const to = asked();
-  if (to.run && to.run !== key) start(to.run, to.t);
+  if (to.run && (to.run !== key || (to.other || "") !== (other ? rival : ""))) start(to.run, to.t, to.other);
   else if (to.run && run) { showList(false); go(to.t); }
-  else if (PHONE.matches) { play(false); showList(true); }
+  else if (ONE_COLUMN.matches) showList(true);
 });
 for (const width of [ONE_COLUMN, PHONE]) width.addEventListener("change", arrange);
+addEventListener("themed", () => { stale = true; });
 document.fonts.ready.then(() => { stale = true; });
-new ResizeObserver(() => { if (run) line(); stale = true; }).observe($("one"));
-for (const part of ["eye", "under"]) new ResizeObserver(() => { stale = true; }).observe($(part));
+new ResizeObserver(() => { line(); stale = true; }).observe($("line"));
+for (const part of ["eye", "under", "small"]) new ResizeObserver(() => { stale = true; }).observe($(part));
 
 // Without the large picture all the rest is still there to see, and why it isn't stands in its place.
 function without(error) {
@@ -485,22 +561,26 @@ function without(error) {
     : `There is no large picture (${error.message}). Reload the page to try again.`);
 }
 
-// The room, its light and the drone, each from this computer's own files.
-async function furnish() {
+// The space and the drone in it, from this computer's own files.
+async function build() {
   scene = new Scene($("view"), PHONE.matches);
-  const room = await ask("/flights/room");
-  const [numbers, drone, picture] = await Promise.all([ask("/flights/room.bin", "arrayBuffer"), ask("/flights/drone", "arrayBuffer"), room.name && ask("/flights/room.jpg", "blob").then(createImageBitmap)]);
-  scene.furnish(room, numbers, picture);
-  scene.model(new Float32Array(drone));
+  const drone = new Float32Array(await ask("/flights/drone", "arrayBuffer"));
+  scene.model(drone);
+  try { hologram = new Hologram($("drone"), drone); } catch { /* it isn't needed to read the flight */ }
+}
+// And the scanned room with its light, which is large, so only once it is to be seen.
+function furnish() {
+  room ??= (async () => {
+    const told = await ask("/flights/room"), [numbers, picture] = await Promise.all([ask("/flights/room.bin", "arrayBuffer"), told.name && ask("/flights/room.jpg", "blob").then(createImageBitmap)]);
+    scene?.furnish(told, numbers, picture);
+    stale = true;
+  })().catch(error => { room = null; toast(`The room could not be drawn (${error.message})`, "no"); });
 }
 
 async function begin() {
-  $("open").innerHTML = `${icon("plus")}Open`;
-  $("finds").innerHTML = icon("search");
-  $("back").innerHTML = icon("back");
   document.querySelector('[data-do="lap-back"]').innerHTML = icon("earlier");
   document.querySelector('[data-do="lap-on"]').innerHTML = icon("later");
-  $("pace").innerHTML = PACES.map(x => `<option value="${x}">${x < 1 ? x : x.toFixed(1)}\u00d7</option>`).join("");
+  $("pace").innerHTML = PACES.map(x => `<option value="${x}">${x < 1 ? x : x.toFixed(1)}×</option>`).join("");
   attendTo("flights");
   remember();
   kept();
@@ -508,26 +588,27 @@ async function begin() {
   play(false);
   resizable(() => { stale = true; });
   detailed();
-  const again = reading(() => run && under("whole") ? plots(over) : {});
+  const again = reading(() => run && under("whole") ? plots(curved) : {});
   new MutationObserver(again).observe($("whole"), {childList: true});
   shell({
     state, on: () => "flights", own: () => OWN,
-    rows: () => { if (beside()) showList(true); return list.rows(); },
+    rows: () => { if (hidden()) showList(true); return list.rows(); },
     above: () => list.above(),
   });
   const to = asked();
   arrange();
-  if (PHONE.matches && !to.run) showList(true);
+  showList(ONE_COLUMN.matches && !to.run);
+  list.draw();
   requestAnimationFrame(tick);
-  const [runs, drawn] = await Promise.all([ask("/flights/list"), ask("/flights/tracks").catch(() => ({})), furnish().catch(without)]);
-  $("drawings").innerHTML = drawings(drawn);
-  list.take(runs, drawn);
+  const [runs, tracks] = await Promise.all([ask("/flights/list"), ask("/flights/tracks").catch(() => ({})), build().catch(without)]);
+  $("drawings").innerHTML = drawings(tracks);
+  list.take(runs, tracks);
   if (to.pilot) list.of(to.pilot);
   const first = list.find(to.run) || list.first;
   if (!first) return none();
   if (to.run && !list.find(to.run)) toast("That flight is gone", "warn");
-  if (PHONE.matches && !to.run) return;
-  await open(first.key, first.key === to.run ? to.t : 0);
-  play(true);
+  const same = first.key === to.run;
+  await open(first.key, same ? to.t : 0, same ? to.other : null);
+  play(!$("scr").classList.contains("listed"));
 }
 begin().catch(trouble);

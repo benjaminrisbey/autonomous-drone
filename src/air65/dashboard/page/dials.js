@@ -1,31 +1,44 @@
-// What Flights and Fly both show of a drone at one moment: its tilt, its sticks, the gates of the
-// lap and what its motors are told.
+// What Flights and Fly both show of a drone at one moment: how it is turned, its sticks, the gates of
+// the lap and what its motors are told.
 
-const RADIUS = 31, REACH = 24, STICK = 64;  // of the horizon, and how far a stick's dot goes on its square
+import {esc} from "./draw.js";
+import {bar, big} from "./plates.js";
+
 const held = v => Math.max(-1, Math.min(1, v || 0));
+export const minus = says => says.replace("-", "−");
+export const degrees = x => minus(`${Math.round(x) || 0}°`);
 
-// How it is tilted, in degrees: roll to the right, and pitch up.
-export function horizon(roll, pitch) {
-  const low = Math.max(-RADIUS + 1, Math.min(RADIUS - 1, pitch * .55)), half = Math.sqrt(RADIUS ** 2 - low ** 2).toFixed(1);
-  return `<svg class="dial" viewBox="-32 -32 64 64" role="img" aria-label="Tilt"><circle r="${RADIUS}" fill="#3C5C8C"/><path transform="rotate(${(-roll).toFixed(1)})" d="M-${half} ${low.toFixed(1)}H${half}A${RADIUS} ${RADIUS} 0 ${low < 0 ? 1 : 0} 1 -${half} ${low.toFixed(1)}Z" fill="#5A4A38"/><circle r="${RADIUS}" fill="none" stroke="var(--over-line)" stroke-width="2"/><path d="M-19 0H-7M7 0H19M0 -2V2" stroke="var(--yellow)" stroke-width="3" stroke-linecap="round"/></svg>`;
+// A row of small numbers, each under its name.
+export const facts = some => `<div class="stats">${some.map(([name, value, unit = "", look = ""]) => `<div class="stat${look && ` ${look}`}"><span>${name}</span>${big(value, unit)}</div>`).join("")}</div>`;
+
+// How it is turned and how fast it turns, in words, under the drone itself.
+export const turns = ({roll, pitch, yaw}, rate) => `<div class="turns">${[["Roll", degrees(roll)], ["Pitch", degrees(pitch)], ["Yaw", yaw == null ? "–" : degrees(yaw)], ["Turning", rate == null ? "–" : `${degrees(rate)}/s`]].map(([name, says]) => `<span><span class="q">${name}</span><b>${says}</b></span>`).join("")}</div>`;
+
+// ---- The sticks. They are roll, pitch, yaw, which go from -1 to 1, and the throttle, from 0.
+
+const SIDE = 80, REACH = SIDE * .4;
+const GRID = Array.from({length: 7}, (_, i) => `M${(i + 1) * SIDE / 8} 38v4M38 ${(i + 1) * SIDE / 8}h4`).join("");
+// Where one is on its square, with the way that it came.
+function stick(way, says, off) {
+  const at = way.map(([x, y]) => [SIDE / 2 + held(x) * REACH, SIDE / 2 - held(y) * REACH].map(v => v.toFixed(1))), [x, y] = at.at(-1);
+  const came = at.slice(1).map((to, i) => `<path d="M${at[i].join(" ")}L${to.join(" ")}" stroke-width="${(1 + 2.500 * i / at.length).toFixed(1)}" stroke-opacity="${(.25 + .7 * i / at.length).toFixed(2)}"/>`).join("");
+  return `<svg class="square" viewBox="0 0 ${SIDE} ${SIDE}" role="img" aria-label="${says}"><path d="M40 5V75M5 40H75" stroke="#4A4A48"/><path d="${GRID}" stroke="var(--dim)"/><g stroke="var(--violet)" stroke-linecap="round" fill="none">${came}</g>${off ? "" : `<path d="M40 40L${x} ${y}" stroke="var(--white)" stroke-width="2"/>`}<circle cx="${x}" cy="${y}" r="8" fill="var(--${off ? "dim" : "lime"})" stroke="var(--plate)" stroke-width="2"/></svg>`;
+}
+const level = (name, v, middle) => `<div class="level${middle ? " middle" : ""}"><div class="between"><span class="q">${name}</span><b>${middle && v > .005 ? "+" : ""}${minus(String(Math.round(100 * v) || 0))}</b></div><div class="thin"><i style="${middle ? `left:${50 + Math.min(0, 50 * held(v))}%;width:${Math.abs(50 * held(v)).toFixed(1)}%` : `width:${(100 * held(v)).toFixed(1)}%`}"></i></div></div>`;
+// Both, as they were lately, the last now, and what they say. `off` where none are sent.
+export function sticks(lately, off = false) {
+  const [roll, pitch, yaw, throttle] = lately.at(-1);
+  return `<div class="sticks">${stick(lately.map(s => [s[2], 2 * s[3] - 1]), "Left stick: yaw, throttle", off)}${stick(lately.map(s => [s[0], s[1]]), "Right stick: roll, pitch", off)}<div>${level("Throttle", throttle)}${level("Yaw", yaw, true)}${level("Pitch", pitch, true)}${level("Roll", roll, true)}</div></div>`;
 }
 
-// Where a stick is, from -1 to 1 to the right and up.
-export const stick = (x, y, says) => `<svg class="dial" viewBox="0 0 ${STICK} ${STICK}" role="img" aria-label="${says}"><rect x="1" y="1" width="62" height="62" rx="8" fill="var(--page)" stroke="var(--edge)" stroke-width="1.5"/><path d="M32 6V58M6 32H58" stroke="var(--line)"/><circle cx="${(32 + held(x) * REACH).toFixed(1)}" cy="${(32 - held(y) * REACH).toFixed(1)}" r="6" fill="var(--accent)"/></svg>`;
-
-// All three. `sticks` are roll, pitch, yaw, which go from -1 to 1, and the throttle, from 0.
-export const dials = (tilt, [roll, pitch, yaw, throttle]) => `${horizon(tilt.roll, tilt.pitch)}${stick(yaw, 2 * throttle - 1, "Left stick: yaw, throttle")}${stick(roll, pitch, "Right stick: roll, pitch")}`;
-
-const signed = x => `${x < -.5 ? "\u2212" : ""}${Math.abs(x).toFixed(0)}\u00b0`;
-export const tilted = ({roll, pitch}) => `${signed(roll)}, ${signed(pitch)}`;
-
-// The gates of a lap, each as [how it stands, what it says]: "g" for one that is behind it, "y" for
-// the one that is next, and "n" for those to come.
-export const gates = all => all.map(([look, says], i) => `<div class="${look}"><b>${i + 1}</b><span>${says}</span></div>`).join("");
-
-// A name, a bar, and what it is.
-export const level = (name, share, says, look = "") => `<div class="level"><span>${name}</span><div class="bar ${look}"><i style="width:${(100 * held(share)).toFixed(1)}%"></i></div><b>${says}</b></div>`;
+// ---- The gates of a lap as arrows, one after the other, in as many rows as they need. Each is
+// {colour, says, more}: the second line is there only where there is room. One without a colour is
+// still to come.
+export function gates(all) {
+  const rows = all.length <= 5 ? 1 : all.length <= 14 ? 2 : 3;
+  return `<div class="arrows rows-${rows}" style="--across:${Math.ceil(all.length / rows)}">${all.map(({colour, says, more = "", next}, i) => `<div class="arrow${colour ? ` ${colour}` : " to-come"}"${next ? ` aria-current="step"` : ""}><i></i><b class="big">${i + 1}</b><b>${esc(says)}</b>${rows < 3 && more ? `<span>${esc(more)}</span>` : ""}</div>`).join("")}</div>`;
+}
 
 // Betaflight counts the motors from the rear right.
-export const MOTORS = [["Front left", 3], ["Front right", 1], ["Rear left", 2], ["Rear right", 0]];
-export const motors = told => MOTORS.map(([name, m]) => level(name, told[m], `${(told[m] * 100).toFixed(0)} %`)).join("");
+export const MOTORS = [["Front left", 3], ["Front right", 1], ["Back left", 2], ["Back right", 0]];
+export const motors = told => `<div class="motors">${MOTORS.map(([name, m]) => `<div><div class="between"><span class="q">${name}</span><b>${(100 * told[m]).toFixed(0)} %</b></div>${bar(told[m], "cyan")}</div>`).join("")}</div>`;

@@ -16,7 +16,7 @@ import {heading, tell} from "./heading.js";
 import {TABS, numbers, remember} from "./parts.js";
 import {MOST_COMPARED, NUMBERS, mapped, sifted} from "./runs.js";
 import {shell} from "./shell.js";
-import {spanned, spans, toggled} from "./sieve.js";
+import {spanned, toggled} from "./sieve.js";
 import {airborne, attend} from "./fly.js";
 
 const app = document.getElementById("app");
@@ -296,17 +296,9 @@ addEventListener("keydown", event => { if (event.key === "Escape") for (const me
 // The keyboard marks the run that it comes to.
 app.addEventListener("focusin", event => { const {line: key} = event.target.dataset; if (key && event.target.matches(".whole:focus-visible") && key !== picks.row) sift({row: key}); });
 
-// One end of a limit was dragged: an end that stands at the end of its scale is no limit, and neither
-// passes the other.
-function slid(el) {
-  const [id, end] = el.dataset.span.split(":"), [from, to] = spans(picks.within)[id] || [null, null], value = +el.value;
-  const kept = end === "from" ? Math.min(value, to ?? Infinity) : Math.max(value, from ?? -Infinity), free = kept === +(end === "from" ? el.min : el.max);
-  el.value = kept;
-  sift({within: end === "from" ? spanned(picks.within, id, free ? null : kept, to) : spanned(picks.within, id, from, free ? null : kept)});
-}
 app.addEventListener("input", event => {
   if (event.target.id === "find") sift({find: event.target.value.trim()});
-  else if (event.target.dataset.span) slid(event.target);
+  else if (event.target.dataset.span) sift({within: slid(event.target, picks.within)});
 });
 drawer.addEventListener("input", event => { if (event.target.id === "find-told") { model.seeks = event.target.value.trim(); draw(); } });
 

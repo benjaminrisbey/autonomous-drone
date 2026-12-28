@@ -1,14 +1,15 @@
-// Draws a flight in its room with the graphics card, live, from wherever one looks: the room that was
-// scanned, the pipes in its light, the drones and the way they came.
+// Draws a flight with the graphics card, live, from wherever one looks: the pipes, the drones and the
+// way they came. They stand on a plain floor, light or black as the page is. Only from on board, where
+// its own pictures were not kept, are they seen as the drone saw them, in the room that was scanned.
 
 import {PER_CORNER, pipework} from "./pipework.js";
 import {PAD_M} from "./flight.js";
 import {up} from "./look.js";
 
 const FARTHEST_M = 60, PIPE_M = .0107;
-const BEFORE = .88;  // of the way to a wall is as far as an eye goes that is kept in the room
 const NEAR_M = .02;
-const DIM = [.62, .86];  // of the room and of the pipes, seen from outside the drone, so that the drone stands out
+const LAMP = [.3430, .8820, .3234];  // the way to the lamp over the plain floor
+const SPEEDS = [[.169, .231, 1], [.071, .769, .910], [.784, .953, .114]];  // the way's colours, from slow to fast
 
 // Where a corner lands in the picture. The lens puts every corner where it belongs, and long things
 // are cut into pieces so short that they follow its bend.
@@ -40,6 +41,7 @@ vec3 way_at(vec2 spot) {  // from -1 to 1, up is more
   return cos(angle) * ahead + sin(angle) * (side.x * right + side.y * below) / r;
 }`.replaceAll("NEAR", NEAR_M.toFixed(3));
 
+const glsl = numbers => `vec3(${numbers.map(x => x.toFixed(4)).join(", ")})`;
 const HEAD = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n";
 
 // As best_film.py develops light, and the other way.
@@ -93,7 +95,6 @@ in vec3 place;
 in float angle;
 uniform sampler2D light, soft, pipes;  // both ends of each pipe, one below the other
 uniform vec3 eye;
-uniform vec4 scanned;  // from where the room was, and 1 for an eye that is outside of it
 uniform int many;
 uniform vec4 lamp;  // the way to it, and its share of the light on the floor
 out vec4 colour;
@@ -118,8 +119,6 @@ float left_by_pipes(vec3 facing) {
 void main() {
   if (angle > 2.4) discard;  // behind the lens
   vec3 facing = normalize(cross(dFdx(place), dFdy(place)) + 1e-12);
-  // From outside, the walls and the ceiling that are in the way show their backs, and are left out.
-  if (scanned.w > 0.0 && dot(facing, eye - place) * dot(facing, scanned.xyz - place) < 0.0) discard;
   if (dot(facing, eye - place) < 0.0) facing = -facing;
   vec3 shown = light_of(texture(light, at).rgb);
   float paint = abs(place.y) < 0.15 && facing.y > 0.0 ? painted(place.xz) : 0.0;
@@ -184,21 +183,81 @@ out vec2 spot;
 const vec2 CORNERS[3] = vec2[3](vec2(-1, -1), vec2(3, -1), vec2(-1, 3));
 void main() { spot = CORNERS[gl_VertexID]; gl_Position = vec4(spot, 0.0, 1.0); }`;
 
-// A dark floor with a line every metre, for a flight without a room.
+// A plain floor with a small cross every so far, and on it the shadows of the pipes and of the drone.
+// The sky has the colour of the floor, so that nothing but the flight is to be seen.
+const CROSS_M = .5;
 const GROUND_FS = HEAD + LOOK + X + `
 in vec2 spot;
+uniform float night;
+uniform sampler2D pipes;  // both ends of each pipe, one below the other
+uniform int many;
+uniform vec4 drone;  // where it is, and how large it is drawn
 out vec4 colour;
+const vec3 LAMP = ${glsl(LAMP)};
+const float THICK = ${PIPE_M};
+float shaded(vec3 place) {
+  float dark = 0.0;
+  for (int i = 0; i < many; i++) {
+    vec3 a = texelFetch(pipes, ivec2(i, 0), 0).xyz - place, line = texelFetch(pipes, ivec2(i, 1), 0).xyz - place - a;
+    float long2 = max(dot(line, line), 1e-6), slant = dot(line, LAMP), level = max(long2 - slant * slant, 1e-6);
+    vec3 there = a + clamp((dot(a, LAMP) * slant - dot(a, line)) / level, 0.0, 1.0) * line;
+    float far = max(dot(there, LAMP), 0.0), blur = 0.10 * far + 0.004, apart = length(there - far * LAMP);
+    dark += min(THICK / (0.4 * blur + 1e-4), 1.0) * (1.0 - smoothstep(max(THICK - blur, 0.0), THICK + blur, apart));
+  }
+  if (drone.w > 0.0) {
+    vec3 to = drone.xyz - place;
+    float far = max(dot(to, LAMP), 0.0), apart = length(to - far * LAMP), wide = 0.045 * drone.w;
+    dark += 0.9 * (1.0 - smoothstep(0.25 * wide, wide + 0.12 * far, apart)) / (1.0 + 0.6 * far);
+  }
+  return min(dark, 1.0);
+}
 void main() {
-  vec3 way = normalize(way_at(spot)), sky = mix(vec3(0.075, 0.085, 0.1), vec3(0.03), clamp(way.y * 1.5, 0.0, 1.0)), paint = sky;
+  vec3 way = normalize(way_at(spot)), floor_ = mix(vec3(0.930, 0.930, 0.922), vec3(0.068, 0.068, 0.066), night), paint = floor_;
   if (way.y < -1e-3 && eye.y > 0.0) {
-    float far = -eye.y / way.y;
-    vec2 at = eye.xz + far * way.xz, wide = max(fwidth(at), vec2(1e-5)), off = abs(fract(at - 0.5) - 0.5) / wide;
-    float line = 1.0 - smoothstep(0.6, 2.2, min(off.x, off.y));
-    line *= 1.0 - smoothstep(0.15, 0.5, max(wide.x, wide.y));  // too fine to be seen there
-    paint = mix(sky, mix(vec3(0.085, 0.095, 0.11), vec3(0.3, 0.33, 0.38), line), exp(-far / 25.0));
-    paint = mix(paint, vec3(0.78, 0.6, 0.02), painted(at));
+    float far = -eye.y / way.y, near = exp(-far / 9.0);
+    vec2 at = eye.xz + far * way.xz, wide = max(fwidth(at), vec2(1e-5)), off = abs(fract(at / CROSS - 0.5) - 0.5) * CROSS;
+    vec2 thin = 1.0 - smoothstep(0.5 * wide, 1.4 * wide, off), reach = 1.0 - smoothstep(vec2(0.035), vec2(0.035) + wide, off.yx);
+    float cross_ = max(thin.x * reach.x, thin.y * reach.y) * near;
+    paint = mix(paint, mix(vec3(0.62), vec3(0.42), night), cross_);
+    paint = mix(paint, paint * mix(0.66, 0.30, night), shaded(vec3(at.x, 0.0, at.y)) * near);
+    paint = mix(paint, mix(vec3(0.725, 0.659, 1.0), vec3(0.55, 0.50, 0.78), night), 0.9 * painted(at));
   }
   colour = vec4(paint, 1.0);
+}`.replaceAll("CROSS", CROSS_M.toFixed(2));
+
+// The pipes there: white, with pink joints.
+const PLAIN_FS = HEAD + `
+in vec3 tint, facing, place;
+in vec3 mark;
+in float angle;
+uniform vec3 eye;
+uniform float night;
+out vec4 colour;
+const vec3 LAMP = ${glsl(LAMP)};
+void main() {
+  if (angle > 2.4) discard;
+  vec3 out_ = normalize(facing), back = normalize(eye - place), base = mark.z < 0.0 ? vec3(1.0, 0.435, 0.745) : vec3(1.0);
+  float falls = max(dot(out_, LAMP), 0.0), sky = 0.5 + 0.5 * out_.y, rim = pow(1.0 - clamp(dot(out_, back), 0.0, 1.0), 3.0);
+  float light = mix(0.64 + 0.24 * sky + 0.22 * falls, 0.42 + 0.22 * sky + 0.44 * falls, night) - mix(0.10, 0.0, night) * rim;
+  colour = vec4(base * light + 0.10 * pow(falls, 12.0), 1.0);
+}`;
+
+// The opening of a gate as a pane of glass with a bright edge.
+const PANE_VS = HEAD + LOOK + `
+layout(location = 0) in vec3 corner;
+layout(location = 1) in vec2 where;  // metres from the nearest edges, as on a sheet of that size
+out vec2 at;
+void main() { float angle; at = where; gl_Position = put(corner, angle); }`;
+const PANE_FS = HEAD + `
+in vec2 at;
+uniform vec2 size;
+uniform vec3 paint;
+uniform float night;
+out vec4 colour;
+void main() {
+  vec2 in_ = min(at, size - at);
+  float off = min(in_.x, in_.y), soft = max(fwidth(off), 1e-5), edge = 1.0 - smoothstep(max(0.011, 1.6 * soft) - soft, max(0.011, 1.6 * soft), off);
+  colour = vec4(paint, mix(mix(0.17, 0.13, night), 1.0, edge));
 }`;
 
 const DRONE_VS = HEAD + LOOK + `
@@ -221,16 +280,18 @@ const FLAT_FS = HEAD + "in vec4 tint;\nout vec4 colour;\nvoid main() { colour = 
 
 const TRAIL_VS = HEAD + LOOK + `
 layout(location = 0) in vec3 corner;
-layout(location = 1) in vec2 where;  // across it, from -1 to 1, and how new it is
-out vec2 at;
+layout(location = 1) in vec3 where;  // across it, from -1 to 1, how new it is, and how fast the drone was
+out vec3 at;
 void main() { float angle; at = where; gl_Position = put(corner, angle); }`;
 const TRAIL_FS = HEAD + `
-in vec2 at;
-uniform vec3 paint;
+in vec3 at;
+uniform vec4 paint;  // and 1 for a way that has this one colour, instead of those of its speed
 out vec4 colour;
+const vec3 SLOW = ${glsl(SPEEDS[0])}, MIDDLE = ${glsl(SPEEDS[1])}, FAST = ${glsl(SPEEDS[2])};
 void main() {
-  float edge = 1.0 - at.x * at.x, core = smoothstep(0.55, 0.9, edge);
-  colour = vec4(mix(paint, vec3(1.0), 0.45 * core), at.y * at.y * (0.35 * edge + 0.65 * core));
+  vec3 speed = at.z < 0.55 ? mix(SLOW, MIDDLE, at.z / 0.55) : mix(MIDDLE, FAST, (at.z - 0.55) / 0.45);
+  float soft = max(fwidth(at.x), 1e-4);
+  colour = vec4(mix(speed, paint.rgb, paint.a), (1.0 - smoothstep(1.0 - 1.5 * soft, 1.0, abs(at.x))) * smoothstep(0.0, 0.25, at.y));
 }`;
 
 class Program {
@@ -286,19 +347,6 @@ export function skin(told, near, coarse = 1) {
   return {corners, where, faces};
 }
 
-// Keeps an eye in the room: it gives the same place, or one before the wall that it is behind.
-// `before` is how much of the way to the wall it may go.
-export function within(told, near, before = BEFORE) {
-  const [high, wide] = told.pieces, spot = up(told.spot);
-  return eye => {
-    const way = eye.map((x, i) => x - spot[i]), far = Math.hypot(...way);
-    if (far < 1e-6) return eye;
-    const row = Math.round((Math.asin(-way[1] / far) / Math.PI + .5) * high), column = Math.round(((Math.atan2(way[2], way[0]) - told.turn) / (2 * Math.PI) + 1.5) * wide) % wide;
-    const most = before * told.size / Math.max(near[row * wide + column] / 65535 * told.most, 1e-6);
-    return far <= most ? eye : spot.map((x, i) => x + way[i] / far * most);
-  };
-}
-
 export const NO_3D = "this browser can't draw in 3D";
 
 export class Scene {
@@ -307,9 +355,11 @@ export class Scene {
     const gl = canvas.getContext("webgl2", {antialias: true, alpha: false, powerPreference: "high-performance"});
     if (!gl) throw new Error(NO_3D);
     [this.gl, this.canvas, this.coarse] = [gl, canvas, coarse];
-    this.programs = {ground: new Program(gl, GROUND_VS, GROUND_FS), room: new Program(gl, ROOM_VS, ROOM_FS), pipes: new Program(gl, PIPE_VS, PIPE_FS), drone: new Program(gl, DRONE_VS, FLAT_FS), trail: new Program(gl, TRAIL_VS, TRAIL_FS)};
+    this.programs = {ground: new Program(gl, GROUND_VS, GROUND_FS), plain: new Program(gl, PIPE_VS, PLAIN_FS), pane: new Program(gl, PANE_VS, PANE_FS), drone: new Program(gl, DRONE_VS, FLAT_FS), trail: new Program(gl, TRAIL_VS, TRAIL_FS)};
     this.nothing = gl.createVertexArray();
-    this.trail = this.mesh([[0, 3, gl.FLOAT, 20, 0], [1, 2, gl.FLOAT, 20, 12]], null);
+    this.trail = this.mesh([[0, 3, gl.FLOAT, 24, 0], [1, 3, gl.FLOAT, 24, 12]], null);
+    this.pane = this.mesh([[0, 3, gl.FLOAT, 20, 0], [1, 2, gl.FLOAT, 20, 12]], null);
+    this.none = this.texture(gl.RGBA32F, gl.RGBA, gl.FLOAT, new Float32Array(8), [2, 1], false);  // for a floor without pipes
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
   }
@@ -345,23 +395,20 @@ export class Scene {
 
   // The room as the server tells it: its light on the pipes, how near it is, and its picture.
   furnish(told, numbers, picture) {
-    const gl = this.gl, size = ([high, wide]) => high * wide * 4;
+    const gl = this.gl;
+    Object.assign(this.programs, {room: new Program(gl, ROOM_VS, ROOM_FS), pipes: new Program(gl, PIPE_VS, PIPE_FS)});
+    const size = ([high, wide]) => high * wide * 4;
     const soft = new Uint16Array(numbers, 0, size(told.soft)), gloss = new Uint16Array(numbers, soft.byteLength, size(told.gloss));
     this.shine = {turn: told.turn ?? 0, lamp: [...up(told.lamp), told.lamp[3]], soft: this.texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, soft, told.soft), gloss: this.texture(gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT, gloss, told.gloss)};
     this.room = null;
-    this.inside = eye => eye;
-    this.outside = () => false;
     if (!told.name || !picture) return;
     const near = new Uint16Array(numbers, soft.byteLength + gloss.byteLength), {corners, where, faces} = skin(told, near, this.coarse ? 2 : 1);
-    this.inside = within(told, near);
-    const upto = within(told, near, 1);
-    this.outside = eye => upto(eye) !== eye;
     const mesh = this.mesh([[0, 3, gl.FLOAT, 12, 0, 0], [1, 2, gl.UNSIGNED_SHORT, 4, 0, 1]], corners, where), index = gl.createBuffer();
     gl.bindVertexArray(mesh.array);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, faces, gl.STATIC_DRAW);
     gl.bindVertexArray(null);
-    this.room = {spot: up(told.spot), array: mesh.array, count: faces.length, light: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)};
+    this.room = {array: mesh.array, count: faces.length, light: this.texture(gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, picture)};
   }
 
   model(corners) {
@@ -379,72 +426,93 @@ export class Scene {
     this.pipes = {...this.mesh([0, 1, 2, 3].map(i => [i, 3, gl.FLOAT, 48, 12 * i]), corners), count: corners.length / PER_CORNER, many, ends: this.texture(gl.RGBA32F, gl.RGBA, gl.FLOAT, ends, [2, many], false)};
   }
 
-  // `drones` are {position, attitude, trail, paint, ghost}, drawn `size` times as large as they are.
-  // `home` is where the drone stood and how it faced, for the X that is painted there.
-  draw(look, {drones, size, empty, home}) {
-    const gl = this.gl, {canvas} = this, bends = look.lens[0] > 0, room = empty ? null : this.room, pad = home ? [...home.at, ...home.facing] : [0, 0, 0, 0];
-    const {width: wide, height: high} = canvas;
-    gl.viewport(0, 0, wide, high);
+  // `drones` are {position, attitude, trail, speeds, paint, ghost}, drawn `size` times as large as they
+  // are. `speeds` say how fast it was along its trail, from 0 to 1, and without them the trail has its
+  // paint. `home` is where the drone stood and how it faced, for the X that is painted there. `gate` is
+  // the one to come next: its four corners. `real` has it all in the room, where that is furnished.
+  draw(look, {drones, size, home, gate = null, night = false, real = false}) {
+    const gl = this.gl, {canvas} = this, bends = look.lens[0] > 0, pad = home ? [...home.at, ...home.facing] : [0, 0, 0, 0];
+    gl.viewport(0, 0, canvas.width, canvas.height);
     gl.depthMask(true);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const outside = room && !bends && this.outside(look.eye);
-    if (!room || outside) {
-      gl.disable(gl.DEPTH_TEST);
-      this.programs.ground.use(look);
-      this.programs.ground.set({pad: room ? [0, 0, 0, 0] : pad});
-      gl.bindVertexArray(this.nothing);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.enable(gl.DEPTH_TEST);
-    }
-    if (room) {
-      const program = this.programs.room;
-      program.use(look, {light: room.light, soft: this.shine.soft, ...(this.pipes ? {pipes: this.pipes.ends} : {pipes: room.light})});
-      program.set({dim: bends ? 1 : DIM[0], lamp: this.shine.lamp, pad, scanned: [...room.spot, outside ? 1 : 0]});
-      gl.uniform1i(program.at("many"), this.pipes?.many ?? 0);
-      gl.bindVertexArray(room.array);
-      gl.drawElements(gl.TRIANGLES, room.count, gl.UNSIGNED_INT, 0);
-    }
-    if (this.pipes && this.shine) {
-      const program = this.programs.pipes;
-      program.use(look, {soft: this.shine.soft, gloss: this.shine.gloss});
-      program.set({dim: bends ? 1 : DIM[1], turn: this.shine.turn});
-      gl.bindVertexArray(this.pipes.array);
-      gl.drawArrays(gl.TRIANGLES, 0, this.pipes.count);
-    }
-    if (!bends && this.drone) {  // or they would be in front of the camera
+    if (real && this.room) this.inRoom(look, pad); else this.onFloor(look, {night: Number(night), pad, drone: bends ? [0, 0, 0, 0] : [...up(drones[0].position), size]});
+    if (bends) { gl.bindVertexArray(null); return; }  // the drones would be in front of the camera
+    if (this.drone) {
       this.programs.drone.use(look);
       gl.bindVertexArray(this.drone.array);
       for (const {position, attitude, paint, ghost} of drones) {
         this.programs.drone.set({place: up(position), attitude, wash: ghost ? [...paint, .75] : [1, 1, 1, .12], size});
         gl.drawArrays(gl.TRIANGLES, 0, this.drone.count);
       }
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      gl.depthMask(false);
-      this.programs.trail.use(look);
-      gl.bindVertexArray(this.trail.array);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.trail.buffers[0]);
-      for (const {trail, paint} of drones) {
-        const strip = ribbon(trail.map(up), look.eye);
-        gl.bufferData(gl.ARRAY_BUFFER, strip, gl.DYNAMIC_DRAW);
-        this.programs.trail.set({paint});
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, strip.length / 5);
-      }
-      gl.disable(gl.BLEND);
-      gl.depthMask(true);
     }
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    for (const {trail, speeds, paint} of drones) {
+      const strip = ribbon(trail.map(up), look.eye, speeds);
+      this.programs.trail.use(look);
+      this.fill(this.trail, strip);
+      this.programs.trail.set({paint: [...paint, speeds ? 0 : 1]});
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, strip.length / 6);
+    }
+    if (gate) {
+      const [a, b, c, d] = gate.map(up), wide = Math.hypot(...b.map((x, i) => x - a[i])), high = Math.hypot(...d.map((x, i) => x - a[i]));
+      this.programs.pane.use(look);
+      this.fill(this.pane, new Float32Array([...a, 0, 0, ...b, wide, 0, ...d, 0, high, ...c, wide, high]));
+      this.programs.pane.set({size: [wide, high], paint: SPEEDS[2], night: Number(night)});
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
     gl.bindVertexArray(null);
+  }
+
+  fill({array, buffers}, corners) {
+    const gl = this.gl;
+    gl.bindVertexArray(array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]);
+    gl.bufferData(gl.ARRAY_BUFFER, corners, gl.DYNAMIC_DRAW);
+  }
+
+  onFloor(look, {night, pad, drone}) {
+    const gl = this.gl, {ground, plain} = this.programs;
+    gl.disable(gl.DEPTH_TEST);
+    ground.use(look, {pipes: this.pipes?.ends ?? this.none});
+    ground.set({pad, night, drone});
+    gl.uniform1i(ground.at("many"), this.pipes?.many ?? 0);
+    gl.bindVertexArray(this.nothing);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.DEPTH_TEST);
+    if (!this.pipes) return;
+    plain.use(look);
+    plain.set({night});
+    gl.bindVertexArray(this.pipes.array);
+    gl.drawArrays(gl.TRIANGLES, 0, this.pipes.count);
+  }
+
+  inRoom(look, pad) {
+    const gl = this.gl, {room, pipes} = this.programs;
+    room.use(look, {light: this.room.light, soft: this.shine.soft, pipes: this.pipes?.ends ?? this.none});
+    room.set({dim: 1, lamp: this.shine.lamp, pad});
+    gl.uniform1i(room.at("many"), this.pipes?.many ?? 0);
+    gl.bindVertexArray(this.room.array);
+    gl.drawElements(gl.TRIANGLES, this.room.count, gl.UNSIGNED_INT, 0);
+    if (!this.pipes) return;
+    pipes.use(look, {soft: this.shine.soft, gloss: this.shine.gloss});
+    pipes.set({dim: 1, turn: this.shine.turn});
+    gl.bindVertexArray(this.pipes.array);
+    gl.drawArrays(gl.TRIANGLES, 0, this.pipes.count);
   }
 }
 
 // A flat strip along these places that faces the eye, and is never thinner than can be seen.
-function ribbon(places, eye) {
-  const out = new Float32Array(10 * places.length), last = places.length - 1;
+function ribbon(places, eye, speeds) {
+  const out = new Float32Array(12 * places.length), last = places.length - 1;
   places.forEach((p, i) => {
     const a = places[Math.max(0, i - 1)], b = places[Math.min(last, i + 1)], way = b.map((x, k) => x - a[k]), to = eye.map((x, k) => x - p[k]);
     const side = [way[1] * to[2] - way[2] * to[1], way[2] * to[0] - way[0] * to[2], way[0] * to[1] - way[1] * to[0]], far = Math.hypot(...to), size = Math.max(Math.hypot(...side), 1e-9);
-    const half = Math.max(.007, .0028 * far) / size;
-    for (const [k, way] of [[0, -1], [1, 1]]) out.set([p[0] + way * half * side[0], p[1] + way * half * side[1], p[2] + way * half * side[2], way, i / Math.max(1, last)], 10 * i + 5 * k);
+    const half = Math.max(.006, .0034 * far) / size;
+    for (const [k, way] of [[0, -1], [1, 1]]) out.set([p[0] + way * half * side[0], p[1] + way * half * side[1], p[2] + way * half * side[2], way, i / Math.max(1, last), speeds?.[i] ?? 0], 12 * i + 6 * k);
   });
   return out;
 }

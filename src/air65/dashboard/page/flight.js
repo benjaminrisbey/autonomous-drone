@@ -1,12 +1,16 @@
 // What there is to work out from a flight: where the drone is between two of its rows, how the laps
 // stand, and what its joint finder made of a picture. Nothing here draws or knows of the page.
 
+import {ENDS, ended} from "./finding.js";
 import {PIXELS, aboard, see} from "./look.js";
 import {add, dot, length} from "./vectors.js";
 
-export const [FOUND, MISSED, MISTAKEN] = [0, 1, 2];
+const [FOUND, MISSED, MISTAKEN] = [0, 1, 2];
 const NEAR_PX = 12;  // from where a joint should be in the picture: then it is that joint
 const CLOSE_M = .05;  // to a pipe: worth a word
+const LATE_S = [.1, .2];  // as old as this a picture is late, and worse than late
+const OFF_M = .15;  // further from where it believes it is than this, or as unsure: worth a word
+const BEFORE_S = 2.5;  // so long before its end is looked for what went wrong
 const HOMING = ["flying back", "landing", "motors off"];  // after the laps, as a log calls it
 export const PAD_M = {long: .2, wide: .032};  // half a stroke of the X where it stood and is to land
 
@@ -15,6 +19,11 @@ const PACES = {frames: [40, 400], fine: [100, 3000]}, FULL_S = 1;
 export function quickly(seconds, fine) {
   const [slow, fast] = fine ? PACES.fine : PACES.frames;
   return slow * (fast / slow) ** Math.min(1, seconds / FULL_S);
+}
+
+export function tilted([w, x, y, z]) {
+  const deg = 180 / Math.PI, held = v => Math.max(-1, Math.min(1, v));
+  return {roll: Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * deg, pitch: Math.asin(held(2 * (w * y - z * x))) * deg, yaw: Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) * deg, lean: Math.acos(held(1 - 2 * (x * x + y * y))) * deg};
 }
 
 export class Run {
@@ -42,6 +51,9 @@ export class Run {
     for (let i = 0; i < this.frames; i++) if (told.rows.picture[i] >= 0 && told.rows.picture[i] !== (told.rows.picture[i - 1] ?? -1)) this.arrivals.push(i * told.dt);
     this.judged = new Map();
   }
+
+  // Whether it is a logged flight that didn't do what was planned.
+  get failed() { return this.logged && this.told.verdict?.passed === false; }
 
   frame(t) { return Math.max(0, Math.min(this.frames - 1, Math.floor(t / this.told.dt + 1e-6))); }
 
@@ -127,6 +139,52 @@ export class Run {
   // How long after the last row this moment is, in whole milliseconds: 0 on a row itself.
   filled(t) { return Math.round((t - this.frame(t) * this.told.dt) * 1000); }
 
+  // How old the newest picture is in that row, s, and as a grade: 0 in time, 1 late, 2 far too late.
+  age(i) { const number = this.rows.picture[i]; return number < 0 ? (i + 1) * this.told.dt : (i - this.told.pictures[number].at) * this.told.dt; }
+  late(i) { const age = this.age(i); return age >= LATE_S[1] ? 2 : age >= LATE_S[0] ? 1 : 0; }
+
+  // What it does from when to when, one after the other: {from, to, name}. The race is told lap by lap.
+  get stages() {
+    if (this.parts) return this.parts;
+    const {told, rows, seconds} = this, phases = rows.phase ? [] : [{from: 0, to: seconds, name: "race"}];
+    (rows.phase ?? []).forEach((name, i) => { if (name !== rows.phase[i - 1]) phases.push({from: i * told.dt, to: seconds, name}); if (phases.length > 1) phases.at(-2).to = phases.at(-1).from; });
+    const laps = phases.flatMap(phase => {
+      const cuts = this.crossings.filter(t => t > phase.from + .05 && t < phase.to - .05);
+      if (!["race", "slow lap"].includes(phase.name) || !this.crossings.length) return [phase];
+      return [phase.from, ...cuts].map((from, k, all) => { const to = all[k + 1] ?? phase.to, lap = this.lap(from + .06); return {from, to, name: lap && !this.over(lap) ? `Lap ${lap}` : phase.name, lap}; });
+    });
+    return this.parts = laps;
+  }
+
+  // What went wrong with a flight that failed, from the first to the last: {at, says, look}. The first of
+  // them is the likeliest cause.
+  get causes() {
+    if (this.wrong) return this.wrong;
+    const {told, rows, frames} = this, end = frames - 1, begin = this.frame(this.seconds - BEFORE_S), out = [], first = (is, from = begin) => { for (let i = from; i <= end; i++) if (is(i)) return i; return -1; };
+    const put = (i, says, look) => { if (i >= 0) out.push({at: i * told.dt, says, look}); }, most = (from, value) => { let m = 0; for (let i = from; i <= end; i++) m = Math.max(m, value(i)); return m; };
+    const late = first(i => this.late(i) > 0), off = this.knows ? i => this.off(i) : rows.doubt ? i => rows.doubt[i] : null, lost = off ? first(i => off(i) > OFF_M) : -1, near = first(i => rows.air[i] < .01 && rows.position[i][2] < -.1);
+    if (late >= 0) put(late, `Video ${most(late, i => this.age(i)).toFixed(2)} s late`, "orange");
+    if (lost >= 0) put(lost, `${(100 * most(lost, off)).toFixed(0)} cm ${this.knows ? "off its way" : "unsure of its place"}`, "orange");
+    put(near, "Touched a pipe", "red");
+    if (rows.link) put(first(i => rows.link[i] < 50), "Weak radio link", "orange");
+    for (const [at, says] of told.events ?? []) if (at >= this.seconds - BEFORE_S && at < this.seconds - .02) out.push({at, says: says[0].toUpperCase() + says.slice(1), look: "orange"});
+    out.sort((a, b) => a.at - b.at);
+    return this.wrong = [...out, {at: this.seconds, says: ENDS[ended({kind: "log", passed: false, reason: told.verdict?.reason || told.ended || ""})][0], look: "red"}];
+  }
+
+  // How long after its first lap began it went through each gate, one after the other.
+  get through() { return this.splits ??= this.passes.filter(({at}) => this.crossings.length && at >= this.crossings[0] - 1e-6).map(({at}) => at - this.crossings[0]); }
+
+  // The moment in this flight that is as long after the start of its race as time t in another's.
+  beside(t, other) { return Math.max(0, Math.min(this.seconds, t - (other.crossings[0] ?? 0) + (this.crossings[0] ?? 0))); }
+
+  // By how much it was earlier than another at the last gate that both went through by time t, s.
+  // null before the first.
+  ahead(t, other) {
+    const since = t - (this.crossings[0] ?? Infinity), n = Math.min(this.through.filter(x => x <= since + 1e-6).length, other.through.length);
+    return n < 2 ? null : other.through[n - 1] - this.through[n - 1];
+  }
+
   // Where it is to be looked at from behind: the flat way that it came from.
   back(t) {
     const place = this.rows.position, i = this.frame(t), rows = Math.max(1, Math.round(.25 / this.told.dt));
@@ -141,6 +199,11 @@ export class Run {
   trail(t, seconds, name = "position") {
     const i = this.frame(t), from = Math.max(0, i - Math.round(seconds / this.told.dt));
     return [...this.rows[name].slice(from, i + 1).filter((_, k) => k % 2 === 0), this.state(t, name).position];
+  }
+  // And how fast it was along that way, as shares of its fastest.
+  pace(t, seconds) {
+    const i = this.frame(t), from = Math.max(0, i - Math.round(seconds / this.told.dt)), some = this.speeds.slice(from, i + 1).filter((_, k) => k % 2 === 0);
+    return [...some, this.speeds[i]].map(v => Math.min(1, v / Math.max(1, this.fastest)));
   }
 
   // The flight in words: {at, says, main} for all that happened, one after the other.
@@ -165,17 +228,20 @@ export class Run {
 
   off(i) { return length(this.error(i)); }
 
-  // Its tilt in degrees: roll to the right, and pitch up.
-  tilt(t) {
-    const [w, x, y, z] = this.state(t).attitude, deg = 180 / Math.PI;
-    return {roll: Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * deg, pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x)))) * deg};
-  }
+  // How it is turned, in degrees: roll to the right, pitch up, yaw from north to the east, and by how
+  // much it leans in all.
+  tilt(t) { return tilted(this.state(t).attitude); }
 
-  // The edge of a gate's opening, in points all along it.
-  outline(gate, each = 24) {
+  // The four corners of a gate's opening, and points all along its edge.
+  corners(gate) {
     const {middle, across, upright} = this.told.track, m = middle[gate], a = across[gate], u = upright[gate];
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => add(add(m, a, i), u, j));
-    const edge = corners.flatMap((corner, i) => Array.from({length: each}, (_, k) => add(corner, add(corners[(i + 1) % 4], corner, -1), k / each)));
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => add(add(m, a, i), u, j));
+  }
+  outline(gate, each = 24) {
+    const corners = this.corners(gate), edge = corners.flatMap((corner, i) => Array.from({length: each}, (_, k) => add(corner, add(corners[(i + 1) % 4], corner, -1), k / each)));
     return [...edge, edge[0]];
   }
+
+  // How far it is to the middle of a gate, m.
+  far(t, gate) { return length(add(this.told.track.middle[gate], this.state(t).position, -1)); }
 }

@@ -125,7 +125,7 @@ def _verdict(run: Playable, changed: int) -> Verdict:
         return judge(run.listed)
     found = noted("score", run.file, changed, lambda: judge(_told(run)).told())
     parts = tuple(Part(**part) for part in found["parts"])
-    return Verdict(found["passed"], found["reason"], parts)
+    return Verdict(found["passed"], found["reason"], parts, found["figures"])
 
 
 def _told(run: Playable) -> dict[str, Any]:

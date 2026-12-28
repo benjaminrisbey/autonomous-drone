@@ -4,7 +4,7 @@
 import {dialog, head, toast} from "./dialogs.js";
 import {esc} from "./draw.js";
 import {icon, mark} from "./icons.js";
-import {like} from "./palette.js";
+import {like} from "./order.js";
 
 const $ = id => document.getElementById(id);
 const answered = async (path, told) => { const reply = await fetch(path, told); if (!reply.ok) throw Object.assign(new Error(`${reply.status}`), {status: reply.status}); return reply.json(); };
@@ -17,9 +17,9 @@ function flownAt(name) {
 
 // The flights of Google Drive that `find` is said of, in their folders.
 export function folders(flights, find, open) {
-  const some = flights.filter(f => like([f.name, flownAt(f.name), f.about, ...f.folders].join(" "), find)), tracks = Map.groupBy(some, f => f.folders[0] || "Other flights");
+  const some = flights.filter(f => like([f.name, flownAt(f.name), f.about, ...f.folders], find)), tracks = Map.groupBy(some, f => f.folders[0] || "Other flights");
   const line = f => `<button class="log" data-drive="${esc(f.id)}" data-key="${esc(f.key || "")}">${mark({Passed: "ok", Failed: "no"}[f.folders[1]] || "cut", esc(f.folders[1] || ""))}<span class="at">${esc(flownAt(f.name))}</span><span class="q cut grow">${esc(f.about)}</span>${icon("next", "small")}</button>`;
-  return [...tracks].sort(([a], [b]) => a.localeCompare(b)).map(([track, those], i) => `<details data-track="${esc(track)}"${find || !i && open ? " open" : ""}><summary>${icon("next", "small")}<b class="grow">${esc(track)}</b><span class="q">${those.length}</span></summary>${those.sort((a, b) => b.name.localeCompare(a.name)).map(line).join("")}</details>`).join("")
+  return [...tracks].sort(([a], [b]) => a.localeCompare(b)).map(([track, those], i) => `<details data-track="${esc(track)}"${find || !i && open ? " open" : ""}><summary>${icon("next", "small")}<b class="grow cut">${esc(track)}</b><span class="q">${those.length}</span></summary>${those.sort((a, b) => b.name.localeCompare(a.name)).map(line).join("")}</details>`).join("")
     || `<div class="empty">${icon("search")}<b>No flight is like that</b></div>`;
 }
 

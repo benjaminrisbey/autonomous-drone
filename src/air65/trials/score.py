@@ -8,7 +8,7 @@ gets no points and isn't guessed: the score then says of how many points it is.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -20,6 +20,7 @@ LOST_S = 1.0  # without video, or without knowing where it is: no points for tha
 QUICK = 0.5, 1.5  # times as quick as the best human: no points, and all of them
 NEAR_M, FAR_M = 0.05, 0.5  # from the landing spot: all points, and no landing at all
 STRAIGHT_DEG, ASKEW_DEG = 5.0, 90.0
+FLYING_M = 0.1  # above the floor: lower than this it stands, starts or lands
 WELL = ("landed", "finished", "end of recording")  # endings after which nothing had gone wrong
 
 
@@ -40,6 +41,8 @@ class Verdict:
     passed: bool | None  # None if it can't be told
     reason: str  # why it failed, or why it has no score
     parts: tuple[Part, ...] = ()
+    # What a list can be sorted and sifted by besides: see _figures().
+    figures: dict[str, float] = field(default_factory=dict)
 
     @property
     def most(self) -> int:
@@ -57,10 +60,11 @@ class Verdict:
     def summary(self) -> dict[str, Any]:
         """What a list of flights says of it."""
         names = ("passed", "reason", "points", "most", "partly")
-        return {name: getattr(self, name) for name in names}
+        return {name: getattr(self, name) for name in names} | self.figures
 
     def told(self) -> dict[str, Any]:
-        return self.summary() | {"parts": [vars(part) for part in self.parts]}
+        parts = [vars(part) for part in self.parts]
+        return self.summary() | {"parts": parts, "figures": self.figures}
 
 
 def _share(value: float, none: float, all_: float) -> float:
@@ -127,10 +131,27 @@ def _landing(told: dict[str, Any]) -> Part:
     return Part("Landing", f"{100 * far:.0f} cm from its spot, turned by {turned:.0f}°", points, 10)
 
 
+def _figures(told: dict[str, Any]) -> dict[str, float]:
+    """How near it came to a pipe in the air, m, how fast it was, m/s, and its battery's least."""
+    rows = told["rows"]
+    height = -np.array(rows["position"])[:, 2]
+    up = height > FLYING_M
+    if not up.any():
+        return {}
+    speed = np.linalg.norm(np.array(rows["velocity"]), axis=1)
+    out = {"closest_m": max(float(np.array(rows["air"])[up].min()), 0.0)}
+    out |= {"top_mps": float(speed[up].max()), "least_volts": float(min(rows["volts"]))}
+    return {name: round(value, 3) for name, value in out.items()}
+
+
 def judge(told: dict[str, Any]) -> Verdict:
     """Of a flight as best_run.py, logged_run.py or blackbox_run.py tells it."""
     if told["kind"] == "blackbox":
         return Verdict(None, "a blackbox file doesn't tell of a track")
+    return replace(_judged(told), figures=_figures(told))
+
+
+def _judged(told: dict[str, Any]) -> Verdict:
     if told["kind"] == "run":  # only clean ones are kept
         return Verdict(True, "", (_whole(), *_smooth(told), _speed(told), _landing(told)))
     ending, planned = told["ending"], told["planned"]

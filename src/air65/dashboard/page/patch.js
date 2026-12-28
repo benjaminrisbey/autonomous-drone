@@ -6,6 +6,7 @@
 // what was drawn before is changed.
 
 const ELEMENT = 1, TEXT = 3;  // kinds of node, as the browser numbers them
+const SVG = "http://www.w3.org/2000/svg";
 
 // What a node is known by among its neighbours: an element by its id, or by the first of its data-
 // marks and what that says, and any other node only by its kind. Of those that are known by the
@@ -57,7 +58,7 @@ export function patch(old, now) {
 export function show(where, html) {
   if (where.said === html) return;
   where.said = html;
-  const now = document.createElement("template");
-  now.innerHTML = html;
-  patch(where, now.content);
+  const now = document.createElement("template"), drawn = where.namespaceURI === SVG;
+  now.innerHTML = drawn ? `<svg>${html}</svg>` : html;  // or its pieces would not be read as a drawing's
+  patch(where, drawn ? now.content.firstChild : now.content);
 }

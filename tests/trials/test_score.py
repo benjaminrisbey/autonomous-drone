@@ -114,3 +114,17 @@ def test_a_flight_that_failed_has_less_than_any_that_passed():
 def test_a_flight_without_laps_has_no_score():
     found = judge(a_flight(planned=0, laps=[], crossings=[]))
     assert found.passed and found.most == 0 and found.reason == "no laps were planned"
+
+
+def test_the_figures_that_flights_are_sifted_by():
+    k = 1101
+    low, high = [[0.0, 0.0, 0.0]] * 100, [[0.0, 0.0, -0.6]] * (k - 100)
+    rows = {
+        "position": low + high,
+        "air": [0.0] * 100 + [0.07] + [0.2] * (k - 101),  # on the floor beside a pipe, then past one
+        "velocity": [[3.0, 0.0, 4.0]] * k,
+        "volts": [4.2] * 500 + [3.71] * (k - 500),
+    }
+    told = judge(a_flight(rows=rows)).summary()
+    assert (told["closest_m"], told["top_mps"], told["least_volts"]) == (0.07, 5.0, 3.71)
+    assert "closest_m" not in judge(a_flight()).summary()  # it never took off
