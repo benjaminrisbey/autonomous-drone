@@ -10,6 +10,7 @@ import {anywhere, back, drawn, marked, placed, somewhere, step, words} from "./s
 import {picked} from "./sieve.js";
 
 const RESTS_MS = 110;  // the pointer marks a card once it has rested there, not on its way across others
+const MOST = .6;  // of a card
 const LINE_PX = 32;  // of a wheel that tells lines instead of pixels, as Firefox has it
 const G_MS = 1500;  // for so long a G waits for the second, as in keys.js
 
@@ -53,11 +54,11 @@ export function picking({model, texts, set, open, compare}) {
       if (r.bottom < frame.top - r.height || r.top > frame.bottom + r.height) continue;
       const run = runs.find(one => one.key === fly);
       put(place, `${fly} ${Boolean(told)}`, () => picture(run, tracks[run.track], told));
-      if (!ways.has(fly) && run.kind !== "blackbox") missing.push(run);
+      if (!ways.has(fly) && run.kind !== "blackbox") missing.push([r.bottom <= frame.top || r.top >= frame.bottom, run]);
     }
     const more = box.querySelector("[data-rest]"), says = below ? `${below} more` : "";
     if (more && more.textContent !== says) more.textContent = says;
-    const next = missing.find(r => r.key === marks.flights) || missing[0];
+    const [, next] = missing.find(([, run]) => run.key === marks.flights) || missing.find(([outside]) => !outside) || missing[0] || [];
     if (next && !asking) ask(next);
   }
   async function ask({key, at}) {
@@ -82,14 +83,16 @@ export function picking({model, texts, set, open, compare}) {
   // ----
 
   const node = () => box.querySelector("[data-marked]");
-  function shows() {
-    node()?.scrollIntoView({block: "nearest", inline: "nearest"});
+  // Where cards have just come, those before the marked one stay in sight as long as most of it is.
+  function shows(come = true) {
+    const card = node()?.getBoundingClientRect(), frame = list().getBoundingClientRect();
+    if (card && !(come && card.top + card.height * MOST <= frame.bottom && card.left + card.width * MOST <= frame.right)) node().scrollIntoView({block: "nearest", inline: "nearest"});
     if (!document.activeElement.matches("input")) node()?.focus({preventScroll: true});
   }
   function marking(id, moves = false) {
     marks[at_step()] = id;
     draw();
-    if (moves) shows();
+    if (moves) shows(false);
   }
   // Goes to a place: "season=6", "track=RaceGOW 6, Track 1", or "" for all seasons.
   function goes(to, find = "") {
