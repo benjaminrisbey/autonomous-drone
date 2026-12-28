@@ -167,7 +167,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 @container (max-width:164px){.seek kbd{display:none}} @container (max-width:112px){.seek span{display:none}}
 @media (max-width:1339px){.stage>.h .seg>*{padding-left:9px;padding-right:9px}}
 @media (max-width:1279px){.facts #flown,.flies .fact:not(:nth-child(2)),.on-track em{display:none} .on-track{padding-right:20px} .on-track:not(.locked){padding-right:54px}} @media (max-width:899px){.flies .numbers{display:none}}
-@media (max-width:1179px){.facts{display:none}}
+@media (max-width:1179px){.along:not(.flies) .facts{display:none}}
 @media (max-width:1099px){
   body{display:block;height:auto;min-height:100dvh;overflow:visible}
   #heading{position:sticky;top:0;background:var(--page)} .facts,.seek span,.seek kbd{display:none} .seek{flex:0 0 64px;padding:0 0 0 22px} .numbers{margin-left:auto}
