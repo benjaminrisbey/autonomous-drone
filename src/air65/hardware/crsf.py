@@ -102,6 +102,9 @@ class Reader:
             yield body[0], body[1:]
 
 
+FAILSAFE = "!FS!"  # the flight mode of a drone that gets no sticks
+
+
 @dataclass(frozen=True)
 class Battery:
     volts: float  # in steps of 0.1
@@ -120,8 +123,9 @@ class Attitude:
 
 @dataclass(frozen=True)
 class FlightMode:
-    name: str  # as Betaflight has it: AIR, ACRO, STAB, !FS!
+    name: str  # as Betaflight has it: AIR, ACRO, STAB or ANGL, !FS!
     armed: bool
+    refuses: bool = False  # to start its motors. Only newer versions than 4.5 say so
 
 
 Telemetry = Battery | Link | Attitude | FlightMode
@@ -140,5 +144,9 @@ def telemetry(kind: int, payload: bytes) -> Telemetry | None:
         return Attitude(math.acos(max(-1.0, min(1.0, math.cos(pitch) * math.cos(roll)))))
     if kind == FLIGHT_MODE:
         name = payload.split(b"\0")[0].decode("ascii", "replace")
-        return FlightMode(name.rstrip("*"), not name.endswith("*"))
+        # With its motors off, 4.5 puts * behind the mode. 2026.6 puts * if it is ready to start
+        # them, ! if it refuses to, and ? if only its GPS rescue isn't ready.
+        if name == FAILSAFE or not name.endswith(("*", "!", "?")):
+            return FlightMode(name, True)
+        return FlightMode(name[:-1], False, name.endswith("!"))
     return None

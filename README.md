@@ -1409,7 +1409,7 @@ as below.
 uv run air65 preflight my-drone.txt --policy policies/pipes.pt --circuit track1
 ```
 
-This first reads the settings and lists what is in the way: another Betaflight than 4.5, an arm switch that
+This first reads the settings and lists what is in the way: another Betaflight than 4.5 or 2026.6, an arm switch that
 isn't on AUX1, a mode that levels the drone by itself, no turn rates for the computer, telemetry that is off,
 a deadband, a failsafe that lets the motors run on, and so on. A listing that was cut off is refused. Then 60 simulated drones with those settings, that camera angle and that video delay fly the laps,
 and at least 48 of them have to finish. That takes 10 to 30 seconds on the processor. `remote.py` does both

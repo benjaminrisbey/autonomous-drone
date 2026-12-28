@@ -132,6 +132,7 @@ class Heard:
     armed: bool = False
     acro: bool = False
     failsafe: bool = False
+    refuses: bool = False  # to start its motors, as far as it says so
     mode_at: float = -math.inf
 
 
@@ -148,9 +149,15 @@ def hear(heard: Heard, said: crsf.Telemetry | None, now: float) -> Heard:
             return replace(heard, link=quality, link_at=now)
         case crsf.Attitude(tilt):
             return replace(heard, tilt=tilt, tilt_at=now)
-        case crsf.FlightMode(name, armed):
-            acro, failsafe = name in ACRO_MODES, name == "!FS!"
-            return replace(heard, armed=armed, acro=acro, failsafe=failsafe, mode_at=now)
+        case crsf.FlightMode(name, armed, refuses):
+            return replace(
+                heard,
+                armed=armed,
+                acro=name in ACRO_MODES,
+                failsafe=name == crsf.FAILSAFE,
+                refuses=refuses,
+                mode_at=now,
+            )
     return heard
 
 
@@ -263,9 +270,22 @@ def _numbers(heard: Heard) -> list[float]:
 
 def _heard(numbers: list[float]) -> Heard:
     """_numbers() backwards."""
-    phase, volts, volts_at, link, link_at, tilt, tilt_at, armed, acro, failsafe, mode_at = numbers
-    flags = bool(armed), bool(acro), bool(failsafe)
-    return Heard(Phase(int(phase)), volts, volts_at, link, link_at, tilt, tilt_at, *flags, mode_at)
+    phase, volts, volts_at, link, link_at, tilt, tilt_at, *said, mode_at = numbers
+    armed, acro, failsafe, refuses = (bool(v) for v in said)
+    return Heard(
+        phase=Phase(int(phase)),
+        volts=volts,
+        volts_at=volts_at,
+        link=link,
+        link_at=link_at,
+        tilt=tilt,
+        tilt_at=tilt_at,
+        armed=armed,
+        acro=acro,
+        failsafe=failsafe,
+        refuses=refuses,
+        mode_at=mode_at,
+    )
 
 
 def _asked(order: Order) -> list[float]:

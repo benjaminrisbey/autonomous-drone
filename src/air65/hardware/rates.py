@@ -20,9 +20,9 @@ from pathlib import Path
 from air65.physics.params import AIR65
 
 from .betaflight import CENTRED, COMPUTERS_PROFILE, RATES, Sticks
-from .settings import AXES, Settings
+from .settings import AXES, Settings, is_newer
 
-CHECKED_WITH = "4.5.3"  # the Betaflight whose source this was checked against
+CHECKED_WITH = ("4.5.3", "2026.6.0")  # the Betaflights whose source this was checked against
 HAND, SPARE = 0, 1  # rate profiles, counted from 0 as the command line does
 RATE_PROFILE_SELECT = 12  # Betaflight's number for "this channel chooses the rate profile"
 Three = tuple[int, int, int]
@@ -143,9 +143,13 @@ def to_paste(settings: Settings) -> list[str]:
 
     by_hand = settings.rate_profiles.get(HAND, {})
     version = settings.version or "an unknown version"
-    checked = version == CHECKED_WITH
+    checked = version in CHECKED_WITH
     return [
-        *([] if checked else [f"# Checked with {CHECKED_WITH}, but this is {version}"]),
+        *(
+            []
+            if checked
+            else [f"# Checked with {' and '.join(CHECKED_WITH)}, but this is {version}"]
+        ),
         # A radio that leaves the channel in the middle gets the second profile: the same as the
         # first.
         f"rateprofile {SPARE}",
@@ -154,6 +158,7 @@ def to_paste(settings: Settings) -> list[str]:
         *COMPUTER.settings(),
         "set thr_mid = 50",
         "set thr_expo = 0",
+        *(["set thr_hover = 50"] if is_newer(settings.version) else []),
         "set throttle_limit_type = OFF",
         f"adjrange {place} 0 {channel} 900 2100 {RATE_PROFILE_SELECT} {channel}",
         f"rateprofile {HAND}",

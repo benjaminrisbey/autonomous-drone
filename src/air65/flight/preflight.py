@@ -65,13 +65,18 @@ AS_USUAL = (
 WRONG_MODES = {
     1: "Angle",
     2: "Horizon",
+    3: "Altitude Hold",
     6: "Headfree",
+    11: "Position Hold",
+    12: "Passthru",
     27: "Failsafe",
     35: "Flip Over After Crash",
     45: "Paralyze",
     46: "GPS Rescue",
     47: "Acro Trainer",
     49: "Launch Control",
+    55: "Chirp",
+    56: "Autopilot",
 }
 
 
@@ -85,6 +90,11 @@ def drone_trouble(heard: Heard, now: float) -> str:
         return "It says its motors are armed. Stop them at its own radio."
     if not heard.acro:
         return "It isn't in acro mode: a mode such as Angle is switched on."
+    if heard.refuses:
+        return (
+            "It refuses to start its motors. Unplug its USB cable and stand it still. "
+            "Betaflight's Setup tab says why."
+        )
     return ""
 
 
@@ -116,6 +126,7 @@ def _chosen_rates(settings: Settings) -> str | None:
         return "it has no turn rates for the computer: paste what air65 rates prints"
     values = settings.rate_values(COMPUTERS_PROFILE)
     straight = values["thr_expo"] == "0" and values["throttle_limit_type"] == "OFF"
+    straight = straight and values["thr_hover"] == values["thr_mid"]
     capped = any(values[f"{axis}_rate_limit"] != "1998" for axis in AXES)
     if Rates.of(settings, COMPUTERS_PROFILE) != COMPUTER or not straight or capped:
         return f"rate profile {COMPUTERS_PROFILE + 1} isn't what the pilot learned with"
@@ -127,8 +138,8 @@ def complaints(settings: Settings) -> list[str]:
     can cope with those takes a rehearsal."""
     wrong = []
     version = settings.version or "unknown"
-    if not version.startswith(f"{READ_WITH}."):
-        wrong.append(f"its Betaflight is {version}, and this only knows {READ_WITH}")
+    if not version.startswith(tuple(f"{known}." for known in READ_WITH)):
+        wrong.append(f"its Betaflight is {version}, and this only knows {' and '.join(READ_WITH)}")
 
     flying, waiting = (set(_modes_on(settings, armed)) for armed in (True, False))
     if ARM not in flying or ARM in waiting:
