@@ -1144,13 +1144,16 @@ def test_the_words_of_a_chart_stand_clear_of_its_curves_and_of_each_other(tmp_pa
 
 
 def test_the_names_in_a_crowd_of_dots_cover_none_of_them_and_no_other_words(tmp_path):
-    words = r'<div class="lab( own|| good over)" style="(left|right):(\d+)px;top:(\d+)px">'
+    words = r'<div class="lab( own clear|| good over)" style="(left|right):(\d+)px;top:(\d+)px">'
     words += r"([a-zB][^<]+)<"
     charts, names = answer(tmp_path, CROWDS), []
     assert len(charts) == 60
     for chart in charts:
         width = int(there(re.search(r'style="width:(\d+)px', chart))[1])
-        dots = [(float(x), float(y)) for x, y in re.findall(r'cx="([\d.]+)" cy="([\d.]+)"', chart)]
+        # A dot is a slanted plate, drawn from its upper left corner.
+        drawn = re.findall(r'<path d="M([\d.]+) ([\d.]+)h([\d.]+)l', chart)
+        dots = [(float(x) + 0.35 * float(w), float(y) + float(w) / 2) for x, y, w in drawn]
+        assert dots
         boxes = []
         for look, side, at, top, says in re.findall(words, chart):
             long = 6 * len(says)
@@ -1162,7 +1165,7 @@ def test_the_names_in_a_crowd_of_dots_cover_none_of_them_and_no_other_words(tmp_
                 if start - 6 < dot[0] < start + long + 6 and -4 < dot[1] - int(top) < 20
             ]
             # Where the crowd leaves no place at all, the ringed one's name is over a dot.
-            assert not over or (look, says) == (" own", "pilot0"), (width, says, top)
+            assert not over or (look, says) == (" own clear", "pilot0"), (width, says, top)
         assert covered(boxes) == []
         names += [says for *_, says in boxes if says.startswith("pilot")]
     assert names.count("pilot0") == 60  # the one with the ring is always named
