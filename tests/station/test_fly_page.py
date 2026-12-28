@@ -73,10 +73,12 @@ def flown(folder, choice: Choice) -> dict[str, dict[str, Any]]:
             assert time.monotonic() < end, list(models)
             view = station.look()
             name = "over" if view.get("ended") else view["state"]
+            left = {check["name"] for check in view.get("checks") or [] if not check["ok"]}
             # Until the track is loaded nobody knows what flies: see "nothing loaded yet".
-            if station.version:
+            # Not ready is kept as it was with only the room left to do, not from just after that.
+            if station.version and (name != st.NOT_READY or "Room" in left):
                 models[name] = model(view, station.scene | {"version": station.version})
-            if view["state"] == st.NOT_READY:
+            if view["state"] == st.NOT_READY and left == {"Room"}:
                 station.order("room")
             elif view["state"] == st.READY:
                 station.order("start")
