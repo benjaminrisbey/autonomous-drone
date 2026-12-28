@@ -73,7 +73,8 @@ function tests(told) {
   return panel("theirs fills", "Tests", "green", "", `<div class="keys-of">${told.runs.map((r, i) => `<span class="key">${chip(COLOURS[i])}${esc(r.name)}</span>`).join("")}</div><div class="tracks${tracks.length > 6 ? " many" : ""}">${tracks.map(box).join("")}</div><div class="foot s"><span>bars: flew clean, %${floor ? `, from ${Math.round(100 * floor)}` : ""}</span><span>under them: the middle drone's three laps, s</span></div>`);
 }
 
-const heads = runs => runs.map((r, i) => `<span>${flag(COLOURS[i], r.name)}</span>`).join("");
+const PLATE = 24;  // letters of two names that have room beside each other on it
+const heads = runs => runs.map((r, i) => `<span>${flag(COLOURS[i], r.name, ` title="${esc(r.name)}"`)}</span>`).join("");
 // The best of a row stands out, where the runs differ in it.
 function at_last(told, all) {
   const {runs} = told, printed = runs[0].measures.filter(m => !m.inner);
@@ -96,7 +97,7 @@ function outcome(told) {
   const {run, j} = better || {run: others[0], j: told.judged[0]}, [word, colour] = word_of(told, told.runs.indexOf(run));
   const more = j?.tracks.length ? j.tracks.reduce((sum, t) => sum + t.more, 0) / j.tracks.length : null, faster = j?.tracks.some(t => t.speed > 0), slower = j?.tracks.some(t => t.speed < 0), t = first.tests[0];
   const says = more == null ? "They can't be held against each other" : `${fix(Math.abs(100 * more), 1)} in 100 ${more >= 0 ? "more" : "fewer"} fly clean, and it is ${faster && slower ? "faster on some tracks" : faster ? "faster" : slower ? "slower" : "as fast"}`;
-  return {word, colour, name: run.name, value: `against ${first.name}`, says: t ? `${first.tests.length} track${first.tests.length === 1 ? "" : "s"}, ${count(t.drones)} drones each` : first.line, title: `${run.name} is ${{better: "better", worse: "worse", mixed: "mixed", same: "the same"}[j?.verdict] || "not comparable"}`, more: says, run};
+  return {word, colour, name: run.name, value: run.name.length + first.name.length > PLATE ? "" : `against ${first.name}`, says: t ? `${first.tests.length} track${first.tests.length === 1 ? "" : "s"}, ${count(t.drones)} drones each` : first.line, title: `${run.name} is ${{better: "better", worse: "worse", mixed: "mixed", same: "the same"}[j?.verdict] || "not comparable"}`, more: says, run};
 }
 
 export function compare(model) {

@@ -415,7 +415,11 @@ def test_a_training_without_tests_has_no_result(left):
 
 
 def test_what_happened_lately_is_listed_the_newest_first(left):
-    left.run("through", SHORT, then=[left.test("track1", 870), left.test("track2", 990)])
+    left.run(
+        "through",
+        SHORT,
+        then=[left.test("track1", 500), left.test("track1", 870), left.test("track2", 990)],
+    )
     left.run("broke", SHORT, upto=50, then=ERROR)
     for age, name in enumerate(("broke", "through"), start=2):
         then = time.time() - 100 * age

@@ -305,7 +305,7 @@ export function scatter({w, h, dots, lines = [], xName, yName}) {
     const box = within.reduce((best, b) => wrong(b, m) < wrong(best, m) ? b : best, within[0] || places[0]);
     if (written(box) || !m.ring && dotted(box)) continue;
     taken.push(box);
-    words += `<div class="lab${m.ring ? " own" : ""}" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
+    words += `<div class="lab${m.ring ? " own clear" : ""}" style="left:${box.x.toFixed(0)}px;top:${box.y.toFixed(0)}px">${esc(m.name)}</div>`;
   }
   words += `<div class="lab" style="left:8px;bottom:5px">${esc(yName)}</div><div class="lab" style="right:12px;bottom:5px">${esc(xName)}</div>`;
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;

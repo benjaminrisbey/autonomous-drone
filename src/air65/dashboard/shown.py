@@ -667,7 +667,7 @@ def _line(run: Run, state: str, now: float) -> str:
 
 
 def _briefly(run: Run, state: str, now: float) -> str:
-    tests, heard = run.tests(), _heard(run, state, now)
+    tests, heard = list(pilots.by_circuit(run.tests()).values()), _heard(run, state, now)
     match state:
         case "learning" | "levelling off":
             left = _left_s(run, state, now)
@@ -882,7 +882,7 @@ def events(runs: list[Run], now: float) -> list[dict[str, Any]]:
     for run in runs:
         state = run.state(now)
         if not run.alive and run.queued != WAITING:
-            tests = run.tests()
+            tests = list(pilots.by_circuit(run.tests()).values())  # tested twice, the last counts
             told, share = f" at {_at(run)}", None
             if state == "finished" and tests:
                 share = sum(test.finished / test.drones for test in tests) / len(tests)

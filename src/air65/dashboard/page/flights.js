@@ -223,7 +223,7 @@ function still() {
   show($("score"), run.failed ? `${head("Why", "red", told.verdict.most ? `score ${told.verdict.points}` : "")}${why(run.causes)}` : `${head("Score", "green", scored.says)}${scored.body}`);
   $("seen").getContext("2d").clearRect(0, 0, 320, 240);
   $("unseen").hidden = filmed();
-  say("unseen", run.logged && (!told.hall || /simulated/i.test(told.hall)) ? "Drawn only for the best and the newest flight of a track" : "Its pictures were not kept");
+  say("unseen", run.logged && (!told.hall || /simulated/i.test(told.hall)) ? "Only the best and the newest flight of a track get pictures, a while after they were flown" : "Its pictures were not kept");
 }
 // The panel of the camera is another one for a file that has none, so it is put back for the next.
 const CAMERA = [...$("camera").childNodes];
@@ -258,6 +258,9 @@ function line() {
   if (run.failed) {
     const {causes} = run, first = causes[0], end = causes.at(-1);
     box.insertAdjacentHTML("beforeend", `<div class="broke-at" style="left:${(hand.end + 16).toFixed(0)}px" title="${esc(run.told.verdict.reason)}"><b class="big">${esc(end.says)}</b>${first === end ? "" : `<span class="cut">${esc(first.says)}</span>`}</div>`);
+    // On a phone there may be no room for it behind the end, and it stands before it.
+    const says = box.lastElementChild, word = says.firstElementChild;
+    if (word.scrollWidth > word.clientWidth) says.style.cssText = `right:${(wide - hand.end + 8).toFixed(0)}px`;
   }
 }
 
