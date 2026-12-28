@@ -349,9 +349,9 @@ def row(pilot: Pilot, now: float, race: Pilot | None) -> dict[str, Any]:
 def told_of(race: Pilot, how: str | None = None) -> dict[str, Any]:
     """What is said of the standard pilot wherever it is named: how it was tested, in the
     words of hows() where there are tested pilots to tell it from, and which training made it,
-    if one did."""
-    made_by = race.run.name if race.run else None
-    return {"name": race.name, "how": how or race.how, "made_by": made_by}
+    if one did: by its name, and by its key as well, for another machine's may have its name."""
+    made_by, key = (race.run.name, race.run.key) if race.run else (None, None)
+    return {"name": race.name, "how": how or race.how, "made_by": made_by, "key": key}
 
 
 def table(

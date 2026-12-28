@@ -139,7 +139,7 @@ const line = (run, i, lift, cells) => `<div class="tr${run === lift ? " on" : ""
 // line. A press on one says how they differ.
 const unlike = told => {
   const some = told.runs.map((run, i) => ({run, i, why: judged(told, i)?.why})).filter(one => one.why);
-  return some.length ? `<div class="unlike"><span class="q">Tested differently than ${no(0)}</span>${some.map(({run, i, why}) => { const more = behind(`unlike-${i}`, why.map(t => ({name: t.title, value: t.says}))); return `<span class="cut"${more.marks}>${no(i)}<b class="cut">${esc(run.name)}</b>${more.more}</span>`; }).join("")}</div>` : "";
+  return some.length ? `<div class="unlike"><span class="q">Tested differently than ${no(0)}</span>${some.map(({run, i, why}) => { const {marks} = behind(`unlike-${i}`, []); return `<span class="cut"${marks}>${no(i)}<b class="cut">${esc(run.name)}</b><div id="unlike-${i}-more" hidden>${why.map(t => `<p><strong>${esc(t.title)}</strong>${esc(t.says)}</p>`).join("")}</div></span>`; }).join("")}</div>` : "";
 };
 const foot = (left, right) => `<div class="foot s"><span class="cut">${left}</span><span class="nobr">${right}</span></div>`;
 const top_of = (values, least = false) => { const some = values.filter(real); return some.length > 1 ? Math[least ? "min" : "max"](...some) : null; };

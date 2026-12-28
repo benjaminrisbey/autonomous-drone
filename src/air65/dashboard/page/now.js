@@ -28,7 +28,8 @@ export function whenever(r) {
 }
 // A small curve of how it went, drawn only as far across as the run came.
 export const went = (r, colour = "currentColor") => r.curve?.length > 1 ? spark(r.curve, 48, 26, colour, r.alive || r.tests.length === 0 ? Math.min(1, r.share ?? 1) : 1) : `<i class="none"></i>`;
-export const standard = (r, state) => race(state) === r.name && !r.machine ? flag("green", "Standard") : "";
+const isStandard = (r, state) => state.race?.key ? state.race.key === r.key : race(state) === r.name && !r.machine;
+export const standard = (r, state) => isStandard(r, state) ? flag("green", "Standard") : "";
 
 function line(r, state, on) {
   const [n, of] = stood(r), ill = r.look === "r" ? " bad" : "";
@@ -236,7 +237,7 @@ function against(run, picks) {
   if (!some.length) return panel("better", "Better?", "grey", "", `<p class="in q">No tested run to hold it against</p>`);
   const a = held(run, picks), {word, colour, says} = verdict(a.judged);
   const choice = some.length > 1 ? `<select data-pick="than" aria-label="The run it is held against">${some.map(o => `<option value="${esc(o.key ?? o.name)}"${o === a ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>` : `against ${esc(a.name)}`;
-  return panel("better", "Better?", colour, choice, `<div class="in"><div class="says-so"><b class="big">${word}</b><span>${says}</span></div>${a.judged ? differ(a.judged, "than") : ""}<p class="q s" title="${esc(a.what)}">${esc(a.what)}</p>${counted ? `<p class="q s">${esc(counted)}</p>` : ""}</div>`);
+  return panel("better", "Better?", colour, choice, `<div class="in"><div class="says-so"><b class="big">${word}</b><span>${says}</span></div>${a.judged ? `<div class="scroll by-track" data-keep="than">${differ(a.judged, "than")}</div>` : ""}<p class="q s" title="${esc(a.what)}">${esc(a.what)}</p>${counted ? `<p class="q s">${esc(counted)}</p>` : ""}</div>`);
 }
 
 // ---- What stands at the right.
@@ -267,7 +268,7 @@ export function facts(run) {
   const of = name => run.facts.find(r => r.name === name)?.value, own = run.tries.filter(t => !t.startsWith("goes on from") && t !== of("Tracks")).join(", "), began = run.origin?.rows.find(r => r.name === "Began")?.value;
   return [["Goes on from", of("Goes on from")], ["Tracks", run.learned?.says || of("Tracks")], ["New in it", own], ["Drones", run.settings.find(r => r.key === "drones")?.value], ["On", run.machine], ["Began", began && brief(began)], ...run.alive ? [] : [run.waits ? ["Sent", brief(run.heard).replace(/^sent /, "")] : ["Ended", brief(run.heard)]], ...run.alive || !real(run.hours) ? [] : [["Trained", lasted(run.hours)], ["Updates", `${count(run.update)}${run.of > run.update ? ` of ${count(run.of)}` : ""}`]], ["Flown so far", row(run, "Flown so far")], ["Pilot kept", !run.alive && !run.waits && !run.result && brief(run.files.find(f => f.what === "The pilot")?.written || "")]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
 }
-const compareTo = (run, state) => `#tab=compare&compare=${encodeURIComponent([run.key, run.beside.find(r => r.name === run.parent)?.key || race(state)].filter((key, i, some) => key && some.indexOf(key) === i).join(","))}`;
+const compareTo = (run, state) => `#tab=compare&compare=${encodeURIComponent([run.key, run.beside.find(r => r.name === run.parent)?.key || state.race?.key || race(state)].filter((key, i, some) => key && some.indexOf(key) === i).join(","))}`;
 function about(run, state) {
   const told = run.settings.length || run.files.length || run.place?.command, tested = !!run.result;
   return panel("what", "Run", "lilac", standard(run, state) || `<span class="cut">${esc(run.name)}</span>`, `<div class="in">${kv(facts(run))}<div class="acts">${tested ? link("Flights", `/flights#pilot=${encodeURIComponent(run.name)}`, {look: "main"}) : ""}${told && !tested ? button("Settings", " data-settings") : ""}${link("Compare", compareTo(run, state), {look: tested ? "" : "main"})}${told && tested ? button("Settings and output", " data-settings", {look: "wide"}) : ""}</div></div>`);

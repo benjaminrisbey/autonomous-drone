@@ -249,7 +249,12 @@ def test_the_standard_pilot_is_known_by_its_file_whatever_it_is_called_there(lef
     assert (race.name, there(race.run).name) == ("cam9", "sure10")
     assert (race.tests["track1"].finished, race.tests["track1"].run_s) == (872, 9.26)
     assert race.written == pytest.approx(1798067609.0)
-    assert pilots.told_of(race) == {"name": "cam9", "how": SEEN_LATE, "made_by": "sure10"}
+    assert pilots.told_of(race) == {
+        "name": "cam9",
+        "how": SEEN_LATE,
+        "made_by": "sure10",
+        "key": "sure10",
+    }
     # Tested alike, though one was read from JSON and the other from what a training saved.
     assert all(race.comparable(other) for other in pilots.tested_pilots(runs))
 
