@@ -7,7 +7,7 @@ import {esc} from "./draw.js";
 
 const FINE = matchMedia("(hover:hover) and (pointer:fine)");
 const EDGE_PX = 4;  // from the window's edge
-const BOX = ".value,.slot";  // what has a drop-down as a part of it, and opens it wherever it is pressed
+const BOX = ".value,.picker";  // what has a drop-down as a part of it, and opens it wherever it is pressed
 
 // The next option after `at` that begins with that letter, round to the first again, or `at`.
 export function lettered(names, at, letter) {

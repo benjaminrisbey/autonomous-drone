@@ -59,10 +59,10 @@ function flying(state, station, gone) {
 // How many there are to see on the other pages of Training.
 const counted = (n, what) => n == null ? {} : {big: String(n), small: `${n} ${n === 1 ? what : `${what}s`}`};
 
-// What each plate says, by the name of its page. `compared` is how many runs are held against each other.
+// What each plate says, by the name of its page. `compared` is how many pilots are held against each other.
 export const tells = ({state = null, station = null, gone = false, compared = null}) => ({
   now: training(state), runs: counted(state?.runs.length, "run"), pilots: counted(state?.runs.filter(r => r.tests.length).length, "tested pilot"),
-  compare: compared ? {big: `${compared} run${compared === 1 ? "" : "s"}`} : {}, flights: flights(state), fly: flying(state, station, gone),
+  compare: compared ? {big: `${compared} pilot${compared === 1 ? "" : "s"}`} : {}, flights: flights(state), fly: flying(state, station, gone),
 });
 
 // The menu, on the page of that name. `told` is what its plates say, `keys` the buttons for Stop and

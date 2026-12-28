@@ -12,7 +12,7 @@ import {bar, big, button, chip, field, link, panel, plate, stage} from "./plates
 import {chosen, counted, keeps, meets, spans} from "./sieve.js";
 import {chips, spread, ticks} from "./sifting.js";
 
-export const MOST_COMPARED = 3;
+export const MOST_COMPARED = 8;
 const HERE = "This computer";
 const DAY_S = 86400;
 
@@ -72,7 +72,7 @@ function lines(runs, state) {
 function tray(runs, picked) {
   const some = picked.map(key => runs.find(r => r.key === key)).filter(Boolean);
   if (!some.length) return "";
-  return `<section class="tray" aria-label="To compare"><div class="between"><b>To compare</b><b>${some.length} of ${MOST_COMPARED}</b></div><div class="three">${some.map(r => `<span><b class="big cut">${esc(r.name)}</b><span class="s">${stood(r).join(" ").replace(" % clean", " %")}</span></span>`).join("")}${some.length < MOST_COMPARED ? `<i>${icon("plus")}</i>` : ""}</div><div class="acts">${button("Compare", ` data-tab="compare"`, {look: "main"})}${button("Clear", " data-clear", {sign: "shut"})}</div></section>`;
+  return `<section class="tray" aria-label="To compare"><div class="between"><b>To compare</b><b>${some.length} of ${MOST_COMPARED}</b></div><div class="ticked-of">${some.map(r => `<span><b class="big cut">${esc(r.name)}</b><b class="s">${stood(r).join(" ").replace(/ % .*/, " %")}</b></span>`).join("")}</div><div class="acts">${button("Compare", ` data-tab="compare"`, {look: "main"})}${button("Clear", " data-clear", {sign: "shut"})}</div></section>`;
 }
 
 // The run that is marked.
@@ -119,7 +119,7 @@ export function runs(model) {
   const order = `<select data-pick="sort" aria-label="Order">${ORDERS.map(([key, name]) => `<option value="${key}"${key === (sort || "") ? " selected" : ""}>${name}</option>`).join("")}${sort && !ORDERS.some(([key]) => key === sort) ? `<option value="${sort}" selected>By ${column?.name.toLowerCase()}</option>` : ""}</select>`;
   const which = `<details class="menu" data-menu><summary>Columns</summary><div popover="manual">${COLUMNS.filter(c => c.says).map(c => `<label><input type="checkbox" class="tick" data-column="${c.key}"${columns.includes(c) ? " checked" : ""}><span>${c.name}</span></label>`).join("")}</div></details>`;
   const heads = columns.map(c => `<button class="c c-${c.key}${c.figure ? " fig" : ""}" data-sort="${c.key}" aria-pressed="${c === column}">${c.name}${c === column || !column && c.key === "time" ? icon("down", "small") : ""}</button>`).join("");
-  const table = panel("table-of fills", sieving ? "Found" : "Runs", "indigo", `${order}${which}`, `<div class="scroll table" data-keep="runs" style="--columns:${columns.map(c => `var(--c-${c.key})`).join(" ")}"><div class="tr hd"><span></span>${heads}</div>${some.map(r => line(r, state, columns, picked, r === mark)).join("")}</div><div class="foot s"><span>j k moves, Enter opens, x marks up to three</span><span>${count(some.length)} of ${count(all.length)}</span></div>`);
+  const table = panel("table-of fills", sieving ? "Found" : "Runs", "indigo", `${order}${which}`, `<div class="scroll table" data-keep="runs" style="--columns:${columns.map(c => `var(--c-${c.key})`).join(" ")}"><div class="tr hd"><span></span>${heads}</div>${some.map(r => line(r, state, columns, picked, r === mark)).join("")}</div><div class="foot s"><span>j k moves, Enter opens, x marks for Compare</span><span>${count(some.length)} of ${count(all.length)}</span></div>`);
   if (!some.length) return `<div class="page runs none" id="runs"><div class="side">${top}${sift}</div><div class="mid" data-keep="mid">${wide ? typing(only, within, find, names) : ""}${nothing(all, sieves, picks, names)}</div></div>`;
   const middle = wide ? `${typing(only, within, find, names)}${told(all, sieves, only)}<div class="maps">${stage("map", "Map", "cyan", "drag a box", "", `<div class="fit" data-fit="map" data-box="crashes:clean">${scatter({...sized(sizes, "map", 380, 200), ...mapped(all, some, mark?.key, state)})}</div>`)}${panel("numbers-of", "Numbers", "green", "drag the handles", `<div class="in">${NUMBERS.map(n => spread(n, all, some, within)).join("")}</div>`)}${marked(mark, state)}</div>`
     : `<div class="top">${stage("family", "Family", "pink", "up: flew clean, in %", `<span class="key">${chip("lime")}This one's line</span>${Object.entries(GROUPS).filter(([word]) => all.some(r => r.group === word)).map(([word, colour]) => `<span class="key">${chip(colour)}${word.split(" ")[0]}</span>`).join("")}`, `<div class="fit" data-fit="family">${family({...sized(sizes, "family", 864, 270), runs: all, seen: some, on: mark, groups: GROUPS, race: state.race?.made_by})}</div>`)}${marked(mark, state)}</div>`;

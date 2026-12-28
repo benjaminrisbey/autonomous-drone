@@ -6,13 +6,13 @@ so that it can only be resumed with the same. Here that text is read without run
 
 import ast
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import PurePath
 from typing import Any
 
 from air65.clusters.record import GIVEN
 from air65.physics.timing import STICK_HZ
-from air65.tracks.layouts import about, names, short
+from air65.tracks.layouts import OWN, about, names, short
 from air65.training.figures import LAST_SPREAD
 
 from .words import listed, percent
@@ -159,6 +159,26 @@ def _tracks(chosen: list[str]) -> str:
             said += map(track, some)
     more = [track(name) for place, name in enumerate(chosen) if name in chosen[:place]]
     return listed(said) + (f", and {listed(more)} more often" if more else "")
+
+
+FEW = 2  # seasons that are named one by one where there is little room
+
+
+def learned(settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The tracks that a training was on, for a list: in a few words, and of which seasons they
+    are, by which the page sifts, where our own have "own" and made-up ones "made-up"."""
+    asked: list[str] = settings.get("circuits") or []
+    some = [name for name in dict.fromkeys(asked) if name in names()]
+    seasons = sorted({about(name)["season"] or 0 for name in some}, reverse=True)
+    raced = [season for season in seasons if season]
+    says = _tracks(some) if some else ""
+    if len(raced) > FEW:
+        says = f"{len(some)} tracks, S{raced[-1]} to S{raced[0]}"
+    kinds = [str(season) if season else OWN for season in seasons]
+    if settings.get("made_up"):
+        says = f"{says}, made-up ones" if says else "Made-up tracks"
+        kinds.append("made-up")
+    return {"says": says, "kinds": kinds}
 
 
 def _yes(value: bool) -> str:

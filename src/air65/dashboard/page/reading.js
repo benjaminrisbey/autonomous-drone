@@ -7,9 +7,9 @@ import {esc, count, nearest, scales, shown, signed} from "./draw.js";
 //   lines   {xs, ys, name, colour}, as they are drawn
 //   place   where a value is drawn, for the size {w, h} of its box: {x(at), y(value), at(x)}
 //   says    what is said of a place along the bottom
-// `m` is the measure they are of, and `led` as in draw.js.
-export function plotted(lines, xMax, m, {says = at => `Update ${count(at)}`, led = false} = {}) {
-  const place = size => { const s = scales({...size, lines, xMax, whole: m.whole, led}); return {x: s.px, y: s.py, at: s.back, top: s.top, high: s.ph}; };
+// `m` is the measure they are of.
+export function plotted(lines, xMax, m, {says = at => `Update ${count(at)}`} = {}) {
+  const place = size => { const s = scales({...size, lines, xMax, whole: m.whole}); return {x: s.px, y: s.py, at: s.back, top: s.top, high: s.ph}; };
   return {lines: lines.map(l => ({...l, digits: m.digits})), place, says};
 }
 

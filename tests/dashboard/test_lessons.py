@@ -7,7 +7,9 @@ from typing import Any
 import pytest
 
 from air65.dashboard import lessons
+from air65.dashboard.lessons import learned
 from air65.pilots.real import Conditions
+from air65.tracks.layouts import about, names, short
 from air65.training.ppo import Budget
 from air65.training.train_circuit import Lesson
 
@@ -213,3 +215,17 @@ def test_a_track_is_called_by_its_season_and_number():
     assert lessons.track("box") == "Box"
     assert lessons.track(lessons.UNSEEN) == "New made-up tracks"
     assert lessons.track("somewhere") == "somewhere"
+
+
+def test_a_list_says_in_few_words_what_a_training_learned_on():
+    def said(*circuits: str, made_up: int = 0) -> tuple[str, list[str]]:
+        told = learned({"circuits": circuits, "made_up": made_up})
+        return told["says"], told["kinds"]
+
+    assert said("track1", "track2") == ("S6 Track 1 and S6 Track 2", ["6"])
+    assert said("box", made_up=5) == (f"{short('box')}, made-up ones", ["own", "made-up"])
+    assert said(made_up=5) == ("Made-up tracks", ["made-up"])
+    assert said("nowhere") == ("", [])  # a track that is gone since
+    every = [name for name in names() if about(name)["season"]]
+    says, kinds = said(*every)
+    assert says == f"{len(every)} tracks, S1 to S6" and kinds == ["6", "5", "3", "2", "1"]

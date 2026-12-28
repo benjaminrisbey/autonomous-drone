@@ -8,10 +8,11 @@ import {detailed} from "./details.js";
 import {reading} from "./reading.js";
 import {command, plots as plotsNow, settings, wrote} from "./now.js";
 import {chosen as chosenPilot} from "./pilots.js";
-import {plots as plotsCompared} from "./compare.js";
+import {ALL, NONE, plots as plotsCompared} from "./compare.js";
 import {copy, dialog, head, toast} from "./dialogs.js";
 import {boxed} from "./boxing.js";
 import {esc} from "./draw.js";
+import {drawings} from "./drawings.js";
 import {heading, tell} from "./heading.js";
 import {menus} from "./menus.js";
 import {TABS, numbers, remember} from "./parts.js";
@@ -25,14 +26,15 @@ const EVERY_MS = 2000;  // between two looks at the state
 const PATIENCE_MS = 15000;  // for an answer: a phone that wakes up may ask before it has its line back
 const CALM_MS = 10000;  // without a touch, before the page starts anew by itself
 // How old an answer may be before it is asked for again.
-const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000};
+const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, tracks: 3600000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", view: "", measure: "", beside: "", than: "", track: "", pilot: "", across: "update", find: "", only: "", within: "", wide: "", row: "", sort: "", columns: ""};
+const SAID = {tab: "now", watch: "", view: "", measure: "", beside: "", moment: "", than: "", track: "", pilot: "", across: "update", find: "", only: "", within: "", wide: "", row: "", sort: "", columns: "", part: "results", lift: "", season: "", seek: "", kind: "", learned: "", order: ""};
 const picks = {...SAID, compare: []};
 // `sizes` is the room that each drawing has, `told` which part of the drawer is open, and `seeks` what
 // is looked for among the settings there. `waits` is whether the screen has nothing to show yet, and
-// `pilot` the training that made the pilot that is marked on Pilots.
-const model = {tab: "now", state: null, watch: "", run: null, pilots: null, pilot: null, compare: null, picks, waits: false, told: "", seeks: "", sizes: {}};
+// `pilot` the training that made the pilot that is marked on Pilots. `tracks` are all there are, and
+// `before` is the one that Compare showed before it showed all of them.
+const model = {tab: "now", state: null, watch: "", run: null, pilots: null, pilot: null, compare: null, tracks: null, before: "", picks, waits: false, told: "", seeks: "", sizes: {}};
 const STACKED = matchMedia("(max-width:1099px)");  // where what is marked stands far from its row
 
 const kept = new Map();  // answers by address, each with when it came
@@ -125,7 +127,11 @@ async function look() {
     if (model.pilots && known(key)) answers.pilot = await detail(key);
     else again = true;
   }
-  if (tab === "compare") answers.compare = await ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare);
+  if (tab === "compare") {
+    const none = picks.compare[0] === NONE && {runs: [], differs: [], judged: [], rule: ""};
+    [answers.compare, answers.tracks] = await Promise.all([none || ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare), ask("/flights/tracks", FRESH_MS.tracks)]);
+    if (answers.tracks && !model.tracks) document.getElementById("drawings").innerHTML = drawings(answers.tracks);
+  }
   Object.assign(model, answers, {state, tab, watch, waits: false});
 }
 
@@ -185,7 +191,7 @@ const now = () => model.tab === "now" ? `now ${model.watch}` : model.tab;  // wh
 const lists = () => [...app.querySelectorAll("[data-keep]")];
 function draw() {
   const fly = model.tab === "fly";
-  tell({on: model.tab, state: model.state, compared: picks.compare.length});
+  tell({on: model.tab, state: model.state, compared: named().length});
   if (!model.state) { show(SILENT); return; }
   attend(model.tab, model.state);
   if (model.waits) { show(model.state.lost ? SILENT : BONES); return; }
@@ -207,9 +213,9 @@ function draw() {
 const drawer = dialog("drawer", "What the run was told");
 const told = () => head(esc(model.run.name)) + settings(model.run, model.told, model.seeks);
 
-// What J and K go along: the runs, the pilots, or what is compared, and from there up to what stands
-// over them. On Fly they scroll.
-const ROWS = ".pick[data-watch],[data-line].whole,.whole[data-pilot],[data-slot]", ABOVE = "select[data-pick]:enabled";
+// What J and K go along: the runs or the pilots, and from there up to what stands over them. On Fly
+// they scroll.
+const ROWS = ".pick[data-watch],[data-line].whole,.whole[data-pilot],.choosing .whole", ABOVE = "select[data-pick]:enabled";
 const seen = some => [...document.querySelectorAll(some)].filter(node => node.offsetParent);
 
 // Draws at once what a choice changes, where nothing new has to be asked for.
@@ -240,20 +246,19 @@ async function make(circuit) {
   refresh();
 }
 
-// The runs that are compared, without the one at a place, or with another there.
-const compared = (i, key) => {
-  const keys = model.compare ? model.compare.runs.map(r => r.key) : [];
-  if (key) keys[i] = key; else keys.splice(i, 1);
-  return [...new Set(keys.filter(Boolean))];
-};
+// The runs that are compared: those that were named, or else those that the program chose.
+const named = () => picks.compare.filter(key => key !== NONE);
+const compared = () => picks.compare.length ? named() : model.compare?.runs.map(r => r.key) || [];
+const held = keys => choose({compare: keys.length ? keys : [NONE], lift: keys.includes(picks.lift) ? picks.lift : ""});
 const COPIES = {error: () => copy(wrote(model.run), "Copied"), command: () => copy(command(model.run), "Command copied")};
 function copyLink() {
-  const said = new URLSearchParams({tab: "compare", compare: compared(-1, "none").filter(key => key !== "none").join(",")});
+  const said = new URLSearchParams({tab: "compare", compare: compared().join(",")});
+  for (const key of ["track", "part", "season", "measure"]) if (picks[key] !== SAID[key]) said.set(key, picks[key]);
   copy(`${location.origin}/#${said}`, "Link copied");
 }
 
 // Marks a run for Compare, or no longer. Where there are as many as it holds, the first makes room.
-const ticked = key => picks.compare.includes(key) ? picks.compare.filter(one => one !== key) : [...picks.compare, key].slice(-MOST_COMPARED);
+const ticked = key => named().includes(key) ? named().filter(one => one !== key) : [...named(), key].slice(-MOST_COMPARED);
 // A press on a run in the table marks it, and one on the marked run opens it. Where the page is stacked,
 // what is said of the marked one is out of sight, so there it opens at once.
 const line = key => picks.row === key || STACKED.matches ? go({tab: "now", watch: key}) : sift({row: key});
@@ -263,8 +268,14 @@ const DOES = {
   settings: () => { Object.assign(model, {told: "", seeks: ""}); drawer.draw(told()); drawer.showModal(); },
   told: part => { model.told = part; draw(); },
   copy: what => what === "link" ? copyLink() : COPIES[what](),
-  drop: i => choose({compare: compared(+i)}),
-  clear: () => choose({compare: []}),
+  add: key => held([...new Set([...compared(), key])].slice(0, MOST_COMPARED)),
+  drop: key => held(compared().filter(one => one !== key)),
+  clear: () => picks.tab === "compare" ? held([]) : choose({compare: []}),
+  lift: key => sift({lift: key === picks.lift ? "" : key}),  // a second press, and none stands out
+  part: which => sift({part: which}),
+  moment: which => sift({moment: which}),
+  season: which => sift({season: which}),
+  kind: which => sift({kind: which}),
   anew: () => sift({only: "", within: "", find: ""}),
   forget: () => sift({find: ""}),
   only: said => { const at = said.indexOf("="); sift({only: toggled(picks.only, said.slice(0, at), said.slice(at + 1))}); },
@@ -279,7 +290,10 @@ const DOES = {
   line,
   pilot: (key, el) => choose({pilot: key, ...el.dataset.of ? {track: el.dataset.of} : {}}),
   // On the wall of Pilots a second press takes the order away again.
-  track: circuit => sift({track: picks.tab === "pilots" && circuit === picks.track ? "" : circuit}),
+  track: circuit => {
+    if (circuit === ALL && picks.track !== ALL) model.before = picks.track;
+    sift({track: picks.tab === "pilots" && circuit === picks.track ? "" : circuit});
+  },
   measure: key => sift({measure: key}),
 };
 const PRESSED = Object.keys(DOES).map(name => `[data-${name}]`).join(",");
@@ -299,21 +313,21 @@ app.addEventListener("focusin", event => { const {line: key} = event.target.data
 
 app.addEventListener("input", event => {
   if (event.target.id === "find") sift({find: event.target.value.trim()});
+  else if (event.target.id === "find-pilot") sift({seek: event.target.value.trim()});
   else if (event.target.dataset.span) sift({within: slid(event.target, picks.within)});
 });
 drawer.addEventListener("input", event => { if (event.target.id === "find-told") { model.seeks = event.target.value.trim(); draw(); } });
 
-const DRAWN = ["sort", "measure", "track", "beside", "than"];  // what needs no other answer to be shown
+const DRAWN = ["sort", "measure", "track", "beside", "than", "learned", "order"];  // what needs no other answer to be shown
 app.addEventListener("change", event => {
-  const el = event.target, {pick, tick, slot, only, column, moreOf} = el.dataset;
+  const el = event.target, {pick, tick, only, column, moreOf} = el.dataset;
   if (tick != null) { sift({compare: ticked(tick)}); return; }
   if (only != null) { DOES.only(only); return; }
   if (column) { const turned = picks.columns ? picks.columns.split(",") : []; sift({columns: (turned.includes(column) ? turned.filter(one => one !== column) : [...turned, column]).join(",")}); return; }
-  if (el.id === "find" || el.dataset.span) return;  // it was followed as it went
+  if (el.type === "search" || el.dataset.span) return;  // it was followed as it went
   el.blur();
   if (moreOf && el.value) DOES.only(`${moreOf}=${el.value}`);
   else if (DRAWN.includes(pick)) sift({[pick]: el.value});
-  else if (slot != null && el.value) choose({compare: compared(+slot, el.value)});
 });
 
 // A box that is drawn on the map of the runs sets the limits of both its numbers. A press on a dot
@@ -338,18 +352,36 @@ detailed();
 readAgain = reading(() => model.waits || !model.state ? {} : ({now: plotsNow, compare: plotsCompared}[model.tab] || (() => ({})))(model));
 // The keys of the lists: F looks in the one that is open, and X marks what the keyboard is on.
 function find() {
-  const field = seen("#find")[0];
+  const [field] = seen("#find,#find-pilot");
   if (!field) return false;
   field.focus();
 }
 function mark() {
+  const one = model.tab === "compare" && document.activeElement.closest("[data-one]")?.dataset.one;
+  if (one) { DOES[compared().includes(one) ? "drop" : "add"](one); return; }
   const key = model.tab === "runs" ? picks.row || document.querySelector(".tr.on")?.dataset.row : document.activeElement.closest(".tr")?.querySelector("[data-tick]")?.dataset.tick;
   if (!key) return false;
   sift({compare: ticked(key)});
 }
+// And those of Compare: T opens the tracks, among which H, J, K and L move, and [ and ] go to the one
+// beside.
+const TILES = ".chooser[open] [data-track]";
+function moved(across, down) {
+  const some = seen(TILES), from = some.includes(document.activeElement) ? document.activeElement : some.find(node => node.matches(".on")) || some[0], at = from.getBoundingClientRect();
+  if (!down) { some[some.indexOf(from) + across]?.focus(); return; }
+  // Down is the nearest of the next row, whose tiles may be of other widths.
+  const rows = some.map(node => ({node, r: node.getBoundingClientRect()})).filter(({r}) => down * (r.top - at.top) > 4), next = Math.min(...rows.map(({r}) => Math.abs(r.top - at.top)));
+  rows.filter(({r}) => Math.abs(r.top - at.top) - next < 4).sort((a, b) => Math.abs(a.r.left - at.left) - Math.abs(b.r.left - at.left))[0]?.node.focus();
+}
+function opens() {
+  document.querySelector(".chooser>summary")?.click();
+  setTimeout(() => seen(TILES).find(node => node.matches(".on"))?.focus());  // once it is open
+}
+const pressed = i => { const step = seen(".track-of .before-after")[i]; if (!step || step.disabled) return false; step.click(); };
+const tracked = () => ({t: opens, "[": () => pressed(0), "]": () => pressed(1), ...seen(TILES).length ? {h: () => moved(-1), l: () => moved(1), j: () => moved(0, 1), k: () => moved(0, -1), Enter: () => document.activeElement.matches(TILES) ? document.activeElement.click() : false} : {}});
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),
-  own: () => ({...numbers(), ...model.tab === "fly" ? {} : {f: find, x: mark}}),
+  own: () => ({...numbers(), ...model.tab === "fly" ? {} : {f: find, x: mark}, ...model.tab === "compare" ? tracked() : {}}),
 });
 refresh();

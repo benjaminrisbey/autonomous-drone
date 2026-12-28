@@ -84,18 +84,17 @@ const breadth = says => [...says].reduce((sum, c) => sum + (/[ fijlrtI.,:;'()|\/
 // under them for the bars that say by how much the first one leads.
 const ROW = 17;  // how high a line of words is
 const SPARE = .06;  // of what the curves span, over and under them
-const LEFT = 48, RIGHT = 14, TOP = 12, BOTTOM = 30, BAND = 84;
-const ROOMY = 300;  // px: a lower chart has no such bars
+const LEFT = 48, RIGHT = 14, TOP = 12, BOTTOM = 30;
+const ENDING = 82, APART = 21;  // right of curves that end in a number: its room, and from one to the next
 const all = lines => lines.flatMap(l => l.ys.filter(real));
 // Where a chart of that size draws what: px and py lead from its numbers to its places, and back
 // from a place across to the number there. reading.js reads the curves by it.
-export function scales({w, h, lines, xMax, whole = false, led = false}) {
-  const band = led && h >= ROOMY ? BAND : 0;
-  const pw = w - LEFT - RIGHT, ph = h - TOP - BOTTOM - band, values = all(lines), least = Math.min(...values), most = Math.max(...values);
+export function scales({w, h, lines, xMax, whole = false}) {
+  const pw = w - LEFT - (lines.some(l => l.tag) ? ENDING : RIGHT), ph = h - TOP - BOTTOM, values = all(lines), least = Math.min(...values), most = Math.max(...values);
   const spare = (most - least || Math.abs(most) || 1) * SPARE, lo = whole ? Math.min(least, 0) : least - spare, hi = most + spare;
   const ys = ticks(lo, hi, ph < 150 ? 3 : 5).filter(y => y >= lo && y <= hi);
   const back = x => x < LEFT || x > LEFT + pw ? null : (x - LEFT) / pw * xMax;
-  return {left: LEFT, top: TOP, pw, ph, band, ys, px: x => LEFT + x / xMax * pw, py: y => TOP + ph - (y - lo) / (hi - lo) * ph, back};
+  return {left: LEFT, top: TOP, pw, ph, ys, px: x => LEFT + x / xMax * pw, py: y => TOP + ph - (y - lo) / (hi - lo) * ph, back};
 }
 // Which of a curve's points is nearest to a place along the bottom, or -1 if it isn't there yet or
 // has ended.
@@ -105,36 +104,24 @@ export function nearest(xs, ys, at) {
   const apart = xs.length > 1 ? (xs[xs.length - 1] - xs[0]) / (xs.length - 1) : 0;
   return best >= 0 && Math.abs(xs[best] - at) <= 3 * apart ? best : -1;
 }
-// By how much the first of two curves lies over the second or under it, at each place that a bar
-// stands: [x, the share of the most of all of these].
-function ahead([one, other], xMax, step) {
-  const found = [];
-  for (let x = step / 2; x < xMax; x += step) {
-    const i = nearest(one.xs, one.ys, x), j = nearest(other.xs, other.ys, x);
-    if (i >= 0 && j >= 0) found.push([x, one.ys[i] - other.ys[j]]);
-  }
-  const most = Math.max(...found.map(([, by]) => Math.abs(by)), 1e-9);
-  return found.map(([x, by]) => [x, by / most]);
-}
-const CELL = 6, CELLS = 6;  // px that one cell of such a bar is high, with the gap over it, and the most of them
 // A chart of curves over one horizontal measure, `w` by `h`. `lines` are {xs, ys, colour, width,
 // name}: the first is drawn on top. It is the one being watched, from blue where it is low to lime
 // where it is high, with a mark at its end, unless `equals` says that the curves are of equal standing:
-// then each has a mark at its end in its colour. `marks` are {x, says}: places along the bottom where
+// then each has a mark at its end in its colour, and those with a `tag` have that and their last value
+// at the right. `marks` are {x, says}: places along the bottom where
 // something changes. With `whole` the chart reaches down to nothing, so that a small change looks as
 // small as it is. The words are laid over the drawing, so that they are text of the page's own kind.
 // One with little room across leaves out what the marks say.
 //
-// `led` is whether bars under the curves say by how much the first one leads the second, or lags.
 // `ends` is where the first one has come to while there is more to come: {x, says, tag, colour}, a
 // line there with its value on a plate, and what is left of it is hatched.
 const NARROW = 460;
-export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false, led = false, ends = null}) {
+export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals = false, whole = false, ends = null}) {
   if (!all(lines).length) return `<div class="chart none" style="width:${w}px;height:${h}px">No numbers yet</div>`;
-  const {left, top, pw, ph, band, ys, px, py} = scales({w, h, lines, xMax, whole, led}), narrow = w < NARROW, foot = top + ph, ground = foot + band;
+  const {left, top, pw, ph, ys, px, py} = scales({w, h, lines, xMax, whole}), narrow = w < NARROW, foot = top + ph;
   const xs = ticks(0, xMax, narrow ? 3 : 5).filter(v => v <= xMax * 1.0001);
   let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="by-height" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${foot}" y2="${top}"><stop offset=".08" stop-color="${BLUE}"/><stop offset=".45" stop-color="${CYAN}"/><stop offset=".85" stop-color="${LIME}"/></linearGradient><pattern id="to-come" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="skewX(-45)"><path d="M0 0H6V12H0z" fill="${ends?.colour || WHITE}" fill-opacity="${ends?.over ? .22 : .07}"/></pattern></defs>`, words = "";
-  if (ends && ends.x < xMax) svg += `<path d="M${px(ends.x).toFixed(1)} ${top}H${left + pw}V${ground}H${px(ends.x).toFixed(1)}z" fill="url(#to-come)"/>`;
+  if (ends && ends.x < xMax) svg += `<path d="M${px(ends.x).toFixed(1)} ${top}H${left + pw}V${foot}H${px(ends.x).toFixed(1)}z" fill="url(#to-come)"/>`;
   for (const y of ys) {
     svg += `<path d="M${left} ${py(y).toFixed(1)}H${left + pw}" stroke="${LINE}" fill="none"/>`;
     words += `<div class="lab r" style="right:${w - left + 8}px;top:${(py(y) - 8).toFixed(0)}px">${tick(y)}</div>`;
@@ -145,33 +132,37 @@ export function chart({w, h, lines, xMax, marks = [], xName = "updates", equals 
   for (const x of xs) {
     const last = x === xs.at(-1), says = last ? esc(named) : tick(x), over = last && px(x) + breadth(named) / 2 > w;
     if (!last && px(x) + breadth(says) / 2 > room) continue;
-    svg += `<path d="M${px(x).toFixed(1)} ${ground}v5" stroke="${FAINT}" fill="none"/>`;
-    words += `<div class="lab${over ? "" : " c"}" style="${over ? "right:0" : `left:${px(x).toFixed(0)}px`};top:${ground + 9}px">${says}</div>`;
+    svg += `<path d="M${px(x).toFixed(1)} ${foot}v5" stroke="${FAINT}" fill="none"/>`;
+    words += `<div class="lab${over ? "" : " c"}" style="${over ? "right:0" : `left:${px(x).toFixed(0)}px`};top:${foot + 9}px">${says}</div>`;
   }
   for (const m of marks) svg += `<path d="M${px(m.x).toFixed(1)} ${top}V${foot}" stroke="${FAINT}" stroke-dasharray="3 4" fill="none"><title>${esc(m.says)}</title></path>`;
-  if (band && lines.length > 1) {
-    const none = foot + band / 2, step = 9, some = ahead(lines, xMax, step / pw * xMax);
-    const stack = up => some.filter(([, by]) => up ? by > 0 : by < 0).map(([x, by]) => { const n = Math.round(Math.abs(by) * CELLS); return n ? `M${px(x).toFixed(1)} ${none + (up ? -2 : 2)}v${(up ? -1 : 1) * (n * CELL - 1.5)}` : ""; }).join("");
-    svg += `<path d="M${left} ${none}H${left + pw}" stroke="${FAINT}" fill="none"/>`;
-    for (const [up, colour] of [[true, GREEN], [false, ORANGE]]) svg += `<path d="${stack(up)}" stroke="${colour}" stroke-width="${step - 2.5}" stroke-dasharray="${CELL - 1.5} 1.5" fill="none"/>`;
-    words += `<div class="lab good clear" style="left:${left + 4}px;top:${foot + 6}px">Ahead of ${esc(lines[1].name)}</div><div class="lab warn clear" style="left:${left + 4}px;top:${ground - 18}px">Behind</div>`;
-  }
-  svg += `<path d="M${left} ${ground}H${left + pw}" stroke="${FAINT}" fill="none"/>`;
+  svg += `<path d="M${left} ${foot}H${left + pw}" stroke="${FAINT}" fill="none"/>`;
   for (const [i, l] of [...lines.entries()].reverse()) {
     const d = line(l.xs, l.ys, px, py), end = last(l.xs, l.ys), watched = !i && !equals;
     svg += `<path d="${d}" stroke="${watched ? "url(#by-height)" : l.colour}" stroke-width="${l.width || 2}" stroke-linejoin="round" fill="none"/>`;
-    if (end && watched && ends) svg += `<path d="M${px(end[0]).toFixed(1)} ${top}V${ground}" stroke="${ends.colour}" stroke-width="2.500" fill="none"/>`;
+    if (end && watched && ends) svg += `<path d="M${px(end[0]).toFixed(1)} ${top}V${foot}" stroke="${ends.colour}" stroke-width="2.500" fill="none"/>`;
     if (end && (watched || equals)) svg += diamond(px(end[0]), py(end[1]), equals ? 5 : 8, equals ? l.colour : ends?.colour || LIME);
   }
+  words += endings(lines, {px, py, w, top, foot});
   const curves = lines.map(l => l.xs.map((x, i) => real(l.ys[i]) ? {x: px(x), y: py(l.ys[i])} : null));
   if (!narrow) words += beside(marks, curves, {px, left, top, ph, w});
   const end = ends && last(lines[0].xs, lines[0].ys);
   if (end) {
     const x = px(end[0]), y = Math.max(top, py(end[1]) - 13), wide = breadth(ends.tag) + 34, right = x + 12 + wide <= w;
     words += `<b class="tagged" style="--of:${ends.colour};${right ? `left:${(x + 12).toFixed(0)}px` : `right:${(w - x + 12).toFixed(0)}px`};top:${y.toFixed(0)}px">${esc(ends.tag)}</b>`;
-    if (ends.says && w - RIGHT - x > breadth(ends.says) + 16) words += `<div class="lab" style="right:${RIGHT + 6}px;top:${ground - 20}px">${esc(ends.says)}</div>`;
+    if (ends.says && w - RIGHT - x > breadth(ends.says) + 16) words += `<div class="lab" style="right:${RIGHT + 6}px;top:${foot - 20}px">${esc(ends.says)}</div>`;
   }
   return `<div class="chart" style="width:${w}px;height:${h}px">${svg}</svg>${words}</div>`;
+}
+// The last value of each curve that has a tag, at the right end of the chart: as high as the curve ends,
+// or as near to that as the others let it.
+function endings(lines, {px, py, w, top, foot}) {
+  const some = lines.filter(l => l.tag && last(l.xs, l.ys)).map(l => { const [, value] = last(l.xs, l.ys); return {...l, value, at: py(value)}; }).sort((a, b) => a.at - b.at);
+  let least = top;
+  for (const one of some) { one.at = Math.max(one.at, least); least = one.at + APART; }
+  let most = foot - APART / 3;
+  for (const one of some.reverse()) { one.at = Math.min(one.at, most); most = one.at - APART; }
+  return some.map(l => `<div class="lab ending" style="left:${w - ENDING + 12}px;top:${(l.at - APART / 2).toFixed(0)}px">${l.tag}<b>${esc(l.says(l.value))}</b></div>`).join("");
 }
 const diamond = (x, y, r, colour) => `<path d="M${(x - r).toFixed(1)} ${y.toFixed(1)}l${r} ${-r}l${r} ${r}l${-r} ${r}z" fill="${colour}" stroke="${GROUND}" stroke-width="2"/>`;
 // What each mark says stands beside its line, right of it or else left, and as near the top as it

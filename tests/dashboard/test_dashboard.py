@@ -26,7 +26,16 @@ import pytest
 
 from air65.clusters.record import RUNNING
 from air65.dashboard import machine
-from air65.dashboard.dashboard import FRESH_S, KINDS, MOST_COMPARED, PAGE, Server, kept, serve
+from air65.dashboard.dashboard import (
+    FRESH_S,
+    KINDS,
+    MOST_COMPARED,
+    PAGE,
+    UNASKED,
+    Server,
+    kept,
+    serve,
+)
 from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.words import NONE
 from air65.training.ppo import Progress, save_progress
@@ -442,21 +451,29 @@ def test_the_pilots_that_were_tested_are_listed(ask, left):
     assert [track["circuit"] for track in table["tracks"]] == ["track1"]
 
 
-def test_runs_are_compared_in_the_order_they_are_named_and_three_at_most(ask, left):
-    for name, entropy in (("a", 0.01), ("b", 0.02), ("c", 0.03), ("d", 0.04)):
-        left.run(name, replace(LESSON, entropy=entropy), upto=20)
+def test_runs_are_compared_in_the_order_they_are_named_and_eight_at_most(ask, left):
+    for i, name in enumerate("abcdefghi"):
+        left.run(name, replace(LESSON, entropy=0.01 + 0.01 * i), upto=20)
 
     def compared(named: str) -> list[str]:
         return [run["key"] for run in ask(f"/compare?runs={named}").json()["runs"]]
 
     assert compared("c,a") == ["c", "a"]
     assert compared("b,b,nobody,d") == ["b", "d"]
-    assert compared("d,c,b,a") == ["d", "c", "b"]
+    assert compared("i,h,g,f,e,d,c,b,a") == list("ihgfedcb")
+    assert MOST_COMPARED == 8
     (differs,) = ask("/compare?runs=c,a").json()["differs"]
     assert len(differs["values"]) == 2
     # With none named: the run to watch, and the ones that are told nearly the same.
     unnamed = compared("")
-    assert (unnamed[0], len(unnamed)) == (ask("/state").json()["lead"], MOST_COMPARED)
+    assert (unnamed[0], len(unnamed)) == (ask("/state").json()["lead"], UNASKED)
+
+
+def test_where_none_are_named_all_are_held_against_the_standard_pilot(ask, left):
+    left.standard_pilot(left.run("old", LESSON, then=[left.test("track1", 900)]))
+    left.run("new", replace(LESSON, entropy=0.02), upto=20)
+    keys = [run["key"] for run in ask("/compare?runs=").json()["runs"]]
+    assert keys == ["old", "new"]
 
 
 def test_a_run_that_saved_its_settings_without_names_is_compared_like_any_other(ask, left):

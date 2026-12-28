@@ -25,6 +25,14 @@ const TIPS = [
     ["f", "Find in the list"],
     ["x", "Mark for Compare"],
   ]],
+  ["training", "Compare", [
+    ["f", "Find a pilot"],
+    ["Enter", "Compare it, or have it stand out"],
+    ["x", "Take it away"],
+    ["t", "All tracks"],
+    ["h j k l", "Along the tracks"],
+    ["[ ]", "Track before, after"],
+  ]],
   ["flights", "Flights", [
     ["Space", "Play, pause"],
     ["← →", "One frame"],

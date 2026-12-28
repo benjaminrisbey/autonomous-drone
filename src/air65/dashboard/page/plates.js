@@ -12,9 +12,9 @@ const WIDE = {I: .5, J: .8, M: 1.35, W: 1.5, " ": .5, ".": .45, ",": .45, 1: .75
 // How wide a word is in the large letters, in letters: site.css makes it as large as its plate.
 export const letters = word => Math.max(2.6, [...word.toUpperCase()].reduce((sum, c) => sum + (WIDE[c] ?? 1), 0)).toFixed(2);
 
-// What goes on, at the top of the left column: one word, what it is of with a number to it, and a
-// line below that says more. `more` is what the browser says of it.
-export const plate = ({word, colour, name = "", value = "", says = "", more = ""}) => `<section class="plate" aria-label="${esc(word)}"${more ? ` title="${esc(more)}"` : ""}><div class="state ${colour}"><h1 style="--letters:${letters(word)}">${esc(word)}</h1><p><b class="cut">${esc(name)}</b><b>${esc(value)}</b></p></div><div class="says cut">${esc(says)}</div></section>`;
+// What goes on, at the top of the left column: one word, what it is of with a number to it, and where
+// there is more to say a line below. `more` is what the browser says of it.
+export const plate = ({word, colour, name = "", value = "", says = "", more = ""}) => `<section class="plate" aria-label="${esc(word)}"${more ? ` title="${esc(more)}"` : ""}><div class="state ${colour}"><h1 style="--letters:${letters(word)}">${esc(word)}</h1><p><b class="cut">${esc(name)}</b><b>${esc(value)}</b></p></div>${says && `<div class="says cut">${esc(says)}</div>`}</section>`;
 
 // The head of a panel: its name on a plate, and what stands at its right end, which is text of the
 // page and not of somebody else.

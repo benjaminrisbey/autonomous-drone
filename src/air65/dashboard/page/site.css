@@ -8,18 +8,19 @@
                  the names above mean what is right on it. --grid and --dim are lines there
    --lime --cyan --orange --green --violet --pink --lilac --indigo --red
                  each stands for a subject, and what stands on one is --dark, in both looks
+   --gold --azure --teal   only tell pilots apart that are compared, as .chalk does, which is the ink
    --good --warn --bad   words that say how something is doing, on a panel
    Nothing is round: corners are cut, and what leans leans as much as a button's end does. */
 @font-face{font-family:Large;font-weight:800;src:url(Large800.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Chakra;font-weight:600;src:url(Chakra600.woff2) format("woff2");font-display:swap}
 @font-face{font-family:Chakra;font-weight:700;src:url(Chakra700.woff2) format("woff2");font-display:swap}
 :root{color-scheme:light;--page:#DEDEDC;--panel:#F9F9F8;--raised:#FFFFFF;--ink:#141414;--quiet:#50504E;--line:#E1E1DF;--edge:#92928F;--black:#141414;--on-ink:#FFFFFF;
-  --lime:#C8F31D;--cyan:#12C4E8;--orange:#FF9A1F;--green:#2BD17E;--violet:#B07CFF;--pink:#FF6FBE;--lilac:#B9A8FF;--indigo:#8E98FF;--red:#FF4133;--blue:#2B3BFF;--grey:#92928F;
+  --lime:#C8F31D;--cyan:#12C4E8;--orange:#FF9A1F;--green:#2BD17E;--violet:#B07CFF;--pink:#FF6FBE;--lilac:#B9A8FF;--indigo:#8E98FF;--red:#FF4133;--blue:#2B3BFF;--gold:#E3B341;--azure:#6C7CFF;--teal:#3DB79B;--grey:#92928F;
   --good:#0B7A43;--warn:#9A5200;--bad:#C9261A;--dark:#141414;--white:#FFFFFF;--plate:#141414;--grid:#333332;--dim:#8A8A87;
   --side:272px;--gap:8px;--left:env(safe-area-inset-left);--right:env(safe-area-inset-right);--foot:env(safe-area-inset-bottom)}
 :root.black{color-scheme:dark;--page:#070707;--panel:#1A1A19;--raised:#2B2B2A;--ink:#FFFFFF;--quiet:#B7B7B3;--line:#343433;--edge:#63635F;--black:#2B2B2A;--on-ink:#141414;--blue:#4456FF;--good:#2BD17E;--warn:#FF9A1F;--bad:#FF8074}
 .dark,.stage{--panel:#141414;--raised:#2B2B2A;--ink:#FFFFFF;--quiet:#C9C9C6;--line:#333332;--edge:#63635F;--on-ink:#141414;--good:#2BD17E;--warn:#FF9A1F;--bad:#FF8074;color:var(--ink)}
-.lime{--of:var(--lime)} .cyan{--of:var(--cyan)} .orange{--of:var(--orange)} .green{--of:var(--green)} .violet{--of:var(--violet)} .pink{--of:var(--pink)} .lilac{--of:var(--lilac)} .indigo{--of:var(--indigo)} .red{--of:var(--red)} .grey{--of:var(--grey)}
+.lime{--of:var(--lime)} .cyan{--of:var(--cyan)} .orange{--of:var(--orange)} .green{--of:var(--green)} .violet{--of:var(--violet)} .pink{--of:var(--pink)} .lilac{--of:var(--lilac)} .indigo{--of:var(--indigo)} .red{--of:var(--red)} .gold{--of:var(--gold)} .azure{--of:var(--azure)} .teal{--of:var(--teal)} .chalk{--of:var(--ink)} .grey{--of:var(--grey)}
 *{box-sizing:border-box;margin:0;padding:0}
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{font-family:Chakra,sans-serif;font-size:14px;line-height:18px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--ink);background:var(--page);-webkit-font-smoothing:antialiased}
@@ -129,7 +130,7 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidd
 .group{display:flex;justify-content:space-between;padding:2px 2px 1px;color:var(--quiet);font-size:13px;line-height:17px;font-weight:700} .scroll{min-height:0;overflow:hidden auto}
 /* What goes on, in one word as wide as its plate. */
 .plate{flex:none;container-type:inline-size;height:170px;display:flex;flex-direction:column;gap:4px} .state{flex:1 1 0;min-height:0;position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:0 12px 17px;background:var(--of);color:var(--dark);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%);overflow:hidden} .state::after{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;background:repeating-linear-gradient(-45deg,var(--dark) 0 5px,transparent 5px 10px)}
-.state h1{flex:1 1 0;display:flex;align-items:center;margin:8px 0 0 -3px;font:800 min(98px,calc(230cqw/var(--letters)))/.86 Large,Chakra,sans-serif;text-transform:uppercase;letter-spacing:-.005em;white-space:nowrap} .state p{display:flex;justify-content:space-between;gap:10px;font-size:16px;line-height:20px;white-space:nowrap} .says{flex:none;height:26px;padding:0 12px;background:var(--black);color:var(--white);font-size:13.500px;line-height:26px;font-weight:700}
+.state h1{flex:1 1 0;display:flex;align-items:center;margin:8px 0 0 -3px;font:800 min(98px,calc(230cqw/var(--letters)))/.86 Large,Chakra,sans-serif;text-transform:uppercase;letter-spacing:-.005em;white-space:nowrap} .state p{display:flex;justify-content:space-between;gap:10px;font-size:16px;line-height:20px;white-space:nowrap} .plate:not(:has(.says)){height:140px} .says{flex:none;height:26px;padding:0 12px;background:var(--black);color:var(--white);font-size:13.500px;line-height:26px;font-weight:700}
 
 /* What opens over the page: a dialog, a drawer from the right, a short message. */
 dialog{margin:auto;border:0;background:var(--panel);color:var(--ink);zoom:var(--larger,1);overflow:hidden;clip-path:polygon(22px 0,100% 0,100% calc(100% - 26px),calc(100% - 26px) 100%,0 100%,0 22px)} dialog[open]{display:flex;flex-direction:column;animation:show .14s ease-out} dialog::backdrop{background:rgba(20,20,20,.55)} .black dialog::backdrop{background:rgba(0,0,0,.7)} @keyframes show{from{opacity:0;transform:translateY(6px)}}

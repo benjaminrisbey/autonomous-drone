@@ -769,6 +769,7 @@ def summary(run: Run, now: float) -> dict[str, Any]:
         "tries": _tries(run),
         "parent": parent(run),
         "group": _group(run),
+        "learned": lessons.learned(run.settings),
         "hours": last.elapsed_s / 3600 if last else None,
         "curve": _small(run),
         "tests": [pilots.track(circuit) | pilots.cell(test) for circuit, test in tests.items()],

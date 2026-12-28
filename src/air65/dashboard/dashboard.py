@@ -89,7 +89,8 @@ PACKED = (KINDS[".woff2"], KINDS[".ico"], KINDS[".png"], JPEG)
 FRESH_S = 1.0  # the runs are read again at most this often, however many pages ask
 SETTLED_S = 2.0  # once the page's files have stood unchanged so long, no update is half done
 WORTH_PACKING = 2000  # bytes: a shorter answer fits in a packet or two as it is
-MOST_COMPARED = 3
+MOST_COMPARED = 8  # as many as there are colours for them
+UNASKED = 3  # that are compared where none are named
 NUMBERS = "application/octet-stream"
 MOST_SAID = 4096  # bytes that come with a password
 ICONS = {"favicon.ico", "icon-192.png", "apple-touch-icon.png"}
@@ -232,13 +233,16 @@ class Dashboard:
         return self.jobs.ask(pilot_of(run), circuit)
 
     def compare(self, keys: list[str], now: float) -> dict[str, Any]:
-        """Up to three runs side by side: their curves, the settings they do not share, and how
-        the later ones did against the first. With none named, the run to watch and its
-        sisters."""
+        """Up to eight runs side by side: their curves, the settings they do not share, and how
+        the later ones did against the first. With none named, that of the standard pilot, the
+        run to watch and those of its sisters that there is room for, the tested ones first."""
         runs = self.runs(now)
         chosen = [run for key in dict.fromkeys(keys) for run in runs if run.key == key]
         if not chosen and (lead := self.lead(runs, now)):
-            chosen = [lead, *lead.sisters]
+            race = pilots.standard_pilot(self.book.folders, runs)
+            sisters = sorted(lead.sisters, key=lambda run: not run.tests())
+            some = [*([race.run] if race and race.run else []), lead, *sisters]
+            chosen = [*{run.key: run for run in some}.values()][:UNASKED]
         return shown.compared(chosen[:MOST_COMPARED], now)
 
     def close(self) -> None:

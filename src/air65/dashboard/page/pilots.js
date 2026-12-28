@@ -5,6 +5,7 @@
 import {brief, count, esc, fix, kv, real, scatter, shorter, signed, sized, strip, sure, tenth} from "./draw.js";
 import {behind, details} from "./details.js";
 import {icon} from "./icons.js";
+import {MOST_COMPARED} from "./runs.js";
 import {bar, big, button, chip, flag, link, panel, plate, title} from "./plates.js";
 
 // Each verdict in a word, with its colour and what it comes to.
@@ -32,7 +33,7 @@ function flown(row, track, on) {
 }
 function line(row, tracks, track, on, picked) {
   const [word, colour] = word_of(row), key = row.key ?? row.name, ticked = picked.includes(row.key);
-  return `<div class="tr${on ? " on" : ""}"><div class="whose">${row.key ? `<input type="checkbox" class="tick" data-tick="${esc(row.key)}" aria-label="Compare ${esc(row.name)}"${ticked ? " checked" : ""}${!ticked && picked.length >= 3 ? " disabled" : ""}>` : "<i></i>"}<button class="whole" data-pilot="${esc(key)}" title="${esc([row.name, row.parent ? `from ${row.parent}` : "", ...row.tries, brief(row.when)].filter(Boolean).join(", "))}"${on ? ` aria-current="true"` : ""}>${title(row.name)}</button>${colour === "grey" ? "" : flag(on && row.racing ? "ink" : colour, word)}</div>${tracks.map(t => flown(row, t, t === track)).join("")}</div>`;
+  return `<div class="tr${on ? " on" : ""}"><div class="whose">${row.key ? `<input type="checkbox" class="tick" data-tick="${esc(row.key)}" aria-label="Compare ${esc(row.name)}"${ticked ? " checked" : ""}${!ticked && picked.filter(Boolean).length >= MOST_COMPARED ? " disabled" : ""}>` : "<i></i>"}<button class="whole" data-pilot="${esc(key)}" title="${esc([row.name, row.parent ? `from ${row.parent}` : "", ...row.tries, brief(row.when)].filter(Boolean).join(", "))}"${on ? ` aria-current="true"` : ""}>${title(row.name)}</button>${colour === "grey" ? "" : flag(on && row.racing ? "ink" : colour, word)}</div>${tracks.map(t => flown(row, t, t === track)).join("")}</div>`;
 }
 // A track that was chosen puts those that flew it first, the surest one on top, group by group.
 function wall(told, track, on, picked, sorted) {

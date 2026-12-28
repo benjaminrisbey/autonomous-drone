@@ -201,7 +201,7 @@ def test_a_press_anywhere_in_the_box_of_a_drop_down_opens_the_sites_own_list(pre
 def test_the_list_is_as_wide_as_the_box_around_a_drop_down(pressed):
     found = pressed("""
       const box = document.createElement("label");
-      box.className = "slot";
+      box.className = "picker";
       box.style.cssText = "display:block;width:500px;height:52px";
       $("over").append(box);
       const alone = getComputedStyle($("some"));
@@ -275,10 +275,11 @@ def test_every_key_is_told_of(pressed):
       found.air = help.open;
     """)
     assert found["open"]
-    assert found["names"] == ["Everywhere", "Runs and pilots", "Flights", "Fly"]
-    assert found["on"] == ["Runs and pilots"]
+    assert found["names"] == ["Everywhere", "Runs and pilots", "Compare", "Flights", "Fly"]
+    assert found["on"] == ["Runs and pilots", "Compare"]
     assert found["keys"] == [
         *("j k", "g g", "G", "Enter", "1 to 6", "/", "Esc", "?", "f", "x"),
+        *("f", "Enter", "x", "t", "h j k l", "[ ]"),
         *("Space", "\u2190 \u2192", "Shift + \u2190 \u2192", "Alt + \u2190 \u2192"),
         *("Ctrl + \u2190 \u2192", "Home", "v", "f", "o", "W A S D", "Q E", "t"),
         *("Esc", "L", "Space", "R", "Enter", "t", "[ ]", "p", "c"),

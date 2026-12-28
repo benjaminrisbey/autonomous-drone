@@ -54,14 +54,16 @@ PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one scree
 # and measures the room that a drawing has.
 MARKS = {"tab", "watch", "pick", "make", "fit", "settings", "copy"}
 MARKS |= {"measure", "view"}  # of a run and its chart
-MARKS |= {"across", "slot", "drop", "clear"}  # of the runs that are held against each other
+MARKS |= {"moment"}  # and of which numbers of it there are
+MARKS |= {"across", "add", "drop", "lift", "clear"}  # of the pilots that are compared
+MARKS |= {"part", "season", "kind"}  # and of what is shown of them
 MARKS |= {"line", "tick", "sort", "column", "menu"}  # of the list of runs
 MARKS |= {"only", "more-of", "span", "free", "box", "anew", "wide"}  # of what is asked of it
 MARKS |= {"pilot", "of", "track"}  # of the wall of tests
 MARKS |= {"more", "read"}  # of a number that has details, and of what is read off a chart
 CHOICE = r'<option value="([\w ]*)"( selected)?>([^<]+)</option>'  # of a drop-down
 # And with what patch.js knows a part again that has no other name of its own.
-KNOWN = {"keep", "row"}
+KNOWN = {"keep", "row", "one"}
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
 LEADS = """
 import {pathToFileURL} from "node:url";
@@ -239,8 +241,10 @@ def model(
     picks: dict[str, Any] = {"tab": tab, "watch": watch, "across": "update", "compare": []}
     picks |= dict.fromkeys(("measure", "beside", "than", "view", "track", "pilot"), "")
     picks |= dict.fromkeys(("find", "only", "within", "wide", "row", "sort", "columns"), "")
+    picks |= dict.fromkeys(("moment", "lift", "season", "seek", "kind", "learned", "order"), "")
+    picks["part"] = "results"
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "picks": picks}
-    held |= {"sizes": {}} | dict.fromkeys(("run", "pilots", "compare")) | more
+    held |= {"sizes": {}} | dict.fromkeys(("run", "pilots", "compare", "tracks")) | more
     return json.loads(json.dumps(clean(held), allow_nan=False))
 
 
@@ -343,20 +347,28 @@ def screens(board, machines, draw) -> dict[str, str]:
     models["runs wide"] = json.loads(json.dumps(models["runs"]))
     models["runs wide"]["picks"] |= {"wide": "1", "within": "clean=0.1:"}
     three = board.compare(["sure10", "sure0", "faster"], now)
-    models["compare three"] = model(board, now, "compare", state["lead"], compare=three)
+    parts = {"three": {}, "all": {"track": "all"}, "lifted": {"lift": "faster"}}
+    parts |= {part: {"part": part} for part in ("learning", "numbers")}
+    for name, picks in parts.items():
+        told = model(board, now, "compare", state["lead"], compare=three)
+        told["picks"] |= picks
+        models[f"compare {name}"] = told
     for key in (run["key"] for run in state["runs"]):
         detail = board.run(key, now)
         models[f"now {key}"] = model(board, now, "now", key, run=detail)
         models[f"curves {key}"] = json.loads(json.dumps(models[f"now {key}"]))
         models[f"curves {key}"]["picks"]["view"] = "curves"
+    for name, shows in (("wild", "now wild"), ("sure10", "curves sure10")):
+        models[f"learning {name}"] = json.loads(json.dumps(models[shows]))
+        models[f"learning {name}"]["picks"]["moment"] = "inner"
     return draw(models)
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 5 + 2 * 16
+    assert len(screens) == 9 + 2 * 16 + 2
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
-        page = name.split()[0].replace("curves", "now")
+        page = name.split()[0].replace("curves", "now").replace("learning", "now")
         assert screen.startswith(f'<div class="page {page}'), name
 
 
@@ -594,11 +606,20 @@ def test_the_other_screens_hold_runs_against_each_other_and_explain(screens):
     assert "|by hand, S6 Track 2|700 of 1,000 flew clean|" in words(panel(pilots, "others"))
 
     three = screens["compare three"]
-    assert three.count('<select data-slot="') == 3
-    assert "|A metre of doubt where it is costs|10 points a second|nothing|nothing|" in words(
+    assert re.findall(r'class="off" data-drop="(\w+)"', three) == ["sure10", "sure0", "faster"]
+    # Of a setting that they don't share each value stands once, with the numbers of those
+    # that have it.
+    assert "|A metre of doubt where it is costs|1|10 points a second|2|3|nothing|" in words(
         panel(three, "what-differs")
     )
-    assert "|against sure10|sure0 is the same|" in words(panel(three, "verdict-of"))
+    # Each against the first, on the track that is chosen and over all of them.
+    share = r"\|[\d.]+\|[\d.]+ s\|[\d.]+ s (?:faster|slower)\|(?:[\d.]+ s|\u2013)\|"
+    alone = words(panel(three, "part-of"))
+    assert re.search(
+        rf"\|1\|sure10{share}the first\|2\|sure0{share}[+\u2212]?[\d.]+\|3\|faster", alone
+    )
+    assert "|1|sure10|the first|" in words(panel(screens["compare all"], "part-of"))
+    assert "|2|sure0|Same|" in words(panel(screens["compare all"], "part-of"))
 
 
 def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
@@ -613,15 +634,20 @@ def test_a_run_that_keeps_a_journal_shows_how_its_learning_goes(screens):
             "gave_up",
             "speed",
         ]
-        learns = panel(screen, "learns")
-        assert re.findall(r'class="learnt" data-measure="(\w+)"', learns) == kept
+        # The numbers of this moment stand below, and in their place on demand what it learns by.
+        assert '<button data-moment="inner" aria-pressed="false">Learning' in panel(
+            screen, "moment"
+        )
+    for name in ("learning wild", "learning sure10"):
+        learns = panel(screens[name], "moment")
+        assert re.findall(r'class="tile learnt \w+" data-measure="(\w+)"', learns) == kept
         assert "|Judge's error|" in words(learns)
     healthy = panel(learning, "healthy")
     assert healthy.count('<div class="check') == 7
     for check in ("Updates are gentle", "The judge foresees"):
         assert f"|{check}|" in words(healthy)
 
-    three = screens["compare three"]  # of which the first, sure10, kept a journal
+    three = screens["compare learning"]  # of which the first, sure10, kept a journal
     assert "|Judge's error|" in words(three)
     for name in ("now flat", "curves sure3", "compare"):  # runs that kept none
         assert "Judge's error" not in screens[name], name
@@ -671,16 +697,76 @@ def test_a_verdict_is_one_word_and_says_against_which_run(board, evening, draw):
     three = board.compare(["sure10", "sure0", "faster"], now)
     three["judged"] = [three["judged"][0] | {"verdict": "unknown", "word": "Cannot be told"}, None]
     models["compare"] = model(board, now, "compare", "sure10", compare=three)
+    models["compare"]["picks"]["part"] = "numbers"
     drawn = draw(models)
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
     for kind, word in said.items():
         better = words(panel(drawn[kind], "better"))
         assert better.startswith(f"|Better?|against {row['name']}|{word}|"), kind
     assert "|None|No track in common|" in words(panel(drawn["alone"], "better"))
-    slots = drawn["compare"].split('<div class="slot ')[2:4]
-    flags = [there(re.search(r'class="flag \w+">([^<]+)<', slot))[1] for slot in slots]
-    assert flags == ["Cannot be told", "No verdict"]
-    assert "|against sure10|" in words(panel(drawn["compare"], "verdict-of"))
+    against = words(panel(drawn["compare"], "part-of")).split("|Against|1|")[1]
+    assert against == "the first|Cannot be told|No verdict|"
+
+
+def test_pilots_are_found_sifted_and_ordered_beside_those_that_are_compared(board, evening, draw):
+    three = board.compare(["sure10", "sure0", "faster"], evening)
+    asked = {
+        "all": {},
+        "typed": {"seek": "sure"},
+        "named": {"order": "name"},
+        "learned": {"learned": "nowhere"},
+        "kind": {"kind": "Slow"},
+    }
+    models = {name: model(board, evening, "compare", compare=three) for name in asked}
+    for name, picks in asked.items():
+        models[name]["picks"] |= picks
+    drawn = {name: panel(screen, "list") for name, screen in draw(models).items()}
+    found = {name: re.findall(r'data-one="(\w+)"', told) for name, told in drawn.items()}
+    # Those that are compared come first, each with its number, whatever the others are sifted by.
+    chosen = ["sure10", "sure0", "faster"]
+    for name in ("all", "named", "learned", "kind"):
+        assert found[name][:3] == chosen, name
+    assert found["learned"] == chosen and found["kind"] == chosen
+    assert found["named"][3:] == sorted(found["all"][3:])
+    # One that isn't takes a press to join them, and what is typed finds either.
+    assert re.findall(r'data-add="(\w+)"', drawn["all"]) == found["all"][3:]
+    assert set(found["typed"]) == {"sure10", "sure0", "sure3"}
+    # With eight there is no room for a ninth.
+    eight = three | {
+        "runs": [run | {"key": f"r{i}"} for i, run in enumerate(three["runs"] * 3)][:8]
+    }
+    told = model(board, evening, "compare", compare=eight)
+    added = re.findall(r'data-add="\w+"( disabled)?', draw({"full": told})["full"])
+    assert added and set(added) == {" disabled"}
+
+
+def test_a_track_of_all_can_be_chosen_to_compare_pilots_on(screens):
+    chosen, every = screens["compare three"], screens["compare all"]
+    track = panel(chosen, "track-of")
+    assert "|S6 Track 1|" in words(track) and "|All 3 tracks side by side|" in words(track)
+    # The one that is chosen, those beside it, and all, and each says how many flew it.
+    assert re.findall(r'class="layout( on)?[^"]*" data-track="(\w+)"', track) == [
+        (" on", "track1"),
+        ("", "track2"),
+        ("", "unseen"),  # the made-up ones, on which each was tested too
+    ]
+    assert 'data-track="track2" aria-label="The next track: S6 Track 2"' in track
+    assert "|3 of 3 flew it|" in words(track)
+    assert "|All tracks|" in words(panel(every, "track-of"))
+    assert panel(every, "part-of").count('<span class="test ') == 3 * 2
+    # One that is pressed stands out, and can be opened.
+    assert 'data-watch="faster"' in panel(screens["compare lifted"], "list")
+    assert '<div class="tr on cyan">' in panel(screens["compare lifted"], "part-of")
+
+
+def test_what_is_not_well_stands_there_before_the_checks_are_opened(board, machines, draw):
+    told = model(board, machines, "now", "wild", run=board.run("wild", machines))
+    ill = json.loads(json.dumps(told))
+    ill["run"]["checks"][0] |= {"ok": False, "name": "Card too hot", "value": "86 °C"}
+    drawn = draw({"well": told, "ill": ill})
+    well, bad = (words(panel(drawn[name], "healthy")) for name in ("well", "ill"))
+    assert well.startswith(f"|Checks|All {len(told['run']['checks'])} well|")
+    assert bad.startswith("|Checks|1 to look at|") and bad.endswith("|Card too hot|86 °C|")
 
 
 def test_a_track_counts_once_in_how_many_are_better_and_worse(board, evening, draw):
@@ -733,9 +819,9 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     }
     models["inner"] = json.loads(json.dumps(models["now"]))
     models["now"]["picks"]["measure"] = "crashes"
-    models["inner"]["picks"]["measure"] = "foreseen"  # one of its journal's numbers
+    models["inner"]["picks"] |= {"measure": "foreseen", "moment": "inner"}  # one of its journal's
     models["pilots"]["picks"]["track"] = "track2"
-    models["compare"]["picks"]["across"] = "hours"
+    models["compare"]["picks"] |= {"across": "hours", "part": "learning"}
     drawn = draw(models)
     marked = r'<button class="pick on" data-watch="(\w+)"'
     assert re.findall(marked, drawn["now"]) == ["wild"]
@@ -743,7 +829,9 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     assert 'data-measure="crashes" aria-pressed="true"' in drawn["now"]
     # One of the numbers of its journal has no tab of its own: the menu of the others says it.
     assert '<summary class="on">Foreseen</summary>' in drawn["inner"]
-    assert 'class="learnt" data-measure="foreseen" aria-pressed="true"' in drawn["inner"]
+    assert (
+        'class="tile learnt cyan on" data-measure="foreseen" aria-pressed="true"' in drawn["inner"]
+    )
     assert '<option value="track2" selected>' in drawn["pilots"]
     assert '<button data-across="hours" aria-pressed="true">' in drawn["compare"]
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
@@ -759,7 +847,7 @@ def test_a_training_that_got_a_little_slower_is_drawn_a_little_lower(board, left
         told["picks"] |= {"view": "curves", "measure": name}
     drawn = draw(models)
     # In its tile each column is as high as the number is: at the last five sixths of the others.
-    small = panel(drawn["speed"], "numbers").split('data-measure="speed"')[1].split("</button>")[0]
+    small = panel(drawn["speed"], "moment").split('data-measure="speed"')[1].split("</button>")[0]
     stacks = there(re.search(r"<svg.*?</svg>", small))[0]
     assert "fill" in stacks
     # And its chart reaches down to nothing, which the chart of another number does not.
@@ -962,7 +1050,6 @@ def test_beside_a_runs_curve_stand_those_of_its_sisters_and_one_can_be_picked(bo
         offered = re.findall(CHOICE, panel(screen, "curve"))
         assert [key for key, *_ in offered] == ["q0", "q1", "q2", "q3"]
         assert [key for key, on, _ in offered if on] == [which]
-        assert f"|Ahead of {which}|" in words(panel(screen, "curve"))
         # Its curve is drawn last, over the picked one's, and those are over the rest.
         chart = screen.split('data-fit="curve"')[1].split("</svg>")[0]
         drew = re.findall(r'stroke="([^"]+)" stroke-width="[\d.]+" stroke-linejoin', chart)
@@ -1088,8 +1175,8 @@ def test_a_pilot_that_was_tested_in_other_conditions_is_shown_with_what_differs(
     differs = f"|wide: camera angle known to 2°|sure: {known}|"
     better = words(panel(drawn["now"], "better"))
     assert better.startswith("|Better?|against sure|Unlike|") and differs in better
-    assert differs in words(panel(drawn["compare"], "to-compare"))
-    assert "|wide is not comparable|" in words(panel(drawn["compare"], "verdict-of"))
+    results = words(panel(drawn["compare"], "part-of"))
+    assert "|2|wide|was tested differently.|" in results and "|wide: camera angle known" in results
 
 
 def test_a_pilot_that_was_tested_on_none_of_the_first_tracks_says_on_which_it_was(
@@ -1271,7 +1358,7 @@ def test_the_numbers_are_those_of_the_machine_that_the_run_is_on(board, machines
     }
     drawn = draw(models)
     here, far, lost = (words(panel(screen, "card")) for screen in drawn.values())
-    assert "|Busy|90|%|" in here and "|Memory|88|%|" in here
+    assert here == "|"  # for those of this computer stand in the menu of every page
     assert "|Busy|97|%|" in far and "|Memory|34|%|" in far
     assert "|Memory|" not in lost
 
@@ -1296,7 +1383,6 @@ def test_a_site_on_the_internet_tells_what_the_computer_at_home_would(
     ends = re.search(r"\|Ends\|(\d\d:\d\d)\|", how_far)
     assert ends and f"|{ends[1]}|Tests|" in how_far
     assert "Ends" not in words(runs).replace(how_far, "")
-    assert "|Memory|88|%|" in words(panel(runs, "card"))
     assert "|Card has room|" in words(panel(runs, "healthy"))
 
 
