@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from air65.records.drive import Drive, DriveError, SignedOutError
-from air65.trials import noted
+from air65.trials import logged_run, noted
 from air65.trials.backdrop import backdrop, room_in
 from air65.trials.playable import (
     PLAYED,
@@ -28,6 +28,7 @@ from air65.trials.ready import LIST, MOST_LOG, Backdrop, body_of, sheet_of
 from air65.trials.sheets import EACH, Sheets
 
 from .answers import Answers
+from .ways import NOTED, way, way_of
 from .words import as_json
 
 MARKS = "marks"  # beside what is ready: of which file each was made, and by which code
@@ -127,6 +128,11 @@ class Played:
             (key, may_make), lambda: _packed(self.told(run, may_make=may_make), 1), gone
         )
 
+    def way(self, key: str, gone: Callable[[], bool]) -> bytes | None:
+        """The way that a flight took, as JSON, or None if whoever asked has gone meanwhile."""
+        run = self._of(key)
+        return self._answers.one(("way", key), lambda: as_json(_way(run)), gone)
+
     def sheet(self, key: str, number: int) -> bytes:
         """Some of the pictures that the network got in a flight."""
         return self._sheets.one(self._of(key), number)
@@ -168,8 +174,11 @@ class Played:
             try:
                 changed = run.file.stat().st_mtime_ns
                 now[run.key] = f"{noted.version()} {changed} {run.key in seen}"
-                if known.get(run.key) != now[run.key]:
+                changes, its_way = known.get(run.key) != now[run.key], to / way_of(run.key)
+                if changes:
                     self._write(run, to, seen=run.key in seen)
+                if run.kind != "blackbox" and (changes or not its_way.is_file()):
+                    _put(its_way, as_json(_way(run)))
                 there.append(run.told() | verdict(run).summary())
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 now.pop(run.key, None)
@@ -190,6 +199,19 @@ class Played:
             for number in range(-(-sheets["count"] // EACH)):
                 _put(to / sheet_of(run.key, number), self._sheets.one(run, number))
         _put(to / body_of(run.key), _packed(told, 9))
+
+
+def _way(run: Playable) -> dict[str, Any]:
+    """It is worked out once for each log. ValueError for a blackbox file, which knows no place."""
+
+    def worked_out() -> dict[str, Any]:
+        if run.kind == "log":
+            return way(logged_run.told(run.path))
+        return way(json.loads(run.file.read_text(encoding="utf-8")))
+
+    if run.kind == "blackbox":
+        raise ValueError(f"{run.path} doesn't tell where it was")
+    return noted.noted(NOTED, run.file, run.file.stat().st_mtime_ns, worked_out)
 
 
 def _packed(told: dict[str, Any], hard: int) -> bytes:

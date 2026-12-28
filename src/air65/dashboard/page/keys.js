@@ -97,7 +97,7 @@ export function moving({off = () => false, on, rows = () => [], above = () => []
     if (off()) { shut(); shutAll(); return; }
     const taken = () => { event.preventDefault(); event.stopPropagation(); };
     if (event.altKey || event.metaKey || event.ctrlKey || key === "Tab") { shut(); return; }
-    if (opened()?.hasAttribute("data-moves")) return;  // which has keys of its own
+    if (opened()?.hasAttribute("data-moves") && !list.on && !target.matches?.("select")) return;  // which has keys of its own
     if (target.matches?.(TYPED)) {
       if (key === "Enter" && target.type === "search") { taken(); target.blur(); last = null; end(-1); }
       return;

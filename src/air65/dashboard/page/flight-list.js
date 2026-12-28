@@ -1,10 +1,12 @@
 // The flights there are, in one list, and what of them is shown: by a few typed letters, by what a
-// flight is, and in the large search also by its numbers, on a map of all of them.
+// flight is, and in the large search also by its numbers, on a map of all of them. As cards to choose
+// from they are in flight-picker.js.
 
 import {boxed} from "./boxing.js";
 import {drawing} from "./drawings.js";
 import {count, esc, fix, real, scatter} from "./draw.js";
 import {ENDS, EXAMPLES, FILTERS, LAST, NUMBERS, by, ended, found, meant, named, simulated} from "./finding.js";
+import {picking} from "./flight-picker.js";
 import {icon} from "./icons.js";
 import {ordered, standing} from "./order.js";
 import {show} from "./patch.js";
@@ -14,7 +16,7 @@ import {chips, choices, slid, spread, ticks} from "./sifting.js";
 
 const NONE = {only: "", within: "", find: ""};  // sifts nothing out
 const ORDERS = [["score", "Best score"], ["score turned", "Worst score"], ["time", "Quickest"], ["time turned", "Slowest"], ["date", "Newest"], ["date turned", "Oldest"]];
-const KEPT = "flights searches", TILES = 8;  // of the tracks, before the drop-down with the others
+const KEPT = "flights searches", TILES = 8, MOST_MEANT = 6;  // of the tracks, before the drop-down with the others, and of what letters may mean
 const $ = id => document.getElementById(id);
 
 // When a flight was: the time alone, if that was today.
@@ -37,7 +39,7 @@ function row(r, {best, newest}, {on, against}, name) {
 // opens one, and `compare` two against each other. `widened(on)` is told whether the large search is open.
 export function listing({playing, open, compare, widened}) {
   const shown = {...NONE, by: "score", wide: false, row: "", two: [], across: "top", up: "air"};
-  let runs = [], tracks = {}, drawnAt = "", at = 0, typing = false;  // tracks: what is known of them, by their titles
+  let runs = [], tracks = {}, drawnAt = "", at = 0, typing = "";  // tracks: what is known of them, by their titles; typing: in which field, by its id
 
   const shortly = track => tracks[track]?.short || track;
   const names = () => named(runs, shortly);
@@ -49,13 +51,13 @@ export function listing({playing, open, compare, widened}) {
 
   const said = () => typing ? meant(shown.find, shown, names()) : [];
   const has = words => found(runs, {...NONE, ...words}, shortly).length;
+  const many = picks => found(runs, {...shown, ...picks}, shortly).length;
+  const lines = fits => fits.map(({says, of, colour, picks}, i) => `<button class="hint ${colour}" data-hint="${i}" aria-selected="${i === at}"><i></i><b class="cut">${esc(says)}</b><span>${of}</span>${big(many(picks))}</button>`).join("");
   function hints() {
-    const all = names(), letters = shown.find, fits = said().slice(0, 6);
-    const many = picks => found(runs, {...shown, ...picks}, shortly).length;
-    const lines = fits.map(({says, of, colour, picks}, i) => `<button class="hint ${colour}" data-hint="${i}" aria-selected="${i === at}"><i></i><b class="cut">${esc(says)}</b><span>${of}</span>${big(many(picks))}</button>`).join("");
+    const letters = shown.find, fits = said().slice(0, MOST_MEANT);
     const press = [["Real", "flown=real", "violet"], ["Touched a pipe", "end=pipe", "red"], ["Lost its way", "end=lost", "orange"]].map(([says, only, colour]) => [says, {only}, colour]);
     const quick = [["Newest", {order: "date"}, "cyan"], ["Today", {within: "days=:0"}, "green"], ...press, ["All of them", {}, "lilac"]].map(([says, {order = "", ...picks}, colour]) => `<button class="${colour}" data-quick="${esc(JSON.stringify({...NONE, ...picks, ...order && {by: order}}))}"><i></i><b>${says}</b><span>${order ? runs.length : has(picks)}</span></button>`).join("");
-    return `${letters ? `<h3>${fits.length ? `Starting with “${esc(letters)}”` : `Flights with “${esc(letters)}” in them`}</h3>${lines || ""}` : ""}<h3>One press</h3><div class="quick">${quick}</div><h3>You can also type</h3><div class="examples">${EXAMPLES.map(says => `<button data-type="${says}">${says}</button>`).join("")}</div>${button("All filters", ` data-wide="1"`, {look: "main"})}`;
+    return `${letters ? `<h3>${fits.length ? `Starting with “${esc(letters)}”` : `Flights with “${esc(letters)}” in them`}</h3>${lines(fits)}` : ""}<h3>One press</h3><div class="quick">${quick}</div><h3>You can also type</h3><div class="examples">${EXAMPLES.map(says => `<button data-type="${says}">${says}</button>`).join("")}</div>${button("All filters", ` data-wide="1"`, {look: "main"})}`;
   }
 
   // ---- The list.
@@ -65,7 +67,7 @@ export function listing({playing, open, compare, widened}) {
   function small() {
     const all = some(), {key, against} = playing(), marks = standing(runs.filter(r => r.track !== LAST));
     const rows = all.map(r => row(r, marks, {on: r.key === key, against: r.key === against}, shortly(r.track))).join("");
-    return `${head("Flights", "indigo", runs.length ? sifts() ? `<button class="link" data-anew>Show all</button><span>${all.length} of ${runs.length}</span>` : runs.length : "")}<div class="finds">${seeks()}<button class="btn main only small" data-wide="1" aria-label="All filters" title="All filters">${icon("sieve", "small")}</button></div>
+    return `${head("Flights", "indigo", runs.length ? sifts() ? `<button class="link" data-anew>Show all</button><span>${all.length} of ${runs.length}</span>` : runs.length : "")}<div class="finds">${seeks()}<button class="btn main only small" data-cards aria-haspopup="dialog" aria-label="Pick from cards" title="Pick from cards: c">${icon("cards", "small")}</button></div>
 <div class="finds">${order()}<button class="btn small" id="open">${icon("plus", "small")}Open a file</button></div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span><span>j k, then Enter</span></div>`;
   }
   // Nothing is like all of what was asked: what there would be without each of it.
@@ -80,7 +82,7 @@ export function listing({playing, open, compare, widened}) {
 
   const marked = all => all.find(r => r.key === shown.row) || all.find(r => r.key === playing().key) || all[0];
   function filters() {
-    const all = names(), list = FILTERS.filter(({id}) => id !== "track");
+    const all = names(), list = FILTERS.filter(({id}) => id !== "track" && id !== "went");
     return `${head("Filters", "indigo", sifts() ? `<button class="link" data-anew>Show all</button>` : "")}<div class="scroll">${list.map(filter => ticks(filter, found(runs, {...shown, only: ""}, shortly), FILTERS, shown.only, all[filter.id])).join("")}</div>`;
   }
   const colour = r => `var(--${ENDS[ended(r)][1]})`;
@@ -135,6 +137,7 @@ export function listing({playing, open, compare, widened}) {
   let sought = null;  // the flight that the list was last scrolled to
   function draw() {
     show($("list"), shown.wide ? filters() : small());
+    cards.draw();
     const {key} = playing(), on = !shown.wide && key !== sought && $("flights").querySelector(".run.on");
     if (on?.offsetParent) { sought = key; on.scrollIntoView({block: "nearest"}); }
     if (shown.wide) {
@@ -143,39 +146,43 @@ export function listing({playing, open, compare, widened}) {
       const box = $("wide").querySelector("[data-fit]"), size = {w: box.clientWidth, h: box.clientHeight};
       if (size.w && (sizes.map?.w !== size.w || sizes.map?.h !== size.h)) { sizes.map = size; show($("wide"), wide()); }
     }
-    const open = typing && !shown.wide;
+    const open = typing === "f-find" && !shown.wide;
     $("hints").hidden = !open;
     if (open) show($("hints"), hints());
   }
   function set(changes) { Object.assign(shown, changes); draw(); }
   function widen(on) {
     if (on === shown.wide) return;
-    typing = false;
+    typing = "";
     Object.assign(shown, {wide: on, row: "", two: on ? shown.two : []});
     widened(on);
     draw();
   }
-  const type = on => { typing = on; at = 0; draw(); };
+  const type = field => { typing = field; at = 0; draw(); };
   // What a typed word may mean takes its place.
-  function take(i) { const one = said()[i]; if (one) { at = 0; set(one.picks); $("f-find").value = ""; $("f-find").focus(); } return Boolean(one); }
+  function take(i) { const one = said()[i]; if (one) { at = 0; const field = $(typing); set(one.picks); field.value = ""; field.focus(); } return Boolean(one); }
 
+  const cards = picking({
+    model: () => ({runs, all: some(), tracks, shown, shortly, when, ...playing()}), set, open, compare,
+    texts: () => ({orders: ORDERS, empty: runs.length ? nothing() : "", means: typing === "p-find" ? lines(said().slice(0, MOST_MEANT)) : ""}),
+  });
   const DOES = {
     only: word => { const i = word.indexOf("="); set({only: toggled(shown.only, word.slice(0, i), word.slice(i + 1))}); },
     free: id => set({within: spanned(shown.within, id, null, null)}),
     anew: () => set(NONE), forget: () => set({find: ""}),
-    wide: on => widen(Boolean(on)),
+    wide: on => widen(Boolean(on)), cards: () => cards.show(),
     line: key => key === shown.row ? open(key) : set({row: key}),
     with: key => { widen(false); compare(playing().key, key); },
     two: () => { const two = shown.two; widen(false); compare(...two); },
     order: what => set({by: shown.by === what ? `${what} turned` : what}),
     save: () => save([[choices(shown.only, shown.within, names(), NUMBERS).map(one => one.says).concat(shown.find || []).join(", "), {only: shown.only, within: shown.within, find: shown.find}], ...saved()]),
     hint: i => take(+i), type: says => { set({find: says}); $("f-find").value = says; $("f-find").focus(); },
-    quick: said => { typing = false; set(JSON.parse(said)); },
+    quick: said => { typing = ""; set(JSON.parse(said)); },
   };
   const PRESSED = Object.keys(DOES).map(name => `[data-${name}]`).join(",");
-  for (const id of ["list", "wide", "hints"]) {
-    $(id).addEventListener("mousedown", event => { if (id === "hints") event.preventDefault(); });  // the field keeps the keyboard
-    $(id).addEventListener("click", event => {
+  for (const part of [$("list"), $("wide"), $("hints"), cards.box]) {
+    part.addEventListener("mousedown", event => { if (event.target.closest(".hints,.means")) event.preventDefault(); });  // the field keeps the keyboard
+    part.addEventListener("click", event => {
       const el = event.target.closest(PRESSED);
       if (!el || el.matches("input,select") || el.dataset.run) return;
       event.preventDefault();
@@ -183,13 +190,14 @@ export function listing({playing, open, compare, widened}) {
       DOES[name](el.dataset[name]);
     });
   }
-  for (const id of ["list", "wide"]) {
-    $(id).addEventListener("input", event => {
+  const FIELD = "#f-find,#p-find";
+  for (const part of [$("list"), $("wide"), cards.box]) {
+    part.addEventListener("input", event => {
       const el = event.target;
-      if (el.id === "f-find") { at = 0; set({find: el.value.trim()}); }
+      if (el.matches(FIELD)) { at = 0; set({find: el.value.trim()}); }
       else if (el.dataset.span) set({within: slid(el, shown.within)});
     });
-    $(id).addEventListener("change", event => {
+    part.addEventListener("change", event => {
       const el = event.target, {only, tick, axis, other} = el.dataset;
       if (only != null) DOES.only(only);
       else if (tick != null) mark(tick);
@@ -198,18 +206,18 @@ export function listing({playing, open, compare, widened}) {
       else if (el.id === "f-by") { el.blur(); set({by: el.value}); }
       else if (el.id === "f-saved") { el.blur(); if (el.value === "gone") save(saved().filter(([, one]) => !same(one))); else if (el.value) set(saved()[+el.value][1]); }
     });
-    $(id).addEventListener("focusin", event => { if (event.target.id === "f-find") type(true); else if (event.target.matches(".whole:focus-visible") && event.target.dataset.line !== shown.row) set({row: event.target.dataset.line}); });
-    $(id).addEventListener("focusout", event => { if (event.target.id === "f-find") type(false); });
+    part.addEventListener("focusin", event => { if (event.target.matches(FIELD)) type(event.target.id); else if (event.target.matches(".whole:focus-visible") && event.target.dataset.line !== shown.row) set({row: event.target.dataset.line}); });
+    part.addEventListener("focusout", event => { if (event.target.matches(FIELD)) type(""); });
   }
   const mark = key => set({two: shown.two.includes(key) ? shown.two.filter(one => one !== key) : [...shown.two, key].slice(-2)});
   // In the field the arrows go along what the letters may mean, Enter takes it, and Backspace takes off
   // the last word. Before the keys that are alike everywhere, which would leave the field.
   addEventListener("keydown", event => {
-    if (event.target.id !== "f-find") {
+    if (!event.target.matches?.(FIELD)) {
       if (event.key === "Escape" && shown.wide && !document.querySelector("dialog[open],.choices:not([hidden])")) widen(false);
       return;
     }
-    const taken = () => { event.preventDefault(); event.stopImmediatePropagation(); }, n = Math.min(6, said().length), last = choices(shown.only, shown.within, names(), NUMBERS).at(-1);
+    const taken = () => { event.preventDefault(); event.stopImmediatePropagation(); }, n = Math.min(MOST_MEANT, said().length), last = choices(shown.only, shown.within, names(), NUMBERS).at(-1);
     if (event.key === "Enter" && n) { taken(); take(at); }
     else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && n) { taken(); at = Math.max(0, Math.min(n - 1, at + (event.key === "ArrowDown" ? 1 : -1))); draw(); }
     else if (event.key === "Backspace" && !event.target.value && last) { taken(); if (/data-only/.test(last.marks)) set({only: shown.only.split("~").slice(0, -1).join("~")}); else DOES.free(last.id); }
@@ -225,7 +233,7 @@ export function listing({playing, open, compare, widened}) {
   new ResizeObserver(() => { if (shown.wide) draw(); }).observe($("wide"));
 
   return {
-    draw, mark,
+    draw, mark, cards: () => cards.show(),
     get wide() { return shown.wide; },
     // Shows the flights of that pilot alone.
     of(pilot) { const word = by({pilot}); set({...NONE, only: `pilot=${word}`}); },

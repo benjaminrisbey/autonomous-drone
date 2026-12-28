@@ -19,6 +19,7 @@ import torch
 
 from a_run import a_run
 from air65.dashboard.dashboard import PAGE, Server
+from air65.dashboard.ways import MOST, way
 from air65.physics import quat
 from air65.records.debrief import _laps
 from air65.records.flightlog import FlightLog, read
@@ -679,6 +680,33 @@ def test_a_logged_flight_is_played_from_where_it_believed_it_was(ask, log):
     assert told["sheets"] is None
     assert told["hall"] is None  # and nobody wrote down where it was
     assert told["events"] == [[1.0, "landed"]]
+
+
+def test_the_way_of_a_flight_is_told_in_few_points(ask, log, keep):
+    log()
+    keep("one", a_run())
+    runs = {run["kind"]: run["key"] for run in json.loads(ask("/flights/list")[2])}
+    status, headers, body = ask(f"/flights/way?run={runs['log']}")
+    told = json.loads(body)
+    assert (status, headers["Cache-Control"]) == (200, "private, max-age=86400")
+    # Every 50 ms, from where it began to where it ended.
+    assert told["way"][:2] == [[0.04, 0, -1], [0.09, 0, -1]]
+    assert told["way"][-1] == [0.99, 0, -1]
+    assert told["speeds"] == [1.0] * len(told["way"])
+    assert (told["seconds"], told["passed"], told["laps"]) == (0.99, 1, [])
+    kept = json.loads(ask(f"/flights/way?run={runs['run']}")[2])
+    assert (kept["laps"], kept["crossings"]) == ([1.0, 0.5], [0.1, 1.1, 1.6])
+    assert ask("/flights/way?run=0")[0] == ask("/flights/way")[0] == 404
+
+
+def test_the_way_of_a_long_flight_has_no_more_points_and_loses_no_peak():
+    many = 60_000
+    fast = [[9.0 if i == 777 else 1.0, 0, 0] for i in range(many)]
+    rows = {"position": [[i, 0, 0] for i in range(many)], "velocity": fast}
+    told = way({"rows": rows, "dt": 0.01, "crossings": [], "laps": []})
+    assert len(told["way"]) == len(told["speeds"]) <= MOST + 1
+    assert max(told["speeds"]) == 9.0
+    assert told["way"][-1] == [many - 1, 0, 0]
 
 
 def test_logs_that_the_page_cannot_play_are_left_out(ask, log, left):

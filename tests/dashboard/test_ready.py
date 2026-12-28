@@ -45,13 +45,13 @@ def test_a_flight_is_worked_out_once_and_goes_when_it_is_gone(played, keep, tmp_
     monkeypatch.setattr(played, "told", lambda run, **how: told.append(run) or work_out(run, **how))
     assert (played.make_ready(out), len(told)) == (2, 2)
     before = {path: path.stat().st_mtime_ns for path in out.iterdir()}
-    assert len(before) == 4  # with the list and the marks
+    assert len(before) == 6  # each with its way, and the list and the marks
     assert (played.make_ready(out), len(told)) == (2, 2)
     assert {path: path.stat().st_mtime_ns for path in out.iterdir()} == before
     os.utime(first / "run.json", (1, 1))
     assert (played.make_ready(out), len(told)) == (2, 3)
     (first / "run.json").unlink()
-    assert (played.make_ready(out), len(list(out.iterdir()))) == (1, 3)
+    assert (played.make_ready(out), len(list(out.iterdir()))) == (1, 4)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg for the pictures")
@@ -148,6 +148,9 @@ def test_the_site_shows_the_same_without_torch(left, played, keep, tmp_path, unt
             for number, status in ((0, 200), (1, 200), (2, 404)):
                 assert ask(f"/flights/sheet?run={run['key']}&n={number}")[0] == status
             assert ask("/flights/run?run=0")[0] == 404
+            way = json.loads(ask(f"/flights/way?run={run['key']}")[2])
+            assert way["laps"] == a_run()["laps"]
+            assert ask("/flights/way?run=../flights")[0] == 404
         finally:
             site.terminate()
 

@@ -41,6 +41,7 @@ const TIPS = [
     ["Ctrl + ← →", "Slower, faster"],
     ["Home", "Start of the flight"],
     ["v", names(VIEWS)],
+    ["c", "Pick from cards"],
     ["f", "Find a flight"],
     ["o", "Whole track"],
     ["W A S D", "Fly the camera"],

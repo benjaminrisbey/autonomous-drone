@@ -281,7 +281,7 @@ def test_every_key_is_told_of(pressed):
         *("j k", "g g", "G", "Enter", "1 to 6", "/", "Esc", "?", "f", "x"),
         *("f", "Enter", "x", "t", "h j k l", "[ ]"),
         *("Space", "\u2190 \u2192", "Shift + \u2190 \u2192", "Alt + \u2190 \u2192"),
-        *("Ctrl + \u2190 \u2192", "Home", "v", "f", "o", "W A S D", "Q E", "t"),
+        *("Ctrl + \u2190 \u2192", "Home", "v", "c", "f", "o", "W A S D", "Q E", "t"),
         *("Esc", "L", "Space", "R", "Enter", "t", "[ ]", "p", "c"),
     ]
     assert not found["shut"]

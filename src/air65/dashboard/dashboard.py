@@ -47,7 +47,7 @@ from air65.paths import SMALL_MODEL
 from air65.records.drive import Drive, DriveError
 from air65.records.store import trainings
 from air65.tracks import layouts
-from air65.trials.ready import MOST_LOG, Ready
+from air65.trials.ready import MOST_LOG, READY, Ready
 
 from . import airtime, gauges, lessons, pilots, shown
 from .answers import hung_up
@@ -68,6 +68,7 @@ from .flying import SITE as PORT
 from .jobs import Jobs
 from .machine import Machine, at_work, rows
 from .runs import Run, Runs, in_order
+from .ways import sent
 from .words import as_json, clock
 
 if TYPE_CHECKING:
@@ -321,6 +322,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(board.played.in_drive())
             case "/flights/run":
                 self._flight(asked.get("run", ""))
+            case "/flights/way":
+                self._way(asked.get("run", ""))
             case "/flights/sheet":
                 self._sheet(asked.get("run", ""), asked.get("n", ""))
             case "/flights/room":
@@ -535,6 +538,22 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True  # nobody is there to be answered
         else:
             self._send(body, "application/json", packed=True)
+
+    def _way(self, key: str) -> None:
+        """The way that a flight took, for its picture among the others."""
+        board = self.serving.dashboard
+        try:
+            if isinstance(board.played, Ready):
+                body = sent(board.book.folders[0] / READY, key)
+            else:
+                body = board.played.way(key, lambda: hung_up(self.connection))
+        except (OSError, ValueError, KeyError):
+            self.send_error(HTTPStatus.NOT_FOUND)
+            return
+        if body is None:
+            self.close_connection = True
+        else:  # the page asks for it with when the flight was written, so it stays as it is
+            self._send(body, "application/json", keep=True)
 
     def _sheet(self, key: str, number: str) -> None:
         """Some of the pictures that the network got in a flight."""

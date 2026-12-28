@@ -27,7 +27,9 @@ export const FILTERS = [
   {id: "flown", name: "Flown", of: r => simulated(r) ? "sim" : "real"},
   {id: "pilot", name: "Pilot", of: by},
   {id: "track", name: "Track", of: r => r.track},
+  {id: "went", name: "How it went", of: r => r.kind === "blackbox" ? [] : r.passed === false ? "wrong" : "well"},
 ];
+export const WENT = {well: ["Went well", "green"], wrong: ["Went wrong", "red"]};
 export const FLOWN = {real: ["Real", "orange"], sim: ["Simulated", "cyan"]};
 
 const midnight = now => { const day = new Date(now); day.setHours(0, 0, 0, 0); return day / 1000; };
@@ -47,7 +49,7 @@ export const NUMBERS = [
 export function named(all, name) {
   const words = of => [...new Set(all.map(of))].filter(Boolean);
   return {
-    end: ENDS, flown: FLOWN,
+    end: ENDS, flown: FLOWN, went: WENT,
     pilot: Object.fromEntries(words(by).sort((a, b) => b.localeCompare(a, "en", {numeric: true})).map(pilot => [pilot, [pilot, "lilac"]])),
     track: Object.fromEntries(words(r => r.track).map(track => [track, [name(track), "indigo"]])),
   };

@@ -53,15 +53,34 @@ function smooth(points) {
   }
   return [...some, some[0]];
 }
-export function poster({pipes, guide}) {
+const PIPE_M = .6096;  // as long as a pipe is with its joints, which is what a track is told in
+const CROSS = 6;  // of the cross where a flight came to its end, to each side
+
+const line = (d, colour, width, more = "") => `<path d="${d}" stroke="${colour}" stroke-width="${width}"${more}/>`;
+// The pipes of a track, their joints and a way between them. `nearer` draws the way together towards the
+// middle, as it leads further out than the pipes and they would be small.
+function framed(pipes, points, nearer) {
   const middle = [0, 1].map(i => { const at = pipes.flat().map(p => p[i]); return (Math.min(...at) + Math.max(...at)) / 2; });
-  const near = ([x, y, z]) => [middle[0] + (x - middle[0]) * .8, middle[1] + (y - middle[1]) * .8, z];
-  const way = smooth(guide.map(near)).map(seen), stand = pipes.map(pipe => pipe.map(seen)), all = [...stand.flat(), ...way];
+  const way = points.map(([x, y, z]) => seen([middle[0] + (x - middle[0]) * nearer, middle[1] + (y - middle[1]) * nearer, z])), stand = pipes.map(pipe => pipe.map(seen)), all = [...stand.flat(), ...way];
   const [low, high] = [Math.min, Math.max].map(end => [0, 1].map(i => end(...all.map(p => p[i]))));
   const scale = Math.min((WIDE - 2 * ROOM) / (high[0] - low[0]), (HIGH - 2 * ROOM) / (high[1] - low[1]));
   const size = [0, 1].map(i => Math.round((high[i] - low[i]) * scale + 2 * ROOM));
-  const put = p => p.map((v, i) => ((v - low[i]) * scale + ROOM).toFixed(1)).join(" "), path = some => `M${some.map(put).join("L")}`;
+  const put = p => p.map((v, i) => +((v - low[i]) * scale + ROOM).toFixed(1)), path = some => `M${some.map(p => put(p).join(" ")).join("L")}`;
   const holds = pipes.flatMap(([a, b]) => { const long = Math.hypot(...a.map((v, i) => b[i] - v)), to = (from, end) => from.map((v, i) => v + (end[i] - v) * Math.min(.5, HOLDS / long)); return [[a, to(a, b)], [b, to(b, a)]]; });
-  const line = (d, colour, width, more = "") => `<path d="${d}" stroke="${colour}" stroke-width="${width}"${more}/>`;
-  return `<svg class="pic" viewBox="0 0 ${size.join(" ")}" aria-hidden="true"><g fill="none" stroke-linejoin="round">${line(path(way), "var(--way,var(--blue))", 2.400)}${line(stand.map(path).join(""), "var(--pipes,var(--edge))", 3.600)}${line(holds.map(some => path(some.map(seen))).join(""), "var(--joints,var(--pink))", 6, ` stroke-linecap="round"`)}</g></svg>`;
+  return {
+    way: way.length ? path(way) : "", end: way.length ? put(way.at(-1)) : null,
+    stand: line(stand.map(path).join(""), "var(--pipes,var(--edge))", 3.600), holds: line(holds.map(some => path(some.map(seen))).join(""), "var(--joints,var(--pink))", 6, ` stroke-linecap="round"`),
+    picture: lines => `<svg class="pic" viewBox="0 0 ${size.join(" ")}" aria-hidden="true"><g fill="none" stroke-linejoin="round">${lines}</g></svg>`,
+  };
+}
+export function poster({pipes, guide}) {
+  const {way, stand, holds, picture} = framed(pipes, smooth(guide), .8);
+  return picture(line(way, "var(--way,var(--blue))", 2.400) + stand + holds);
+}
+// The same with the way that was really flown, which is told in m, with north, east and down. Where it
+// `broke` off stands a cross.
+export function flownOn({pipes}, flown, broke = false) {
+  const {way, end, stand, holds, picture} = framed(pipes, flown.map(([x, y, z]) => [x / PIPE_M, -y / PIPE_M, -z / PIPE_M]), .86);
+  const cross = broke && end ? line(`M${end[0] - CROSS} ${end[1] - CROSS}l${2 * CROSS} ${2 * CROSS}m0-${2 * CROSS}l-${2 * CROSS} ${2 * CROSS}`, "var(--red)", 4.500) : "";
+  return picture(stand + holds + (way && line(way, "var(--way)", broke ? 2.800 : 1.600)) + cross);
 }

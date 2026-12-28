@@ -191,12 +191,13 @@ const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); 
 
 // ---- What stands still while a flight plays.
 
+const PICKS = `<button class="picks" aria-haspopup="dialog" aria-label="Pick another flight"><span>${icon("down", "small")}</span><kbd>c</kbd></button>`;
 const told = r => ({name: r ? list.name(r.track) : "", when: r ? when(r) : ""});
 function plated() {
   if (list.wide || !run) return;
   const r = list.find(key), {name, when: at} = told(r || {track: run.told.track?.title || "", written: "", at: 0});
   const pilot = run.box ? "" : by(run.told) || run.told.pilot, how = run.logged ? run.told.source.toLowerCase() : run.box ? "" : "simulated";
-  show($("state"), plate(went(run, {name, when: r ? at : "", by: [pilot, how].filter(Boolean).join(", ")})));
+  show($("state"), plate(went(run, {name, when: r ? at : "", by: [pilot, how].filter(Boolean).join(", ")})) + PICKS);
 }
 
 function still() {
@@ -467,6 +468,7 @@ const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("run")) return start(at("run"));
+  if (event.target.closest(".picks")) return list.cards();
   if (at("again") != null) return location.reload();
   if (event.target.closest("#open")) return bring();
   if (!run) return;
@@ -537,6 +539,7 @@ const OWN = {
   v: flies(() => choose(following(VIEWS.filter(name => !run.box || name !== "On board"), point.view))),
   o: flies(() => { if (point.view === "On board") choose("Free"); point.all(); chosen(); }),
   t: flies(() => turnTo(following(kinds().map(([id]) => id), shown()))),
+  c: () => list.wide ? false : list.cards(),
   f: () => { if (hidden()) showList(true); list.seek(); },
   x: () => { const row = document.activeElement.closest?.("[data-line]"); if (!list.wide || !row) return false; list.mark(row.dataset.line); },
 };

@@ -14,6 +14,8 @@ export function toggled(only, id, word) {
   const one = `${id}=${word}`, all = parted(only);
   return (all.includes(one) ? all.filter(other => other !== one) : [...all, one]).join(BETWEEN);
 }
+// And with that word alone of its filter, or with none.
+export const picked = (only, id, word) => [...parted(only).filter(one => !one.startsWith(`${id}=`)), ...word ? [`${id}=${word}`] : []].join(BETWEEN);
 
 const words = (filter, one) => [filter.of(one)].flat();
 // Whether one of them meets every filter but the one called `but`.
