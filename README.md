@@ -104,6 +104,7 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `clock_in_video.py` | How late that video is, with the test picture of `video-sender/` |
 | `settings.py` | Reads a real drone's settings, for the simulator, `rates.py` and `preflight.py` |
 | `rates.py` | Prints the settings that give a drone turn rates for flights by computer |
+| `motors.py` | Turns a real drone's motors slowly, one at a time, to see that each is where it belongs |
 | `module.py` | Shows a radio module's settings, sets them for flights, and pairs a drone |
 | `setup.py` | Reads a setup file such as `real.example.toml` |
 | `pipes.py` | Where a track's joints were measured to stand |
@@ -1403,6 +1404,20 @@ Start it within a minute of plugging the module in, before it opens its Wi-Fi ag
 In the UK and the EU, RadioMaster asks for the module's `LBT` firmware, which listens before it sends. For `--pair`, plug the drone's
 battery in, out, in, out and in again. Nothing here sends sticks, so the motors can't start. **A real
 Ranger Micro has answered it, but no drone has been paired yet.**
+
+### Is each motor where it belongs?
+
+If its motors were ever unplugged, look before the drone takes off: with two of them swapped it flips over.
+With the drone on USB and its battery in, this turns one after the other, slowly, for two seconds each, and
+only when you press Enter:
+
+```bash
+uv run air65 motors
+```
+
+It's best done without propellers. If they stay on, tape the drone down by its frame, keep your hands away and
+wear glasses. Seen from above, the rear right and front left motors of an Air65 II turn anticlockwise, and
+the other two clockwise.
 
 ### Turn rates for the computer
 
