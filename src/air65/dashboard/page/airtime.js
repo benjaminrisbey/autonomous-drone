@@ -5,7 +5,6 @@
 import {count} from "./draw.js";
 
 const DAY = 86400, YEAR = 365.25 * DAY;
-const UNITS = [["year", YEAR], ["day", DAY], ["hour", 3600], ["minute", 60], ["second", 1]];
 const ALONE_MS = 10000;  // the longest that it goes on without an answer
 const SLIP_S = 30;  // the trainings may be so far behind what was foreseen of them
 
@@ -16,14 +15,8 @@ export function reads(told, since, showed = 0) {
   return showed > now && showed - now < told.a_second * SLIP_S ? showed : now;
 }
 
-// That in the four largest units there are: [["24", "years"], ["102", "days"], ["07", "hours"], ["41", "minutes"]].
-// Those under a day go by too fast for an "s" to come and go.
+// That in years and days, or before the first year in days alone: [["24", "years"], ["102", "days"]].
 export function faces(seconds) {
-  const first = seconds < YEAR ? 1 : 0;
-  let left = Math.floor(seconds);
-  return UNITS.slice(first, first + 4).map(([unit, size]) => {
-    const n = Math.floor(left / size);
-    left -= n * size;
-    return size < DAY ? [String(n).padStart(2, "0"), unit + "s"] : [count(n), n === 1 ? unit : unit + "s"];
-  });
+  const years = Math.floor(seconds / YEAR), days = Math.floor((seconds - years * YEAR) / DAY), said = (n, unit) => [count(n), n === 1 ? unit : unit + "s"];
+  return [...years ? [said(years, "year")] : [], said(days, "day")];
 }

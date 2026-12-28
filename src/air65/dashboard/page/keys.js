@@ -10,7 +10,7 @@
 import {choices} from "./choices.js";
 import {dialog, head, shutAll} from "./dialogs.js";
 import {known} from "./patch.js";
-import {tips} from "./tips.js";
+import {colours, tips} from "./tips.js";
 
 const TYPED = "input:not([type=range]):not([type=checkbox]),textarea";
 const HELD = ":is(button,select,input,a[href]):not(:disabled,[data-shut])";  // what they go along in a dialog
@@ -44,7 +44,9 @@ export function moving({off = () => false, on, rows = () => [], above = () => []
 
   const shut = () => { if (list.on) list.shut(); };
   setInterval(() => { if (off()) { shut(); shutAll(); } }, GUARD_MS);
-  const tell = () => { help.draw(`${head("Keys")}<div class="body">${tips(on())}</div>`); if (!help.open) help.showModal(); };
+  const drawn = () => help.draw(`${head("Keys", colours(document.documentElement.dataset.colours))}<div class="body">${tips(on())}</div>`);
+  const tell = () => { drawn(); if (!help.open) help.showModal(); help.querySelector("[data-shut]").focus(); };
+  addEventListener("themed", () => { if (help.open) drawn(); });
 
   function reach(node) {
     last = known(node);

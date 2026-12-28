@@ -230,7 +230,7 @@ def test_every_file_that_the_pages_code_asks_for_is_one_of_them(ask):
         needs = re.findall(r'(?:href|src)="/page/([^"]+)"', file.read_text(encoding="utf-8"))
         assert {"favicon.ico", "icon-192.png", "apple-touch-icon.png"} <= set(needs), file.name
         named |= set(needs)
-    assert {"Saira800.woff2", "screen.js", "draw.js"} <= named
+    assert {"Large800.woff2", "screen.js", "draw.js"} <= named
     for name in sorted(named):
         assert ask(f"/page/{name}").status == 200, name
 

@@ -209,10 +209,32 @@ def test_the_list_is_as_wide_as_the_box_around_a_drop_down(pressed):
       box.append($("some"));
       mouse(box, "mousedown");
       const [open, its] = [list, box].map(node => node.getBoundingClientRect());
-      found.list = [open.left - its.left, open.width - its.width, open.top > its.bottom];
+      found.list = [open.left - its.left, open.width - its.width, open.top - its.bottom];
     """)
     assert found["alone"] == [True, "0px, calc(100% - 9px)"]  # its arrow
-    assert found["list"] == [0, 0, True]
+    assert found["list"] == [0, 0, 0]
+
+
+def test_a_box_with_a_drop_down_opens_it_wherever_it_is_pressed(pressed):
+    found = pressed("""
+      const box = document.createElement("div"), number = document.createElement("b");
+      box.className = "value";
+      box.style.cssText = "background:rgb(185, 168, 255);color:rgb(20, 20, 20)";
+      number.textContent = "4.87";
+      $("over").append(box);
+      box.append($("some"), number);
+      mouse(number, "mousedown", "mouseup", "click");
+      found.open = !list.hidden;
+      const [its, lists] = [box, list].map(node => getComputedStyle(node));
+      found.looks = [lists.backgroundColor === its.backgroundColor, lists.color === its.color];
+      press("j"); press("Enter");
+      found.then = [list.hidden, taken().at(-1)];
+      mouse(number, "mousedown", "mouseup", "click");
+      mouse(number, "mousedown", "mouseup", "click");
+      found.twice = list.hidden;
+    """)
+    assert (found["open"], found["looks"]) == (True, [True, True])  # in the colours of its box
+    assert (found["then"], found["twice"]) == ([True, "chose Beta"], True)
 
 
 def test_the_groups_of_a_drop_down_are_named_in_its_list_and_passed_over(pressed):

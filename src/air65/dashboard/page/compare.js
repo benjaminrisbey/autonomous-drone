@@ -74,7 +74,8 @@ function tests(told) {
 }
 
 const PLATE = 24;  // letters of two names that have room beside each other on it
-const heads = runs => runs.map((r, i) => `<span>${flag(COLOURS[i], r.name, ` title="${esc(r.name)}"`)}</span>`).join("");
+// Over narrow columns: the end of a long name, for by that sister runs are told apart.
+const heads = runs => runs.map((r, i) => `<span>${flag(COLOURS[i], r.name.length > 7 ? `…${r.name.slice(-5)}` : r.name, ` title="${esc(r.name)}"`)}</span>`).join("");
 // The best of a row stands out, where the runs differ in it.
 function at_last(told, all) {
   const {runs} = told, printed = runs[0].measures.filter(m => !m.inner);

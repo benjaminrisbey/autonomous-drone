@@ -36,6 +36,7 @@ from air65.training.ppo import FRAMES, Progress, line_of_progress, save_progress
 from air65.training.saving import save_weights
 from air65.training.train_circuit import Lesson
 from air65.trials.racers import Raced
+from shared import FETCH_TAKES_S
 
 DRONES = 32768
 PRINTS_EVERY = 5  # updates, at two seconds each: a line every ten seconds
@@ -45,7 +46,6 @@ LEARNS_WELL = dict(zip(NUMBERS, (0.018, 0.8, 0.1, 0.15, 1.2), strict=True))
 STARTED_WITH = ["/somewhere/bin/air65", "train-circuit", "--out", "runs/p.pt", "--updates", "3000"]
 Each = float | Callable[[int], float]  # a number of every line, or one asked for each update
 CLUSTER = Site("Cluster", "somewhere", "/scratch/air65", {"time": "04:00:00"})
-FETCH_TAKES_S = 2.0
 SENT_WITH = ["train-circuit", "--seed=1", "--tune", "my own.txt"]
 
 

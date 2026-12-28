@@ -1,5 +1,7 @@
-Saira800.woff2: Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with reserved font name "Saira".
+Large800.woff2: Copyright 2016 The Saira Project Authors (omnibus.type@gmail.com), with reserved font name "Saira".
+Changed here, and so under another name: figures that are all equally wide were added, as "tnum".
 Chakra600.woff2, Chakra700.woff2: Copyright 2018 The Chakra Petch Project Authors (https://github.com/m4rc1e/Chakra-Petch.git)
+Changed here: the same figures were added.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 

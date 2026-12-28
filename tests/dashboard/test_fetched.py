@@ -17,9 +17,10 @@ from air65.clusters.slurm import Queued
 from air65.dashboard import shown
 from air65.dashboard.fetched import CLOCKS_S, MISSED, SLOW_S, fetched
 from air65.dashboard.runs import QUIET_S, QUIET_STARTING_S, Run, Runs, parent
+from air65.dashboard.words import lasting
 from air65.training.logs import GAVE_UP
 from air65.training.train_circuit import Lesson
-from shared import there
+from shared import FETCH_TAKES_S, there, whole_minutes
 
 LESSON = Lesson(("track1",), updates=3000)
 OVERDUE_S = MISSED * 60.0 + SLOW_S
@@ -230,7 +231,8 @@ def test_a_training_there_says_where_it_is_and_how_far(left, cluster):
     now = cluster.fetched({"p": RUNNING, "q": (WAITING, "no graphics card is free")})
     told = said(left, "p", now)
     assert told["tag"] == "Update 495 of 3,000, on Cluster"
-    assert told["line"] == "Update 495 of 3,000, about 1 h 23 min left"
+    left_s = whole_minutes(now, 5010 - FETCH_TAKES_S)
+    assert told["line"] == f"Update 495 of 3,000, about {lasting(left_s)} left"
     # An hour later it has an hour less to go, as far as can be told from here.
     late = said(left, "p", now + 3600.0)
     assert (late["line"], late["left"]) == (
@@ -254,7 +256,8 @@ def test_what_was_fetched_by_hand_says_when_that_was(left, cluster):
     now = cluster.fetched({"p": RUNNING, "q": WAITING}, every_s=None, ago_s=3000.0) + 3000.0
     then = shown.when(now - 3000.0, now)
     told = said(left, "p", now)
-    assert told["line"] == f"Update 495 of 3,000, about 33 min left, as of {then}"
+    left_s = whole_minutes(now, 5010 - 3000 - FETCH_TAKES_S)
+    assert told["line"] == f"Update 495 of 3,000, about {lasting(left_s)} left, as of {then}"
     assert told["why"].endswith(f"Last fetched {then}.")
     assert said(left, "q", now)["line"] == f"Waiting, no numbers yet, as of {then}"
     assert said(left, "p", now + 3600.0)["left"] is None  # by now it should be through

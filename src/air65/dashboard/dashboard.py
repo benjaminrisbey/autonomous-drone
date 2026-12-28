@@ -93,7 +93,7 @@ MOST_COMPARED = 3
 NUMBERS = "application/octet-stream"
 MOST_SAID = 4096  # bytes that come with a password
 ICONS = {"favicon.ico", "icon-192.png", "apple-touch-icon.png"}
-FONTS = {"Saira800.woff2", "Chakra600.woff2", "Chakra700.woff2"}
+FONTS = {"Large800.woff2", "Chakra600.woff2", "Chakra700.woff2"}
 AT_THE_DOOR = ICONS | FONTS | {"site.css", "theme.js", "door.js", "icons.js"}
 HANDED_ON = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host")
 

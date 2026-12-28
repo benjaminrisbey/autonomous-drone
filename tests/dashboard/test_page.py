@@ -187,6 +187,33 @@ for (const w of [348, 570, 700]) {
 console.log(JSON.stringify(drawn));
 """
 
+# Runs what makes the site light or black, with a browser that has only what that needs, and says
+# after each of the things that happen there what was chosen and whether the site is black.
+THEMED = """
+import {readFileSync} from "node:fs";
+
+const page = process.argv[2], heard = {}, found = [], kept = new Map();
+const hears = (type, does) => { heard[type] = does; }, root = {dataset: {}, black: false};
+root.classList = {toggle: (_, on) => { root.black = on; }};
+const system = {matches: false, addEventListener: hears};
+const found_out = () => found.push([root.dataset.colours, root.black]);
+Object.assign(globalThis, {
+  matchMedia: () => system, addEventListener: hears, dispatchEvent: () => {},
+  localStorage: {getItem: key => kept.get(key) ?? null, setItem: (...some) => kept.set(...some)},
+  document: {documentElement: root, querySelector: () => null, addEventListener: hears},
+});
+const press = theme => heard.click({target: {closest: () => ({dataset: {theme}})}});
+const elsewhere = newValue => heard.storage({key: [...kept.keys()][0], newValue});
+new Function(readFileSync(`${page}/theme.js`, "utf8"))();
+found_out();
+for (const happens of [
+  () => { system.matches = true; heard.change(); }, () => press("light"), () => heard.change(),
+  () => press("system"), () => elsewhere("black"),
+  () => { system.matches = false; elsewhere("pink"); },
+]) { happens(); found_out(); }
+console.log(JSON.stringify(found));
+"""
+
 # Asks it for how the clock over the runs goes on, and for how it shows a time.
 CLOCK = """
 import {pathToFileURL} from "node:url";
@@ -198,7 +225,7 @@ console.log(JSON.stringify({
   goes: [0, 1500, 60000].map(since => reads(told, since)),
   showed: [900, 1100, 90000].map(showed => reads(told, 0, showed)),
   over: reads({s: 1000, a_second: 0}, 5000, 1100),
-  faces: [86400 + 5, year, 24 * year + 102 * 86400 + 7 * 3600 + 41 * 60 + 59].map(faces),
+  faces: [600, 86400 + 5, year, 24 * year + 102 * 86400 + 7 * 3600 + 41 * 60 + 59].map(faces),
 }));
 """
 
@@ -469,15 +496,24 @@ def test_another_device_is_shown_every_flight_and_offered_none(board, evening, d
     assert "Being flown" in crashes["sure3 track1 False"]
 
 
-def test_the_site_is_light_or_black_as_its_own_switch_says_and_not_as_the_system_does():
+def test_the_site_is_light_or_black_as_the_system_is_until_something_else_is_chosen(tmp_path):
     site = (PAGE / "site.css").read_text(encoding="utf-8")
     assert "color-scheme:light" in site and re.search(r"\.black\{[^}]*color-scheme:dark", site)
     for file in PAGE.iterdir():
-        if file.suffix in {".html", ".css", ".js"}:
+        if file.suffix in {".html", ".css", ".js"} and file.name != "theme.js":  # one place says so
             assert "prefers-color-scheme" not in file.read_text(encoding="utf-8"), file
         if file.suffix == ".html":  # before anything is drawn, so that it never flashes white
             head = file.read_text(encoding="utf-8").split("</head>")[0]
             assert '<script src="/page/theme.js"></script>' in head, file
+    assert answer(tmp_path, THEMED) == [
+        ["system", False],  # nothing is kept, and the system is light
+        ["system", True],  # it gets dark there
+        ["light", False],
+        ["light", False],  # the system changes nothing any more
+        ["system", True],
+        ["black", True],  # chosen in another window
+        ["system", False],  # and what is no choice there is none
+    ]
 
 
 def test_the_now_screen_says_what_a_run_is_doing_in_each_state(screens):
@@ -870,9 +906,10 @@ def test_the_clock_goes_on_between_two_answers_and_never_back_by_a_little(tmp_pa
     assert clock["showed"] == [1000, 1100, 1000]
     assert clock["over"] == 1000
     assert clock["faces"] == [
-        [["1", "day"], ["00", "hours"], ["00", "minutes"], ["05", "seconds"]],
-        [["1", "year"], ["0", "days"], ["00", "hours"], ["00", "minutes"]],
-        [["24", "years"], ["102", "days"], ["07", "hours"], ["41", "minutes"]],
+        [["0", "days"]],
+        [["1", "day"]],
+        [["1", "year"], ["0", "days"]],
+        [["24", "years"], ["102", "days"]],
     ]
 
 
@@ -1253,7 +1290,10 @@ def test_a_site_on_the_internet_tells_what_the_computer_at_home_would(
     for screen in (over, runs):
         assert not faults(screen)
     assert panel(over, "tests") and "data-make" not in over
-    assert re.search(r"\|Ends \d\d:\d\d, in [^|]+\|", words(runs))
+    how_far = words(panel(runs, "far"))  # which alone says when it ends, and says it once
+    ends = re.search(r"\|Ends\|(\d\d:\d\d)\|", how_far)
+    assert ends and f"|{ends[1]}|Tests|" in how_far
+    assert "Ends" not in words(runs).replace(how_far, "")
     assert "|Memory|88|%|" in words(panel(runs, "card"))
     assert "|Card has room|" in words(panel(runs, "healthy"))
 

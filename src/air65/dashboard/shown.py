@@ -33,7 +33,7 @@ from .runs import (
     unshared,
     watched,
 )
-from .words import NONE, clock, lasting, listed, many, percent, roughly, when
+from .words import MINUTE, NONE, clock, lasting, listed, many, percent, roughly, when
 
 POINTS = 500  # in a curve on the screen
 BESIDE_POINTS = 200  # in the curve of another run drawn behind it
@@ -255,14 +255,18 @@ def cells(run: Run) -> list[dict[str, Any]]:
 
 
 def _left_s(run: Run, state: str, now: float) -> float | None:
-    """Seconds of training still to go while it learns. One that was fetched from another machine
-    has gone on since then. If it should be through by now, that is known once it is fetched
-    again."""
+    """Seconds of training still to go while it learns, in whole minutes: those from the minute that
+    it is to the one it ends in, so that how long and until when agree wherever they stand. One that
+    was fetched from another machine has gone on since then. If it should be through by now, that is
+    known once it is fetched again."""
     left = run.left_s() if state in LEARNING else None
-    if left is None or not run.far:
-        return left
-    left -= now - run.seen(now)
-    return left if left > 0 else None
+    if left is not None and run.far:
+        left -= now - run.seen(now)
+        if left <= 0:
+            return None
+    if left is None:
+        return None
+    return max((now + left) // MINUTE - now // MINUTE, 1) * MINUTE
 
 
 def _heard(run: Run, state: str, now: float) -> str:

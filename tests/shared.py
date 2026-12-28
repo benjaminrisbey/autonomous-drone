@@ -16,6 +16,7 @@ from air65.vision.render import Corners
 # The checkout, for what is in it besides the package.
 ROOT = Path(__file__).parents[1]
 EXAMPLE_SETUP = ROOT / "real.example.toml"
+FETCH_TAKES_S = 2.0  # from asking a cluster's queue until all of its files are here
 
 HAND_LINES = """set rates_type = BETAFLIGHT
 set roll_rc_rate = 110
@@ -165,3 +166,8 @@ def there[T](value: T | None) -> T:
     an error of Python's."""
     assert value is not None, "there is nothing where the test takes something to be"
     return value
+
+
+def whole_minutes(now: float, seconds: float) -> float:
+    """So many seconds from now as the clock's minutes count them: from this one to that one."""
+    return (now + seconds) // 60 * 60 - now // 60 * 60

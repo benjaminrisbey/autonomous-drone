@@ -36,14 +36,14 @@ export function tell(changes) {
   show(heading, `<div class="along${own ? " flies" : ""}">${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
 ${own ? "" : `<button class="seek" data-seek aria-label="Search">${icon("search")}<span>Find anything</span><kbd>/</kbd></button>`}
 ${own ? own.facts.replace(/^(<button.*?<\/button>)?/, "$1<div class=\"facts\">") : `<div class="facts">`}${state ? (own ? "" : clock(state)) + fact("Time", esc(state.time.replace(/:\d\d$/, "")), ` id="time"`) : ""}</div>
-${own ? `<div class="numbers">${own.chips}</div>` : computer(state, station)}<button class="plain" data-theme aria-label="Light or black" title="Light or black">${icon("shade")}</button><button class="plain" data-keys aria-label="All keys" title="All keys"><b>?</b></button></div>`
+${own ? `<div class="numbers">${own.chips}</div>` : computer(state, station)}<button class="plain" data-keys aria-label="Keys and colours" title="Keys and colours"><b>?</b></button></div>`
     + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${icon("warn")}${esc(model.note)}</p>` : ""));
   opened(state);
 }
 
 // Has the clock go on between two answers while trainings run. Nothing else is drawn for that.
 const calm = matchMedia("(prefers-reduced-motion: reduce)");  // whether it is set to show little that moves
-const TICK_MS = 100;
+const TICK_MS = 1000;
 setInterval(() => {
   const {flown} = model.state || {}, shows = flown?.a_second && !document.hidden && !calm.matches ? document.querySelectorAll("#flown i") : [];
   if (!shows.length) return;

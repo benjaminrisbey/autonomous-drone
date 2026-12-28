@@ -14,7 +14,7 @@ from air65.dashboard.flights import Flights
 from air65.dashboard.runs import RECENT_LINES, Runs
 from air65.training.ppo import FADES_FROM, Crashes
 from air65.training.train_circuit import Lesson
-from shared import there
+from shared import there, whole_minutes
 
 LESSON = Lesson(("track1",), updates=3000, drones=16384, last_crash=-5.0)
 SHORT = replace(LESSON, updates=100)
@@ -34,11 +34,12 @@ def test_a_learning_training_in_a_few_words(left):
     told = shown.summary(run, now)
     assert (told["state"], told["banner"], told["look"]) == ("learning", "Learning", "y")
     assert told["tag"] == "Update 995 of 3,000"
-    assert told["line"] == "Update 995 of 3,000, about 1 h 7 min left"
+    left_s = whole_minutes(now, 4010)
+    assert told["line"] == f"Update 995 of 3,000, about {words.lasting(left_s)} left"
     assert told["why"] == ""  # its numbers say it
     assert (told["key"], told["update"], told["of"], told["alive"]) == ("p", 995, 3000, True)
     assert told["share"] == pytest.approx(995 / 3000)
-    assert (told["left"], told["left_s"]) == ("1 h 7 min", pytest.approx(4010))
+    assert (told["left"], told["left_s"]) == (words.lasting(left_s), left_s)
     assert (told["now"]["reward"], told["now"]["speed"]) == (5.0, 0.5)
     assert (told["tests"], told["parent"], told["tries"]) == ([], None, [])
     assert told["flying"] == LESSON.drones
@@ -89,7 +90,7 @@ def test_how_far_a_training_is_and_how_long_it_has_left(left):
         "Speed",
     ]
     assert rows["Training for"] == "33 min"
-    assert rows["Time left"] == "about 1 h 7 min"
+    assert rows["Time left"] in ("about 1 h 6 min", "about 1 h 7 min")  # as this minute is over
     assert rows["Ends at about"].startswith(words.clock(now + 4010))
     assert rows["Flown so far"] == "61 days"  # by now
     assert rows["Speed"] == "0.5 million frames a second"

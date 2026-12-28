@@ -1,11 +1,13 @@
-// The list of a drop-down as the site draws it, so that J and K go along it: in the browser's own
-// they are letters to look for. The drop-down itself stays the browser's, with its value and what
+// The list of a drop-down as the site draws it: in the colours of the box that it opens from, as wide
+// as that and right under it, and so that J and K go along it: in the browser's own they are letters
+// to look for. The drop-down itself stays the browser's, with its value and what
 // it tells the page. On a phone, and while motors run, so does its list.
 
 import {esc} from "./draw.js";
 
 const FINE = matchMedia("(hover:hover) and (pointer:fine)");
-const GAP_PX = 4, LEAST_PX = 160;  // from the drop-down, and as high as it is let be before it goes above it
+const EDGE_PX = 4, LEAST_PX = 160;  // from the window's edge, and as high as it is let be before it goes above
+const BOX = ".value,.slot";  // what has a drop-down as a part of it, and opens it wherever it is pressed
 
 // The next option after `at` that begins with that letter, round to the first again, or `at`.
 export function lettered(names, at, letter) {
@@ -15,8 +17,17 @@ export function lettered(names, at, letter) {
 
 // The drop-down that a press there is for. The box around one, with its name, is a part of it.
 export function meant(node) {
-  const near = node.closest?.("select,label,button,input,a"), field = near?.nodeName === "LABEL" ? near.control : near;
+  const near = node.closest?.(`select,label,button,input,a,${BOX}`), field = near?.nodeName === "LABEL" ? near.control : near?.matches(BOX) ? near.querySelector("select") : near;
   return field?.nodeName === "SELECT" ? field : null;
+}
+
+// The colours of a box as they are seen: [behind, before, of its edge].
+function worn(box) {
+  const seen = colour => !/^(transparent|rgba\(.*, 0\))$/.test(colour);
+  let behind = box;
+  while (behind.parentElement && !seen(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
+  const {color, borderTopWidth: edge, borderTopColor} = getComputedStyle(box), back = getComputedStyle(behind).backgroundColor;
+  return [back, color, parseFloat(edge) ? borderTopColor : back];
 }
 
 // `off()` says when no list of the site's own may open.
@@ -52,18 +63,19 @@ export function choices(off) {
   function open(select) {
     field = select;
     field.focus({preventScroll: true});
-    // Under the whole box, where the drop-down has one around it. In a dialog it is a part of that, for
+    // Under the whole box, where the drop-down is a part of one. In a dialog it is a part of that, for
     // nothing beside an open dialog can be pressed; there it is as much larger already as that is.
-    const around = field.closest(".slot") || field, within = field.closest("dialog"), r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1, k = within ? larger : 1;
+    const around = field.closest(BOX) || field, within = field.closest("dialog"), r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1, k = within ? larger : 1;
     (within || document.body).append(box);
-    box.style.cssText = `font-size:${parseFloat(getComputedStyle(field).fontSize) * larger / k}px;min-width:${r.width / k}px`;
+    const [back, fore, edge] = worn(around), own = getComputedStyle(field);
+    box.style.cssText = `--back:${back};--fore:${fore};--edge-of:${edge};font-size:${parseFloat(own.fontSize) * larger / k}px;font-weight:${own.fontWeight};min-width:${r.width / k}px`;
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
     box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}">${esc(option.label)}</div>`).join("");
     box.hidden = false;
-    const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight * k + GAP_PX) && r.top > under;
-    box.style.maxHeight = `${((up ? r.top : under) - 2 * GAP_PX) / k}px`;
-    box.style.left = `${Math.max(0, Math.min(r.left, innerWidth - box.offsetWidth * k - GAP_PX)) / k}px`;
-    box.style.top = `${(up ? r.top - GAP_PX - box.offsetHeight * k : r.bottom + GAP_PX) / k}px`;
+    const under = innerHeight - r.bottom, up = under < Math.min(LEAST_PX, box.offsetHeight * k + EDGE_PX) && r.top > under;
+    box.style.maxHeight = `${((up ? r.top : under) - EDGE_PX) / k}px`;
+    box.style.left = `${Math.max(0, Math.min(r.left, innerWidth - box.offsetWidth * k - EDGE_PX)) / k}px`;
+    box.style.top = `${(up ? r.top - box.offsetHeight * k : r.bottom) / k}px`;
     mark(field.selectedIndex);
   }
 

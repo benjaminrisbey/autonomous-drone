@@ -1,8 +1,10 @@
-// Every key of the site, as "?" lists them. The part of the site that is open stands out.
+// Every key of the site, as "?" lists them, and over them whether the site is light or black. The part
+// of the site that is open stands out.
 
 import {esc} from "./draw.js";
 import {VIEWS} from "./look.js";
 import {PAGES} from "./parts.js";
+import {tabs} from "./plates.js";
 
 const names = some => some.join(", ").replace(/^(.)(.*)$/, (_, first, rest) => first + rest.toLowerCase());
 
@@ -52,6 +54,9 @@ const TIPS = [
 
 const HUE = {training: "lime", flights: "violet", fly: "orange"};
 const caps = keys => keys.split(" ").map(key => key === "+" || key === "to" ? `<i>${key}</i>` : `<kbd>${esc(key)}</kbd>`).join("");
+
+const COLOURS = [["system", "System"], ["light", "Light"], ["black", "Black"]];
+export const colours = chosen => `<span class="q">Colours</span>${tabs(COLOURS, chosen, "theme", "Colours")}`;
 
 // `on` is the part that is open.
 export const tips = on => TIPS.map(([part, name, keys, note]) => `<section data-of="${part || "all"}"${part === on ? ` class="on"` : ""}><div class="h"><h2 class="tag ${HUE[part] || "cyan"}">${name}</h2><i class="hatch ${HUE[part] || "cyan"}"></i></div><dl>${keys.map(([some, says]) => `<div><dt>${caps(some)}</dt><dd>${esc(says)}</dd></div>`).join("")}</dl>${note ? `<p>${note}</p>` : ""}</section>`).join("");

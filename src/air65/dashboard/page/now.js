@@ -18,7 +18,7 @@ const race = state => state.race?.made_by || state.race?.name;
 
 // How a run stands, as [a number, what it is of]: how many of its drones flew clean, or how far it is.
 export const stood = r => real(clean(r)) ? [Math.floor(100 * clean(r) + 1e-9), "% clean"] : r.waits || r.share == null ? ["–", ""] : [Math.floor(100 * r.share + 1e-9), "% done"];
-// And when: when it ends, or how it ended.
+// And when: how long it still takes, or how it ended.
 export function whenever(r) {
   if (r.waits) return "waits";
   if (r.state === "out of touch") return `heard ${brief(r.heard)}`;
@@ -42,8 +42,8 @@ function list(state, run, find) {
 // ---- What goes on, in one word.
 
 function state_of(run, state) {
-  const left = row(run, "Time left"), ends = row(run, "Ends at about"), done = run.share == null ? "" : percent(run.share), over = !run.alive && !run.waits;
-  const says = left ? `Ends ${ends}, in ${left.replace(/^about /, "")}` : over && race(state) === run.name ? `Standard pilot, ${brief(run.heard)}` : over ? `${run.heard}${real(run.hours) ? `, after ${lasted(run.hours)}` : ""}` : run.tag || run.line;
+  const done = run.share == null ? "" : percent(run.share), over = !run.alive && !run.waits;
+  const says = over && race(state) === run.name ? `Standard pilot, ${brief(run.heard)}` : over ? `${run.heard}${real(run.hours) ? `, after ${lasted(run.hours)}` : ""}` : real(run.left_s) && run.parent ? `Goes on from ${run.parent}${run.machine ? `, on ${run.machine}` : ""}` : run.tag || run.line;
   return plate({word: run.banner, colour: HUES[run.look] || "grey", name: run.name, value: run.result ? `${tenth(clean(run))} %` : over && done ? `at ${done}` : done, says, more: run.why || run.line});
 }
 const lasted = hours => { const m = Math.round(60 * hours); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
@@ -61,7 +61,7 @@ const full = m => m.unit === "a second" ? `${m.name} a second` : m.name;
 export function measured(measures, chosen, of = null) {
   const tab = m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}">${esc(m.name)}</button>`;
   const first = FIRST.map(key => measures.find(m => m.key === key)).filter(Boolean), more = measures.filter(m => !first.includes(m)), other = more.find(m => m.key === chosen);
-  const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">${esc(other ? other.name : "More")}</summary><div class="dark"><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
+  const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">${esc(other ? other.name : "More")}</summary><div><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
   return `<div class="seg" role="group" aria-label="What the chart shows">${first.map(tab).join("")}${menu}</div>`;
 }
 // How high a number is now against the highest of its curve, or against twice its aim, if it has one: early
@@ -118,22 +118,24 @@ function clocked(time, hours) {
   const [h, m, s = 0] = time.split(" ").at(-1).split(":").map(Number), at = (((h * 3600 + m * 60 + s + hours * 3600) % S_A_DAY) + S_A_DAY) % S_A_DAY;
   return `${String(Math.floor(at / 3600)).padStart(2, "0")}:${String(Math.floor(at / 60) % 60).padStart(2, "0")}`;
 }
+// When it began, as the panel of the run says it too.
+const began_at = run => brief(run.origin?.rows.find(r => r.name === "Began")?.value || "");
 // The times of one that is over: when it began, and when it ended, where it had come to.
 function ended(run, share) {
-  const began = brief(run.origin?.rows.find(r => r.name === "Began")?.value || ""), whole = share >= 1, near = share < .5;
+  const began = began_at(run), whole = share >= 1, near = share < .5;
   return `${near && began ? "" : `<span class="lab first" style="left:0">${esc(began)}${began && "<br>Began"}</span>`}<span class="lab ${whole ? "last" : near ? "own" : "own back"}" style="left:${(100 * Math.min(1, share)).toFixed(2)}%">${esc(brief(run.heard))}<br>${near && began ? `<em>began ${esc(began)}</em>` : "Ended"}</span>`;
 }
 function far(run, state) {
   if (run.share == null || !real(run.hours)) return "";
   const goes = run.alive && real(run.left_s), left = goes ? run.left_s / 3600 : 0, over = !run.alive, share = goes ? run.hours / (run.hours + left || 1) : over && run.share >= 1 ? 1 : run.share;
-  const ends = row(run, "Ends at about"), saved = run.checks.find(c => c.name === "Saved lately")?.value;
-  const [value, unit] = split(row(run, "Time left")?.replace(/^about /, "") || "–"), own = [Math.floor(100 * run.share + 1e-9), "%"];
-  const facts = goes ? [["Left", ...split(lasted(left))], ["Ends", ends ? ends.split(" ").at(-1) : value + unit], ["Done", ...own]]
+  const ends = row(run, "Ends at about")?.slice(0, 5), saved = run.checks.find(c => c.name === "Saved lately")?.value;
+  const own = [Math.floor(100 * run.share + 1e-9), "%"];
+  const facts = goes ? [["Left", ...split(lasted(left))], ["Ends", ends], ["Done", ...own]]
     : [["Trained", ...split(lasted(run.hours))], ["Each", run.update ? fix(3600 * run.hours / run.update, 1) : "–", "s"], ["Done", ...own]];
   // Each time takes up to a fifth of the width, on a phone. That of now stands beside its line.
   const back = share > .7, beside = share + (back ? -.1 : .1), says = share > .17 && share < .85;
   const quarter = i => clocked(state.time, -run.hours + i * (run.hours + left) / 4), marks = goes ? [0, 1, 2, 3, 4].filter(i => i === 0 || i === 4 || !says || Math.abs(i / 4 - beside) > .19) : [];
-  const clock = goes ? marks.map(i => `<span class="lab${i === 4 ? " last" : i ? "" : " first"}" style="left:${25 * i}%">${quarter(i)}${i === 0 ? "<br>Began" : i === 4 ? "<br>Tests" : ""}</span>`).join("") + (!says ? "" : `<span class="lab own${back ? " back" : ""}" style="left:${(100 * share).toFixed(2)}%">${clocked(state.time, 0)}${saved ? `<br><em>saved ${esc(saved)}</em>` : ""}</span>`) : ended(run, share);
+  const clock = goes ? marks.map(i => `<span class="lab${i === 4 ? " last" : i ? "" : " first"}" style="left:${25 * i}%">${i === 4 ? ends : i ? quarter(i) : esc(began_at(run)) || quarter(0)}${i === 0 ? "<br>Began" : i === 4 ? "<br>Tests" : ""}</span>`).join("") + (!says ? "" : `<span class="lab own${back ? " back" : ""}" style="left:${(100 * share).toFixed(2)}%">${clocked(state.time, 0)}${saved ? `<br><em>saved ${esc(saved)}</em>` : ""}</span>`) : ended(run, share);
   return panel("far", over ? "How it went" : "How far", over ? "green" : "lime", "", `<div class="in"><div class="came"><div class="line"><b class="big huge">${count(run.update)}</b><span>${run.of ? `<b>of ${count(run.of)}</b>` : ""}<br><span class="q">updates</span></span></div><div class="stats">${facts.map(([name, n, unit]) => stat(name, n, unit)).join("")}</div></div>
 <div class="clocked dark" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.floor(run.share * 100)}"><span class="s q">By the clock</span><div class="way">${cells(share)}${share < 1 ? `<s style="left:${(100 * share).toFixed(2)}%"></s>` : ""}</div><div class="times">${clock}</div></div></div>`);
 }

@@ -15,7 +15,7 @@ SEEN_BY_ALL = (
     "theme.js",
     "door.js",
     "icons.js",
-    "Saira800.woff2",
+    "Large800.woff2",
     "Chakra600.woff2",
     "Chakra700.woff2",
     "favicon.ico",
