@@ -25,6 +25,7 @@ const MHZ: f32 = 0.05; // for each hundredth of the way from black to white
 
 const AHEAD: Duration = Duration::from_millis(400); // the signal is made this long before it is sent
 const CELLS: usize = 320; // across the picture
+const STRIPES: f64 = 10.0; // down the picture
 pub const BITS: usize = 17;
 pub const CLOCK: [f64; 4] = [0.075, 0.08, 0.05, 0.1]; // left, top, width of a bit and height
 
@@ -206,8 +207,8 @@ fn clock(time: f64) -> u32 {
     tenths << 1 | tenths.count_ones() & 1
 }
 
-/// Red, green and blue at a place in the picture, from 0 to 1 across and down: grey, the clock, and
-/// a magenta spot that goes round, much as a gate's joint looks.
+/// Red, green and blue at a place in the picture, from 0 to 1 across and down: soft grey stripes that
+/// stand still, the clock, and a magenta spot that goes round, much as a gate's joint looks.
 fn picture(x: f64, y: f64, field: u64, clock: u32) -> [f32; 3] {
     let [left, top, width, height] = CLOCK;
     let bit = ((x - left) / width).floor();
@@ -220,7 +221,7 @@ fn picture(x: f64, y: f64, field: u64, clock: u32) -> [f32; 3] {
     if (4.0 / 3.0 * east).hypot(south) < 0.05 {
         return [0.8, 0.1, 0.6];
     }
-    [0.35; 3]
+    [0.35 + 0.1 * (TAU * STRIPES * y).sin() as f32; 3]
 }
 
 #[cfg(test)]
@@ -236,6 +237,21 @@ mod tests {
             let y = ((top + height / 2.0) * HEIGHT as f64) as usize;
             bits << 1 | u32::from(small[(y * WIDTH + x) * 3 + 1] > 128)
         })
+    }
+
+    /// How far down the stripes lie at the left edge of a small picture, in rows.
+    fn stripes(small: &[u8]) -> f64 {
+        let (mut sin, mut cos) = (0.0, 0.0);
+        // Whole stripes below the clock.
+        for y in HEIGHT / 5..HEIGHT * 9 / 10 {
+            let angle = TAU * STRIPES * (y as f64 + 0.5) / HEIGHT as f64;
+            for x in 5..WIDTH / 5 {
+                let bright = f64::from(small[(y * WIDTH + x) * 3 + 1]);
+                sin += bright * angle.sin();
+                cos += bright * angle.cos();
+            }
+        }
+        (-cos).atan2(sin) / (TAU * STRIPES) * HEIGHT as f64
     }
 
     #[test]
@@ -265,6 +281,12 @@ mod tests {
             assert_eq!(pair[0].count_ones() % 2, 0);
             let apart = (pair[1] >> 1).wrapping_sub(pair[0] >> 1) & 0xffff;
             assert!((166..=168).contains(&apart), "{clocks:?}");
+        }
+
+        // What stands still stays where it is from one field to the next.
+        for pair in got[8..].windows(2) {
+            let jump = stripes(&pair[1]) - stripes(&pair[0]);
+            assert!(jump.abs() < 0.1, "{jump:.2} rows");
         }
 
         // The spot is where it was drawn, and as magenta.

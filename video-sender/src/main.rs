@@ -42,10 +42,13 @@ struct Args {
 }
 
 /// Each field is a picture, as the gate finder has learned. Nothing that blends one picture with
-/// the last, or lines with their neighbours: that looks nicer, but isn't where things are.
+/// the last: that looks nicer, but isn't where things are.
 fn decoder() -> DecoderOpts {
     DecoderOpts {
         repair: true,
+        // The lines of every second field lie between those of the others. Without this, what stands
+        // still would jump up and down by half a row of the small picture, 60 times a second.
+        smooth_lines: true,
         ..Default::default()
     }
 }
