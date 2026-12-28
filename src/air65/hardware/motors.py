@@ -23,7 +23,7 @@ ALL = 255
 TURNS_S = 2.0
 ANSWERS_S = 3.0
 OPENED_S = 0.3  # a second prompt may follow the first
-LEAST_V = 3.3  # with less the battery isn't in, or is empty
+LEAST_V = 3.5  # with less the battery isn't in, or is nearly empty
 
 BEFORE = """Before you start:
 - Tape the drone down flat on a table by its frame, right way up, so that it can't lift or slide.
@@ -103,7 +103,8 @@ def main() -> None:
             drone = CommandLine(port)
             try:
                 if (volts := drone.volts()) < LEAST_V:
-                    sys.exit(f"The battery isn't in, or is empty: {volts} V")
+                    sys.exit(f"The battery isn't in, or is nearly empty: {volts} V")
+                print(f"The battery has {volts} V")
                 wrong = list(look(drone, lambda text: input(text).strip().lower()))
             finally:
                 drone.stop()
