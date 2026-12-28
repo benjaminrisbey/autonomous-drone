@@ -10,7 +10,7 @@ import {picking} from "./flight-picker.js";
 import {icon} from "./icons.js";
 import {ordered, standing} from "./order.js";
 import {show} from "./patch.js";
-import {big, button, end, flag, head, panel, plate, stage, stat} from "./plates.js";
+import {big, button, end, flag, head, keys, panel, plate, stage, stat} from "./plates.js";
 import {chosen, counted, spanned, toggled} from "./sieve.js";
 import {chips, choices, slid, spread, ticks} from "./sifting.js";
 import {groupOf} from "./tracks.js";
@@ -69,7 +69,7 @@ export function listing({playing, open, compare, widened}) {
     const all = some(), {key, against} = playing(), marks = standing(runs.filter(r => r.track !== LAST));
     const rows = all.map(r => row(r, marks, {on: r.key === key, against: r.key === against}, shortly(r.track))).join("");
     return `${head("Flights", "indigo", runs.length ? sifts() ? `<button class="link" data-anew>Show all</button><span>${all.length} of ${runs.length}</span>` : runs.length : "")}<div class="finds">${seeks()}<button class="btn main only small" data-cards aria-haspopup="dialog" aria-label="Pick from cards" title="Pick from cards: c">${icon("cards", "small")}</button></div>
-<div class="finds">${order()}<button class="btn small" id="open">${icon("plus", "small")}Open a file</button></div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span><span>j k, then Enter</span></div>`;
+<div class="finds">${order()}<button class="btn small" id="open">${icon("plus", "small")}Open a file</button></div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span>${keys([["j k", "move"], ["Enter", "open"]])}</div>`;
   }
   // Nothing is like all of what was asked: what there would be without each of it.
   function nothing() {

@@ -41,7 +41,7 @@ function drawn(groups, typed, at) {
 // Gives what opens the search.
 export function searching(dialog, state) {
   const box = dialog("palette", "Search");
-  box.draw(`<div class="find">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search runs, flights and screens" placeholder="Search" autocomplete="off" spellcheck="false"><kbd data-shut>Esc</kbd><button class="btn bare only" data-shut aria-label="Close">${icon("shut")}</button></div><div class="hits" id="hits" role="listbox"></div>`);
+  box.draw(`<div class="find">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search runs, flights and screens" placeholder="Search" autocomplete="off" spellcheck="false"><kbd data-shut>Esc</kbd><button class="btn quiet only" data-shut aria-label="Close">${icon("shut")}</button></div><div class="hits" id="hits" role="listbox"></div>`);
   const field = box.querySelector("input"), hits = box.querySelector(".hits");
   let flights = [], tracks, at = 0;
 

@@ -5,6 +5,7 @@
 
 import {esc} from "./draw.js";
 import {mark} from "./icons.js";
+import {button} from "./plates.js";
 import {show} from "./patch.js";
 
 const STAYS_MS = 4000;  // a short message, and one with something to press for longer
@@ -29,10 +30,10 @@ export function dialog(look, label) {
 export const shutAll = () => { for (const box of document.querySelectorAll("dialog[open]")) box.close(); };
 
 // Asks before something that can't be taken back. Whether it was agreed to.
-export function agreed(asks, says, yes, {no = "Cancel", look = "main"} = {}) {
+export function agreed(asks, says, yes, {no = "Cancel", look = "danger"} = {}) {
   const box = dialog("asks", asks);
   box.setAttribute("role", "alertdialog");
-  box.draw(`<div><h2>${esc(asks)}</h2><p>${esc(says)}</p><div class="ends"><button class="btn" data-shut>${esc(no)}</button><button class="btn ${look}" data-yes>${esc(yes)}</button></div></div>`);
+  box.draw(`<div><h2>${esc(asks)}</h2><p>${esc(says)}</p><div class="ends">${button(esc(no), " data-shut", {sign: "Esc"})}${button(esc(yes), " data-yes", {look, sign: look === "danger" ? "shut" : "Enter"})}</div></div>`);
   return new Promise(done => {
     let agrees = false;
     box.addEventListener("click", event => { if (event.target.closest("[data-yes]")) { agrees = true; box.close(); } });
@@ -53,8 +54,8 @@ export function toast(says, look = "ok", act = null) {
   (document.querySelector("dialog[open]") || document.body).append(all);
   [...all.children].find(one => one.querySelector("span").textContent === says)?.remove();  // said again, it stands there once
   const one = all.appendChild(document.createElement("div"));
-  one.className = "toast";
-  one.innerHTML = `${mark(look)}<span class="grow">${esc(says)}</span>${act ? `<button class="btn bare">${esc(act[0])}</button>` : ""}`;
+  one.className = `toast ${look}`;
+  one.innerHTML = `${mark(look)}<span class="grow">${esc(says)}</span>${act ? `<button class="btn quiet">${esc(act[0])}</button>` : ""}`;
   const go = () => one.remove();
   one.querySelector("button")?.addEventListener("click", () => { go(); act[1](); });
   if (look !== "busy") setTimeout(go, act ? STAYS_LONGER_MS : STAYS_MS);

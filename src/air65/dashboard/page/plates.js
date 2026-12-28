@@ -30,6 +30,10 @@ const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Space|Enter)$/.t
 export const button = (says, marks, {look = "", sign = "next"} = {}) => `<button class="${looks(look, sign)}"${marks}><span class="cut">${says}</span>${end(sign)}</button>`;
 export const link = (says, href, {look = "", sign = "next", marks = ""} = {}) => `<a class="${looks(look, sign)}" href="${esc(href)}"${marks}><span class="cut">${says}</span>${end(sign)}</a>`;
 
+// Which keys do what in a list, at its foot, said the same way everywhere: [["j k", "move"], ["Enter", "open"]].
+// Of the keys, what stands between spaces is one.
+export const keys = (some, look = "") => `<div class="keys${look && ` ${look}`}">${some.map(([caps, says]) => `<span>${caps.split(" ").map(key => `<kbd>${esc(key)}</kbd>`).join("")}${esc(says)}</span>`).join("")}</div>`;
+
 // A few things to choose from, as slanted tabs. `what` is what a press on one chooses.
 export const tabs = (kinds, chosen, what, says) => `<div class="seg" role="group" aria-label="${says}">${kinds.map(([key, name]) => `<button data-${what}="${esc(key)}" aria-pressed="${key === chosen}">${esc(name)}</button>`).join("")}</div>`;
 // One name of a few, on a small slanted plate.

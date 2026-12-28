@@ -6,7 +6,7 @@ import {poster as drawn} from "./drawings.js";
 import {esc, fix, percent, real} from "./draw.js";
 import {when} from "./flight-list.js";
 import {EMPTY_V, FULL_V, LIMITS, START, charged, human, limits, told} from "./fly-parts.js";
-import {bar, big, button, field} from "./plates.js";
+import {bar, big, button, field, keys} from "./plates.js";
 import {OWN, groups, marked} from "./tracks.js";
 
 const NONE = "–", MOST_LAPS = 50, PIPE_M = .6096;  // as long as a pipe is with its joints, which is what a track is told in
@@ -22,7 +22,7 @@ export const usual = ({scene}) => called(scene.policies?.[0]);
 // How it did in practice on that track, from its tests.
 export const practised = ({tests = []}, name, track) => tests.find(run => run.name === called(name))?.tests.find(t => t.circuit === track) || null;
 
-const plan = (model, open) => `${top("Plan", "j k, then Enter")}<div class="options">${PLANS.map(([id, name, way]) => { const on = id === next(model).plan, {laps} = next(model); return `<button data-plan="${id}" aria-pressed="${on}"${open ? "" : " disabled"}><b class="big">${name}</b><span>${id === "hover" ? "On the spot, then down" : on ? `${laps} lap${laps === 1 ? "" : "s"}` : id === "race" ? "Three laps" : "One lap"}</span><svg viewBox="0 0 100 44" aria-hidden="true"><path d="M0 42H100" stroke="var(--edge)"/><path d="${way}" fill="none" stroke="${on ? "currentColor" : "var(--blue)"}" stroke-width="2.500"/></svg></button>`; }).join("")}</div>`;
+const plan = (model, open) => `${top("Plan", keys([["j k", "move"], ["Enter", "choose"]]))}<div class="options">${PLANS.map(([id, name, way]) => { const on = id === next(model).plan, {laps} = next(model); return `<button data-plan="${id}" aria-pressed="${on}"${open ? "" : " disabled"}><b class="big">${name}</b><span>${id === "hover" ? "On the spot, then down" : on ? `${laps} lap${laps === 1 ? "" : "s"}` : id === "race" ? "Three laps" : "One lap"}</span><svg viewBox="0 0 100 44" aria-hidden="true"><path d="M0 42H100" stroke="var(--edge)"/><path d="${way}" fill="none" stroke="${on ? "currentColor" : "var(--blue)"}" stroke-width="2.500"/></svg></button>`; }).join("")}</div>`;
 
 // The pilots that can race here, each with how it did in practice.
 function pilot(model, open) {

@@ -8,7 +8,7 @@ import {ENDS, FILTERS, LAST, by, ended, found, named, simulated, wrong} from "./
 import {human} from "./fly-parts.js";
 import {icon} from "./icons.js";
 import {standing} from "./order.js";
-import {bar, big, button, field, flag} from "./plates.js";
+import {bar, big, button, field, flag, keys} from "./plates.js";
 import {COLOURS, PLACES, anywhere, back, facts, seasons, seasonsOf, step, titled, tracks, words} from "./season-cards.js";
 import {chosen, counted, meets, picked} from "./sieve.js";
 
@@ -108,7 +108,7 @@ function flights(model, {empty, sifts}) {
   const some = all.map(r => card(r, wrong(r) ? "dark" : COLOURS[turn++ % COLOURS.length], {...model, best, newest}));
   return {
     body: `<div class="deck"><div class="posters" data-list="flights ${esc(words(model.shown.only, "track").join(", "))}">${some.join("") || empty}</div>${marked ? about(marked, model) : ""}</div>`,
-    foot: `<b data-rest data-own></b><span>h j k l moves, Enter opens, x marks two to compare${sifts ? ", b goes back" : ""}</span>`,
+    foot: `<b data-rest data-own></b>${keys([["h j k l", "move"], ["Enter", "open"], ["x", "mark two to compare"], ...sifts ? [["b", "back"]] : []])}`,
   };
 }
 export function cards(model, {orders, empty, means}) {

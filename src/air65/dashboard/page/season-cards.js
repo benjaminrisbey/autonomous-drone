@@ -8,7 +8,7 @@ import {FILTERS, LAST, wrong} from "./finding.js";
 import {human} from "./fly-parts.js";
 import {chosen, meets, picked} from "./sieve.js";
 import {OWN, groupOf, groups, whole} from "./tracks.js";
-import {bar, big, button} from "./plates.js";
+import {bar, big, button, keys} from "./plates.js";
 
 export const COLOURS = ["blue", "pink", "orange", "cyan", "green", "lilac", "lime"];  // in turn
 const SQUARES = 42;  // of the latest flights, as many as are shown
@@ -83,7 +83,7 @@ export function seasons(model, {mark, sifts, went}) {
   const all = seasonsOf(model), flown = byTrack(model.all), only = words(model.shown.only, "season"), some = only.length ? all.filter(([id]) => only.includes(id)) : all, on = model.runs.find(r => r.key === model.key)?.season;
   return {
     body: `<div class="strip" data-list="seasons">${some.map((one, i) => season(one, i, {flown, mark, on, sifts, went})).join("")}</div>`,
-    foot: `<span class="where">${some.map(([id, name]) => `<button data-to="season=${esc(id)}" aria-label="${esc(name)}"${id === mark ? ` aria-current="true"` : ""}></button>`).join("")}</span><span>h l moves, Enter opens</span>`,
+    foot: `<span class="where">${some.map(([id, name]) => `<button data-to="season=${esc(id)}" aria-label="${esc(name)}"${id === mark ? ` aria-current="true"` : ""}></button>`).join("")}</span>${keys([["h l", "move"], ["Enter", "open"]])}`,
   };
 }
 
@@ -106,6 +106,6 @@ export function tracks(model, {mark, sifts}) {
   const {all, shown, runs, key} = model, id = words(shown.only, "season")[0], flown = byTrack(all), some = seasonsOf(model).find(([one]) => one === id)?.[2] || [], on = runs.find(r => r.key === key)?.track, it = some.find(t => t.title === mark);
   return {
     body: `<div class="deck"><div class="posters" data-list="season=${esc(id)}">${some.map((t, i) => track(t, i, flown.get(t.title) || [], {...model, mark, sifts, on: on === t.title})).join("")}</div>${it ? about(it, flown.get(it.title), model) : ""}</div>`,
-    foot: "<span>h j k l moves, Enter opens, b goes back</span>",
+    foot: keys([["h j k l", "move"], ["Enter", "open"], ["b", "back"]]),
   };
 }
