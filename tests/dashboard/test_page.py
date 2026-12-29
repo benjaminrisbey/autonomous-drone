@@ -522,8 +522,8 @@ document.title = JSON.stringify([...document.querySelectorAll(".parts [data-page
 """
 
 # The bar at the top and the menu as the page itself draws them of each of some things to tell: how
-# wide the page is then, where the plate with "?" ends, which of the computer's numbers are in
-# sight, and of each plate of the menu what OF_A_PLATE measures.
+# wide the page is then, where the plate with "?" ends and where the bar's own room does, which of
+# the computer's numbers are in sight, and of each plate of the menu what OF_A_PLATE measures.
 BARS = f"""
 import {{tell}} from "./heading.js";
 {OF_A_PLATE}
@@ -532,7 +532,8 @@ document.title = JSON.stringify(TOLD.map(told => {{
   const bar = document.querySelector(".along");
   const numbers = [...bar.querySelectorAll(".number")];
   const seen = numbers.filter(one => one.getBoundingClientRect().width);
-  return {{window: innerWidth, page: document.documentElement.scrollWidth,
+  const room = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+  return {{window: innerWidth, page: document.documentElement.scrollWidth, ends: room,
     keys: Math.ceil(bar.querySelector("[data-keys]").getBoundingClientRect().right),
     numbers: seen.map(one => one.firstElementChild.textContent),
     plates: [...bar.querySelectorAll(".parts [data-page]")].map(ofPlate)}};
@@ -647,6 +648,33 @@ def test_on_the_narrowest_phones_the_bar_and_the_menu_stay_inside_the_window(
         for plate in bar["plates"]:
             assert plate["spare"] >= 18 and not plate["cut"] and plate["out"] <= 0, plate
         assert bar["numbers"] == (["Card", "Motors"] if wide < 360 else ["Card", "Heat", "Motors"])
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the page out")
+@pytest.mark.parametrize("wide", [760, 1400, 1920, 2560])
+def test_the_bar_ends_where_the_panels_under_it_end_however_wide_the_window(
+    board, left, tmp_path, wide
+):
+    """What the bar says of the computer stands at its right end with the plate "?", in line with
+    the panels under it. The field to search in grows to 460 px and no further: on a window of
+    1920 px the 160 px that were left over lay to the right of "?", so that the bar seemed to end
+    early, and where the computer's numbers are not shown "?" stood beside the search. What is
+    left over now lies between the search and what the bar says."""
+    left.run("p", LESSON, upto=20)
+    state = json.loads(json.dumps(clean(board.state(left.look()[1])), allow_nan=False))
+    state |= {"chips": CHIPS, "time": "13:21:05"}
+    asked = [
+        {"on": page, "state": state, "station": None, "shut": False} for page in ("now", "fly")
+    ]
+    script = BARS.replace("TOLD", json.dumps(asked).replace("</", "<\\/"))
+    flags = ("--allow-file-access-from-files",)  # the page's own code is read from its folder
+    bars = measured(
+        tmp_path, window(wide, 900), '<header id="heading"></header>', script, flags=flags
+    )
+    assert len(bars) == 2
+    for bar in bars:
+        assert bar["page"] <= bar["window"], bar
+        assert abs(bar["keys"] - bar["ends"]) <= 1, bar
 
 
 def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_it(board, left, tmp_path):
