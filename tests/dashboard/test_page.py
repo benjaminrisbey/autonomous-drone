@@ -1617,3 +1617,60 @@ def test_no_part_of_a_screen_prints_over_another(screens, tmp_path, window):
     script = OVERLAPS.replace("SCREENS", long.replace("</", "<\\/"))
     found = measured(tmp_path, window, '<main class="scr" id="app"></main>', script)
     assert found == {name: [] for name in json.loads(long)}
+
+
+# What stands on the card of each of the newest runs when nothing learns: the parts that reach out
+# of it, the columns of its tests that are in sight, what each is called and which names are cut.
+NEWEST = """
+document.getElementById("app").innerHTML = SCREEN;
+const box = part => part.getBoundingClientRect();
+const seen = part => getComputedStyle(part).display !== "none" && box(part).width > 0;
+document.title = JSON.stringify([...document.querySelectorAll(".lately")].map(card => {
+  const edge = box(card), heaps = card.querySelector(".heaps"), room = box(heaps);
+  const first = one => box(one).top < room.bottom - 1;  // the lines after the first are out of sight
+  const columns = seen(heaps) ? [...heaps.children].filter(first) : [];
+  const parts = [...card.querySelectorAll(".who>*, .spark")].filter(seen).concat(columns);
+  const out = ({left, right, bottom}) =>
+    left < edge.left - 1 || right > edge.right + 1 || bottom > edge.bottom + 1;
+  const names = columns.map(one => one.querySelector(".cut")), who = card.querySelector(".who");
+  return {
+    out: parts.filter(part => out(box(part))).length,
+    halves: columns.filter(one => box(one).right > room.right + 1).length,
+    names: names.map(name => name.textContent),
+    cut: names.filter(name => name.scrollWidth > name.clientWidth + 1).length,
+    spark: !!card.querySelector(".spark") && seen(card.querySelector(".spark")),
+    title: who.scrollWidth <= who.clientWidth + 1,
+  };
+}));
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the screen out")
+@pytest.mark.parametrize("window", ["390,844", "1000,768", "1150,790", "1920,1080"])
+def test_the_newest_runs_stand_whole_on_their_cards_when_nothing_learns(
+    board, left, draw, tmp_path, window
+):
+    """However narrow the window is, a card holds all that it shows: no column of a test is cut
+    in half, each is called by its own track, and a long name is shortened and not cut off."""
+    tracks = ("track1", "track2", "track3", "track4", "track5", "season5-track1")
+    tests = [left.test(track, 900 - 40 * i, run_s=9.26) for i, track in enumerate(tracks)]
+    left.run("early", replace(LESSON, circuits=tracks))  # all its updates, and no test
+    name = "overnight1-tilted-weaker-motor-late-video-sure"
+    left.run(name, replace(LESSON, circuits=tracks, seed=1), then=tests)
+    then = time.time()
+    os.utime(left.folder / "early.log", (then - 3600.0, then - 3600.0))
+    state = board.state(then)
+    told = model(board, then, "now", run=board.run(state["lead"], then))
+    told["picks"]["watch"] = ""
+    screen = draw({"quiet": told})["quiet"]
+    assert "Nothing learns now" in screen
+    script = NEWEST.replace("SCREEN", json.dumps(screen).replace("</", "<\\/"))
+    tested, untested = measured(tmp_path, window, '<main class="scr" id="app"></main>', script)
+    for card in (tested, untested):
+        assert (card["out"], card["halves"], card["cut"], card["title"]) == (0, 0, 0, True), card
+    names = tested["names"]
+    assert names == ["S6 T1", "S6 T2", "S6 T3", "S6 T4", "S6 T5", "S5 T1"][: len(names)]
+    assert len(names) >= (5 if window.startswith(("390", "1000", "1920")) else 2)
+    # A run without a test has its curve alone, on a phone too, where the others have their tests.
+    assert untested["names"] == [] and untested["spark"]
+    assert tested["spark"] == (not window.startswith("390"))
