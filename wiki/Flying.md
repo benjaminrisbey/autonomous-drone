@@ -28,7 +28,7 @@ Start the site on the computer that has the radio and the video, and open Fly. P
 uv run --group real air65 dashboard
 ```
 
-Choose the track at the top left: **Mine** has orbit, box and clover, **RaceGOW** the race tracks by season.
+Choose the track at the top left, or with `t`: **Mine** has orbit, box and clover, and each season RaceGOW's race tracks.
 
 1. **Hover.** Five seconds. Fly then works out how late the drone obeys: save that.
 2. **Orbit**, one slow lap. It never comes near a pipe.
@@ -41,7 +41,7 @@ Go on only when a step has gone well a few times. Put a net or a mattress under 
 ## Each flight
 
 1. Put the drone on its mark, within 10 cm and facing the right way.
-2. See that everything in **Before take-off** is green.
+2. See that everything in **Checks** is green.
 3. Press `R` once nobody is near the track. It counts only when everything else is green, and for two minutes.
 4. Hold `Space` for a second.
 
@@ -55,7 +55,7 @@ In the air, the track from above shows where the drone thinks it is and which ga
 | --- | --- |
 | `Esc` | Stops the motors at once. The drone drops |
 | `L` | Lands |
-| `1` `2` | The camera, or the track from above |
+| `c` | The camera or the track as the large picture |
 
 > [!IMPORTANT]
 > Keep the window with Fly in front, or the keys don't reach it. Only this computer can stop the real drone: a phone can't.

@@ -64,7 +64,7 @@ The checks say the rest:
 3. Mind the luck. With 1,000 drones a track, two equal pilots can be 27 flights apart. Less than that is no answer.
 4. Train the same again with another `--seed`. If both are better, it was the setting.
 
-Compare lays two runs over each other, and says what they were told differently and which is better. Here **wild27** had a speed limit and no extra practice on Tracks 3 and 4, and came out worse:
+Compare lays up to eight pilots beside each other, and says what they were told differently and which is better. Here **wild27** had a speed limit and no extra practice on Tracks 3 and 4, and came out worse:
 
 ![Compare with wild26 and wild27: their rewards, what differs, a red Worse for wild27, and their tests](pictures/compare.png)
 
@@ -84,7 +84,7 @@ This is done by hand for now, or by asking Claude:
 2. Copy the new pilot to `runs/latest/pipes.pt`.
 3. Write into `runs/latest/pipes.json` its name, the drone and the delays it learned with, its tests, and the SHA-256 of the pilot's file.
 
-If the two files don't belong together, they are refused. To try a pilot without this, choose it in Flight settings on Fly.
+If the two files don't belong together, they are refused. To try a pilot without this, choose it under Pilot on Fly.
 
 ## Train on a rented card
 

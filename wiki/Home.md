@@ -2,7 +2,7 @@ A small drone, a BetaFPV Air65, that is to race round tracks of plastic pipes by
 
 ![The simulated drone turning round a white pipe with pink joints, with its path behind it and the next gate marked in yellow](pictures/round-the-pipes.png)
 
-Most of it is watched on **the site**, which has three parts: Training, Flights and Fly. This opens it:
+Most of it is watched on **the site**, which has six pages: Now, Runs, Pilots and Compare for the trainings, Flights, and Fly. This opens it:
 
 ```bash
 uv run --group real air65 dashboard
@@ -28,14 +28,14 @@ flowchart LR
 8. **Fly the real drone**, [slow flights first](Flying#first-flights-in-this-order).
 9. **Learn from it.** [Measure the drone](Flying#learn-from-the-flight) from its log, and train on what was found.
 
-## Which screen for what
+## Which page for what
 
 | You want to know | Open |
 | --- | --- |
-| Is a training going well, and when is it done? | **Training, Now** |
-| What was a run told? Where do its drones crash? | **Training, Runs**, then the run |
-| Which pilot is best? | **Training, Pilots** |
-| Did my change help? | **Training, Compare** |
+| Is a training going well, and when is it done? | **Now** |
+| What was a run told? Where do its drones crash? | **Runs**, then the run |
+| Which pilot is best? | **Pilots** |
+| Did my change help? | **Compare** |
 | What happened in a flight? | **Flights** |
 | Practise, or fly the drone | **Fly**, on the computer that flies |
 
