@@ -1627,7 +1627,7 @@ const box = part => part.getBoundingClientRect();
 const seen = part => getComputedStyle(part).display !== "none" && box(part).width > 0;
 document.title = JSON.stringify([...document.querySelectorAll(".lately")].map(card => {
   const edge = box(card), heaps = card.querySelector(".heaps"), room = box(heaps);
-  const first = one => box(one).top < room.bottom - 1;  // the lines after the first are out of sight
+  const first = one => box(one).top < room.bottom - 1;  // later lines of columns are out of sight
   const columns = seen(heaps) ? [...heaps.children].filter(first) : [];
   const parts = [...card.querySelectorAll(".who>*, .spark")].filter(seen).concat(columns);
   const out = ({left, right, bottom}) =>
