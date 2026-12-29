@@ -52,11 +52,11 @@ a{color:inherit;text-decoration:none} b{font-weight:700} i,em{font-style:normal}
    and 44 for a finger. A shape with an edge is the edge's colour cut out, and on it what is inside,
    cut out a little smaller. What the keyboard is on has a blue line around it that nothing cuts;
    what the pointer is on has a blue edge and a blue end. */
-.btn{--h:36px;--in:var(--panel);--rim:var(--ink);--end-in:var(--ink);--end-fg:var(--on-ink);--cut:calc(var(--h)*.22);flex:none;position:relative;isolation:isolate;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:var(--h);height:var(--h);padding:0 14px;font-size:13px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap;user-select:none}
+.btn{--h:36px;--in:var(--panel);--rim:var(--ink);--end-in:var(--ink);--end-fg:var(--on-ink);--cut:calc(var(--h)*.22);flex:none;position:relative;isolation:isolate;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:var(--h);height:var(--h);padding:0 14px;font-size:13px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;white-space:nowrap;user-select:none}
 .btn::before,.btn::after{content:"";position:absolute;z-index:-2;inset:0;background:var(--rim);clip-path:polygon(0 0,100% 0,100% 100%,var(--cut) 100%,0 calc(100% - var(--cut)))} .btn::after{z-index:-1;inset:2px;background:var(--in)}
 .btn.main{--in:var(--ink);--end-in:var(--lime);--end-fg:var(--dark);color:var(--on-ink)} .btn.go{--in:var(--lime);--rim:var(--lime);--end-in:var(--dark);--end-fg:var(--white);color:var(--dark)}
 .btn.danger{--rim:var(--red);--end-in:var(--red);--end-fg:var(--dark);color:var(--bad)}
-.btn.quiet{--in:transparent;--rim:transparent;--end-in:transparent;--end-fg:currentColor;padding:0 4px;text-decoration:underline;text-decoration-thickness:1.500px;text-underline-offset:3px} .btn.quiet.two{padding:0 calc(var(--h)*.6 + 6px) 0 4px} .btn.quiet>.end{width:calc(var(--h)*.6);padding:0;clip-path:none}
+.btn.quiet{--in:transparent;--rim:transparent;--end-in:transparent;--end-fg:currentColor;color:inherit;padding:0 4px;text-decoration:underline;text-decoration-thickness:1.500px;text-underline-offset:3px} .btn.quiet.two{padding:0 calc(var(--h)*.6 + 6px) 0 4px} .btn.quiet>.end{width:calc(var(--h)*.6);padding:0;clip-path:none}
 .btn>.cut>.icon{display:inline-block;margin:0 6px 0 -3px;vertical-align:-3px} .btn.only{width:var(--h);padding:0} .btn.small{--h:28px;font-size:12px;padding:0 10px} .btn.large{--h:44px;font-size:14px} .btn.wide{width:100%}
 /* With its end: a second plate that shares one slanted cut with the first. */
 .btn.two{--lean:calc(var(--h)*.36);--end:calc(var(--h)*.74);justify-content:flex-start;padding:0 calc(var(--end) + 10px + var(--lean)*.6) 0 calc(var(--h)*.28)}
