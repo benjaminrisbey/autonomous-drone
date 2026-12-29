@@ -28,7 +28,8 @@ export const stage = (look, name, colour, unit, right, body) => `<section class=
 // a key at the end gives way to an arrow; the look "keyed" is for a button that already shows which way
 // it goes, and so loses its second plate there.
 export const end = (sign = "next") => `<span class="end">${sign.length === 1 || /^(Esc|Space|Enter)$/.test(sign) ? `<kbd>${sign}</kbd>` : icon(sign)}</span>`;
-const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Esc|Space|Enter)$/.test(sign) ? " word" : ""}`;
+// A key with a name has a wider end, .word, and one with a long name, .spelt, a wider one still.
+const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Esc|Space|Enter)$/.test(sign) ? " word" : ""}${/^(Space|Enter)$/.test(sign) ? " spelt" : ""}`;
 export const button = (says, marks, {look = "", sign = "next"} = {}) => `<button class="${looks(look, sign)}"${marks}><span class="cut">${says}</span>${end(sign)}</button>`;
 export const link = (says, href, {look = "", sign = "next", marks = ""} = {}) => `<a class="${looks(look, sign)}" href="${esc(href)}"${marks}><span class="cut">${says}</span>${end(sign)}</a>`;
 

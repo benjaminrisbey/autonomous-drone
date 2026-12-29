@@ -95,7 +95,7 @@ function acts(model) {
   if (!commands(model)) return `<div class="acts-of watch">${icon("eye")}<div><b>You are watching</b><span>Stop and Land are at the flying computer</span></div></div>`;
   const start = can(model, "start"), {motors} = model.state;
   const go = can(model, "clear") ? button("Next", ` data-order="clear"`, {look: "main", sign: "Enter"})
-    : `<button class="btn two go word" data-order="start"${start ? "" : " disabled"}><i class="holds" style="width:${start ? Math.round(100 * model.held) : 0}%"></i><span>${start && model.held ? "Hold" : "Start"}</span><span class="end"><kbd>Space</kbd></span></button>`;
+    : `<button class="btn two go word spelt" data-order="start"${start ? "" : " disabled"}><i class="holds" style="width:${start ? Math.round(100 * model.held) : 0}%"></i><span>${start && model.held ? "Hold" : "Start"}</span><span class="end"><kbd>Space</kbd></span></button>`;
   return `<div class="acts-of"><div class="pairs${motors ? " alone" : ""}">${motors ? "" : go}${land(model)}</div>${STOP}</div>`;
 }
 // What the menu holds for as long as motors run and another part of the page is open.
