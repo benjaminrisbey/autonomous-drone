@@ -16,7 +16,6 @@
 //   from      from where the track is looked at, one of ANGLES
 //   sizes     the room that a drawing has, by its name
 //   menu      what is open beside the first column, one of those in fly-menus.js
-//   season, find, mark    which tracks are shown to choose from, and the one that is marked
 //   deaf      true while the keyboard is another window's, so that Esc doesn't reach this page
 //   says      a word to whoever pressed something that can't be done now
 // Nothing here needs a browser, so a test can draw every state.
@@ -29,7 +28,7 @@ import {icon, mark} from "./icons.js";
 import {gist} from "./parts.js";
 import {big, button, head, panel, plate, stat, tabs} from "./plates.js";
 
-export {menu, tracks} from "./fly-menus.js";
+export {menu, there, tracks} from "./fly-menus.js";
 
 // Whether this page may do anything: on the computer that flies always, elsewhere to practise.
 export const commands = model => model.here || model.scene.real === false;
@@ -98,8 +97,9 @@ function acts(model) {
     : `<button class="btn two go word spelt" data-order="start"${start ? "" : " disabled"}><i class="holds" style="width:${start ? Math.round(100 * model.held) : 0}%"></i><span>${start && model.held ? "Hold" : "Start"}</span><span class="end"><kbd>Space</kbd></span></button>`;
   return `<div class="acts-of"><div class="pairs${motors ? " alone" : ""}">${motors ? "" : go}${land(model)}</div>${STOP}</div>`;
 }
-// What the menu holds for as long as motors run and another part of the page is open.
-export const keys = model => !model.state || !commands(model) ? "" : `${STOP}${land(model)}`;
+// What the menu holds for as long as motors run and another part of the page is open: Land and Stop
+// as they stand here, so that neither is anywhere else on another page.
+export const keys = model => !model.state || !commands(model) ? "" : `<div class="acts-of"><div class="pairs alone">${land(model)}</div>${STOP}</div>`;
 
 // ---- The middle: what the drone sees, or the track with the drone in it. The other one is small.
 

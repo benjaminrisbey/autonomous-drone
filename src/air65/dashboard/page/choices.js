@@ -22,13 +22,12 @@ export function meant(node) {
   return field?.nodeName === "SELECT" ? field : null;
 }
 
-// The colours of a box as they are seen: [behind, before, of its edge].
+// The colours of a box as they are seen: [behind, before]. The sheet edges its list in both.
 function worn(box) {
   const seen = colour => !/^(transparent|rgba\(.*, 0\))$/.test(colour);
   let behind = box;
   while (behind.parentElement && !seen(getComputedStyle(behind).backgroundColor)) behind = behind.parentElement;
-  const {color, borderTopWidth: edge, borderTopColor} = getComputedStyle(box), back = getComputedStyle(behind).backgroundColor;
-  return [back, color, parseFloat(edge) ? borderTopColor : back];
+  return [getComputedStyle(behind).backgroundColor, getComputedStyle(box).color];
 }
 
 // Puts what has opened right under the box at `r`, or above it where it has no room below and more above,
@@ -79,8 +78,8 @@ export function choices(off) {
     // nothing beside an open dialog can be pressed; there it is as much larger already as that is.
     const around = field.closest(BOX) || field, within = field.closest("dialog"), r = around.getBoundingClientRect(), larger = r.width / around.offsetWidth || 1, k = within ? larger : 1;
     (within || document.body).append(box);
-    const [back, fore, edge] = worn(around), own = getComputedStyle(field);
-    box.style.cssText = `--back:${back};--fore:${fore};--edge-of:${edge};font-size:${parseFloat(own.fontSize) * larger / k}px;font-weight:${own.fontWeight};min-width:${r.width / k}px`;
+    const [back, fore] = worn(around), own = getComputedStyle(field);
+    box.style.cssText = `--back:${back};--fore:${fore};font-size:${parseFloat(own.fontSize) * larger / k}px;font-weight:${own.fontWeight};min-width:${r.width / k}px`;
     const group = option => option.parentNode.nodeName === "OPTGROUP" && !option.previousElementSibling ? `<div class="group" role="presentation">${esc(option.parentNode.label)}</div>` : "";
     box.innerHTML = [...field.options].map((option, i) => `${group(option)}<div role="option" data-i="${i}" aria-selected="${option.selected}" class="${[option.dataset.n === "0" && "none", "over" in option.dataset && "over"].filter(Boolean).join(" ")}">${esc(option.label)}${option.dataset.n ? `<b>${option.dataset.n}</b>` : ""}</div>`).join("");
     box.hidden = false;

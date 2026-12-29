@@ -79,11 +79,12 @@ function season([id, name, some], i, {flown, mark, on, sifts, went}) {
   return `<button class="poster season ${n ? COLOURS[i % COLOURS.length] : "none-yet"}" data-place="season=${esc(id)}"${attributes(n, id === mark)}><em class="big">${+id ? id : ""}</em><span class="between"><b class="big">${esc(name)}</b>${showing(on === id)}</span><span class="flew">${says}</span>`
     + `<span class="minis" style="--cols:${some.length > MANY ? 4 : some.length > FEW ? 3 : 2}">${some.map(t => `<span data-mini="${esc(t.title)}"${flown.has(t.title) ? "" : ` class="not"`}><span class="way" data-own></span><b>${esc(t.number || t.short || t.title)}</b></span>`).join("")}</span>${share ? bar(well(judged) / judged.length, "") : ""}<span class="between">${flights(n)}${share}</span></button>`;
 }
-export function seasons(model, {mark, sifts, went}) {
+// `also` are keys that the foot tells of beside its own.
+export function seasons(model, {mark, sifts, went, also = []}) {
   const all = seasonsOf(model), flown = byTrack(model.all), only = words(model.shown.only, "season"), some = only.length ? all.filter(([id]) => only.includes(id)) : all, on = model.runs.find(r => r.key === model.key)?.season;
   return {
     body: `<div class="strip" data-list="seasons">${some.map((one, i) => season(one, i, {flown, mark, on, sifts, went})).join("")}</div>`,
-    foot: `<span class="where">${some.map(([id, name]) => `<button data-to="season=${esc(id)}" aria-label="${esc(name)}"${id === mark ? ` aria-current="true"` : ""}></button>`).join("")}</span>${keys([["h l", "move"], ["Enter", "open"]])}`,
+    foot: `<span class="where">${some.map(([id, name]) => `<button data-to="season=${esc(id)}" aria-label="${esc(name)}"${id === mark ? ` aria-current="true"` : ""}></button>`).join("")}</span>${keys([["h l", "move"], ["Enter", "open"], ...also])}`,
   };
 }
 
@@ -102,10 +103,10 @@ function about(t, some, {when}) {
     + `<div class="dark speeds"><div class="between"><span>Went well</span><span>${well(some)} of ${some.length}</span></div><div class="went" aria-hidden="true">${latest.map(r => `<i${wrong(r) ? ` class="bad"` : ""}></i>`).join("")}</div><div class="between q"><span>${some.length > SQUARES ? `last ${SQUARES}` : "oldest"}</span><span>newest</span></div></div>`
     + `<div class="rows">${facts([["Best score", rated.length ? Math.max(...rated.map(r => r.points)) : ""], ["Last flown", when(newest(some))], ["Gates", t.gates], ["Pipes", t.pipes?.length]])}</div></div><div class="acts">${button("Its flights", ` data-place="track=${esc(t.title)}"`, {look: "main", sign: "Enter"})}</div></section>`;
 }
-export function tracks(model, {mark, sifts}) {
+export function tracks(model, {mark, sifts, also = []}) {
   const {all, shown, runs, key} = model, id = words(shown.only, "season")[0], flown = byTrack(all), some = seasonsOf(model).find(([one]) => one === id)?.[2] || [], on = runs.find(r => r.key === key)?.track, it = some.find(t => t.title === mark);
   return {
     body: `<div class="deck"><div class="posters" data-list="season=${esc(id)}">${some.map((t, i) => track(t, i, flown.get(t.title) || [], {...model, mark, sifts, on: on === t.title})).join("")}</div>${it ? about(it, flown.get(it.title), model) : ""}</div>`,
-    foot: keys([["h j k l", "move"], ["Enter", "open"], ["b", "back"]]),
+    foot: keys([["h j k l", "move"], ["Enter", "open"], ["b", "back"], ...also]),
   };
 }

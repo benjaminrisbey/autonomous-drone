@@ -1,5 +1,7 @@
 // Which runs and which flights a list shows, and what comes first.
 
+import {real} from "./draw.js";
+
 // The mark that a run has in a list, as icons.js draws it: how far it is while it learns, and else
 // how it ended or what it waits for.
 const ENDS = {finished: "ok", failed: "no", stalled: "warn", waiting: "wait", starting: "busy", testing: "busy", "out of touch": "warn"};
@@ -34,9 +36,13 @@ export function standing(all) {
   };
 }
 
-// The flights in order, "score", "time" or "date". What has no score or no time comes last either way.
-export function ordered(all, by, turned = false) {
-  const value = r => by === "date" ? r.at : by === "time" ? r.best_s ? -r.best_s : null : r.most ? r.points : null;
-  const known = all.filter(r => value(r) !== null).sort((a, b) => (value(b) - value(a) || b.at - a.at) * (turned ? -1 : 1));
-  return [...known, ...all.filter(r => value(r) === null)];
+// The flights in order, the best first: by "score", by "time" over three laps, by "date", by how far
+// ahead of the best "human" one was, by the "air" it left to the pipes or by its "top" speed. `turned`
+// is the other way round. With `word`, which says something of a flight, they are in the order of the
+// alphabet instead. What has no such number or word comes last either way.
+const BEST = {score: r => r.most ? r.points : null, time: r => r.best_s ? -r.best_s : null, date: r => r.at, human: r => r.ahead, air: r => r.closest_m, top: r => r.top_mps};
+export function ordered(all, by, turned = false, word = null) {
+  const value = word || BEST[by] || BEST.score, has = r => word ? Boolean(value(r)) : real(value(r)), way = turned ? -1 : 1;
+  const first = word ? (a, b) => value(a).localeCompare(value(b), "en", {numeric: true}) : (a, b) => value(b) - value(a);
+  return [...all.filter(has).sort((a, b) => (first(a, b) || b.at - a.at) * way), ...all.filter(r => !has(r))];
 }

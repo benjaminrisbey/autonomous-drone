@@ -185,8 +185,9 @@ function tests(run, picks) {
 }
 
 // Where its drones crashed on that track, flown again: a stack for each gate they were on the way to. A
-// flight that isn't made yet is asked for, on the dashboard's own computer alone.
-function crashes(run, picks, here) {
+// flight that isn't made yet is asked for, on the dashboard's own computer alone. `asked` is the track
+// that one is being asked for on now: its button says so until the answer is there.
+function crashes(run, picks, here, asked) {
   const t = looked(run, picks), told = (run.flights || {})[t.circuit], tracks = run.result.tracks;
   const choice = `<select data-pick="track" aria-label="Track">${tracks.map(x => `<option value="${esc(x.circuit)}"${x === t ? " selected" : ""}>${esc(x.title)}</option>`).join("")}</select>`;
   let says = "Not flown again yet", shows, bare = "";
@@ -202,7 +203,7 @@ function crashes(run, picks, here) {
     const failed = told?.state === "failed";
     bare = " bare";
     if (failed) says = `<span class="bad">The flight failed</span>`;
-    shows = `<div class="empty">${icon("flights")}<b>${failed && told.error ? esc(told.error) : "Flown again, it shows at which gates they crash"}</b>${here && told ? button(failed ? "Try again" : "Fly it", ` data-make="${esc(t.circuit)}"`, {look: "main", sign: "play"}) : `<span>${here ? "Its pilot isn't kept here" : "Only on the dashboard's own computer"}</span>`}</div>`;
+    shows = `<div class="empty">${icon("flights")}<b>${failed && told.error ? esc(told.error) : "Flown again, it shows at which gates they crash"}</b>${here && told ? button(failed ? "Try again" : "Fly it", ` data-make="${esc(t.circuit)}"${asked === t.circuit ? ` aria-busy="true"` : ""}`, {look: "main", sign: "play"}) : `<span>${here ? "Its pilot isn't kept here" : "Only on the dashboard's own computer"}</span>`}</div>`;
   }
   return panel(`crashes${bare}`, "Crashes", "red", "", `<div class="asks-for"><b>${says}</b>${choice}</div><div class="dark strips">${shows}</div>`);
 }
@@ -341,13 +342,13 @@ export function plots(model) {
 }
 
 export function now(model) {
-  const {state, run, picks, sizes} = model;
+  const {state, run, picks, sizes, asked} = model;
   if (!run) return none(state);
   const page = ({left, middle, right}) => `<div class="page now" id="now"><div class="side">${left}</div><div class="mid" data-keep="mid">${middle}</div><aside class="rail" data-keep="rail">${right}</aside></div>`;
   if (isQuiet(model)) return page(quiet(state));
   const left = state_of(run) + list(state, run, picks.find), cut = !run.alive && !run.waits && !run.result, chosen = (run.measures.find(x => x.key === picks.measure) || run.measures[0])?.key;
   const more = run.why && !run.error.length ? `<div class="notice ${run.look === "r" ? "bad" : "warn"}">${mark(run.look === "r" ? "no" : "warn")}<span>${esc(run.why)}</span></div>` : "";
-  if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here)}${numbered(run, picks)}</div>`, right: against(run, picks) + taken(state) + about(run, state) + happened(state)});
+  if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here, asked)}${numbered(run, picks)}</div>`, right: against(run, picks) + taken(state) + about(run, state) + happened(state)});
   const below = cut && (run.error.length || run.said.length) ? lines(run) : far(run, state) + moment(run, picks, chosen);
   const right = (run.checks.length ? healthy(run) : "") + (cut && run.error.length ? broke(run) : "") + (run.result ? against(run, picks) : "") + taken(state) + machines(state, run) + (run.machine && run.chips?.length ? card(state, run) : "") + about(run, state) + happened(state);
   return page({left, middle: more + curve(run, picks, sizes, state) + below, right});

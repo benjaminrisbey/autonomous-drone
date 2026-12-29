@@ -5,7 +5,7 @@
 // A colour is one of its names there: lime, cyan, orange, green, violet, pink, lilac, indigo, blue,
 // red or grey. Each stands for a subject, and a panel wears that of what it tells.
 
-import {esc} from "./draw.js";
+import {esc, fix, real, sure, tenth} from "./draw.js";
 import {icon} from "./icons.js";
 
 const WIDE = {I: .5, J: .8, M: 1.35, W: 1.5, " ": .5, ".": .45, ",": .45, 1: .75};  // of letters, against the others
@@ -68,3 +68,13 @@ export const split = said => { const [, value, unit] = /^([\d.,:−–-]+)\s*(\D
 
 // Where something is looked for in a list. `key` puts the keyboard there.
 export const field = (id, says, value, key = "f") => `<label class="field">${icon("search", "small")}<input id="${id}" type="search" placeholder="${says}" aria-label="${says}" autocomplete="off" spellcheck="false" value="${esc(value || "")}">${key ? `<kbd>${key}</kbd>` : ""}</label>`;
+
+// A box with a drop-down in it: its name small, over what is chosen. Each choice is [value, name] or
+// [value, name, how many there are of it]. The box is lime while another than the first is chosen,
+// unless `set` says otherwise: an order is no narrowing.
+export const picker = (id, name, some, now, {set = now !== some[0]?.[0], marks = ` data-pick="${id}"`} = {}) => `<div class="picker${set ? " set" : ""}"><label for="pick-${id}">${name}</label><select id="pick-${id}"${marks}>${some.map(([key, says, n]) => `<option value="${esc(key)}"${key === now ? " selected" : ""}${n == null ? "" : ` data-n="${n}"`}>${esc(says)}</option>`).join("")}</select></div>`;
+
+// How a test went on one track: its name, how many flew clean, as a bar and in per cent, and under
+// those the middle drone's three laps beside the best human's, green where they beat it. `aim` is
+// another pilot's share there, as a line on the bar. A name with its season in it has more room.
+export const did = (name, test, human, aim = null) => `<div class="did${/^S\d+ /.test(name) ? " long" : ""}"><b class="cut" title="${esc(name)}">${esc(name)}</b>${bar(test.share, sure(test.share), aim)}<b>${tenth(test.share)} %</b><span class="s ${test.beats?.length ? "good" : "q"}">${fix(test.run_s, 2)} s</span><span class="s q">${real(human) ? `human ${fix(human, 2)}` : ""}</span></div>`;

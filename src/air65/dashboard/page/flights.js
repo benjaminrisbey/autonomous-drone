@@ -50,13 +50,6 @@ const list = listing({
   playing: () => ({key, against: other && rival}),
   open: chosen => start(chosen),
   compare: (one, two) => start(one, 0, two),
-  widened: on => {
-    $("scr").classList.toggle("wide", on);
-    $("wide").hidden = !on;
-    if (on) play(false);
-    plated();
-    stale = true;
-  },
 });
 
 // ---- The clock. A flight begins again when it is over.
@@ -195,7 +188,7 @@ const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); 
 const picks = (of, at) => `<button class="choice first" data-open="cards" aria-haspopup="dialog" title="Pick another flight: c"><span class="cut">${esc(of)}</span><b class="big cut">${esc(at)}</b><kbd>C</kbd></button>`;
 const told = r => ({name: r ? list.name(r.track) : "", when: r ? when(r) : ""});
 function plated() {
-  if (list.wide || !run) return;
+  if (!run) return;
   const r = list.find(key), {name, when: at} = told(r || {track: run.told.track?.title || "", written: "", at: 0});
   const pilot = run.box ? "" : by(run.told) || run.told.pilot, how = run.logged ? run.told.source.toLowerCase() : run.box ? "" : "simulated";
   show($("state"), plate({...went(run, {name, when: "", by: ""}), says: ""}) + picks(["Flight", pilot, how].filter(Boolean).join(", "), (r && at) || "Not in the list"));
@@ -518,7 +511,7 @@ turned($("view"), {
 
 document.addEventListener("keydown", event => {
   if (document.querySelector("dialog[open]")) return;
-  if (!run || list.wide || event.metaKey || event.target.closest("select,input")) return;
+  if (!run || event.metaKey || event.target.closest("select,input")) return;
   if (event.ctrlKey) {
     const by = {ArrowLeft: -1, ArrowRight: 1}[event.key];
     if (by) { event.preventDefault(); quicker(by); }
@@ -534,15 +527,14 @@ document.addEventListener("keyup", event => { keys.delete(event.code); if (event
 
 // And what those of keys.js do here. The list is brought into sight for them, where it isn't.
 const hidden = () => ONE_COLUMN.matches && !$("scr").classList.contains("listed");
-const flies = does => () => { if (!run || list.wide) return false; does(); };
+const flies = does => () => { if (!run) return false; does(); };
 const following = (all, now) => all[(all.indexOf(now) + 1) % all.length];
 const OWN = {
   v: flies(() => choose(following(VIEWS.filter(name => !run.box || name !== "On board"), point.view))),
   o: flies(() => { if (point.view === "On board") choose("Free"); point.all(); chosen(); }),
   t: flies(() => turnTo(following(kinds().map(([id]) => id), shown()))),
-  c: () => list.wide ? false : list.cards(),
+  c: () => list.cards(),
   f: () => { if (hidden()) showList(true); list.seek(); },
-  x: () => { const row = document.activeElement.closest?.("[data-line]"); if (!list.wide || !row) return false; list.mark(row.dataset.line); },
 };
 addEventListener("blur", () => { keys.clear(); letGo(); });
 $("go").addEventListener("keyup", event => { if (event.key === " ") event.preventDefault(); });  // the page has done it
@@ -565,16 +557,17 @@ function without(error) {
   scene = null;
   $("flat").hidden = false;
   say("flat", error.message === NO_3D
-    ? "This browser can't draw in 3D. Turn on hardware acceleration in its settings and start it again, or try another browser."
+    ? "This browser can't draw in 3D. Turn on WebGL or hardware acceleration in its settings and start it again, or try another browser."
     : `There is no large picture (${error.message}). Reload the page to try again.`);
 }
 
 // The space and the drone in it, from this computer's own files.
 async function build() {
+  const drone = ask("/flights/drone", "arrayBuffer").then(bytes => new Float32Array(bytes));
+  // The small one isn't needed to read the flight: where it can't be drawn, why stands in its place.
+  drone.then(corners => { hologram = new Hologram($("drone"), corners); }).catch(error => { $("undrawn").hidden = false; say("undrawn", `The drone can't be drawn: ${error.message}`); });
   scene = new Scene($("view"), PHONE.matches);
-  const drone = new Float32Array(await ask("/flights/drone", "arrayBuffer"));
-  scene.model(drone);
-  try { hologram = new Hologram($("drone"), drone); } catch { /* it isn't needed to read the flight */ }
+  scene.model(await drone);
 }
 // And the scanned room with its light, which is large, so only once a flight is to be seen in it.
 function furnish() {

@@ -1,5 +1,6 @@
 // Where a flight is chosen from cards, over the whole page, as Fly has its tracks: first a season, then
-// one of its tracks, then the flight, or straight there by the drop-downs and the search. It sifts
+// one of its tracks, then the flight, or straight there by the drop-downs and the search. The same
+// flights can be had as a table, which has no steps and is put in order by its headings. It sifts
 // with the same words as the list beside the flight, which flight-list.js keeps. What it says is made in
 // flight-cards.js and season-cards.js; here is what the pointer and the keys do in it, and how the cards get their pictures.
 
@@ -13,6 +14,10 @@ const RESTS_MS = 110;  // the pointer marks a card once it has rested there, not
 const MOST = .6;  // of a card
 const LINE_PX = 32;  // of a wheel that tells lines instead of pixels, as Firefox has it
 const G_MS = 1500;  // for so long a G waits for the second, as in keys.js
+const KEPT = "flights as";  // under this the browser keeps which of the two ways they were last seen in
+// Whether nothing beside the flights tells of the marked one, as in flying.css. Asked when it is needed:
+// this file is also read where there is no window.
+const alone = () => matchMedia("(max-width:699px)").matches;
 
 // `model()` says all that cards() is to know but what is known here, `set` changes what is shown, `open`
 // opens a flight and `compare` two against each other. `texts()` are what cards() takes beside the model.
@@ -23,14 +28,16 @@ export function picking({model, texts, set, open, compare}) {
   // list beside the flight was sifted by when this opened. It is again once this shuts, for the way
   // through the cards is not to leave that list with one track alone.
   let two = "", flat = false, came = null, resting = 0, asking = null, after = -Infinity;
+  let table = false;  // whether they are a table, which has all flights that are left and no steps
+  try { table = localStorage.getItem(KEPT) === "table"; } catch { /* then they are cards */ }
   box.setAttribute("data-moves", "");  // for keys.js
 
-  const at_step = () => step(model().shown, flat);
+  const at_step = () => table ? "flights" : step(model().shown, flat);
   // What there is to mark, and all that cards() is to know. The mark stays on one that is there.
   function now() {
-    const known = model(), at = step(known.shown, flat), all = marked(known, at);
+    const known = model(), at = at_step(), all = marked(known, at);
     if (!all.includes(marks[at])) { const playing = known.runs.find(r => r.key === known.key), its = {seasons: playing?.season, tracks: playing?.track, flights: known.key}[at]; marks[at] = all.includes(its) ? its : all[0] || ""; }
-    return {...known, ways, two, flat, at, items: all, mark: marks[at]};
+    return {...known, ways, two, flat, table, at, items: all, mark: marks[at]};
   }
   const list = () => box.querySelector("[data-list]");
   function draw() {
@@ -41,11 +48,17 @@ export function picking({model, texts, set, open, compare}) {
   }
 
   // ---- The pictures. Of the flights only the cards in sight get theirs, one after the other, for each
-  // has to be worked out the first time.
+  // has to be worked out the first time. A table has none, and asks only for the way of the marked
+  // one, of which the card beside it tells.
 
   function put(place, is, picture) { if (place.is !== is) { place.is = is; place.innerHTML = picture(); } }
   function seen() {
     const all = list(), frame = all.getBoundingClientRect(), {tracks, all: runs} = model(), missing = [];
+    if (table) {
+      const run = runs.find(r => r.key === marks.flights);
+      if (run && run.kind !== "blackbox" && !ways.has(run.key) && !asking) ask(run);
+      return;
+    }
     for (const of of all.querySelectorAll("[data-mini],[data-place^='track=']")) { const title = of.dataset.mini ?? of.dataset.place.slice(6); put(of.querySelector(".way"), title, () => drawn(tracks[title]) || icon("file")); }
     let below = 0;
     for (const card of all.querySelectorAll("[data-fly]")) {
@@ -103,7 +116,7 @@ export function picking({model, texts, set, open, compare}) {
     shows();
   }
   function returns() {
-    const {shown, tracks} = model(), to = back(shown, flat, tracks), [season, track] = [words(shown.only, "season")[0], words(shown.only, "track")[0]];
+    const {shown, tracks} = model(), to = !table && back(shown, flat, tracks), [season, track] = [words(shown.only, "season")[0], words(shown.only, "track")[0]];
     if (!to) return;
     Object.assign(marks, season && {seasons: season}, track && {tracks: track});  // the card that it came from
     ({flat} = to);
@@ -111,6 +124,17 @@ export function picking({model, texts, set, open, compare}) {
     shows();
   }
   function flatly() { flat = true; draw(); shows(); }
+  // As cards or as a table, which the browser keeps for the next time.
+  function turns(on) {
+    if (on === table) return;
+    table = on;
+    try { localStorage.setItem(KEPT, on ? "table" : "cards"); } catch { /* the next time they are cards */ }
+    draw();
+    shows();
+  }
+  // A press on a line of the table marks it, and one more opens it, as in the table of Runs. Where
+  // nothing tells of the marked one, the first press opens it.
+  function lines(key) { if (key === marks.flights || alone()) opens(key); else marking(key); }
   function enters(id) { const at = at_step(); if (at === "flights") opens(id); else if (id) goes(`${at === "seasons" ? "season" : "track"}=${id}`); }
   function opens(key) {
     if (!key) return;
@@ -146,12 +170,21 @@ export function picking({model, texts, set, open, compare}) {
     else if (at("opens")) opens(at("opens"));
     else if (at("holds")) holds(at("holds"));
     else if (at("tab-of") != null) tab(at("tab-of"));
-    else if (at("wide")) { came = null; box.close(); }  // the list opens it, with what is chosen here
+    else if (at("line")) lines(at("line"));
+    else if (at("as") != null) turns(Boolean(at("as")));
   });
+  // The line that the keyboard has come to is the marked one.
+  box.addEventListener("focusin", ({target}) => { const {line} = target.dataset; if (line && line !== marks.flights && target.matches(":focus-visible")) marking(line); });
   box.addEventListener("change", ({target}) => { if (target.dataset.pick) { target.blur(); picks(target.dataset.pick, target.value); } });
-  box.addEventListener("pointerover", event => {
+  // The card that the pointer was moved onto. One that only lies under a pointer at rest, where the
+  // dialog opened or after the cards were scrolled, is not marked by that.
+  let under = null;
+  box.addEventListener("pointermove", event => {
+    const card = event.pointerType === "mouse" && event.target.closest(".poster:enabled") || null;
+    if (card === under) return;
+    under = card;
     clearTimeout(resting);
-    const card = event.pointerType === "mouse" && event.target.closest(".poster:enabled"), {fly, place: at = ""} = card?.dataset || {}, id = fly || at.slice(at.indexOf("=") + 1);
+    const {fly, place: at = ""} = card?.dataset || {}, id = fly || at.slice(at.indexOf("=") + 1);
     if (id && id !== marks[at_step()]) resting = setTimeout(() => { if (card.isConnected) marking(id); }, RESTS_MS);
   });
   // A wheel goes along the seasons, which lie side by side.
@@ -167,20 +200,21 @@ export function picking({model, texts, set, open, compare}) {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || target.matches("select") || box.querySelector(".choices:not([hidden])")) return;
     const taken = () => { event.preventDefault(); event.stopPropagation(); };
     if (key === "Enter") {
-      if (!typing && target.matches("button:not(.poster)")) return;  // which is pressed by it
+      if (!typing && target.matches("button:not(.poster,.whole)")) return;  // which is pressed by it
       taken();
       return enters(mark);
     }
     const again = performance.now() - after < G_MS;
     after = -Infinity;
-    const across = at === "seasons" ? 1 : Math.max(1, getComputedStyle(list()).gridTemplateColumns.split(" ").length);
-    const by = {ArrowDown: across, ArrowUp: -across, ...!typing && {ArrowRight: 1, ArrowLeft: -1, l: 1, h: -1, j: across, k: -across, G: Infinity, Home: -Infinity, End: Infinity, ...again && {g: -Infinity}}}[key];
+    const across = table || at === "seasons" ? 1 : Math.max(1, getComputedStyle(list()).gridTemplateColumns.split(" ").length);
+    const by = {ArrowDown: across, ArrowUp: -across, ...!typing && {...!table && {ArrowRight: 1, ArrowLeft: -1, l: 1, h: -1}, j: across, k: -across, G: Infinity, Home: -Infinity, End: Infinity, ...again && {g: -Infinity}}}[key];
     if (by) { taken(); const to = items[Math.max(0, Math.min(items.length - 1, i + by))]; if (to) marking(to, true); }
     else if (typing) return;
     else if (key === "g") { taken(); after = performance.now(); }
     else if (key === "b" || key === "Backspace") { taken(); returns(); }
     else if (key === "a") { taken(); if (at !== "flights") flatly(); }
     else if (key === "x") { taken(); if (at === "flights") holds(mark); }
+    else if (key === "v") { taken(); turns(!table); }
     else if (key === "f" || key === "/") { taken(); box.querySelector("#p-find").select(); }
     else if (key === "[" || key === "]") {
       const words = TABS.map(([word]) => word), to = words[Math.max(0, words.indexOf(tabbed(shown.only))) + (key === "]" ? 1 : -1)];

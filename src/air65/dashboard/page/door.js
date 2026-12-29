@@ -33,8 +33,9 @@ function check() {
   else say(`${SHORTEST} characters or more`, long ? "ok" : "");
 }
 
+// While the password is on its way the button says so, and one more press sends nothing.
 function waits(on) {
-  go.disabled = on;
+  go.setAttribute("aria-busy", on);
   at("does").textContent = on ? "Signing in" : asked;
 }
 
@@ -53,6 +54,7 @@ for (const field of [password, again]) field.addEventListener("input", check);
 
 at("door").addEventListener("submit", async event => {
   event.preventDefault();
+  if (go.getAttribute("aria-busy") === "true") return;
   waits(true);
   say("");
   try {

@@ -11,7 +11,7 @@ import {icon} from "./icons.js";
 import {measured, standard} from "./now.js";
 import {clean, like} from "./order.js";
 import {VERDICTS} from "./pilots.js";
-import {bar, button, field, flag, keys, panel, tabs, title} from "./plates.js";
+import {bar, button, field, flag, keys, panel, picker, tabs, title} from "./plates.js";
 import {plotted} from "./reading.js";
 import {MOST_COMPARED} from "./runs.js";
 import {OWN, groups} from "./tracks.js";
@@ -44,7 +44,6 @@ function known(model) {
 // The same in one row, for a page that has only some of them to choose from.
 export const everyTrack = model => known(model).flatMap(([, , some]) => some);
 const record = track => { const [first] = Object.entries(track.records || {}).sort(([, a], [, b]) => a - b); return first ? {who: first[0], s: first[1]} : null; };
-const MADE_UP = "New made-up tracks";  // as lessons.py calls them
 const called = {mine: "Starters", others: "Made up"};
 const season = (id, long) => called[id] || (long ? `Season ${id}` : `S${id}`);
 
@@ -132,8 +131,7 @@ function pilots(model, {runs, track, lift}) {
   const rows = looks ? between(`${count(found.length)} found`, full ? `${MOST_COMPARED} at most` : keys([["Enter", "compare"]])) + found.map(row).join("") : runs.map(row).join("") + between(`${count(rest.length)} more`, full ? `${MOST_COMPARED} at most` : keys([["Enter", "compare"]])) + rest.map(row).join("");
   const kinds = [["", `All ${count(sought.length)}`], ...KINDS.filter(word => all.some(r => r.group === word)).map(word => [word, `${word} ${count(of(word).length)}`])];
   const seasons = [...new Set(all.flatMap(r => r.learned.kinds))].filter(id => +id).sort((a, b) => b - a).map(id => [id, season(id, true)]), learns = [["", "Any tracks"], ...seasons, ...LEARNED.filter(([, , word]) => all.some(r => r.learned.kinds.includes(word))).map(([, name, word]) => [word, name])];
-  const picker = (id, name, some, now, set = false) => `<div class="picker${set ? " set" : ""}"><label for="pick-${id}">${name}</label><select id="pick-${id}" data-pick="${id}">${some.map(([key, says]) => `<option value="${key}"${key === now ? " selected" : ""}>${says}</option>`).join("")}</select></div>`;
-  return panel("list choosing", "Pilots", "lilac", `${runs.length} of ${MOST_COMPARED} compared`, `<p class="s q">Each training makes one pilot. The drone stays the same.</p><div class="seek-by">${field("find-pilot", "Find a pilot", seek)}${tabs(kinds, kind, "kind", "Which kind")}<div class="pickers">${picker("learned", "Learned", learns, learned, learned !== learns[0][0])}${picker("order", "Order", ORDERS, order)}</div></div>
+  return panel("list choosing", "Pilots", "lilac", `${runs.length} of ${MOST_COMPARED} compared`, `<p class="s q">Each training makes one pilot. The drone stays the same.</p><div class="seek-by">${field("find-pilot", "Find a pilot", seek)}${tabs(kinds, kind, "kind", "Which kind")}<div class="pickers">${picker("learned", "Learned on", learns, learned)}${picker("order", "Order", ORDERS, order, {set: false})}</div></div>
 <div class="scroll" data-keep="choosing">${rows}</div><div class="acts">${lift ? button(`Open ${esc(lift.name)}`, ` data-watch="${esc(lift.key)}"`, {look: "main wide", sign: "enter"}) : ""}${button("Copy link", ` data-copy="link" title="The address of this comparison"${runs.length ? "" : " disabled"}`, {sign: "copy"})}${button("Clear", ` data-clear title="Take all of them away"${runs.length ? "" : " disabled"}`, {look: "danger", sign: "shut"})}</div>`);
 }
 

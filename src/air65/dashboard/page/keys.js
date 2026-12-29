@@ -88,7 +88,13 @@ export function moving({off = () => false, on, rows = () => [], above = () => []
     if (key === "Escape") {
       if (list.on) event.preventDefault();  // it shuts the list alone, and not the dialog around it
       shut();
-      if (target.matches?.(`${TYPED},select`)) target.blur();
+      if (target.matches?.(`${TYPED},select`)) {
+        target.blur();
+        // In a dialog it only leaves the field, in every browser, and the keyboard stays in there: with
+        // what is marked, or else with the dialog itself. One more shuts the dialog.
+        const box = target.matches(TYPED) && target.closest("dialog[open]");
+        if (box) { event.preventDefault(); (box.querySelector("[data-marked]") || box).focus({preventScroll: true}); }
+      }
       return;
     }
     if (["Shift", "Control", "Alt", "Meta"].includes(key)) return;

@@ -8,7 +8,6 @@ import {when} from "./flight-list.js";
 import {EMPTY_V, FULL_V, LIMITS, START, charged, human, limits, told} from "./fly-parts.js";
 import {foot, head} from "./dialogs.js";
 import {bar, big, button, keys} from "./plates.js";
-import {picker} from "./track-picker.js";
 import {OWN} from "./tracks.js";
 
 const NONE = "–", MOST_LAPS = 50, PIPE_M = .6096;  // as long as a pipe is with its joints, which is what a track is told in
@@ -90,9 +89,11 @@ function drone(model, open) {
 const MENUS = {plan, pilot, battery, limits: stops, more: drone};
 export const menu = (model, open) => MENUS[model.menu](model, open);
 
-// ---- The tracks, as posters, a season at a time, or those that have the words that are looked for.
+// ---- The tracks, in the picker that the whole site chooses a track with (track-picker.js).
 
 export const there = ({scene, tracks: known = {}}) => (scene.tracks || []).map(id => ({title: id, ...known[id], id}));
+// What that picker says of them on Fly: the word at a poster's top, the time at its foot, and what is
+// known of the one that is marked.
 export function tracks(model) {
   const usually = usual(model);
   const about = it => {
@@ -101,7 +102,6 @@ export function tracks(model) {
     const size = it.pipes ? [0, 1, 2].map(i => { const some = it.pipes.flat().map(p => p[i]); return (PIPE_M * (Math.max(...some) - Math.min(...some))).toFixed(1); }).join(" × ") : "";
     return `<p class="q">${it.maker === OWN ? "Mine" : it.season ? `RaceGOW, season ${it.season}` : ""}</p><h3 class="big">${esc(it.number ? `Track ${it.number}` : it.title)}</h3>${time("Best human", record, "lilac")}${time("My best", mine, "blue")}${time("Practice", test?.run_s, "cyan")}<div class="rows">${[["Gates", it.gates], ["Pipes", it.pipes?.length], ["Size", size && `${size} m`], ["Lands in practice", test && percent(test.share)]].filter(([, v]) => v).map(([n, v]) => `<div class="kv"><span>${n}</span><b>${v}</b></div>`).join("")}</div>`;
   };
-  return picker({all: there(model), chosen: next(model).track, at: model, about,
-    note: t => t.maker === OWN ? "mine" : practised(model, usually, t.id) ? "practised" : "", figure: t => fix(human(t.records), 2).replace(NONE, "")});
+  return {about, note: t => t.maker === OWN ? "mine" : practised(model, usually, t.id) ? "practised" : "", figure: t => fix(human(t.records), 2).replace(NONE, "")};
 }
 export {MOST_LAPS};

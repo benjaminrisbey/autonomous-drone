@@ -76,13 +76,15 @@ MARKS |= {"moment"}  # and of which numbers of it there are
 MARKS |= {"across", "add", "drop", "lift", "clear"}  # of the pilots that are compared
 MARKS |= {"part", "season", "kind"}  # and of what is shown of them
 MARKS |= {"line", "tick", "sort", "column", "menu"}  # of the list of runs
-MARKS |= {"only", "more-of", "span", "free", "box", "anew", "wide"}  # of what is asked of it
+MARKS |= {"sift", "within", "anew"}  # of what narrows it
+MARKS |= {"only", "free", "forget"}  # and of what there would be without each of that
 MARKS |= {"pilot", "of", "track"}  # of the wall of tests
 MARKS |= {"more", "read"}  # of a number that has details, and of what is read off a chart
 MARKS |= {"open"}  # of a box that opens what there is to choose from
 CHOICE = r'<option value="([\w ]*)"( selected)?>([^<]+)</option>'  # of a drop-down
-# And with what patch.js knows a part again that has no other name of its own.
-KNOWN = {"keep", "row", "one"}
+# And with what patch.js knows a part again that has no other name of its own, and with what
+# choices.js reads of a choice: how many it would leave.
+KNOWN = {"keep", "row", "one", "n"}
 # Asks the menu where its links lead: with what a browser keeps, and with one that keeps nothing.
 LEADS = """
 import {pathToFileURL} from "node:url";
@@ -259,7 +261,7 @@ def model(
     another device than the dashboard's own."""
     picks: dict[str, Any] = {"tab": tab, "watch": watch, "across": "update", "compare": []}
     picks |= dict.fromkeys(("measure", "beside", "than", "view", "track", "pilot"), "")
-    picks |= dict.fromkeys(("find", "only", "within", "wide", "row", "sort", "columns"), "")
+    picks |= dict.fromkeys(("find", "only", "within", "row", "sort", "columns"), "")
     picks |= dict.fromkeys(("moment", "lift", "season", "seek", "kind", "learned", "order"), "")
     picks["part"] = "results"
     held = {"tab": tab, "state": board.state(now, here), "watch": watch, "picks": picks}
@@ -354,7 +356,8 @@ def machines(left, evening) -> float:
 @pytest.fixture
 def screens(board, machines, draw) -> dict[str, str]:
     """Every screen of that evening: Now of each run by "now NAME", with its curves in place of
-    its tests by "curves NAME", and Pilots, Compare and all the runs, also with every filter."""
+    its tests by "curves NAME", and Pilots, Compare and all the runs, also narrowed down, and
+    to none."""
     now = machines
     state = board.state(now)
     assert {run["state"] for run in state["runs"]} == STATES.keys()
@@ -363,8 +366,11 @@ def screens(board, machines, draw) -> dict[str, str]:
         "compare": model(board, now, "compare", state["lead"], compare=board.compare([], now)),
         "runs": model(board, now, "runs", state["lead"]),
     }
-    models["runs wide"] = json.loads(json.dumps(models["runs"]))
-    models["runs wide"]["picks"] |= {"wide": "1", "within": "clean=0.1:"}
+    few = {"only": "state=finished", "within": "clean=65:", "sort": "clean"}
+    none = {"only": "state=failed", "within": "clean=65:", "find": "sure"}
+    for name, picks in (("runs narrowed", few), ("runs none", none)):
+        models[name] = json.loads(json.dumps(models["runs"]))
+        models[name]["picks"] |= picks
     three = board.compare(["sure10", "sure0", "faster"], now)
     parts = {"three": {}, "all": {"track": "all"}, "lifted": {"lift": "faster"}}
     parts |= {part: {"part": part} for part in ("learning", "numbers")}
@@ -384,7 +390,7 @@ def screens(board, machines, draw) -> dict[str, str]:
 
 
 def test_no_screen_of_any_run_has_a_slip_in_it(screens):
-    assert len(screens) == 9 + 2 * 16 + 2
+    assert len(screens) == 10 + 2 * 16 + 2
     assert {name: faults(screen) for name, screen in screens.items() if faults(screen)} == {}
     for name, screen in screens.items():
         page = name.split()[0].replace("curves", "now").replace("learning", "now")
@@ -604,6 +610,10 @@ def test_a_tested_run_offers_follows_and_shows_its_pilots_flights(board, evening
         on_track2[key] = told
     drawn = draw(on_track2)
     assert 'data-make="track2"' in drawn["sure10"]
+    # While a flight is being asked for, its button says so, and that of no other track does.
+    asked = draw({on: on_track2["sure10"] | {"asked": on} for on in ("track2", "track1")})
+    assert 'data-make="track2" aria-busy="true"' in asked["track2"]
+    assert "aria-busy" not in asked["track1"] and "aria-busy" not in drawn["sure10"]
     assert "Waits its turn" in panel(drawn["sure3"], "crashes")
     assert "the pilot would not fly" in drawn["sure0"]
     assert "|Try again|" in words(panel(drawn["sure0"], "crashes"))
@@ -939,23 +949,26 @@ def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
     assert f"<title>{shrink}</title>" in drawn["on"]
 
 
-def ticks(screen: str, kind: str) -> list[tuple[str, str, bool]]:
-    """What can be ticked of one kind, with how many runs each has and whether it is ticked."""
-    boxes = rf'data-only="{kind}=([^"]*)"( checked)?>.*?</span><b>(\d+)</b></label>'
-    return [(what, n, bool(on)) for what, on, n in re.findall(boxes, screen)]
+def choices(screen: str, mark: str, of: str) -> list[tuple[str, str, bool]]:
+    """What a drop-down over the list of runs offers: each choice with how many runs it would
+    leave and whether it is the one that is chosen."""
+    box = there(re.search(rf'<select id="pick-[\w-]+" data-{mark}="{of}">(.*?)</select>', screen))
+    options = r'<option value="([^"]*)"( selected)? data-n="(\d+)">'
+    return [(word, n, bool(on)) for word, on, n in re.findall(options, box[1])]
 
 
 def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(board, evening, draw):
     asked: dict[str, dict[str, str]] = {
         "all": {},
         "learning": {"only": "state=learning"},
-        "cut short or failed": {"only": "state=cut~state=failed"},
+        "one kind": {"only": "group=Racing"},
         "finished, by name": {"only": "state=finished", "sort": "name"},
         "by what flew clean": {"only": "state=finished", "sort": "clean"},
+        "the other way round": {"only": "state=finished", "sort": "clean turned"},
         "by the time left": {"sort": "time"},
         "found": {"find": "finished SURE1"},
-        "most of its drones": {"within": "clean=77.5:"},
-        "its line": {"only": "line=sure0"},
+        "most of its drones": {"within": "clean=65:"},
+        "a limit of its own": {"within": "clean=77.5:"},
         "not found": {"find": "sure10 stalled"},
     }
     every = model(board, evening, "runs")
@@ -965,29 +978,69 @@ def test_the_list_of_runs_shows_those_that_are_asked_for_in_the_order_that_is(bo
     running = ["flat", "fresh", "silent", "through", "wild"]
     assert (len(rows["all"]), rows["all"][:5]) == (12, running)
     assert rows["learning"] == running
-    assert set(rows["cut short or failed"]) == {"early", "old", "broke"}
+    assert set(rows["one kind"]) == {"fresh", "old"}
     assert rows["finished, by name"] == ["faster", "sure0", "sure3", "sure10"]
     assert rows["by what flew clean"] == ["sure3", "sure0", "sure10", "faster"]
+    assert rows["the other way round"] == rows["by what flew clean"][::-1]
     assert set(rows["by the time left"][:2]) == {"flat", "wild"}  # the two that are learning
     assert (rows["found"], rows["not found"]) == (["sure10"], [])
-    assert set(rows["most of its drones"]) == {"sure10", "sure0", "sure3"}
-    assert set(rows["its line"]) == {"sure0", "flat", "faster"}  # itself, and what went on from it
-    # Each choice says how many runs it shows, and the heads which one the order is by.
-    assert ticks(drawn["learning"], "state") == [
+    assert set(rows["most of its drones"]) == {"sure10", "sure0", "sure3", "faster"}
+    assert set(rows["a limit of its own"]) == {"sure10", "sure0", "sure3"}
+    # What narrows them stands in one row over the table. Each choice says how many runs it would
+    # leave, and the box of one that narrows is marked.
+    assert choices(drawn["learning"], "sift", "state") == [
+        ("", "12", False),
         ("learning", "5", True),
         ("waiting", "0", False),
         ("finished", "4", False),
         ("cut", "2", False),
         ("failed", "1", False),
     ]
+    kinds = [("", "5", True), ("Racing", "1", False), ("Unseen tracks", "4", False)]
+    assert choices(drawn["learning"], "sift", "group") == kinds  # of what the state leaves
+    marked = r'<div class="picker set"><label for="pick-[\w-]+">([^<]+)</label>'
+    assert re.findall(marked, drawn["learning"]) == ["State"]
+    assert re.findall(marked, drawn["all"]) == []
     assert "|5|runs found|of 12|Learning|" in words(drawn["learning"])
+    assert ("data-anew" in drawn["all"], "data-anew" in drawn["learning"]) == (False, True)
+    assert "|12 of 12|" in words(drawn["all"])
+    assert "|5 of 12|" in words(drawn["learning"])
+    # A number narrows in a few steps. A limit that is none of them, as an older address may
+    # have it, is one more choice.
+    steps = [("", "12", True), ("95:", "0", False), ("80:", "0", False), ("65:", "4", False)]
+    assert choices(drawn["all"], "within", "clean")[:4] == steps
+    assert choices(drawn["a limit of its own"], "within", "clean")[-1] == ("77.5:", "3", True)
+    assert "|77.5 % and up|" in words(drawn["a limit of its own"])
+    # The heading of a column says that the order is by it: as they come, by when.
     pressed = r'data-sort="(\w+)" aria-pressed="true"'
     assert re.findall(pressed, drawn["finished, by name"]) == ["name"]
-    assert re.findall(pressed, drawn["all"]) == []
+    assert re.findall(pressed, drawn["all"]) == ["time"]
     assert 'value="finished SURE1"' in drawn["found"]
+    # A phone has no headings to press, so there the order is a drop-down of its own.
+    order = r'<select id="pick-sort" data-pick="sort">.*?<option value="([\w ]*)" selected>([^<]+)<'
+    by = {name: there(re.search(order, drawn[name])).groups() for name in drawn}
+    assert by["all"] == ("", "Newest first")
+    assert by["by what flew clean"] == ("clean", "Cleanest first")
+    assert by["by the time left"] == ("time", "By when")
     # Where none is like that, it says how many there would be without each thing asked.
     assert "|No run is like that|Without|“sure10 stalled”|12 left|" in words(drawn["not found"])
     assert "|Show all 12|" in words(drawn["not found"])
+
+
+def test_where_no_run_is_like_that_each_thing_asked_can_be_taken_back(screens):
+    none = screens["runs none"]
+    assert re.findall(r'data-row="(\w+)"', none) == []
+    asked = none.partition("none-like")[2]
+    taken_back = re.findall(r'<button class="without \w+" data-(\w+)', asked)
+    assert taken_back == ["only", "free", "forget"]
+    said = "|Without|Failed|4 left|Without|65 % and up|still none|Without|“sure”|still none|"
+    assert said in words(asked)
+    assert "|Show all 16|" in words(asked)
+    assert "|0|runs found|of 16|Failed, 65 % and up, “sure”|" in words(none)
+    # The drop-downs stay, to choose something else at once.
+    assert choices(none, "sift", "state")[-1] == ("failed", "0", True)
+    few = screens["runs narrowed"]
+    assert re.findall(r'data-row="(\w+)"', few) == ["sure3", "far1", "sure0", "sure10", "faster"]
 
 
 def test_the_screens_say_which_machine_a_training_is_on(screens):
@@ -1018,15 +1071,17 @@ def test_the_list_of_runs_can_be_of_one_machine(board, machines, draw):
     assert (len(rows[""]), len(rows["here"])) == (16, 12)
     assert rows["cluster"] == ["far0", "far2", "far1"]
     assert (rows["both"], rows["typed"]) == (["far2"], ["lost"])
-    # Each choice counts what it would show of what the other kinds leave.
-    assert ticks(drawn["both"], "state") == [
+    # Each choice counts what it would show of what the other drop-downs leave.
+    assert choices(drawn["both"], "sift", "state") == [
+        ("", "3", False),
         ("learning", "1", False),
         ("waiting", "1", True),
         ("finished", "1", False),
         ("cut", "0", False),
         ("failed", "0", False),
     ]
-    assert {what: n for what, n, _ in ticks(drawn["both"], "on")}["Cluster"] == "1"
+    places = [("", "1", False), ("This computer", "0", False), ("Cluster", "1", True)]
+    assert choices(drawn["both"], "sift", "on")[:3] == places
 
 
 def test_a_run_says_how_long_its_drones_have_flown(board, machines, screens, draw):
@@ -1070,7 +1125,7 @@ def test_without_other_machines_nothing_is_said_of_any(board, evening, draw):
     drawn = draw({"now": told, "older": older} | lists)
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
     assert (drawn["now"], drawn["list"]) == (drawn["older"], drawn["older list"])
-    assert [what for what, *_ in ticks(drawn["list"], "on")] == ["This computer"]
+    assert 'data-sift="on"' not in drawn["list"], "all runs are alike in it, so it narrows nothing"
     assert not panel(drawn["now"], "machines")
 
 

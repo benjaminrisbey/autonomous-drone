@@ -1,4 +1,4 @@
-"""Where Stop and Land stand on Fly, laid out by a real browser."""
+"""Where Stop and Land stand on Fly and on every other page, laid out by a real browser."""
 
 import json
 
@@ -59,3 +59,50 @@ def test_stop_and_land_stay_where_they_are_however_wide_their_column_is(window, 
     assert places[0][-2:] == [True, True], (
         "both are in sight, and what it says ends inside its part"
     )
+
+
+# A flight, as Fly shows it, and the menu of another page while it goes on.
+ELSEWHERE = """
+import {pathToFileURL} from "node:url";
+
+const [page] = process.argv.slice(2);
+const load = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const {fly, keys} = await load("fly-screen"), {Lately} = await load("lately");
+const {parts, tells} = await load("parts");
+const state = {state: "racing", why: "Lap 1.", motors: true, volts: 4.1, can: ["land"]};
+const model = {here: true, scene: {real: false}, held: 0, wish: {}, gone: false, view: "camera",
+  from: "Round", lately: new Lately(), tracks: {}, state};
+const menu = parts("now", {told: tells({station: state}), keys: keys(model), shut: true});
+console.log(JSON.stringify([fly(model), menu]));
+"""
+PLACES = """
+const [flown, menu] = DRAWN, found = {};
+const lies = name => {
+  const all = [...document.querySelectorAll(name)].filter(node => node.getClientRects().length);
+  return all.map(node => node.getBoundingClientRect()).map(r => [r.left, r.top, r.width, r.height]);
+};
+const both = () => [lies('[data-order="land"]'), lies('[data-order="stop"]')];
+document.getElementById("fly-screen").innerHTML = flown;
+found.fly = both();
+// Another page is looked at: Fly is not shown, and the menu holds the two.
+document.body.className = "";
+document.getElementById("fly").hidden = true;
+document.getElementById("menu").innerHTML = menu;
+found.elsewhere = both();
+found.seen = found.elsewhere.flat().every(([x, y, w, h]) =>
+  x >= 0 && y >= 0 && x + w <= innerWidth && y + h <= innerHeight);
+document.title = JSON.stringify(found);
+"""
+
+
+@pytest.mark.parametrize("window", ["1920,1080", "1366,768", "1000,768", "500,800"])
+def test_on_every_other_page_stop_and_land_stand_where_fly_has_them(window, tmp_path):
+    drawn = answer(tmp_path, ELSEWHERE)
+    script = PLACES.replace("DRAWN", json.dumps(drawn).replace("</", "<\\/"))
+    body = '<script>document.body.className = "on-fly"</script><div id="menu"></div>'
+    body += '<main class="scr" id="fly"><div id="fly-screen"></div></main>'
+    found = measured(tmp_path, window, body, script)
+    land, stop = found["fly"]
+    assert len(land) == len(stop) == 1, "one of each on Fly"
+    assert found["elsewhere"] == found["fly"], "neither has moved, nor is it larger or smaller"
+    assert found["seen"], "and both are in sight"

@@ -6,7 +6,7 @@ import {brief, count, esc, fix, kv, real, scatter, shorter, signed, sized, strip
 import {behind, details} from "./details.js";
 import {icon} from "./icons.js";
 import {MOST_COMPARED} from "./runs.js";
-import {bar, big, button, chip, flag, link, panel, plate, title} from "./plates.js";
+import {bar, big, button, chip, did, flag, link, panel, plate, title} from "./plates.js";
 
 // Each verdict in a word, with its colour and what it comes to.
 export const VERDICTS = {
@@ -48,7 +48,7 @@ function wall(told, track, on, picked, sorted) {
 // The one that is marked. `run` is the training that made it, or null where that isn't known.
 function pilot(told, on, run) {
   const some = told.tracks.filter(t => on.tracks[t.circuit]), other = on.racing ? null : told.race;
-  const bars = some.map(t => { const mine = on.tracks[t.circuit], its = other?.tracks[t.circuit]; return `<div class="did"><b class="cut">${esc(shorter(some)(t))}</b>${bar(mine.share, sure(mine.share), its ? its.share : null)}<b>${tenth(mine.share)} %</b><span class="s ${mine.beats.length ? "good" : "q"}">${fix(mine.run_s, 2)} s</span><span class="s q">${real(human(t)) ? `human ${fix(human(t), 2)}` : ""}</span></div>`; }).join("");
+  const bars = some.map(t => did(shorter(some)(t), on.tracks[t.circuit], human(t), other?.tracks[t.circuit]?.share ?? null)).join("");
   const rows = [["Made by", on.made_by || (on.key ? `${on.name}, ${brief(on.when)}` : "")], ["Goes on from", on.parent], ["New in it", on.tries?.join(", ")], ["On", on.machine], ["Tested as", on.how]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
   const flown = Object.values(run?.flights || {}).find(f => f.state === "made"), crashed = run && run.result?.tracks.find(t => run.flights?.[t.circuit]?.state === "made");
   const gates = flown ? `<div class="dark strips"><div class="between s"><span>Crashed on the way to</span><span>${esc(crashed.title)}, of ${count(flown.drones)}</span></div>${strip(flown.gates)}</div>` : "";

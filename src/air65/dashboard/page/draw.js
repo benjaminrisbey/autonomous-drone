@@ -230,17 +230,14 @@ export function strip(counts) {
 // A slanted plate in place of a dot.
 export const leaning = (x, y, r) => `M${(x - r * .7).toFixed(1)} ${(y - r).toFixed(1)}h${(2 * r).toFixed(1)}l${(-r * .6).toFixed(1)} ${2 * r}h${(-2 * r).toFixed(1)}z`;
 
-// Where a drawing of that size has its dots, and back from a place to the two numbers there.
-export function spreads({w, h, dots, lines = []}) {
+// Where a drawing of that size has its dots.
+function spreads({w, h, dots, lines = []}) {
   const left = 40, right = 14, top = 16, bottom = 52, pw = w - left - right, ph = h - top - bottom;
   const across = [...dots.map(d => d.x), ...lines.map(l => l.x)].filter(real), up = dots.map(d => d.y).filter(real);
   if (!across.length || !up.length) return null;
   const xs = ticks(Math.min(...across), Math.max(...across), pw < 300 ? 3 : 5), ys = ticks(Math.min(...up), Math.max(...up), ph < 150 ? 3 : 5);
   const x0 = xs[0], x1 = xs[xs.length - 1], y0 = ys[0], y1 = ys[ys.length - 1];
-  return {
-    left, top, pw, ph, xs, ys, px: x => left + (x - x0) / (x1 - x0 || 1) * pw, py: y => top + ph - (y - y0) / (y1 - y0 || 1) * ph,
-    back: (x, y) => [x0 + Math.min(1, Math.max(0, (x - left) / pw)) * (x1 - x0), y0 + Math.min(1, Math.max(0, (top + ph - y) / ph)) * (y1 - y0)],
-  };
+  return {left, top, pw, ph, xs, ys, px: x => left + (x - x0) / (x1 - x0 || 1) * pw, py: y => top + ph - (y - y0) / (y1 - y0 || 1) * ph};
 }
 // Dots on two measures, `w` by `h`: `dots` are {x, y, colour, ring, name}. `lines` are {x,
 // says}: times to beat, drawn upright. What the two measures are stands under it.

@@ -1,5 +1,6 @@
 """The flights as cards to choose from: the steps to them by season and track, what sifts them,
-what stands on each, and what is said of the one that is marked."""
+what stands on each, and what is said of the one that is marked. And the same flights as a
+table, with a line for each."""
 
 import re
 
@@ -9,18 +10,22 @@ from drawn import NODE, answer, faults, words
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
+NO = "\N{EN DASH}"  # stands where a flight has no such number
+
 CARDS = """
 const load = name => import(`file://${process.argv[2]}/${name}.js`);
 const {cards, limited, picture, tabbed, turned} = await load("flight-cards");
 const {found} = await load("finding");
+const {ordered, standing} = await load("order");
 const {back, marked, placed, somewhere, step} = await load("season-cards");
 const at = Date.now() / 1000;
 const flight = (key, more) => ({key, track: "track1", at: at - 60, reason: "", most: 100,
   points: 95, best_s: 9.5, laps: 3, pilot: "wild29", passed: true, kind: "log", simulated: true,
   season: "6", source: "Practice", written: "28 Dec, 09:00", closest_m: .07, top_mps: 7.2,
-  least_volts: 3.9, ...more});
-const runs = [flight("a"), flight("b", {points: 80, best_s: 8.5, simulated: false}),
-  flight("c", {points: 12, best_s: null, laps: 0, passed: false, at,
+  least_volts: 3.9, ahead: 1.17, ...more});
+const runs = [flight("a"), flight("b", {points: 80, best_s: 8.5, simulated: false, ahead: 2.17,
+    at: at - 120, closest_m: .12, top_mps: 8.4}),
+  flight("c", {points: 12, best_s: null, laps: 0, passed: false, at, ahead: null,
     reason: "lost: its pictures aren't what it <expects>, gate 11, lap 1"}),
   {key: "d", kind: "blackbox", track: "No track", file: "<my> flight.bbl", number: 2, at: at - 99,
     written: "28 Dec, 08:00", most: 0, points: 0, season: "others"}];
@@ -32,20 +37,36 @@ const named = (name, more) => ({...square, name, maker: "RaceGOW", season: 6, ..
 const tracks = {track1: named("one", {number: 1, gates: 12}),
   track2: named("two", {number: 2, gates: 7}), old: named("three", {season: 5, number: 1}),
   Box: named("box", {maker: "own", season: null})};
-const draw = (mark, more = {}, two = "", all = null, flat = true) => {
+const ORDERS = [["score", "Best score"], ["date", "Newest"]];
+// Those that are asked for, in the order that is: "human turned" is by that, the other way round.
+const sorted = shown => { const [what, turned] = shown.by.split(" ");
+  return ordered(found(runs, shown, track => track), what, Boolean(turned)); };
+const keys = some => some.map(r => r.key).join("");
+const draw = (mark, more = {}, two = "", all = null, flat = true, table = false) => {
   const shown = {only: "", within: "", find: "", by: "score", ...more};
-  const model = {runs, tracks, flat, ways: new Map([["a", way], ["c", way]]), shown,
+  const model = {runs, tracks, flat, table, ways: new Map([["a", way], ["c", way]]), shown,
     key: "a", against: null, mark, two, shortly: track => track === "track1" ? "Track 1" : track,
-    when: r => r.written, all: all ?? found(runs, shown, track => track)};
-  return cards(model, {orders: [["score", "Best score"], ["date", "Newest"]], empty: "NOTHING",
-    means: ""});
+    when: r => r.written, all: all ?? sorted(shown)};
+  // An order that only a heading gives is one more choice of the drop-down, as flight-list.js
+  // has it.
+  const usual = ORDERS.some(([by]) => by === shown.by);
+  const orders = usual ? ORDERS : [...ORDERS, [shown.by, "By a heading"]];
+  return cards(model, {orders, empty: "NOTHING", means: ""});
 };
+const lined = (mark, more = {}, two = "", all = null) => draw(mark, more, two, all, true, true);
 const wrong = turned("track=track1~went=well", "went=wrong");
 console.log(JSON.stringify({
   open: draw("a"), lost: draw("c"), box: draw("d"), two: draw("b", {}, "a"),
   sifted: draw("c", {only: wrong, within: "score=:50", by: "date"}),
   several: draw("a", {only: "end=landed~end=lost", within: "score=33:"}),
   none: draw("", {}, "", []),
+  table: lined("a"), held: lined("b", {}, "a"), ahead: lined("a", {by: "human"}),
+  behind: lined("a", {by: "human turned"}), few: lined("c", {only: "went=wrong"}),
+  empty: lined("", {}, "", []), seasonal: draw("a", {}, "", null, false, true),
+  orders: Object.fromEntries(["score", "time", "date", "human", "air", "top"].flatMap(by =>
+    [[by, keys(ordered(runs, by))], [`${by} turned`, keys(ordered(runs, by, true))]])),
+  worded: [false, true].map(turned => keys(ordered(runs, "track", turned, r => r.file || r.track))),
+  standing: Object.values(standing(runs)).map(some => [...some].sort().join("")),
   seasons: draw("6", {}, "", null, false),
   season: draw("track1", {only: "season=6"}, "", null, false),
   wrongs: draw("6", {only: "went=wrong"}, "", null, false),
@@ -191,3 +212,94 @@ def test_back_leads_one_step_up(told):
     assert flat == {"only": "season=6", "find": "", "flat": False}
     assert season["only"] == ""
     assert first is None
+
+
+def test_the_flights_are_in_an_order_with_the_best_first(told):
+    orders = told["orders"]
+    assert orders["score"] == "abcd"
+    assert orders["time"] == "bacd", "the quickest three laps, then those without any"
+    assert orders["date"] == "cadb"
+    assert orders["human"] == "bacd", "the one that is furthest ahead of the best human"
+    assert orders["air"] == "bcad", "of two that are alike, the later one is first"
+    assert orders["top"] == "bcad"
+    # The other way round, what has no such number is last all the same.
+    assert orders["score turned"] == "cbad"
+    assert orders["human turned"] == "abcd"
+    assert orders["date turned"] == "bdac"
+    # By a word, they are in the order of the alphabet.
+    assert told["worded"] == ["dcab", "bacd"]
+    assert told["standing"] == ["a", "cd"], "the best of a track, and the newest of each"
+
+
+def lines(screen: str) -> dict[str, str]:
+    """The lines of the table by the keys of their flights, each as its tags are."""
+    table = screen.partition('data-list="flights">')[2].partition('<section class="about')[0]
+    return dict(
+        re.findall(r'(?s)<div class="tr[^"]*" data-row="(\w+)">(.*?)(?=<div class="tr|$)', table)
+    )
+
+
+def test_the_same_flights_stand_in_a_table_with_a_line_for_each(told):
+    for name in ("table", "held", "ahead", "behind", "few", "empty", "seasonal"):
+        assert faults(told[name]) == [], name
+        assert "<expects>" not in told[name]
+        assert "<my>" not in told[name]
+    # Which of the two ways is on is said by its button, and each foot names the key to the other.
+    shown = r'data-as="(1?)" aria-pressed="(\w+)"'
+    assert re.findall(shown, told["open"]) == [("", "true"), ("1", "false")]
+    assert re.findall(shown, told["table"]) == [("", "false"), ("1", "true")]
+    assert "|v|table|" in words(told["open"])
+    assert "|4 of 4|j|k|move|Enter|open|x|mark two to compare|v|cards|" in words(told["table"])
+    # A line says what a flight is chosen by, and the flags that its card has.
+    a, b, c, d = (words(line) for line in lines(told["table"]).values())
+    assert (
+        a == "|Track 1|Chosen|Best|wild29|28 Dec, 09:00|Landed|95|9.50|1.17 s faster|7 cm|7.2 m/s|"
+    )
+    assert b == "|Track 1|Real|wild29|28 Dec, 09:00|Landed|80|8.50|2.17 s faster|12 cm|8.4 m/s|"
+    assert c == f"|Track 1|New|wild29|28 Dec, 09:00|Lost its way|12|{NO}|{NO}|7 cm|7.2 m/s|"
+    assert d == f"|<my> flight.bbl|{NO}|28 Dec, 08:00|Log file|{NO}|{NO}|{NO}|{NO}|{NO}|"
+    assert '<span class="cut bad">Lost its way</span>' in lines(told["table"])["c"]
+    # The one that is marked is told of beside the table, as beside the cards.
+    assert 'data-line="a" title="track1, wild29, 28 Dec, 09:00" data-marked' in told["table"]
+    assert "|My best here|8.50|" in words(told["table"].partition("told-of")[2])
+    # It is the table wherever one is in the cards: it has no steps by season and track.
+    assert told["seasonal"] == told["table"]
+    assert "data-up" not in told["table"]
+
+
+def test_a_heading_of_the_table_puts_the_flights_in_its_order(told):
+    heads = r'data-order="(\w+)" aria-pressed="(\w+)"'
+    names = ["track", "pilot", "date", "end", "score", "time", "human", "air", "top"]
+    assert [name for name, _ in re.findall(heads, told["table"])] == names
+    by = {
+        name: [key for key, on in re.findall(heads, told[name]) if on == "true"]
+        for name in ("table", "ahead", "behind")
+    }
+    assert (by["table"], by["ahead"], by["behind"]) == (["score"], ["human"], ["human"])
+    assert list(lines(told["ahead"])) == ["b", "a", "c", "d"]
+    assert list(lines(told["behind"])) == ["a", "b", "c", "d"]
+    # The heading that the order is by says that one more press turns it round.
+    pressed = r'data-order="human" aria-pressed="true" title="([^"]+)"'
+    assert re.findall(pressed, told["ahead"]) == ["Press to turn the order round"]
+    # An order that only a heading gives is one more choice of the drop-down, which is chosen.
+    assert chosen(told["ahead"], "by") == "By a heading"
+    assert chosen(told["table"], "by") == "Best score"
+
+
+def test_in_the_table_two_flights_are_marked_to_compare_and_what_narrows_is_taken_back(told):
+    held = told["held"]
+    looks = {
+        key: look for look, key in re.findall(r'<div class="(tr[^"]*)" data-row="(\w+)"', held)
+    }
+    assert looks == {"a": "tr ticked", "b": "tr on", "c": "tr", "d": "tr"}
+    assert "|Track 1|Chosen|Compare|" in words(lines(held)["a"])
+    assert "Compare the two" in held
+    # What narrows the flights is counted at the foot, and one press takes it all back.
+    few = told["few"]
+    assert list(lines(few)) == ["c"]
+    assert "|1 of 4|" in words(few.partition('class="deck-foot"')[2])
+    assert ("data-anew" in few, "data-anew" in told["table"]) == (True, False)
+    # Where no flight is like that, the foot has the key back to the cards alone.
+    assert words(told["empty"].partition('class="deck-foot"')[2]) == "|>|0 of 4|v|cards|"
+    assert "NOTHING" in told["empty"]
+    assert "data-order" not in told["empty"]

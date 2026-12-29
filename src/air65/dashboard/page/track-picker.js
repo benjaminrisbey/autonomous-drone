@@ -34,10 +34,16 @@ export function picker({all, chosen, at, note = () => "", figure = () => "", abo
 // Gives what opens it, and what draws it once more where it is open.
 export function choosing(box, {known, chosen, told = () => ({}), picked}) {
   const at = {mark: "", season: "", find: ""};
-  const draw = () => box.draw(picker({all: known(), chosen: chosen(), at, ...told()}));
+  const draw = () => {
+    box.draw(picker({all: known(), chosen: chosen(), at, ...told()}));
+    // The keyboard stays in it, also where what it was on is no longer there: another season's posters.
+    if (box.open && !box.contains(document.activeElement)) box.querySelector("[data-marked]")?.focus({preventScroll: true});
+  };
   const first = () => marked(known(), at)[0]?.id || "";
   function marks(id) { at.mark = id; draw(); box.querySelector("[data-marked]")?.scrollIntoView({block: "nearest"}); }
-  function season(id) { Object.assign(at, {find: "", season: id}); at.mark = first(); draw(); }
+  // Where the seasons have no room in one line, the one that is on stays in sight.
+  const shown = () => box.querySelector(".seg [aria-pressed=true]")?.scrollIntoView({block: "nearest", inline: "nearest"});
+  function season(id) { Object.assign(at, {find: "", season: id}); at.mark = first(); draw(); shown(); }
   function picks(id) { box.close(); if (id && id !== chosen()) picked(id); }
   box.setAttribute("data-moves", "");  // for keys.js
   box.addEventListener("click", event => {
@@ -46,8 +52,9 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
     else if (of("track")) picks(of("track"));
     else if (of("picks")) picks(of("picks"));
   });
-  // What the pointer or the keyboard is on is what the plate at the end tells of.
-  box.addEventListener("pointerover", event => { const id = event.pointerType === "mouse" && event.target.closest("[data-track]")?.dataset.track; if (id && id !== at.mark) marks(id); });
+  // What the pointer or the keyboard is on is what the plate at the end tells of. A pointer that only
+  // lies where the dialog opened has not been moved onto anything.
+  box.addEventListener("pointermove", event => { const id = event.pointerType === "mouse" && event.target.closest("[data-track]")?.dataset.track; if (id && id !== at.mark) marks(id); });
   box.addEventListener("input", event => { if (event.target.id === "t-find") { at.find = event.target.value; at.mark = first(); draw(); } });
   box.addEventListener("keydown", event => {
     const typing = event.target.matches("input"), all = marked(known(), at), i = all.findIndex(t => t.id === at.mark), {key} = event;
@@ -66,6 +73,7 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
       if (!at.mark) at.mark = first();
       if (!box.open) { draw(); box.showModal(); }
       box.querySelector("[data-marked]")?.focus({preventScroll: true});
+      shown();
     },
     draw() { if (box.open) draw(); },
   };

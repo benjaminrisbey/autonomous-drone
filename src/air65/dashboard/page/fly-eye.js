@@ -13,7 +13,9 @@ import {between} from "./vectors.js";
 const SHARPEST = 2, PAINT = [.784, .953, .114];
 const FAR = .5;  // m between two of the marks along the way ahead, and how many there are
 const MANY = 7;
-const TURNS_DEG = 14;  // a second, of the drone that stands in the hangar
+const STANDS_DEG = 35;  // the way that the drone in the hangar is turned: nothing on the site moves by itself
+
+const HOLDS = `<canvas></canvas><p class="undrawn" hidden></p>`;  // the drone, or why it isn't there
 
 function made(look, html) {
   const node = document.createElement("div");
@@ -29,7 +31,7 @@ export class Eyes {
     this.kept = {
       camera: made("lens", `<canvas id="picture" width="320" height="240"></canvas><svg id="found" viewBox="0 0 320 240" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg><p class="flat" id="blind" hidden></p>`),
       track: made("world", `<canvas id="around"></canvas><svg id="numbers" aria-hidden="true"></svg><p class="flat" id="flat" hidden></p>`),
-      drone: made("holds-it", "<canvas></canvas>"), hangar: made("holds-it", "<canvas></canvas>"),
+      drone: made("holds-it", HOLDS), hangar: made("holds-it", HOLDS),
     };
     this.canvas = this.kept.camera.querySelector("canvas");
     this.point = new Viewpoint("Round");
@@ -59,13 +61,16 @@ export class Eyes {
     if (!node.offsetParent) return;
     if (node.hologram === undefined) {
       node.hologram = null;
-      this.corners.then(corners => { node.hologram = new Hologram(node.firstChild, corners); }).catch(error => console.warn(error));
+      this.corners.then(corners => { node.hologram = new Hologram(node.firstChild, corners); }).catch(error => {
+        const says = node.lastChild;
+        says.hidden = false;
+        says.textContent = `The drone can't be drawn: ${error.message}`;
+      });
     }
     node.hologram?.draw(attitude);
   }
   hangar() {
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    this.hologram("hangar", turned({heading: calm ? 35 : performance.now() / 1000 * TURNS_DEG, pitch: 0, roll: 0}));
+    this.hologram("hangar", turned({heading: STANDS_DEG, pitch: 0, roll: 0}));
   }
 
   // What was found in the picture, in the picture's own pixels, and the way that it believes it has to go.

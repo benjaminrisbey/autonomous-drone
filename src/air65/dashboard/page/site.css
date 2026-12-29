@@ -31,7 +31,7 @@ a{color:inherit;text-decoration:none} b{font-weight:700} i,em{font-style:normal}
    part, where no list, table or cut corner takes it away, and around what stands free: a button, a tab,
    a tick, a part of the menu. */
 :is(button,a,summary,[role=link],[tabindex]):focus-visible{outline:3px solid var(--at);outline-offset:-3px;z-index:2}
-:is(.btn,.seg>*,.it,.tick,.plain,.seek):focus-visible{outline-offset:2px} :is(.h,.typing,.field) .btn:focus-visible{outline-offset:-3px}
+:is(.btn,.seg>*,.it,.tick,.plain,.seek):focus-visible{outline-offset:2px} :is(.h,.field) .btn:focus-visible{outline-offset:-3px}
 .q{color:var(--quiet)} .good{color:var(--good)} .warn{color:var(--warn)} .bad{color:var(--bad)}
 .s{font-size:13px;line-height:17px}
 .big{font-family:Large,Chakra,sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:-.005em;line-height:.86;white-space:nowrap} .big small{margin-left:3px;font:600 12px/1 Chakra,sans-serif;text-transform:none;letter-spacing:0}
@@ -176,8 +176,8 @@ body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidd
 /* What stops all motors. It looks the same wherever it stands. */
 .halt{flex:none;position:relative;isolation:isolate;display:flex;align-items:center;justify-content:space-between;width:100%;height:152px;padding:35px 40px 0 47px;color:var(--dark);background:linear-gradient(var(--red),var(--red)) 0 0/100% 26px no-repeat,repeating-linear-gradient(-45deg,var(--red) 0 7px,transparent 7px 14px) 0 31px/100% calc(100% - 31px) no-repeat} .halt::before{content:"";position:absolute;z-index:-1;inset:31px 23px 0;background:var(--red);box-shadow:inset 0 0 0 6px var(--red),inset 0 0 0 8px var(--dark);outline:5px solid var(--page)} .halt>span{position:absolute;left:0;right:0;top:0;height:26px;margin:0 auto;width:140px;background:var(--page);color:var(--bad);font-size:14px;line-height:26px;text-align:center;text-transform:uppercase;clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%)} .halt .big{font-size:84px} .halt kbd{height:30px;padding:0 10px;font-size:14px;clip-path:none} .halt:active{filter:brightness(.8)} .halt:focus-visible{outline-offset:-3px}
 @media (hover:hover){.halt:hover kbd{background:var(--white);color:var(--dark)} .halt:hover::before{box-shadow:inset 0 0 0 5px var(--red),inset 0 0 0 9px var(--dark)}}
-/* While motors run, Stop and Land stand at the bottom left of every page, where Fly has them. */
-.air{position:fixed;z-index:13;left:calc(12px + var(--left));bottom:calc(12px + var(--foot));width:var(--side);padding:12px;background:var(--lime);color:var(--dark);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)} .air p{margin:2px 0 10px;font-size:13px} .air .btn{--rim:var(--dark);width:100%} .air .btn+.btn{margin-top:8px} .air .btn{--in:var(--white);color:var(--dark)} .air .halt{height:64px;margin:0;padding:0 16px;background:var(--red)} .air .halt::before{display:none} .air .halt>span{display:none} .air .halt .big{font-size:44px} .air .halt+.btn{margin-top:8px} .air .end{background:var(--dark);color:var(--white)}
+/* While motors run, Land and Stop stand on every page where Fly has them, and as they are there (fly.css). Over them is what the drone does. */
+.air{position:fixed;z-index:13;left:calc(12px + var(--left));bottom:calc(12px + var(--foot));width:var(--side);display:flex;flex-direction:column;gap:var(--gap);background:var(--page);box-shadow:0 0 0 var(--gap) var(--page)} .aloft{padding:9px 12px 10px;background:var(--lime);color:var(--dark);clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)} .aloft p{margin-top:2px;font-size:13px}
 /* A word to whoever pressed what can't be done now, or a warning that all has to be left for. */
 .warns{position:fixed;z-index:60;top:72px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:12px;min-height:46px;padding:10px 26px;background:var(--orange);color:var(--dark);font-size:16px;font-weight:700;clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%)} .warns.urgent{background:var(--red);font-size:20px;line-height:26px}
 
@@ -212,9 +212,10 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 .all-keys{width:1060px} .all-keys .body{columns:3;column-gap:36px;padding:0 30px 10px 18px} .all-keys section{break-inside:avoid;margin:0 0 20px}
 .all-keys dl{padding:6px 0 0 10px} .all-keys dl>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:31px;border-bottom:1px solid var(--line)} .all-keys dt{order:1;display:flex;align-items:center;gap:3px} .all-keys p{margin:10px 0 0 10px;color:var(--warn)}
 @media (max-width:899px){.all-keys .head .q{display:none} .all-keys .head{gap:8px} .all-keys .seg>*{padding:0 9px} .all-keys .body{columns:1}}
-/* The list of a drop-down: choices.js. */
-.choices{position:fixed;z-index:70;overflow:auto;border:1.500px solid var(--edge-of);background:linear-gradient(-45deg,var(--edge-of) 7.200px,transparent 7.200px) border-box var(--back);color:var(--fore);line-height:1.430;cursor:pointer;user-select:none;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)} .choices>div+div{border-top:1px solid color-mix(in srgb,var(--fore) 16%,transparent)} .choices>div{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:2.200em;padding:.25em 9px;white-space:nowrap} .choices b{font-weight:700;opacity:.75} .choices .none:not(.at){opacity:.45} .choices>.group{min-height:0;padding-top:.7em;font-size:.93em;opacity:.7;cursor:default}
-.choices [aria-selected=true]{box-shadow:inset 5px 0 var(--fore)} .choices .at{background:var(--fore);color:var(--back)} .choices .at[aria-selected=true]{box-shadow:inset 5px 0 var(--back)}
+/* The list of a drop-down: choices.js. Its edge is two lines, one in each of its two colours, so that it is seen
+   to end where it ends over any ground: over its own colour, and over that of its words. */
+.choices{position:fixed;z-index:70;overflow:auto;border:1.500px solid var(--fore);padding:1.500px;background:linear-gradient(-45deg,var(--fore) 7.200px,transparent 7.200px) border-box var(--back);color:var(--fore);line-height:1.430;cursor:pointer;user-select:none;clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%)} .choices>div+div{border-top:1px solid color-mix(in srgb,var(--fore) 16%,transparent)} .choices>div{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:2.200em;padding:.25em 8px;white-space:nowrap} .choices b{font-weight:700;opacity:.75} .choices .none:not(.at){opacity:.45} .choices>.group{min-height:0;padding-top:.7em;font-size:.93em;opacity:.7;cursor:default}
+.choices [aria-selected=true]{box-shadow:inset 5px 0 var(--fore)} .choices .at{background:var(--fore) padding-box;color:var(--back)} .choices .at[aria-selected=true]{box-shadow:inset 5px 0 var(--back)}
 /* The tracks to choose from: tracks.js. */
 .drawings{position:absolute;width:0;height:0} .pic{width:36px;height:36px;flex:none;display:block}
 /* What is dragged to make a part larger: boxes.js lays it over the line that the pointer is on. */
@@ -235,10 +236,11 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 @media (max-width:1279px){.facts #flown,.flies .fact:nth-child(n+2){display:none}} @media (max-width:899px){.flies .numbers{display:none}}
 @media (max-width:1179px){.along:not(.flies) .facts{display:none}}
 @media (max-width:1099px){
-  body{display:block;height:auto;min-height:100dvh;overflow:visible}
+  /* The whole page scrolls here. The room for its scrollbar is kept where a page is short, so that what stands at the window's edge, Stop above all, is at the same place on every page. */
+  html{scrollbar-gutter:stable} body{display:block;height:auto;min-height:100dvh;overflow:visible}
   #heading{position:sticky;top:0;background:var(--page)} .facts,.seek span,.seek kbd{display:none} .seek{flex:0 0 64px;padding:0 0 0 22px} .numbers{margin-left:auto}
   .page{display:block} .page>*+*{margin-top:var(--gap)} .mid,.rail{overflow:visible} .plate{height:136px} .state h1{font-size:min(70px,calc(230cqw/var(--letters)))}
-  body:has(.air) .scr{padding-bottom:210px}
+  .air{display:contents} .aloft{display:none} body:has(.air) .scr{padding-bottom:110px}
 }
 @media (max-width:1059px){.number:not(:nth-child(-n+2),:last-child){display:none}}
 @media (max-width:959px){.number:not(:first-child,:last-child){display:none} .it[data-page]{min-width:80px;padding-left:19px;padding-right:15px}}
@@ -248,7 +250,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
   :root{--side:calc(100vw - 16px - var(--left) - var(--right))} body{font-size:14px}
   .scr{padding:0 calc(8px + var(--right)) calc(68px + var(--foot)) calc(8px + var(--left))} .along{height:56px;padding:6px 8px} #heading{position:static}
   .parts{position:fixed;z-index:12;left:0;right:0;bottom:0;height:calc(60px + var(--foot));padding:6px calc(6px + var(--right)) calc(6px + var(--foot)) calc(6px + var(--left));background:var(--page);border-top:2px solid var(--ink)} .it[data-page]{--lean:9px;flex:1 1 0;min-width:0;height:48px;margin-left:-6px;padding:7px 4px 0 6px!important;text-align:center} .it b{font-size:12px;letter-spacing:-.02em} .it b i{display:none} .it span{margin:0;font-size:11px;overflow:hidden;text-overflow:clip}
-  .air{left:calc(8px + var(--left));bottom:calc(68px + var(--foot));padding:10px} .air p{display:none} .air .between{margin-bottom:8px} .air .btn+.btn{margin-top:6px} body:has(.air) .scr{padding-bottom:calc(250px + var(--foot))}
+  body:has(.air) .scr{padding-bottom:calc(150px + var(--foot))}
   .number:nth-child(2){display:block}
   /* What opens comes up from the foot. */
   dialog[class]{width:100%;max-width:none;height:auto;max-height:calc(100dvh - 40px);margin:auto 0 0;padding-bottom:var(--foot);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,0 100%)} dialog[open]{animation-name:rise} @keyframes rise{from{transform:translateY(40px);opacity:0}} dialog.palette{height:100dvh;max-height:none;margin:0;clip-path:none} .head{padding:0 30px 0 14px} .body{padding:14px 16px 20px 8px}

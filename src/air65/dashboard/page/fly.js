@@ -14,11 +14,11 @@ import {agreed, copy, dialog, toast} from "./dialogs.js";
 import {drawings} from "./drawings.js";
 import {Eyes} from "./fly-eye.js";
 import {LIMITS, START, meant, told as read} from "./fly-parts.js";
-import {DEAF, SILENT, can, commands, deaf, fly, free, heads, keys, menu, tracks} from "./fly-screen.js";
+import {DEAF, SILENT, can, commands, deaf, fly, free, heads, keys, menu, there, tracks} from "./fly-screen.js";
 import {heading, tell} from "./heading.js";
 import {Lately} from "./lately.js";
 import {show} from "./patch.js";
-import {groups, marked, seasonOf} from "./tracks.js";
+import {choosing} from "./track-picker.js";
 
 const ASK_MS = 100, LOOK_MS = 500;  // between two questions, here and on another device
 // For an answer. The station waits 1.5 s for the next question, or 6 s for another device's.
@@ -37,11 +37,11 @@ const LOCAL = ["localhost", "127.0.0.1"];
 
 const root = document.getElementById("fly"), screen = document.getElementById("fly-screen");
 const menus = dialog("beside", "Flight"), chooser = dialog("f-tracks", "Track");
-for (const box of [menus, chooser]) box.setAttribute("data-moves", "");  // for keys.js
+menus.setAttribute("data-moves", "");  // for keys.js
 const TITLES = {plan: "Plan", pilot: "Pilot", battery: "Battery", limits: "What stops the motors", more: "The drone"};
 const eyes = new Eyes(screen);
 const nothing = {up: false, starting: false, trouble: ""};
-const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, lately: new Lately(), tracks: {}, tests: [], flights: null, filed: null, best: {}, says: "", view: "", from: "Round", sizes: {}, menu: "", season: "", find: "", mark: "", deaf: false};
+const model = {here: false, station: nothing, state: null, scene: {}, gone: false, held: 0, wish: {}, lately: new Lately(), tracks: {}, tests: [], flights: null, filed: null, best: {}, says: "", view: "", from: "Round", sizes: {}, menu: "", deaf: false};
 const typed = matchMedia("(any-hover:hover)");  // whether there is likely a keyboard, whose keys can go astray
 let sent = 0, due = 0, tried = null, before = "";  // when limits were sent that the station hasn't taken, and the newest flight before this one
 let looksOn = 0, knows = false;  // when Flights was asked last, and whether the tracks were
@@ -211,25 +211,10 @@ function open(what, by) {
 }
 menus.addEventListener("close", () => { model.menu = ""; });
 
-// The tracks, at the one that is chosen.
-function pick() {
-  if (!free(model)) return;
-  const all = known(), on = chosen();
-  Object.assign(model, {find: "", mark: on, season: seasonOf(all, on) || groups(all)[0]?.[0] || ""});
-  if (!chooser.open) { drawTracks(); chooser.showModal(); }
-  chooser.querySelector("[data-marked]")?.focus({preventScroll: true});
-}
-const chosen = () => model.wish.track ?? model.scene.choice?.track;
-const known = () => (model.scene.tracks || []).map(id => ({title: id, ...model.tracks[id], id}));
-const drawTracks = () => chooser.draw(tracks(model));
-function marks(id) { model.mark = id; drawTracks(); chooser.querySelector("[data-marked]")?.scrollIntoView({block: "nearest"}); }
-function searches(find) {
-  model.find = find;
-  model.mark = marked(known(), model)[0]?.id || "";
-  drawTracks();
-}
-function season(id) { Object.assign(model, {find: "", season: id}); model.mark = marked(known(), model)[0]?.id || ""; drawTracks(); }
-function flies(id) { chooser.close(); if (id && id !== chosen()) choose("track", id); }
+// The tracks, at the one that is chosen: in the picker that Compare and Pilots have too, and only
+// while the drone is on the ground.
+const tracking = choosing(chooser, {known: () => there(model), chosen: () => model.wish.track ?? model.scene.choice?.track, told: () => tracks(model), picked: id => { if (free(model)) choose("track", id); }});
+function pick() { if (free(model)) tracking.open(); }
 
 // What is known of the tracks never changes, so it is asked for once.
 async function know() {
@@ -327,9 +312,6 @@ function press(event) {
   else if (at("step")) step(at("step"), +at("by"));
   else if (at("tested") != null) { const {limits} = model.scene; if (limits && can(model, "choose")) { change("video_s", limits.video_s); Object.assign(tried.limits, limits); draw(); } }
   else if (at("laps")) { if (free(model)) choose("laps", laps() + +at("laps")); }
-  else if (at("season")) season(at("season"));
-  else if (at("track")) flies(at("track"));
-  else if (at("picks")) flies(at("picks"));
   else if (at("start")) connect(at("start"));
   else if (at("end")) leave();
   else if (at("copy")) ask("report").then(reply => reply.text()).then(text => copy(text, "Report copied")).catch(() => toast("The ground station did not answer", "no"));
@@ -337,24 +319,11 @@ function press(event) {
   if (root.contains(document.activeElement) && document.activeElement.nodeName === "BUTTON" && event.detail) document.activeElement.blur();
 }
 
-for (const part of [root, heading, menus, chooser]) part.addEventListener("click", press);
+for (const part of [root, heading, menus]) part.addEventListener("click", press);
 root.addEventListener("change", event => {
   if (!event.target.dataset.pick) return;
   choose(event.target.dataset.pick, event.target.value);
   event.target.blur();
-});
-// What the pointer or the keyboard is on is what the plate at the end tells of.
-chooser.addEventListener("pointerover", event => { const id = event.pointerType === "mouse" && event.target.closest("[data-track]")?.dataset.track; if (id && id !== model.mark) marks(id); });
-chooser.addEventListener("input", event => { if (event.target.id === "t-find") searches(event.target.value); });
-chooser.addEventListener("keydown", event => {
-  const typing = event.target.matches("input"), all = marked(known(), model), i = all.findIndex(t => t.id === model.mark), {key} = event;
-  if (event.ctrlKey || event.metaKey || event.altKey) return;
-  if (key === "Enter" && !event.target.closest("[data-season],[data-shut]")) { event.preventDefault(); event.stopPropagation(); flies(model.mark); return; }
-  if ((key === "f" || key === "/") && !typing) { event.preventDefault(); chooser.querySelector("#t-find").focus(); return; }
-  const seasons = groups(known()).map(([id]) => id), across = Math.max(1, getComputedStyle(chooser.querySelector(".posters")).gridTemplateColumns.split(" ").length);
-  const by = {ArrowDown: across, ArrowUp: -across, ...!typing && {ArrowRight: 1, ArrowLeft: -1, l: 1, h: -1, j: across, k: -across}}[key];
-  if (by) { event.preventDefault(); const to = all[Math.max(0, Math.min(all.length - 1, i + by))]; if (to) { marks(to.id); if (!typing) chooser.querySelector("[data-marked]").focus({preventScroll: true}); } }
-  else if (!typing && (key === "[" || key === "]")) { const at = seasons.indexOf(model.season) + (key === "]" ? 1 : -1); if (seasons[at]) season(seasons[at]); }
 });
 // Up and down the rows of a menu.
 menus.addEventListener("keydown", event => {
@@ -398,7 +367,7 @@ addEventListener("keydown", event => {
   if (key === "l" && can(model, "land")) order("land");
   if (!shown) return;
   if (key === " ") { event.preventDefault(); hold(); }
-  else if (key === "r") order("room");
+  else if (key === "r" && !airborne()) order("room");
   else if (key === "t") pick();
   else if (key === "enter" && can(model, "clear")) { event.preventDefault(); order("clear"); }
 }, true);

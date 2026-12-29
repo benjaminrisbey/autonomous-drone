@@ -10,15 +10,14 @@ import {command, plots as plotsNow, settings, wrote} from "./now.js";
 import {chosen as chosenPilot, picking as pickingOfPilots} from "./pilots.js";
 import {ALL, NONE, everyTrack, picking, plots as plotsCompared} from "./compare.js";
 import {copy, dialog, head, toast} from "./dialogs.js";
-import {boxed} from "./boxing.js";
 import {esc} from "./draw.js";
 import {drawings} from "./drawings.js";
 import {heading, tell} from "./heading.js";
 import {menus} from "./menus.js";
 import {TABS, numbers, remember} from "./parts.js";
-import {MOST_COMPARED, NUMBERS, mapped, sifted} from "./runs.js";
+import {MOST_COMPARED} from "./runs.js";
 import {shell} from "./shell.js";
-import {spanned, toggled} from "./sieve.js";
+import {picked as alone, spanned, toggled} from "./sieve.js";
 import {choosing} from "./track-picker.js";
 import {airborne, attend} from "./fly.js";
 
@@ -29,13 +28,14 @@ const CALM_MS = 10000;  // without a touch, before the page starts anew by itsel
 // How old an answer may be before it is asked for again.
 const FRESH_MS = {running: 5000, over: 30000, pilots: 30000, compare: 10000, tracks: 3600000};
 // What the address keeps, each with what it is where the address does not say.
-const SAID = {tab: "now", watch: "", view: "", measure: "", beside: "", moment: "", than: "", track: "", pilot: "", across: "update", find: "", only: "", within: "", wide: "", row: "", sort: "", columns: "", part: "results", lift: "", season: "", seek: "", kind: "", learned: "", order: ""};
+const SAID = {tab: "now", watch: "", view: "", measure: "", beside: "", moment: "", than: "", track: "", pilot: "", across: "update", find: "", only: "", within: "", row: "", sort: "", columns: "", part: "results", lift: "", season: "", seek: "", kind: "", learned: "", order: ""};
 const picks = {...SAID, compare: []};
 // `sizes` is the room that each drawing has, `told` which part of the drawer is open, and `seeks` what
 // is looked for among the settings there. `waits` is whether the screen has nothing to show yet, and
 // `pilot` the training that made the pilot that is marked on Pilots. `tracks` are all there are, and
-// `before` is the one that Compare showed before it showed all of them.
-const model = {tab: "now", state: null, watch: "", run: null, pilots: null, pilot: null, compare: null, tracks: null, before: "", picks, waits: false, told: "", seeks: "", sizes: {}};
+// `before` is the one that Compare showed before it showed all of them. `asked` is the track that a
+// flight of the open run is being asked for on, until the dashboard has answered.
+const model = {tab: "now", state: null, watch: "", run: null, pilots: null, pilot: null, compare: null, tracks: null, before: "", picks, waits: false, told: "", seeks: "", asked: "", sizes: {}};
 const STACKED = matchMedia("(max-width:1099px)");  // where what is marked stands far from its row
 
 const kept = new Map();  // answers by address, each with when it came
@@ -238,14 +238,23 @@ function choose(changes) {
   refresh();
 }
 
-// Has the open run's pilot flown again, to find where its drones crash.
+// Has the open run's pilot flown again, to find where its drones crash. Until the dashboard has
+// answered, the button says that it is being asked for, and one more press asks for nothing.
 async function make(circuit) {
-  if (!model.run) return;
-  const asked = new URLSearchParams({run: model.run.key, circuit});
-  const reply = await fetch("/make?" + asked, {method: "POST"});
-  if (!reply.ok) toast("The flight could not be asked for", "no");
+  if (!model.run || model.asked) return;
+  model.asked = circuit;
+  draw();
+  let heard = false;
+  try {
+    heard = (await fetch("/make?" + new URLSearchParams({run: model.run.key, circuit}), {method: "POST"})).ok;
+  } catch (error) {
+    console.warn(error);
+  }
+  if (!heard) toast("The flight could not be asked for", "no");
   kept.clear();  // what the screens show of the run is no longer so
-  refresh();
+  await refresh();
+  model.asked = "";
+  draw();
 }
 
 // The runs that are compared: those that were named, or else those that the program chose.
@@ -286,8 +295,8 @@ const DOES = {
   forget: () => sift({find: ""}),
   only: said => { const at = said.indexOf("="); sift({only: toggled(picks.only, said.slice(0, at), said.slice(at + 1))}); },
   free: id => sift({within: spanned(picks.within, id)}),
-  wide: on => sift({wide: on}),
-  sort: by => sift({sort: by === picks.sort ? "" : by}),  // a second press, and it is as it was
+  // A second press on the heading that the runs are in the order of turns that round. As they come, it is "time".
+  sort: by => { const [now, turned] = (picks.sort || "time").split(" "); sift({sort: by !== now || turned ? by : `${by} turned`}); },
   view: which => sift({view: which}),
   across: which => sift({across: which}),
   page: id => go({tab: id}),
@@ -321,32 +330,23 @@ app.addEventListener("focusin", event => { const {line: key} = event.target.data
 app.addEventListener("input", event => {
   if (event.target.id === "find") sift({find: event.target.value.trim()});
   else if (event.target.id === "find-pilot") sift({seek: event.target.value.trim()});
-  else if (event.target.dataset.span) sift({within: slid(event.target, picks.within)});
 });
 drawer.addEventListener("input", event => { if (event.target.id === "find-told") { model.seeks = event.target.value.trim(); draw(); } });
 
 const DRAWN = ["sort", "measure", "track", "beside", "than", "learned", "order"];  // what needs no other answer to be shown
 app.addEventListener("change", event => {
-  const el = event.target, {pick, tick, only, column, moreOf} = el.dataset;
+  const el = event.target, {pick, tick, only, column, sift: narrows, within} = el.dataset;
   if (tick != null) { sift({compare: ticked(tick)}); return; }
   if (only != null) { DOES.only(only); return; }
   if (column) { const turned = picks.columns ? picks.columns.split(",") : []; sift({columns: (turned.includes(column) ? turned.filter(one => one !== column) : [...turned, column]).join(",")}); return; }
-  if (el.type === "search" || el.dataset.span) return;  // it was followed as it went
+  if (el.type === "search") return;  // it was followed as it went
   el.blur();
-  if (moreOf && el.value) DOES.only(`${moreOf}=${el.value}`);
+  // The drop-downs over the table of runs: one word of a filter, or the limits of a number as "95:".
+  if (narrows) sift({only: alone(picks.only, narrows, el.value)});
+  else if (within) sift({within: spanned(picks.within, within, ...el.value ? el.value.split(":").map(end => end === "" ? null : +end) : [null, null])});
   else if (DRAWN.includes(pick)) sift({[pick]: el.value});
 });
 
-// A box that is drawn on the map of the runs sets the limits of both its numbers. A press on a dot
-// marks its run.
-boxed(app, "[data-box]", {
-  drawn: name => { const {dots, ...axes} = mapped(model.state.runs, sifted(model.state, picks), picks.row, model.state); return {...axes, dots, size: model.sizes[name]}; },
-  chose: ({x, y}, box) => {
-    const [across, up] = box.dataset.box.split(":"), round = (id, v, way) => { const {step} = NUMBERS.find(n => n.id === id); return way(v / step) * step; };
-    sift({within: spanned(spanned(picks.within, across, Math.max(0, round(across, x[0], Math.floor)), round(across, x[1], Math.ceil)), up, Math.max(0, round(up, y[0], Math.floor)), Math.min(100, round(up, y[1], Math.ceil)))});
-  },
-  pressed: key => sift({row: key}),
-});
 for (const touch of ["pointerdown", "keydown", "scroll"]) addEventListener(touch, () => { touched = Date.now(); }, {capture: true, passive: true});
 addEventListener("hashchange", () => { readAddress(); refresh(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -375,12 +375,6 @@ const picked = () => model.tab === "pilots" ? pickingOfPilots(model, everyTrack(
 const tracking = choosing(dialog("f-tracks", "Track"), {known: () => picked().all, chosen: () => picked().chosen, told: () => picked().told, picked: id => DOES.track(id)});
 const pressed = i => { const step = seen(".track-of .right>.btn")[i]; if (!step || step.disabled) return false; step.click(); };
 const tracked = () => ({t: tracking.open, "[": () => pressed(0), "]": () => pressed(1)});
-// Esc shuts the large filters of Runs, as it shuts whatever lies over a page. It is asked before the keys
-// of the shell, so that one press shuts a list that is open there, and only the next one the filters.
-addEventListener("keydown", event => {
-  if (event.key !== "Escape" || model.tab !== "runs" || !picks.wide || event.target.matches?.("input,select") || document.querySelector("dialog[open],.choices:not([hidden]),details[open]")) return;
-  sift({wide: ""});
-});
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),

@@ -1,5 +1,6 @@
 // The drone itself as a hologram, turned as it is now: only its edges shine, and one sees through it.
 
+import {NO_3D} from "./scene.js";
 import {between} from "./vectors.js";
 
 const SHOWN = .056;  // m from the middle of the drone to the edge of what is drawn
@@ -36,7 +37,7 @@ export class Hologram {
   // `corners` are the drone's, as /flights/drone has them: where, which way it faces, and its paint.
   constructor(canvas, corners) {
     const gl = canvas.getContext("webgl2", {antialias: true, alpha: true, premultipliedAlpha: true});
-    if (!gl) throw new Error("no WebGL");
+    if (!gl) throw new Error(NO_3D);
     [this.gl, this.canvas, this.count] = [gl, canvas, corners.length / 9];
     this.program = gl.createProgram();
     for (const [kind, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {

@@ -1,6 +1,6 @@
 // The menu along the top of every page of the site: a plate for each page, with what goes on there
-// now, and a number that is its key. While motors run, Stop and Land stand at the bottom left of
-// every page, where they are on Fly. The looks are in site.css, and heading.js puts it on the page.
+// now, and a number that is its key. While motors run, Land and Stop stand on every page where they
+// are on Fly, and look as they do there. The looks are in site.css, and heading.js puts it on the page.
 //
 // The pages of Training and Fly are one page of the browser, so going from one to the other loads
 // nothing anew, and a drone in the air keeps its page. Flights is a page of its own.
@@ -77,8 +77,9 @@ export function parts(on, {told = {}, keys = "", shut = false, flies = true} = {
   return `<nav class="parts" aria-label="Pages of the site">${PAGES.filter(([id]) => flies || id !== "fly").map(plate).join("")}</nav>${keys ? held(told.fly || {}, keys) : ""}`;
 }
 
-// What stands at the bottom left while motors run and Fly isn't what is seen.
-const held = ({big = "", why = "", volts = ""}, keys) => `<section class="air" aria-label="The drone is in the air"><div class="between"><b>${esc(big)}</b><b>${esc(volts)}</b></div><p class="cut">${esc(why)}</p>${keys}</section>`;
+// What stands at the bottom left while motors run and Fly isn't what is seen: what the drone does, and
+// under it the buttons that Fly has there.
+const held = ({big = "", why = "", volts = ""}, keys) => `<section class="air" aria-label="The drone is in the air"><div class="aloft"><div class="between"><b>${esc(big)}</b><b>${esc(volts)}</b></div><p class="cut">${esc(why)}</p></div>${keys}</section>`;
 
 // Where a press on the menu leads: to the address that the page was left at. `kept` is where the
 // browser keeps those, for as long as the window is open.

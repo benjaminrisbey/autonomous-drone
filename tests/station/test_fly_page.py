@@ -22,20 +22,23 @@ import {pathToFileURL} from "node:url";
 
 const [page, given] = process.argv.slice(2);
 const load = name => import(pathToFileURL(`${page}/${name}.js`).href);
-const {fly, free, heads, keys, menu, tracks} = await load("fly-screen");
-const {Lately} = await load("lately"), {there} = await load("fly-menus");
+const {fly, free, heads, keys, menu, there, tracks} = await load("fly-screen");
+const {Lately} = await load("lately"), {picker} = await load("track-picker");
 const {groups} = await load("tracks");
 const models = Object.entries(JSON.parse(readFileSync(given, "utf8")));
 const MENUS = ["plan", "pilot", "battery", "limits", "more"];
-// Every season of the tracks, one after the other.
-const all = model => groups(there(model)).map(([season]) => tracks({...model, season})).join("");
+// Every season of the tracks, one after the other, as the site's one picker shows them for Fly.
+const chosen = model => model.wish.track ?? model.scene.choice?.track;
+const season = (model, at) => picker({all: there(model), chosen: chosen(model),
+  at: {mark: "", season: at, find: ""}, ...tracks(model)});
+const all = model => groups(there(model)).map(([at]) => season(model, at)).join("");
 // The menus can't be opened before the station has answered.
 const drawn = models.map(([name, told]) => {
   const model = {...told, lately: new Lately()};
   if (model.state) model.lately.note(model.state);
   const menus = model.state ? MENUS.map(one => menu({...model, menu: one}, free(model))) : [];
   const {facts, chips} = heads(model);
-  const choice = model.state ? all(model) || tracks(model) : "";
+  const choice = model.state ? all(model) || season(model, "") : "";
   return [name, [fly(model), keys(model), facts + chips, choice, ...menus]];
 });
 console.log(JSON.stringify(Object.fromEntries(drawn)));
@@ -47,7 +50,7 @@ def model(state: Any, scene: Any, here: bool = True, **more: Any) -> dict[str, A
     """What fly.js holds."""
     held = {"here": here, "station": PROGRAM, "state": state, "scene": scene, "gone": False}
     held |= {"held": 0, "wish": {}, "view": "camera", "from": "Round", "menu": ""}
-    held |= {"season": "", "find": "", "mark": "", "tests": [], "tracks": {}}
+    held |= {"tests": [], "tracks": {}}
     return copy.deepcopy(held | more)
 
 
@@ -130,6 +133,10 @@ def test_no_state_of_a_flight_has_a_slip_in_it(tmp_path):
     # nothing else that a press does has to do with the drone.
     assert orders[st.SLOW_LAP] == {"stop", "land"}
     assert pressed(drawn[st.SLOW_LAP][1], "order") == {"stop", "land"}
+    # The bar has them as Fly has them, Land over Stop, so that neither moves on another page.
+    for part in drawn[st.SLOW_LAP][:2]:
+        assert re.findall(r'data-order="(land|stop)"', part) == ["land", "stop"]
+    assert 'class="acts-of"' in drawn[st.SLOW_LAP][0] and 'class="acts-of"' in drawn[st.SLOW_LAP][1]
     for mark in ("open", "laps", "plan", "policy", "step", "end"):
         assert pressed("".join(drawn[st.SLOW_LAP]), mark) <= {"battery"}, mark
     assert orders[st.NOT_READY] >= {"stop", "room"}
