@@ -10,7 +10,7 @@
 // this page, and so the flight, and the block of Fly in the menu keeps the stop in sight.
 // Going to another page would lose both, so no link does while the motors run.
 
-import {copy, dialog, toast} from "./dialogs.js";
+import {agreed, copy, dialog, toast} from "./dialogs.js";
 import {drawings} from "./drawings.js";
 import {Eyes} from "./fly-eye.js";
 import {LIMITS, START, meant, told as read} from "./fly-parts.js";
@@ -247,6 +247,7 @@ function tick() {
   }
   if (chooser.open && (!shown || !free(model))) chooser.close();
   if (menus.open && (!shown || airborne())) menus.close();
+  if (!shown || airborne()) document.querySelector("dialog.asks[open]")?.close();  // nothing stays over a flight
   if (due && now > due) { due = 0; send(); }
   if (!knows) know().catch(error => { knows = false; console.warn(error); });
   flown();
@@ -304,6 +305,13 @@ function step(key, by) {
   if (next > 0 || key === "number" && next >= 0) change(key, meant(one, +next.toFixed(3)));
 }
 
+// What can't be taken back with one press is asked about first: the drone has to be connected anew after it.
+async function leave() {
+  const sim = model.scene.real === false;
+  menus.close();
+  if (await agreed(sim ? "End practice?" : "Disconnect the drone?", sim ? "The simulated drone goes away. Its flights stay in Flights." : "Radio and video are let go. Its flights stay in Flights.", sim ? "End practice" : "Disconnect")) order("close");
+}
+
 function press(event) {
   const at = mark => event.target.closest(`[data-${mark}]`)?.dataset[mark];
   const what = at("order");
@@ -322,7 +330,7 @@ function press(event) {
   else if (at("track")) flies(at("track"));
   else if (at("picks")) flies(at("picks"));
   else if (at("start")) connect(at("start"));
-  else if (at("end")) { menus.close(); order("close"); }
+  else if (at("end")) leave();
   else if (at("copy")) ask("report").then(reply => reply.text()).then(text => copy(text, "Report copied")).catch(() => toast("The ground station did not answer", "no"));
   // Space is to start and Enter to go on, whatever was pressed last.
   if (root.contains(document.activeElement) && document.activeElement.nodeName === "BUTTON" && event.detail) document.activeElement.blur();

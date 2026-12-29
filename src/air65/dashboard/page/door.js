@@ -21,7 +21,7 @@ function say(words, look = "no", field = password) {
   why.classList.toggle("bad", look === "no");
   why.innerHTML = look === "ok" ? mark("ok") : "";
   why.append(words);
-  for (const one of [password, again]) one.closest(".field").classList.toggle("wrong", one === field && !!words && look === "no");
+  for (const one of [password, again]) one.closest(".entry").classList.toggle("wrong", one === field && !!words && look === "no");
 }
 
 // What a new password still needs. An old one is only looked at once it is sent.

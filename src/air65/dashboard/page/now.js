@@ -345,7 +345,7 @@ export function now(model) {
   const page = ({left, middle, right}) => `<div class="page now" id="now"><div class="side">${left}</div><div class="mid" data-keep="mid">${middle}</div><aside class="rail" data-keep="rail">${right}</aside></div>`;
   if (isQuiet(model)) return page(quiet(state));
   const left = state_of(run) + list(state, run, picks.find), cut = !run.alive && !run.waits && !run.result, chosen = (run.measures.find(x => x.key === picks.measure) || run.measures[0])?.key;
-  const more = run.why && !run.error.length ? `<section class="p why ${run.look === "r" ? "red" : "orange"}"><p>${esc(run.why)}</p></section>` : "";
+  const more = run.why && !run.error.length ? `<div class="notice ${run.look === "r" ? "bad" : "warn"}">${mark(run.look === "r" ? "no" : "warn")}<span>${esc(run.why)}</span></div>` : "";
   if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here)}${numbered(run, picks)}</div>`, right: against(run, picks) + taken(state) + about(run, state) + happened(state)});
   const below = cut && (run.error.length || run.said.length) ? lines(run) : far(run, state) + moment(run, picks, chosen);
   const right = (run.checks.length ? healthy(run) : "") + (cut && run.error.length ? broke(run) : "") + (run.result ? against(run, picks) : "") + taken(state) + machines(state, run) + (run.machine && run.chips?.length ? card(state, run) : "") + about(run, state) + happened(state);

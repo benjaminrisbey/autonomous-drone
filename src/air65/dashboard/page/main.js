@@ -272,7 +272,11 @@ const DOES = {
   copy: what => what === "link" ? copyLink() : COPIES[what](),
   add: key => held([...new Set([...compared(), key])].slice(0, MOST_COMPARED)),
   drop: key => held(compared().filter(one => one !== key)),
-  clear: () => picks.tab === "compare" ? held([]) : choose({compare: []}),
+  clear: () => {  // taken away with one press, and so brought back with one
+    const before = {compare: [...picks.compare], lift: picks.lift}, n = picks.tab === "compare" ? compared().length : named().length;
+    if (picks.tab === "compare") held([]); else choose({compare: []});
+    if (n) toast(`${n} taken away`, "ok", ["Undo", () => choose(before)]);
+  },
   lift: key => sift({lift: key === picks.lift ? "" : key}),  // a second press, and none stands out
   part: which => sift({part: which}),
   moment: which => sift({moment: which}),
@@ -371,6 +375,12 @@ const picked = () => model.tab === "pilots" ? pickingOfPilots(model, everyTrack(
 const tracking = choosing(dialog("f-tracks", "Track"), {known: () => picked().all, chosen: () => picked().chosen, told: () => picked().told, picked: id => DOES.track(id)});
 const pressed = i => { const step = seen(".track-of .right>.btn")[i]; if (!step || step.disabled) return false; step.click(); };
 const tracked = () => ({t: tracking.open, "[": () => pressed(0), "]": () => pressed(1)});
+// Esc shuts the large filters of Runs, as it shuts whatever lies over a page. It is asked before the keys
+// of the shell, so that one press shuts a list that is open there, and only the next one the filters.
+addEventListener("keydown", event => {
+  if (event.key !== "Escape" || model.tab !== "runs" || !picks.wide || event.target.matches?.("input,select") || document.querySelector("dialog[open],.choices:not([hidden]),details[open]")) return;
+  sift({wide: ""});
+});
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),
