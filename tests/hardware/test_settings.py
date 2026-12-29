@@ -8,6 +8,7 @@ import pytest
 from air65.flight import preflight, rehearsal, remote
 from air65.flight.preflight import complaints, like_it
 from air65.flight.rehearsal import Plan, Rehearsal
+from air65.hardware.rates import to_paste
 from air65.hardware.receiver import Source
 from air65.hardware.settings import Settings, built
 from air65.hardware.setup import Setup
@@ -20,7 +21,7 @@ from air65.tracks.circuit import load
 from air65.tracks.room import Room
 from air65.training.train_circuit import _lesson, _parser
 from air65.vision.camera import Lens
-from shared import LISTED, READY
+from shared import LISTED, LISTED_2026, READY, pasted
 
 
 def test_reads_the_racing_ii_as_the_simulator_has_it():
@@ -41,6 +42,38 @@ def test_what_isnt_listed_is_betaflights_default():
     assert read.motor_idle == pytest.approx(0.055)
     assert not read.props_out
     assert read.gyro_cutoff_hz == FACTORY_TUNE.gyro_cutoff_hz
+
+
+def test_reads_what_newer_versions_call_something_else():
+    read = Settings.read(LISTED_2026)
+    controller = read.controller()
+    assert controller.kp == pytest.approx([v * 0.032029e-3 for v in (38, 39, 38)])
+    # D is 26 as a rule and 29 at the most in roll, 28 and 31 in pitch.
+    assert controller.kd == pytest.approx([v * 0.000529e-3 for v in (27.5, 29.5, 0)])
+    # The I term may reach 80 % of the PID sum's limit, 500 and for yaw 400.
+    assert controller.i_limit == pytest.approx((0.4, 0.4, 0.32))
+    assert controller.props_out
+    # The battery's profiles come last and have nothing to do with the rates.
+    assert read.rate_profiles[3] == {}
+    assert read.rate_profile == 0
+
+    def with_lines(*lines: str) -> Settings:
+        return Settings.read(LISTED_2026.replace("set p_pitch", "\n".join([*lines, "set p_pitch"])))
+
+    assert with_lines("set iterm_windup = 50").controller().i_limit == pytest.approx(
+        (0.25, 0.25, 0.2)
+    )
+    # A most that is less than what it usually is doesn't count.
+    assert with_lines("set d_max_roll = 9").tuning["d_roll"] == "29"  # the later line counts
+    low = LISTED_2026.replace("set d_max_roll = 29", "set d_max_roll = 9")
+    assert Settings.read(low).controller().kd[0] == pytest.approx(26 * 0.000529e-3)
+    idle = LISTED_2026.replace("set small_angle = 180", "set motor_idle = 700")
+    # Its dynamic idle takes the place of that, but only if the motors tell their speed.
+    assert Settings.read(idle).controller().motor_idle == controller.motor_idle < 0.02
+    deaf = idle.replace("dshot_bidir = ON", "dshot_bidir = OFF")
+    assert Settings.read(deaf).controller().motor_idle == pytest.approx(0.07)
+    defaults = Settings.read(re.sub(r"\nset .*", "", LISTED_2026)).controller()
+    assert defaults.kd == pytest.approx((35 * 0.000529e-3, 40 * 0.000529e-3, 0.0))
 
 
 def test_only_the_profile_in_use_counts():
@@ -103,6 +136,19 @@ def test_training_can_take_a_drones_own_settings(tmp_path):
 
 def test_a_drone_that_is_ready_gets_no_complaints():
     assert complaints(Settings.read(READY)) == []
+
+
+def test_a_newer_betaflight_can_be_ready_too():
+    lines = to_paste(Settings.read(LISTED_2026))
+    assert not lines[0].startswith("#")  # it was checked with that version
+    ready = pasted(LISTED_2026, [*lines, "feature TELEMETRY"])
+    assert complaints(Settings.read(ready)) == []
+    for old, new, says in (
+        ("set thr_hover = 50", "set thr_hover = 30", "isn't what the pilot learned with"),
+        ("set p_pitch", "set landing_disarm_threshold = 90\nset p_pitch", "landing_disarm"),
+        ("aux 4 35 2 1700 2100", "aux 4 11 2 900 1300", "Position Hold"),
+    ):
+        assert any(says in line for line in complaints(Settings.read(ready.replace(old, new, 1))))
 
 
 def test_a_new_one_is_told_what_is_missing():

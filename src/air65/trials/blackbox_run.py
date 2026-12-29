@@ -55,7 +55,11 @@ def tuned_as(log: Blackbox) -> Drone[float]:
             tuning |= {f"d_min_{axis}": least, f"d_{axis}": max(most, least, key=int)}
     same = ("iterm_relax_cutoff", "tpa_rate", "tpa_breakpoint", "dyn_idle_min_rpm")
     tuning |= {name: told[name] for name in same if name in told}
-    master = MASTER | {n: told[n] for n in ("dshot_idle_value",) if n in told}
+    master = dict(MASTER)
+    if idle := told.get("dshot_idle_value") or told.get("motor_idle"):  # as newer versions say
+        master["dshot_idle_value"] = idle
+    if told.get("dshot_bidir") == "1":
+        master["dshot_bidir"] = "ON"
     if told.get("yaw_motors_reversed") == "1":
         master["yaw_motors_reversed"] = "ON"
     settings = Settings(None, (), master, tuning, {}, 0)

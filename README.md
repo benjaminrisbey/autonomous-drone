@@ -104,6 +104,8 @@ before it, which `uv run lint-imports` checks. Every program is started as `uv r
 | `clock_in_video.py` | How late that video is, with the test picture of `video-sender/` |
 | `settings.py` | Reads a real drone's settings, for the simulator, `rates.py` and `preflight.py` |
 | `rates.py` | Prints the settings that give a drone turn rates for flights by computer |
+| `motors.py` | Turns a real drone's motors slowly, one at a time, to see that each is where it belongs |
+| `module.py` | Shows a radio module's settings, sets them for flights, and pairs a drone |
 | `setup.py` | Reads a setup file such as `real.example.toml` |
 | `pipes.py` | Where a track's joints were measured to stand |
 
@@ -1407,6 +1409,40 @@ during a flight. **It hasn't received a real drone yet.** To build it yourself, 
 Any other program can send pictures in the same way: 320 x 240 x 3 bytes of red, green and blue each, with
 nothing in between.
 
+### The radio module
+
+A RadioMaster Ranger Micro takes sticks over its USB plug, once its pins say so. Plug it in with its antenna
+on, wait a minute for its light to breathe green, and join its Wi-Fi `ExpressLRS TX` (password `expresslrs`).
+On `http://10.0.0.1/hardware.html`, set both CRSF pins, RX to 3 and TX to 1, and untick Enable Backpack.
+Save, and plug it in again. Both pins were 13, which is the way back to a handheld radio. In the setup
+file, `baud` is 115200.
+
+```bash
+uv run air65 module --setup my-drone.toml             # what it is set to
+uv run air65 module --setup my-drone.toml --prepare   # set what flights need
+uv run air65 module --setup my-drone.toml --pair      # pair it with the drone
+```
+
+Start it within a minute of plugging the module in, before it opens its Wi-Fi again. `--prepare` sets
+25 mW, the least that this module has, 250 packets a second, Wide, and telemetry in one packet of eight.
+In the UK and the EU, RadioMaster asks for the module's `LBT` firmware, which listens before it sends. For `--pair`, plug the drone's
+battery in, out, in, out and in again. Nothing here sends sticks, so the motors can't start. **A real
+Ranger Micro has answered it, but no drone has been paired yet.**
+
+### Is each motor where it belongs?
+
+If its motors were ever unplugged, look before the drone takes off: with two of them swapped it flips over.
+With the drone on USB and its battery in, this turns one after the other, slowly, for two seconds each, and
+only when you press Enter:
+
+```bash
+uv run air65 motors
+```
+
+It's best done without propellers. If they stay on, tape the drone down by its frame, keep your hands away and
+wear glasses. Seen from above, the rear right and front left motors of an Air65 II turn anticlockwise, and
+the other two clockwise.
+
 ### Turn rates for the computer
 
 The policies learned with the first Air65's turn rates. The Air65 II Racing [comes with
@@ -1433,7 +1469,7 @@ as below.
 uv run air65 preflight my-drone.txt --policy policies/pipes.pt --circuit track1
 ```
 
-This first reads the settings and lists what is in the way: another Betaflight than 4.5, an arm switch that
+This first reads the settings and lists what is in the way: another Betaflight than 4.5 or 2026.6, an arm switch that
 isn't on AUX1, a mode that levels the drone by itself, no turn rates for the computer, telemetry that is off,
 a deadband, a failsafe that lets the motors run on, and so on. A listing that was cut off is refused. Then 60 simulated drones with those settings, that camera angle and that video delay fly the laps,
 and at least 48 of them have to finish. That takes 10 to 30 seconds on the processor. `remote.py` does both

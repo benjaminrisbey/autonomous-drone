@@ -74,7 +74,8 @@ save
 
 # The rest of what an Air65 II Racing's listing says that has to do with flying.
 LISTED = DIFF.replace(
-    "set dshot_idle_value = 0", "set dshot_idle_value = 0\nset yaw_motors_reversed = ON"
+    "set dshot_idle_value = 0",
+    "set dshot_idle_value = 0\nset dshot_bidir = ON\nset yaw_motors_reversed = ON",
 ).replace(
     "set p_pitch = 49",
     """set i_roll = 63
@@ -92,6 +93,108 @@ set dyn_idle_min_rpm = 30
 set tpa_rate = 60
 set tpa_breakpoint = 1210""",
 )
+
+# The same of one that was bought in December 2026, with a newer Betaflight.
+LISTED_2026 = """# diff all
+
+# version
+# Betaflight / STM32G47X (G473) 2026.6.0-alpha May 15 2026 / 06:14:55 (e92c10887) MSP API: 1.48
+# config rev: 6703db5
+
+# start the command batch
+batch start
+
+# reset configuration to default settings
+defaults nosave
+
+board_name BETAFPVG473_V2
+manufacturer_id BEFH
+signature
+
+# feature
+feature OSD
+
+# aux
+aux 0 0 0 1700 2100 0 0
+aux 1 1 1 900 1300 0 0
+aux 2 2 1 1300 1700 0 0
+aux 3 13 3 1700 2100 0 0
+aux 4 35 2 1700 2100 0 0
+
+# master
+set dyn_notch_count = 1
+set dshot_bidir = ON
+set motor_pwm_protocol = DSHOT300
+set yaw_motors_reversed = ON
+set small_angle = 180
+set vtx_band = 5
+set vtx_channel = 1
+set vtx_power = 1
+set vtx_freq = 5658
+
+profile 0
+
+# profile 0
+set profile_name = GF 1207
+set anti_gravity_gain = 60
+set p_pitch = 39
+set i_pitch = 57
+set d_pitch = 28
+set f_pitch = 47
+set p_roll = 38
+set i_roll = 54
+set d_roll = 26
+set f_roll = 45
+set p_yaw = 38
+set i_yaw = 54
+set f_yaw = 45
+set d_max_roll = 29
+set d_max_pitch = 31
+set dyn_idle_min_rpm = 30
+set tpa_rate = 60
+set tpa_breakpoint = 1210
+
+profile 1
+
+profile 2
+
+profile 3
+
+# restore original profile selection
+profile 0
+
+rateprofile 0
+
+# rateprofile 0
+set roll_srate = 58
+set pitch_srate = 58
+set yaw_srate = 50
+
+rateprofile 1
+
+rateprofile 2
+
+rateprofile 3
+
+battery_profile 0
+
+# battery_profile 0
+set vbat_max_cell_voltage = 440
+set vbat_warning_cell_voltage = 345
+
+battery_profile 1
+
+battery_profile 2
+
+# restore original rateprofile selection
+rateprofile 0
+
+# restore original battery_profile selection
+battery_profile 0
+
+# save configuration
+save
+"""
 
 
 def pasted(diff: str, lines: list[str]) -> str:

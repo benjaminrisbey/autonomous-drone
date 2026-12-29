@@ -1,7 +1,9 @@
 """What a real drone is set to, from what its `diff all` printed.
 
 `diff all` in Betaflight's command line only lists what isn't at its default, so the defaults have
-to be known too. Those, and what each number means, are from the source of Betaflight 4.5.3.
+to be known too. Those, and what each number means, are from the source of Betaflight 4.5.3, and of
+the 2026.6.0 that BETAFPV's own build is made from. What 2026.6 calls something else is kept here
+under the names of 4.5.
 """
 
 import re
@@ -12,7 +14,7 @@ from pathlib import Path
 
 from air65.physics.params import AIR65, FACTORY_TUNE, ControllerParams, Drone
 
-READ_WITH = "4.5"  # the versions whose numbers these are
+READ_WITH = ("4.5", "2026.6")  # the versions whose numbers these are
 
 # Betaflight's units in ours, which are those of flight_core: PTERM_SCALE, ITERM_SCALE, DTERM_SCALE
 # and FEEDFORWARD_SCALE / 100, over its mixer's 1000.
@@ -29,6 +31,7 @@ def _each(name: str, *values: int) -> dict[str, str]:
 
 MASTER = {
     "dshot_idle_value": "550",
+    "dshot_bidir": "OFF",
     "yaw_motors_reversed": "OFF",
     "yaw_control_reversed": "OFF",
     "min_check": "1050",
@@ -58,6 +61,9 @@ TUNING = (
         "motor_output_limit": "100",
         "thrust_linear": "0",
         "use_integrated_yaw": "OFF",
+        # Only newer versions have these two.
+        "tpa_curve_type": "CLASSIC",
+        "landing_disarm_threshold": "0",
     }
 )
 _RATES = (("rc_rate", "7"), ("srate", "67"), ("expo", "0"), ("rate_limit", "1998"))
@@ -65,10 +71,21 @@ RATE_PROFILE = {f"{axis}_{name}": v for axis in AXES for name, v in _RATES} | {
     "rates_type": "ACTUAL",
     "thr_mid": "50",
     "thr_expo": "0",
+    "thr_hover": "50",  # only newer versions have it
     "throttle_limit_type": "OFF",
 }
 # What the simulator's flight controller can't do. It is only like the drone's without these.
-UNKNOWN = ("tpa_mode", "use_integrated_yaw", "motor_output_limit", "thrust_linear")
+UNKNOWN = (
+    "tpa_mode",
+    "use_integrated_yaw",
+    "motor_output_limit",
+    "thrust_linear",
+    "tpa_curve_type",
+    "landing_disarm_threshold",
+)
+# What newer versions call other things, or count in another way: see _in_old_names().
+NEW_NAMES = {"motor_idle", "iterm_windup"} | {f"d_max_{axis}" for axis in AXES}
+WINDUP = "80"  # percent of the PID sum's limit that the I term may reach, in newer versions
 # How many words these lines have at the least. Other parts of the program count on them.
 WORDS = {"aux": 6, "adjrange": 8, "map": 2, "feature": 2, "rxfail": 3}
 
@@ -77,10 +94,35 @@ def _whole(words: tuple[str, ...]) -> bool:
     """Whether a line of the listing has all that belongs in it."""
     kind, least = words[0], WORDS.get(words[0], 1)
     if kind == "set":
-        known = words[1] in MASTER | TUNING | RATE_PROFILE if len(words) > 1 else True
+        known = (
+            words[1] in NEW_NAMES.union(MASTER, TUNING, RATE_PROFILE) if len(words) > 1 else True
+        )
         return words[2:3] == ("=",) and (len(words) > 3 or not known)
     numbers = words[1:least] if kind in ("aux", "adjrange") else ()
     return len(words) >= least and all(w.isdigit() for w in numbers)
+
+
+def is_newer(version: str | None) -> bool:
+    """Whether this is a Betaflight that is numbered by its year, which came after 4.5."""
+    return version is not None and int(version.split(".")[0]) >= 2025
+
+
+def _in_old_names(tuning: Mapping[str, str]) -> dict[str, str]:
+    """A PID profile of a newer version, as 4.5 would have it. There `d` was the most that D can
+    be, and `d_min` what it usually is. Now `d` is what it usually is, and `d_max` the most. The
+    I term's limit had a number of its own, and is a part of the PID sum's limit now."""
+    old = dict(tuning)
+    for axis in AXES:
+        usual = old.pop(f"d_{axis}", TUNING[f"d_min_{axis}"])
+        most = old.pop(f"d_max_{axis}", TUNING[f"d_{axis}"])
+        old |= {f"d_min_{axis}": usual, f"d_{axis}": max(usual, most, key=int)}
+    part = int(old.pop("iterm_windup", WINDUP))
+    for i_limit, limit in (
+        ("iterm_limit", "pidsum_limit"),
+        ("iterm_limit_yaw", "pidsum_limit_yaw"),
+    ):
+        old[i_limit] = str(part * int(old.get(limit, TUNING[limit])) // 100)
+    return old
 
 
 @dataclass(frozen=True)
@@ -104,8 +146,9 @@ class Settings:
         if cut := next((line for line in words if not _whole(line)), None):
             raise ValueError(f"this line of `diff all` isn't whole: {' '.join(cut)}")
         commands, master = [], {}
-        kept: dict[str, dict[int, dict[str, str]]] = {"profile": {}, "rateprofile": {}}
-        in_use = {"profile": 0, "rateprofile": 0}
+        # Only newer versions have battery profiles.
+        in_use = {"profile": 0, "rateprofile": 0, "battery_profile": 0}
+        kept: dict[str, dict[int, dict[str, str]]] = {kind: {} for kind in in_use}
         values = master
         for line in words:
             if line[0] in kept and len(line) == 2:
@@ -117,11 +160,17 @@ class Settings:
             else:
                 commands.append(line)
         version = re.search(r"^# Betaflight / .*? (\d+\.\d+\.\d+)", text, re.MULTILINE)
+        number = version[1] if version else None
+        tuning = kept["profile"].get(in_use["profile"], {})
+        if is_newer(number):
+            tuning = _in_old_names(tuning)
+            if idle := master.pop("motor_idle", None):
+                master["dshot_idle_value"] = idle
         return cls(
-            version[1] if version else None,
+            number,
             tuple(commands),
             MASTER | master,
-            TUNING | kept["profile"].get(in_use["profile"], {}),
+            TUNING | tuning,
             kept["rateprofile"],
             in_use["rateprofile"],
         )
@@ -149,13 +198,15 @@ class Settings:
 
         most, rest = three("d", D_UNIT), three("d_min", D_UNIT)
         i = three("i", I_UNIT)
+        i_limit = number("iterm_limit")
+        i_limit_yaw = int(self.tuning.get("iterm_limit_yaw", i_limit))
         return replace(
             FACTORY_TUNE,
             kp=three("p", P_UNIT),
             ki=(i[0], i[1], i[2] * YAW_I_TIMES),
             kd=tuple((a + b) / 2 if 0 < b < a else a for a, b in zip(most, rest, strict=True)),
             kf=three("f", F_UNIT),
-            i_limit=(number("iterm_limit") / 1000,) * 3,
+            i_limit=(i_limit / 1000, i_limit / 1000, i_limit_yaw / 1000),
             output_limit=(number("pidsum_limit") / 1000,) * 2
             + (number("pidsum_limit_yaw") / 1000,),
             max_rate_dps=AIR65.controller.max_rate_dps,
@@ -169,11 +220,14 @@ class Settings:
         )
 
     def _idle(self, drone: Drone[float]) -> float:
-        """The least a motor is told while it runs. With dynamic idle, Betaflight gives as much as
-        keeps the propellers at a speed, and this is what that takes in still air."""
-        least = int(self.master["dshot_idle_value"]) / 10000
-        speed = 100 * int(self.tuning["dyn_idle_min_rpm"]) / drone.quad.full_rotor_speed_rpm
-        return max(least, speed ** (1 / drone.quad.command_exponent))
+        """The least a motor is told while it runs. With dynamic idle, for which the motors have to
+        tell their speed, Betaflight gives as much as keeps the propellers at a speed instead, and
+        this is what that takes in still air."""
+        rpm = 100 * int(self.tuning["dyn_idle_min_rpm"])
+        if rpm and self.master["dshot_bidir"] == "ON":
+            speed = rpm / drone.quad.full_rotor_speed_rpm
+            return speed ** (1 / drone.quad.command_exponent)
+        return int(self.master["dshot_idle_value"]) / 10000
 
 
 def built(numbers: Mapping[str, float], settings: Settings | None) -> Drone[float]:

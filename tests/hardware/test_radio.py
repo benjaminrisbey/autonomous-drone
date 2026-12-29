@@ -210,7 +210,7 @@ def test_the_port_gets_the_speed_it_was_asked_for(module, baud):
     import fcntl
 
     line = module()
-    with radio._open(line.port, baud) as port:  # noqa: SLF001
+    with radio.open_port(line.port, baud) as port:
         numbers = fcntl.ioctl(port.fileno(), 0x802C542A, bytes(44))
     assert struct.unpack("4I20B2I", numbers)[-2:] == (baud, baud)
 
@@ -394,7 +394,7 @@ def test_a_port_that_isnt_there(module):  # noqa: ARG001
 
 
 def test_what_the_drone_said_survives_the_trip_between_the_processes():
-    for flags in ((True, False, False), (False, True, False)):
+    for flags in ((True, False, False, False), (False, True, False, True)):
         said = Heard(Phase.FLYING, 3.9, 1.0, 98.0, 2.0, 0.3, 3.0, *flags, mode_at=4.0)
         assert radio._heard(radio._numbers(said)) == said  # noqa: SLF001
 
@@ -416,8 +416,27 @@ def test_each_thing_the_drone_says_is_heard_with_its_time():
         None,
     ):
         heard = radio.hear(heard, said, 5.0)
-    assert heard == Heard(Phase.STARTING, 3.9, 5.0, 98, 5.0, 0.3, 5.0, True, True, False, 5.0)
+    assert heard == Heard(Phase.STARTING, 3.9, 5.0, 98, 5.0, 0.3, 5.0, True, True, mode_at=5.0)
     assert radio.hear(heard, crsf.FlightMode("!FS!", False), 6.0).failsafe
+
+
+@pytest.mark.parametrize(
+    ("said", "name", "armed", "refuses"),
+    [
+        (b"AIR*\0", "AIR", False, False),
+        (b"AIR!\0", "AIR", False, True),
+        (b"AIR?\0", "AIR", False, False),
+        (b"ANGL!\0", "ANGL", False, True),
+        (b"AIR\0", "AIR", True, False),
+        (b"!FS!\0", "!FS!", True, False),
+        (b"!FS!*\0", "!FS!", False, False),
+    ],
+)
+def test_whether_its_motors_run_or_it_refuses_to_start_them(said, name, armed, refuses):
+    mode = crsf.telemetry(crsf.FLIGHT_MODE, said)
+    assert mode == crsf.FlightMode(name, armed, refuses)
+    heard = radio.hear(Heard(), mode, 5.0)
+    assert (heard.armed, heard.refuses, heard.acro) == (armed, refuses, name == "AIR")
 
 
 def test_nothing_is_known_before_the_drone_speaks():
