@@ -47,9 +47,9 @@ export function picking({model, texts, set, open, compare}) {
     seen();
   }
 
-  // ---- The pictures. Of the flights only the cards in sight get theirs, one after the other, for each
-  // has to be worked out the first time. A table has none, and asks only for the way of the marked
-  // one, of which the card beside it tells.
+  // ---- The pictures: of a track its pipes, of a flight its laps. Of the flights only the cards in sight
+  // get theirs, one after the other, for each has to be worked out the first time. A table has none, and
+  // asks only for the way of the marked one, of which the card beside it tells.
 
   function put(place, is, picture) { if (place.is !== is) { place.is = is; place.innerHTML = picture(); } }
   function seen() {

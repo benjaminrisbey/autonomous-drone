@@ -2,11 +2,12 @@
 what stands on each, and what is said of the one that is marked. And the same flights as a
 table, with a line for each."""
 
+import json
 import re
 
 import pytest
 
-from drawn import NODE, answer, faults, words
+from drawn import BROWSER, NODE, answer, faults, measured, words
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
@@ -28,7 +29,7 @@ const runs = [flight("a"), flight("b", {points: 80, best_s: 8.5, simulated: fals
   flight("c", {points: 12, best_s: null, laps: 0, passed: false, at, ahead: null,
     reason: "lost: its pictures aren't what it <expects>, gate 11, lap 1"}),
   {key: "d", kind: "blackbox", track: "No track", file: "<my> flight.bbl", number: 2, at: at - 99,
-    written: "28 Dec, 08:00", most: 0, points: 0, season: "others"}];
+    written: "28 Dec, 08:00", most: 0, points: 0, season: "others", firmware: "Betaflight 2026.6"}];
 const square = {pipes: [[[0, 0, 0], [0, 0, 1]], [[0, 0, 1], [1, 0, 1]]], guide: [],
   records: {"Best human": 10.67}, short: "Track 1"};
 const way = {way: [[0, 0, 0], [.6, 0, -.6]], speeds: [1, 7], seconds: 17.1, crossings: [.5],
@@ -54,12 +55,29 @@ const draw = (mark, more = {}, two = "", all = null, flat = true, table = false)
   return cards(model, {orders, empty: "NOTHING", means: ""});
 };
 const lined = (mark, more = {}, two = "", all = null) => draw(mark, more, two, all, true, true);
+// A flight for every way that one can end, and for all else that a card can say: for a real browser
+// to lay out. Each card has what it says of its laps, as it has once its flight's way is known.
+const ENDED = ["hit a pipe, gate 3, lap 2", "no video for 0.5 s, gate 2, lap 1", "by hand, gate 12",
+  "landing failed: 0.4 m from its spot", "battery low", "gave up"];
+const every = [flight("a"), flight("e", {best_s: 10.89, ahead: -.22, points: 83}),
+  flight("f", {best_s: null, laps: 1, ahead: null, pilot: "none, a slow"}),
+  flight("g", {kind: "run"}), flight("h", {best_s: null, laps: 0, ahead: null}),
+  flight("i", {pilot: "overnight1-tilted-weaker-motor-late-video-sure", simulated: false}),
+  runs[2], runs[3],
+  ...ENDED.map((reason, i) => flight(`w${i}`, {reason, passed: false, best_s: null, ahead: null,
+    laps: i, points: 7 * i, simulated: i % 2 > 0}))];
+const whole = screen => screen.replace(/data-fly="([^"]+)".*?<span class="way" data-own>/gs,
+  (card, key) => { const run = every.find(r => r.key === key);
+    return card + picture(run, tracks[run.track], run.kind === "blackbox" ? null : way); });
 const wrong = turned("track=track1~went=well", "went=wrong");
 console.log(JSON.stringify({
   open: draw("a"), lost: draw("c"), box: draw("d"), two: draw("b", {}, "a"),
   sifted: draw("c", {only: wrong, within: "score=:50", by: "date"}),
   several: draw("a", {only: "end=landed~end=lost", within: "score=33:"}),
   none: draw("", {}, "", []),
+  every: whole(draw("a", {}, "", every)),
+  mixed: draw("a", {}, "", [runs[0], {...runs[1], track: "track2"}]),
+  slow: draw("a", {}, "", [{...runs[0], key: "s", best_s: null, laps: 1, ahead: null}]),
   table: lined("a"), held: lined("b", {}, "a"), ahead: lined("a", {by: "human"}),
   behind: lined("a", {by: "human turned"}), few: lined("c", {only: "went=wrong"}),
   empty: lined("", {}, "", []), seasonal: draw("a", {}, "", null, false, true),
@@ -83,8 +101,9 @@ console.log(JSON.stringify({
   wrong, tabs: ["", "went=wrong", "flown=real", "went=well~flown=real", "track=track1"].map(tabbed),
   within: [limited("score=90:~days=:0", "numbers", "top=8:"),
     limited("score=90:~days=:0", "days", ""), limited("", "days", "days=:7")],
-  pictures: [[runs[0], way], [runs[2], way], [runs[0], null]]
-    .map(([r, w]) => picture(r, square, w)),
+  pictures: [[runs[0], way], [runs[2], way], [runs[0], null], [{...runs[0], best_s: null}, way]]
+    .map(([r, w]) => picture(r, tracks.track1, w)),
+  unknown: picture(runs[0], {}, way),
 }));
 """
 
@@ -103,11 +122,17 @@ def chosen(screen: str, name: str) -> str:
 
 
 def test_no_card_has_a_slip_in_it(told):
-    flights = ("open", "lost", "box", "two", "sifted", "several", "none")
+    flights = ("open", "lost", "box", "two", "sifted", "several", "none", "mixed", "slow")
     for name in (*flights, "seasons", "season", "wrongs"):
         assert faults(told[name]) == [], name
         assert "<expects>" not in told[name]
         assert "<my>" not in told[name]
+
+
+def posters(screen: str) -> list[str]:
+    """The words of each card of a screen."""
+    cards = re.findall(r'<button class="poster.*?</button>', screen, re.DOTALL)
+    return [words(card) for card in cards]
 
 
 def test_each_flight_has_a_card_that_says_how_it_went(told):
@@ -116,10 +141,31 @@ def test_each_flight_has_a_card_that_says_how_it_went(told):
     assert "Chosen" in a
     assert "Best" in a
     assert "Real" in b
-    assert "8.50" in b
     assert "poster fl dark" in c, "one that went wrong is always dark"
-    assert all(word in c for word in ("Lost", "Gate 11, lap 1", "New"))
-    assert "log file" in d
+    assert all(word in c for word in ("Lost", "Gate 11, lap 1", "New", "Lost its way"))
+    assert "&lt;my&gt; flight.bbl" in d
+    assert all(word in words(d) for word in ("Flight 2", "Betaflight 2026.6", "Log file"))
+
+
+def test_a_card_leads_with_what_tells_its_flight_from_the_others_of_its_track(told):
+    """All flights of a track would look the same with a drawing of it. So a card is called by who
+    flew, and says how long the three laps took and how that stands against the best human."""
+    a, b, c, _ = posters(told["open"])
+    assert a.startswith("|wild29|")
+    human = "than the best human"
+    assert all(what in a for what in ("28 Dec, 09:00", "9.50|s", f"1.17 s faster|{human}"))
+    assert all(what in b for what in ("8.50|s", f"2.17 s faster|{human}", "80|score"))
+    assert human not in c, "one that fell has no time to hold against it"
+    # The track is the same on all of them, and is said once, over them.
+    assert all("Track 1" not in card for card in (a, b, c))
+    one, other = posters(told["mixed"])
+    assert "Track 1, 28 Dec, 09:00" in one, "of several tracks each card says which is its own"
+    assert "track2, 28 Dec, 09:00" in other
+    # A careful flight has no three laps in a row to time: its card says how many it flew.
+    (slow,) = posters(told["slow"])
+    assert all(what in slow for what in ("1 lap", "No three laps in a row", "Landed"))
+    assert "a lap of the best human" in told["open"], "what the line across the bars is"
+    assert "a lap of the best human" not in told["slow"], "and not where no card has such bars"
 
 
 def test_beside_the_cards_stands_all_there_is_to_say_of_the_marked_one(told):
@@ -154,13 +200,31 @@ def test_what_sifts_the_cards_is_in_sight_and_says_what_is_chosen(told):
     assert "NOTHING" in told["none"]
 
 
-def test_a_card_shows_the_way_that_was_flown_and_where_it_broke_off(told):
-    flown, lost, unknown = told["pictures"]
-    assert "var(--way)" in flown
-    assert "var(--red)" not in flown
-    assert "var(--red)" in lost
-    assert "var(--way)" not in unknown
-    assert "var(--pipes" in unknown, "until its way is known it shows the pipes"
+def test_a_card_holds_each_of_its_three_laps_against_a_lap_of_the_best_human(told):
+    flown, lost, waiting, slow = told["pictures"]
+    # Of 3.7, 3.1, 3.2 and 3.0 s the quickest three in a row are the last three.
+    assert words(flown) == "|Lap 2|3.10|Lap 3|3.20|Lap 4|3.00|"
+    # The bars end where their laps do on a length of 1.3 laps of the best human, who took 10.67 s
+    # for three, and the line across each is where a lap of that ends: at 1 of 1.3.
+    most = 1.3 * 10.67 / 3
+    assert re.findall(r'<i style="width:([\d.]+)%">', flown) == [
+        f"{100 * lap / most:.1f}" for lap in (3.1, 3.2, 3.0)
+    ]
+    assert re.findall(r'<s style="left:([\d.]+)%">', flown) == ["76.9"] * 3
+    assert "<s " not in told["unknown"], "where no human flew there is no line across them"
+    # Of one that fell, how far it came: 12 gates, three laps.
+    assert words(lost) == "|Gates|10 of 36|"
+    assert words(slow) == "|17.1 s in the air|"
+    assert waiting == "", "until its way is known a card waits"
+
+
+def test_where_a_flight_fell_is_drawn_beside_the_cards(told):
+    lost = told["lost"].partition("told-of")[2]
+    assert 'class="fell-at"' in lost
+    assert "var(--way)" in lost
+    assert "var(--red)" in lost, "a cross where its way ended"
+    assert "Best human" not in words(lost), "its times stand only beside one that landed"
+    assert "fell-at" not in told["open"].partition("told-of")[2]
 
 
 def test_first_there_is_a_card_for_each_season(told):
@@ -303,3 +367,45 @@ def test_in_the_table_two_flights_are_marked_to_compare_and_what_narrows_is_take
     assert words(told["empty"].partition('class="deck-foot"')[2]) == "|>|0 of 4|v|cards|"
     assert "NOTHING" in told["empty"]
     assert "data-order" not in told["empty"]
+
+
+# What a real browser makes of the cards: the parts of each that reach out of it, those that lie
+# over the one before, and what is cut off.
+FITS = """
+const box = document.querySelector("dialog");
+box.innerHTML = SCREEN;
+box.showModal();
+const at = part => part.getBoundingClientRect();
+const seen = part => getComputedStyle(part).display !== "none" && at(part).width > 0;
+document.title = JSON.stringify([...box.querySelectorAll(".fl")].map(card => {
+  const edge = at(card), all = which => [...card.querySelectorAll(which)].filter(seen);
+  const out = part => { const {left, right, top, bottom} = at(part);
+    return left < edge.left - 1 || right > edge.right + 1 || top < edge.top - 1
+      || bottom > edge.bottom + 1; };
+  // From its top: who flew, when, the result and what that means, its laps, how it ended.
+  const rows = all(":scope>.between, .flew, .hero, .gap, .lap-bars").map(at);
+  const [name, flags] = [...card.querySelector(".between").children].map(at);
+  return {
+    key: card.dataset.fly,
+    out: all(".between>*, .flew, .hero, .gap, .lap-bars>*>*").filter(out).length,
+    over: rows.slice(1).filter((row, i) => row.top < rows[i].bottom - 1).length,
+    cut: all(".hero, .gap, .lap-bars b, .between:last-child *")
+      .filter(part => part.scrollWidth > part.clientWidth + 1).length,
+    beside: name.right <= flags.left + 1,
+  };
+}));
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the cards out")
+@pytest.mark.parametrize("window", ["390,844", "800,700", "1000,768", "1280,720", "1920,1080"])
+def test_a_card_holds_all_that_it_says_in_a_window_of_any_size(told, tmp_path, window):
+    """However it ended and however narrow its card is: nothing that a card says reaches out of
+    it, lies over what stands above, or is cut off."""
+    script = FITS.replace("SCREEN", json.dumps(told["every"]).replace("</", "<\\/"))
+    body = '<dialog class="f-tracks" aria-label="Flights"></dialog>'
+    looks = ("site", "style", "flying", "flights")  # those of the Flights page
+    found = measured(tmp_path, window, body, script, looks)
+    assert len(found) == 14
+    for card in found:
+        assert (card["out"], card["over"], card["cut"], card["beside"]) == (0, 0, 0, True), card

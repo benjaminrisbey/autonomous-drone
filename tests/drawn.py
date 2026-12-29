@@ -86,11 +86,22 @@ def titled(folder: Path, address: str, window: str, *flags: str) -> Any:
     return json.loads(title[1])
 
 
-def measured(folder: Path, window: str, body: str, script: str) -> Any:
-    """What a script measures of a body in the site's own looks."""
-    names = ("site", "style", "flying", "fly")
+MAIN = ("site", "style", "flying", "fly")  # the looks of the main page, in their order
+FONTS = ("800 20px Large", "600 20px Chakra", "700 20px Chakra")  # the site's own
+
+
+def measured(
+    folder: Path, window: str, body: str, script: str, names: tuple[str, ...] = MAIN
+) -> Any:
+    """What a script measures of a body in the site's own looks: those of the main page, or of
+    the page whose looks are named. The words are set in the site's own fonts, which are others'
+    width: the script runs once they are there."""
     looks = "".join(f"<style>{(PAGE / f'{name}.css').read_text('utf-8')}</style>" for name in names)
     page = folder / "measured.html"
-    head = f'<!doctype html><title></title>{looks}<header style="height:var(--head)"></header>'
-    page.write_text(f"{head}{body}<script>{script}</script>", encoding="utf-8")
+    # The looks name the fonts by the page's folder, where they lie.
+    head = f'<!doctype html><title></title><base href="{PAGE.as_uri()}/">{looks}'
+    head += '<header style="height:var(--head)"></header>'
+    fonts = f"await Promise.all({json.dumps(FONTS)}.map(font => document.fonts.load(font)));"
+    script = f'<script type="module">{fonts}{script}</script>'
+    page.write_text(f"{head}{body}{script}", encoding="utf-8")
     return titled(folder, page.as_uri(), window)

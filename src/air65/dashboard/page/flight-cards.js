@@ -1,7 +1,8 @@
-// The flights to choose from, as text: as cards, on each the pipes of its track with the way that was
-// really flown, or as a table with a line for each. Beside either stands all that there is to say of
-// the one that is marked. The steps before the cards, seasons and tracks, are in season-cards.js. What
-// sifts them is always in sight, over both. What a press or a key does there is in flight-picker.js.
+// The flights to choose from, as text: as cards, each with who flew it, how long its three laps took and
+// each of them against the best human's, or as a table with a line for each. Beside either stands all
+// that there is to say of the one that is marked. The steps before the cards, seasons and tracks, are in
+// season-cards.js. What sifts them is always in sight, over both. What a press or a key does there is in
+// flight-picker.js.
 
 import {esc, fix, real} from "./draw.js";
 import {flownOn} from "./drawings.js";
@@ -63,20 +64,46 @@ function pickers(model, orders, clears) {
   return `<div class="six">${places(model, left)}${said("pilot", "Pilot", "Any pilot", "pink")}${said("end", "How it ended", "Any way", "orange")}${within("days", "When", "Any day", "cyan", DAYS.map(([said, says]) => [`days=${said}`, says]))}${within("numbers", "Score, speed, air", "Any", "green", LIMITS)}${picker("by", "Order", "indigo", false, orders.map(([value, name]) => option(value, name, null, value === shown.by)))}${clears ? button("Show all", " data-anew", {look: "large", sign: "shut"}) : ""}</div>`;
 }
 
-// ---- The cards.
+// ---- The cards. Those of one track would all look alike with a drawing of it, so a card leads with
+// what tells its flight from the others: who flew it, how long its three laps took, and each of them
+// against a lap of the best human.
 
 const where = r => { const at = /gate (\d+), lap (\d+)/.exec(r.reason || ""); return at ? `Gate ${at[1]}, lap ${at[2]}` : ""; };
 const took = r => r.best_s ? r.best_s.toFixed(2) : r.kind === "blackbox" ? "" : r.laps ? `${r.laps} lap${r.laps === 1 ? "" : "s"}` : "no lap";
-function card(r, colour, {key, against, mark, two, shortly, when, best, newest}) {
-  const box = r.kind === "blackbox", held = two === r.key || against === r.key, score = r.most ? r.points : "";
-  const flags = [!box && !simulated(r) && flag("orange", "Real"), held ? flag("lilac", "Compare") : best.has(r.key) && !wrong(r) ? flag("ink", "Best") : newest === r.key && flag("cyan", "New")].filter(Boolean).join("");
-  const at_end = key === r.key ? `<i class="big chosen">Chosen</i>` : wrong(r) ? `<span class="fell">${big(FELL[ended(r)] || "Ended")}${esc(where(r))}</span>` : big(took(r));
-  return `<button class="poster fl ${colour}" data-fly="${esc(r.key)}"${key === r.key ? ` aria-pressed="true"` : ""}${r.key === mark ? ` data-marked aria-current="true"` : ""}><em class="big">${score}</em><span class="between"><b class="big">${esc(box ? r.file : shortly(r.track))}</b><span class="flags">${flags}</span></span><span class="flew"><span class="cut">${esc(box ? `Flight ${r.number}` : by(r))}</span><span>${box || by(r) ? ", " : ""}${esc(when(r))}</span></span><span class="way" data-own></span><span class="between"><span>${score === "" ? (box ? "log file" : "no score") : `${big(score)} score`}</span>${at_end}</span></button>`;
+// The laps that count: of a flight with more than three, its quickest three in a row.
+function three(laps) {
+  const sums = laps.map((_, i) => i + LAPS <= laps.length ? laps.slice(i, i + LAPS).reduce((a, b) => a + b) : Infinity), first = laps.length > LAPS ? sums.indexOf(Math.min(...sums)) : 0;
+  return {first, some: laps.slice(first, first + LAPS)};
 }
-// The picture of a flight, once its way is known. Before that it is of the pipes alone.
-export const picture = (r, track, told) => track?.pipes ? flownOn(track, told?.way || [], wrong(r)) : icon("file");
+// As long as a lap of the best human took on a track, in s, or 0 where none has flown it.
+const pace = track => (human(track?.records) || 0) / LAPS;
+// Its laps as bars that end at the same length for the same time on every card of a track, with a line
+// across each where a lap of the best human ends.
+function laps({laps: all}, track) {
+  const {first, some} = three(all), aim = pace(track), most = Math.max(1.300 * aim, ...some);
+  return `<div class="lap-bars">${some.map((s, i) => `<div><span>Lap ${first + i + 1}</span>${bar(s / most, "", aim ? aim / most : null)}<b>${s.toFixed(2)}</b></div>`).join("")}</div>`;
+}
+function card(r, colour, {key, against, mark, two, shortly, when, best, newest, mixed}) {
+  const box = r.kind === "blackbox", held = two === r.key || against === r.key, score = r.most ? r.points : "", ill = wrong(r);
+  const flags = [!box && !simulated(r) && flag("orange", "Real"), held ? flag("lilac", "Compare") : best.has(r.key) && !ill ? flag("ink", "Best") : newest === r.key && flag("cyan", "New")].filter(Boolean).join("");
+  const gap = real(r.ahead) ? `<span class="gap"><b>${fix(Math.abs(r.ahead), 2)} s ${r.ahead < 0 ? "slower" : "faster"}</b> than the best human</span>` : "";
+  const result = ill ? `<b class="big hero word">${FELL[ended(r)] || "Ended"}</b><span class="gap"><b>${esc(where(r))}</b></span>`
+    : r.best_s ? `<b class="big hero">${r.best_s.toFixed(2)}<small>s</small></b>${gap}`
+    : box ? `<b class="big hero word">Flight ${esc(r.number)}</b><span class="gap">${esc(r.firmware || "")}</span>`
+    : `<b class="big hero word">${esc(took(r))}</b><span class="gap">${r.laps ? "No three laps in a row" : ""}</span>`;
+  const at_end = key === r.key ? `<i class="big chosen">Chosen</i>` : `<span class="ended${ill ? " ill" : ""}">${big(ENDS[ended(r)][0])}</span>`;
+  return `<button class="poster fl ${colour}" data-fly="${esc(r.key)}"${key === r.key ? ` aria-pressed="true"` : ""}${r.key === mark ? ` data-marked aria-current="true"` : ""}><span class="between"><b class="big">${esc(box ? r.file : by(r) || "Flight")}</b><span class="flags">${flags}</span></span><span class="flew cut">${esc(`${mixed && !box ? `${shortly(r.track)}, ` : ""}${when(r)}`)}</span><span class="result">${result}</span><span class="way" data-own></span><span class="between"><span>${score === "" ? "" : `${big(score)} score`}</span>${at_end}</span></button>`;
+}
+// What a card says of its laps, once the way of its flight is known: of one that fell how far it came,
+// and of one that flew no three laps in a row how long it was in the air.
+export const picture = (r, track, told) => {
+  if (!told) return "";
+  if (wrong(r)) { const all = (track?.gates || 0) * LAPS; return told.passed != null && all ? `<div class="lap-bars"><div><span>Gates</span>${bar(told.passed / all, "")}<b>${told.passed} of ${all}</b></div></div>` : ""; }
+  return r.best_s && told.laps?.length ? laps(told, track) : `<div class="lap-bars"><p>${fix(told.seconds, 1)} s in the air</p></div>`;
+};
 
-// ---- The one that is marked.
+// ---- The one that is marked. Of a flight that fell, the pipes of its track are drawn with the way that
+// it flew, and a cross where that ended: that stands where the times of one that landed are.
 
 // How fast it was all along, as columns of small cells, with a line where each lap begins.
 function speeds({speeds: all, seconds, crossings}) {
@@ -85,11 +112,6 @@ function speeds({speeds: all, seconds, crossings}) {
   const cells = columns.map((v, i) => Array.from({length: Math.round(v / top * high / cell)}, (_, k) => `M${i * cell} ${high - (k + 1) * cell + 1}h4v4h-4z`).join("")).join("");
   return `<svg viewBox="0 0 ${wide} ${high}" aria-hidden="true"><path d="${cells}" fill="var(--cyan)"/>${crossings.map(s => `<path d="M${(s / seconds * wide).toFixed(1)} 0V${high}" stroke="var(--lime)" stroke-width="1.500"/>`).join("")}</svg>`;
 }
-function lapped({laps}) {
-  if (!laps.length) return "";
-  const sums = laps.map((_, i) => i + LAPS <= laps.length ? laps.slice(i, i + LAPS).reduce((a, b) => a + b) : Infinity), first = laps.length > LAPS ? sums.indexOf(Math.min(...sums)) : 0, some = laps.slice(first, first + LAPS);
-  return `<div class="lap-bars">${some.map((s, i) => `<div><span>Lap ${first + i + 1}</span>${bar(s / Math.max(...some), s === Math.min(...some) ? "green" : "lilac")}<b>${s.toFixed(2)}</b></div>`).join("")}</div>`;
-}
 function about(r, model) {
   const {runs, tracks, key, two, shortly, when, ways} = model, box = r.kind === "blackbox", way = ways.get(r.key), [says, hue] = ENDS[ended(r)];
   const record = human(tracks[r.track]?.records), here = runs.filter(one => one.track === r.track && one.best_s && r.track !== LAST).map(one => one.best_s), mine = here.length ? Math.min(...here) : null, most = 1.080 * Math.max(record || 0, r.best_s || 0, mine || 0);
@@ -97,7 +119,7 @@ function about(r, model) {
   const why = wrong(r) ? large((r.reason || "").replace(/,? ?gate \d+, lap \d+/, "").replace(/^lost: /, "")) : "";
   const kind = box ? "Log file" : simulated(r) ? r.source || "Simulated" : "Real";
   const rows = [["Score", r.most ? `${r.points} of ${r.most}` : ""], ["Gates passed", wrong(r) && way?.passed != null ? way.passed : ""], ["Closest to a pipe", real(r.closest_m) ? `${fix(100 * r.closest_m, 0)} cm` : ""], ["Top speed", real(r.top_mps) ? `${fix(r.top_mps, 1)} m/s` : ""], ["Lowest battery", real(r.least_volts) ? `${fix(r.least_volts, 2)} V` : ""]];
-  return `<section class="about told-of"><div class="scroll"><p class="q cut">${esc(`${kind}, ${when(r)}`)}</p><h3 class="big">${esc(box ? r.file : shortly(r.track))}</h3><div class="fate ${hue}">${big(says)}<span class="cut">${esc(wrong(r) ? where(r) : by(r))}</span></div>${why ? `<p class="why-so">${esc(why)}</p>` : time("Three laps", r.best_s, "blue")}${time("Best human", record, "lilac")}${time("My best here", mine, "cyan")}${box ? "" : `<div class="dark speeds"><div class="between"><span>Speed</span><span>${way ? `${fix(way.seconds, 1)} s` : ""}</span></div>${way ? speeds(way) : `<svg viewBox="0 0 ${SPEED.wide} ${SPEED.high}"></svg>`}</div>`}${way ? lapped(way) : ""}<div class="rows">${facts(rows)}</div></div><div class="acts">${button(r.key === key ? "Keep it" : "Open it", ` data-opens="${esc(r.key)}"`, {look: "main", sign: "Enter"})}${box ? "" : button(two === r.key ? "Don't compare" : two ? "Compare the two" : "Compare", ` data-holds="${esc(r.key)}"`, {sign: "x"})}</div></section>`;
+  return `<section class="about told-of"><div class="scroll"><p class="q cut">${esc(`${kind}, ${when(r)}`)}</p><h3 class="big">${esc(box ? r.file : shortly(r.track))}</h3><div class="fate ${hue}">${big(says)}<span class="cut">${esc(wrong(r) ? where(r) : by(r))}</span></div>${why ? `<p class="why-so">${esc(why)}</p>${way && tracks[r.track]?.pipes ? `<div class="fell-at">${flownOn(tracks[r.track], way.way, true)}</div>` : ""}` : time("Three laps", r.best_s, "blue") + time("Best human", record, "lilac") + time("My best here", mine, "cyan")}${box ? "" : `<div class="dark speeds"><div class="between"><span>Speed</span><span>${way ? `${fix(way.seconds, 1)} s` : ""}</span></div>${way ? speeds(way) : `<svg viewBox="0 0 ${SPEED.wide} ${SPEED.high}"></svg>`}</div>`}${way?.laps?.length ? laps(way, tracks[r.track]) : ""}<div class="rows">${facts(rows)}</div></div><div class="acts">${button(r.key === key ? "Keep it" : "Open it", ` data-opens="${esc(r.key)}"`, {look: "main", sign: "Enter"})}${box ? "" : button(two === r.key ? "Don't compare" : two ? "Compare the two" : "Compare", ` data-holds="${esc(r.key)}"`, {sign: "x"})}</div></section>`;
 }
 
 // ---- All of it. `model` is {runs, all (those that are left, in their order), tracks, ways, shown, flat
@@ -106,12 +128,14 @@ function about(r, model) {
 // what is said where none is left, and `means` what the typed letters may mean.
 
 function flights(model, {empty, sifts, also}) {
-  const {runs, all, mark} = model, {best} = standing(runs.filter(r => r.track !== LAST)), newest = runs.reduce((a, b) => a && a.at >= b.at ? a : b, null)?.key, marked = all.find(r => r.key === mark);
+  const {runs, all, mark, tracks} = model, {best} = standing(runs.filter(r => r.track !== LAST)), newest = runs.reduce((a, b) => a && a.at >= b.at ? a : b, null)?.key, marked = all.find(r => r.key === mark);
+  // Flights of several tracks each say which is theirs. And the line across the bars is said once, under all.
+  const mixed = new Set(all.filter(r => r.kind !== "blackbox").map(r => r.track)).size > 1, lined = all.some(r => r.best_s && pace(tracks[r.track]));
   let turn = 0;
-  const some = all.map(r => card(r, wrong(r) ? "dark" : COLOURS[turn++ % COLOURS.length], {...model, best, newest}));
+  const some = all.map(r => card(r, wrong(r) ? "dark" : COLOURS[turn++ % COLOURS.length], {...model, best, newest, mixed}));
   return {
-    body: `<div class="deck"><div class="posters" data-list="flights ${esc(words(model.shown.only, "track").join(", "))}">${some.join("") || empty}</div>${marked ? about(marked, model) : ""}</div>`,
-    foot: `<b data-rest data-own></b>${keys([["h j k l", "move"], ["Enter", "open"], ["x", "mark two to compare"], ...sifts ? [["b", "back"]] : [], ...also])}`,
+    body: `<div class="deck of-flights"><div class="posters" data-list="flights ${esc(words(model.shown.only, "track").join(", "))}">${some.join("") || empty}</div>${marked ? about(marked, model) : ""}</div>`,
+    foot: `<b data-rest data-own></b>${lined ? `<span class="lap-key"><s></s>a lap of the best human</span>` : ""}${keys([["h j k l", "move"], ["Enter", "open"], ["x", "mark two to compare"], ...sifts ? [["b", "back"]] : [], ...also])}`,
   };
 }
 

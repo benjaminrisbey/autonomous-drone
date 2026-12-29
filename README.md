@@ -601,6 +601,10 @@ tracks of one, then the flights of a track, as cards or as a table. Over the fli
 the track, the pilot, how it ended, when it was flown, its score, speed and air, and the order, and
 tabs for all of them, those that went well, those that went wrong and the real ones. In the table a
 press on the name of a column puts the flights in its order, and `x` marks two flights to compare.
+A card is called by the pilot that flew. It leads with the time of its best three laps and how far
+that is from the best human's, and has a bar for each of those laps, with a line across it where a lap
+of the best human ends. Of a flight that fell, the card says where it fell and how many gates it had
+passed, and the panel beside the cards draws its way on the track, with a cross where that ended.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot
 tell is not counted. A crash, also one while landing, is a failed flight, and so is one
