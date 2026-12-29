@@ -31,8 +31,11 @@ const PATHS = {
   keys: "M3 6.500h18v11H3zM6 10h2M10 10h2M14 10h2M8 14h8",
   best: "M12 19V6M6.500 11.500L12 6l5.500 5.500",
   eye: "M2.500 12c4-7.500 15-7.500 19 0-4 7.500-15 7.500-19 0zM12 14.800a2.800 2.800 0 1 0 0-5.600 2.800 2.800 0 0 0 0 5.600",
+  left: "M20 12H5M11 6l-6 6 6 6",
+  right: "M4 12h15M13 6l6 6-6 6",
 };
-export const icon = (name, look = "") => `<svg class="icon${look && ` ${look}`}" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;
+// `says` is what the drawing stands for, where no words beside it say so.
+export const icon = (name, look = "", says = "") => `<svg class="icon${look && ` ${look}`}" viewBox="0 0 24 24" ${says ? `role="img" aria-label="${says}"` : `aria-hidden="true"`}><path d="${PATHS[name]}"/></svg>`;
 
 // A state's mark is a slanted plate with a sign on it, or, of what is still to come, only its edge.
 const plate = (colour, sign) => `<path d="M4 0h12l-4 16H0z" fill="${colour}"/><path d="${sign}" fill="none" stroke="var(--dark)" stroke-width="2"/>`;

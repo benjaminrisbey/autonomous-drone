@@ -75,7 +75,7 @@ a{color:inherit;text-decoration:none} b{font-weight:700} i,em{font-style:normal}
 /* A key that does something. On a plate at the end of what it presses, it is part of that; where it
    only tells which key there is, .cap, it is an outline and can't be taken for a button. */
 kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:18px;padding:0 6px;background:var(--black);color:var(--white);font:700 12px/18px Chakra,sans-serif;white-space:nowrap;clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
-.keys kbd,.field kbd,.all-keys dt kbd{height:20px;min-width:22px;padding:0 5px;border:1.500px solid var(--edge);background:none;color:var(--ink);line-height:17px;clip-path:none}
+.keys kbd,.field kbd,.all-keys dt kbd{height:20px;min-width:22px;padding:0 5px;border:1.500px solid var(--edge);background:none;color:var(--ink);line-height:17px;clip-path:none} .all-keys dt kbd>.icon{width:12px;height:12px;stroke-width:3}
 /* Which keys do what in a list, at its foot, said the same way everywhere. */
 .keys{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:5px 14px;flex-wrap:wrap;min-height:28px;padding:4px 10px;color:var(--quiet);font-size:12px;line-height:16px;white-space:nowrap} .keys>span{display:inline-flex;align-items:center;gap:4px} .keys.left{justify-content:flex-start}
 

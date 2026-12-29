@@ -2,6 +2,7 @@
 // of the site that is open stands out.
 
 import {esc} from "./draw.js";
+import {icon} from "./icons.js";
 import {VIEWS} from "./look.js";
 import {PAGES} from "./parts.js";
 import {tabs} from "./plates.js";
@@ -62,7 +63,9 @@ const TIPS = [
 ];
 
 const HUE = {training: "lime", flights: "violet", fly: "orange"};
-const caps = keys => keys.split(" ").map(key => key === "+" || key === "to" ? `<i>${key}</i>` : `<kbd>${esc(key)}</kbd>`).join("");
+// An arrow key is drawn, so that it looks the same on every computer: no font of the site has arrows.
+const ARROWS = {"←": ["left", "Left arrow"], "→": ["right", "Right arrow"]};
+const caps = keys => keys.split(" ").map(key => key === "+" || key === "to" ? `<i>${key}</i>` : `<kbd>${ARROWS[key] ? icon(ARROWS[key][0], "", ARROWS[key][1]) : esc(key)}</kbd>`).join("");
 
 const COLOURS = [["system", "System"], ["light", "Light"], ["black", "Black"]];
 export const colours = chosen => `<span class="q">Colours</span>${tabs(COLOURS, chosen, "theme", "Colours")}`;
