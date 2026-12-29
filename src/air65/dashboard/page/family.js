@@ -79,10 +79,12 @@ export function family({w, h, runs, seen, on, end = on, groups, race}) {
     if (!at) continue;
     const [from, top] = at;
     taken.push({x: from, y: top, w: wide, h: high});
-    // Where the marked one's name had to stand off, a thin line leads from it to its run.
+    // Where the marked one's name had to stand off, a thin line leads from it to its run. The names
+    // that follow keep off that line as they keep off the marked one's own.
     if (r === on && further.includes(at)) {
       const to = [Math.max(from + 8, Math.min(from + wide - 8, x)), top > y ? top : top + high], far = Math.hypot(to[0] - x, to[1] - y);
       svg += `<path d="M${(x + (to[0] - x) * 11 / far).toFixed(1)} ${(y + (to[1] - y) * 11 / far).toFixed(1)}L${to[0].toFixed(1)} ${to[1].toFixed(1)}" stroke="${LIME}" stroke-width="1.500" fill="none"/>`;
+      for (let gone = 0; gone <= far; gone += 4) line.push([x + (to[0] - x) * gone / far, y + (to[1] - y) * gone / far]);
     }
     words += r === on ? `<b class="tagged" style="--of:${LIME};left:${from.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</b>` : `<div class="lab${own.includes(r) ? " own" : ""}" style="left:${from.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</div>`;
   }

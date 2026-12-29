@@ -1891,6 +1891,53 @@ def test_among_many_runs_the_name_of_the_marked_one_keeps_off_its_line(tmp_path)
     assert leads == 1
 
 
+# The marked run with another in every near place, its name under it at the end of a thin line,
+# and beside that line a run from scratch whose name would stand over itself: across the line.
+LED = """
+const {family} = await import("file://" + process.argv[2] + "/family.js");
+const run = (name, parent, share, days) => ({key: name, name, parent, machine: null,
+  tests: [{share}], tries: [], heard: "1 May, 10:00", heard_at: 1e9 + 86400 * days,
+  group: "Racing", alive: false, waits: false, state: "finished"});
+const beside = [[.0812, .0795], [-.2437, -.1114], [.1625, -.0159], [-.1625, -.0159], [0, .1591]];
+const runs = [run("track1", null, .41, 0), run("wild22", "track1", .93, 3.6),
+  run("one", "wild22", .75, 4),
+  ...beside.map(([days, share], i) => run("bold-near-s" + i, "wild22", .75 + share, 4 + days)),
+  run("stands-alone", null, .6164, 4.325), run("wild29", "wild22", .985, 8)];
+console.log(JSON.stringify(family({w: 1060, h: 290, groups: {Racing: "indigo"}, race: "wild29",
+  runs, seen: runs, on: runs[2]})));
+"""
+# Which names the thin line from the plate of the marked one runs through, and all the names.
+THROUGH = """
+const names = [...document.querySelectorAll(".chart>.lab:not(.c,.r)")];
+const leads = [...document.querySelectorAll('.chart path[stroke-width="1.500"][d*="L"]')];
+const through = names.filter(name => {
+  const box = name.getBoundingClientRect();
+  return leads.some(line => {
+    const to = line.getScreenCTM();
+    for (let far = 0; far <= line.getTotalLength(); far += 1) {
+      const at = line.getPointAtLength(far), x = to.a * at.x + to.e, y = to.d * at.y + to.f;
+      if (x > box.left && x < box.right && y > box.top && y < box.bottom) return true;
+    }
+    return false;
+  });
+});
+const said = name => name.textContent;
+document.title = JSON.stringify([through.map(said), names.map(said), leads.length]);
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the names out")
+def test_no_name_stands_on_the_thin_line_that_leads_to_the_marked_one(tmp_path):
+    """The names that follow the marked one's kept off its thick line only: one of them stood
+    across the thin line that leads from the plate to its run."""
+    chart = answer(tmp_path, LED)
+    assert faults(chart) == []
+    through, names, leads = measured(tmp_path, "1200,800", chart, THROUGH)
+    assert leads == 1, "the name of the marked one stands off, at the end of a thin line"
+    assert "stands-alone" in names, "it has a place of its own"
+    assert through == []
+
+
 def test_with_no_runs_every_screen_says_so(board, left, draw):
     now = time.time()
     answers = {"pilots": board.pilots(now), "compare": board.compare([], now)}
