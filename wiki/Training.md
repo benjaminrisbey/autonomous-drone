@@ -60,11 +60,11 @@ The checks say the rest:
 ## Is it better than the old one?
 
 1. Look at **ten clean laps** first, on every track, then at the time. A crash costs more than a tenth of a second.
-2. Compare only pilots that were tested alike. Pilots puts them in groups, and Compare says when two are not.
+2. Compare only pilots that were tested alike. On Pilots, "All tracks" puts them in groups, and one that was tested differently than the standard pilot is called "Other test".
 3. Mind the luck. With 1,000 drones a track, two equal pilots can be 27 flights apart. Less than that is no answer.
 4. Train the same again with another `--seed`. If both are better, it was the setting.
 
-Compare lays up to eight pilots beside each other, and says what they were told differently and which is better. Here **wild27** had a speed limit and no extra practice on Tracks 3 and 4, and came out worse:
+Tick up to eight pilots on Pilots. A box under the others then holds them against each other: what each did on the track, what they were told differently, and their curves. Here **wild27** had a speed limit and no extra practice on Tracks 3 and 4, and came out worse:
 
 ![Compare with wild26 and wild27: their rewards, what differs, a red Worse for wild27, and their tests](pictures/compare.png)
 
@@ -98,6 +98,6 @@ uv run air65 modal send my-modal.toml first-batch.toml
 uv run air65 modal fetch my-modal.toml --every 60
 ```
 
-The first two are only for the first time. `--show` says what it would cost and starts nothing. `fetch` brings the results to Runs; leave it on until all are done.
+The first two are only for the first time. `--show` says what it would cost and starts nothing. `fetch` brings the results to the site; leave it on until all are done.
 
 2,500 updates on two tracks take about 33 minutes and cost about $2.

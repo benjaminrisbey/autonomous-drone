@@ -10,7 +10,7 @@ import {parts, tells} from "./parts.js";
 import {show} from "./patch.js";
 
 export const heading = document.getElementById("heading");
-const model = {on: "now", state: null, station: null, gone: false, compared: null, keys: "", shut: false, note: "", urgent: false, heads: null};
+const model = {on: "now", state: null, station: null, gone: false, keys: "", shut: false, note: "", urgent: false, heads: null};
 let seek = () => {}, list = () => {};  // what the search and the plate with "?" do
 let came = 0, showed = 0;  // when the dashboard last said how long all drones have flown, and what the clock shows
 
@@ -25,7 +25,7 @@ function clock({flown}) {
 
 // `on` is the page that is open, `state` the dashboard's answer to /state, `station` and `gone` the
 // ground station's and whether its answers stay away, `left` whether it was let go from this page a
-// moment ago, `compared` how many pilots are held against each other. `note` is a word to whoever pressed what can't be done now, or, where it is `urgent`, a
+// moment ago. `note` is a word to whoever pressed what can't be done now, or, where it is `urgent`, a
 // warning. The rest is as in parts.js.
 export function tell(changes) {
   if (changes.state && changes.state !== model.state) came = changes.state.came || Date.now();

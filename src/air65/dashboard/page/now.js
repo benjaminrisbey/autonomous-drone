@@ -28,7 +28,8 @@ export function whenever(r) {
 }
 // A small curve of how it went, drawn only as far across as the run came.
 export const went = (r, colour = "currentColor") => r.curve?.length > 1 ? spark(r.curve, 48, 26, colour, r.alive || r.tests.length === 0 ? Math.min(1, r.share ?? 1) : 1) : `<i class="none"></i>`;
-const isStandard = (r, state) => state.race?.key ? state.race.key === r.key : race(state) === r.name && !r.machine;
+// Whether a training made the standard pilot, the one that Fly uses.
+export const isStandard = (r, state) => state.race?.key ? state.race.key === r.key : race(state) === r.name && !r.machine;
 export const standard = (r, state) => isStandard(r, state) ? flag("green", "Standard") : "";
 
 function line(r, state, on) {
@@ -37,8 +38,8 @@ function line(r, state, on) {
 }
 function list(state, run, find) {
   const all = state.runs, some = find ? all.filter(r => like(saying(r), find)) : all;
-  return panel("list", "Runs", "indigo", some.length === all.length ? count(all.length) : `${count(some.length)} of ${count(all.length)}`, `<div class="seeks">${field("find", "Find a run", find)}${button("All runs", ` data-tab="runs" title="The table of all runs, with its filters"`, {look: "small", sign: "2"})}</div>
-<div class="scroll" data-keep="runs">${grouped(some).map(([name, those]) => `<div class="group"><span>${name}</span><span>${count(those.length)}</span></div>${those.map(r => line(r, state, r.key === run?.key)).join("")}`).join("") || `<div class="empty">${icon("search")}<b>No run is like that</b></div>`}</div><div class="foot">${keys([["j k", "move"], ["Enter", "open"]])}</div>`);
+  return panel("list", "Pilots", "indigo", some.length === all.length ? count(all.length) : `${count(some.length)} of ${count(all.length)}`, `<div class="seeks">${field("find", "Find a pilot", find)}${button("All pilots", ` data-tab="pilots" title="All that was trained, and how each flies"`, {look: "small", sign: "2"})}</div>
+<div class="scroll" data-keep="runs">${grouped(some).map(([name, those]) => `<div class="group"><span>${name}</span><span>${count(those.length)}</span></div>${those.map(r => line(r, state, r.key === run?.key)).join("")}`).join("") || `<div class="empty">${icon("search")}<b>No pilot is like that</b></div>`}</div><div class="foot">${keys([["j k", "move"], ["Enter", "open"]])}</div>`);
 }
 
 // ---- What goes on, in one word.
@@ -85,7 +86,7 @@ function values(run, {m, lines}, picks, state) {
   const now = real(run.now[m.key]) ? run.now[m.key] : ys[end], top = known.map(i => ys[i]).reduce((a, b) => m.better === "lower" ? Math.min(a, b) : Math.max(a, b));
   const own = run.look === "r" ? "red" : run.look === "w" ? "orange" : "lime", plates = [[`${run.name}, ${run.alive ? run.state === "out of touch" ? "last" : "now" : "at last"}`, say(now), own, m.better ? `best ${say(top)}` : ""]];
   const here = lines.slice(1).map(l => { const i = nearest(l.xs, l.ys, xs[end]); return i < 0 ? null : l.ys[i]; });
-  const choice = `<select data-pick="beside" aria-label="The run it is held against">${run.beside.map(o => `<option value="${esc(o.key)}"${o.key === lines[1]?.key ? " selected" : ""}>${esc(o.name)} here</option>`).join("")}</select>`;
+  const choice = `<select data-pick="beside" aria-label="The training it is held against">${run.beside.map(o => `<option value="${esc(o.key)}"${o.key === lines[1]?.key ? " selected" : ""}>${esc(o.name)} here</option>`).join("")}</select>`;
   if (lines[1]) plates.push([null, real(here[0]) ? say(here[0]) : "–", "lilac", race(state) === lines[1].name ? "standard" : "", choice]);
   if (lines[2] && real(here[1])) plates.push([`${lines[2].name} here`, say(here[1]), "dim"]);
   if (m.key === "gates" && now > 0) plates.push(["One gate every", fix(1 / now, 2), "dim", "s"]);
@@ -237,9 +238,9 @@ export function verdict(judged) {
 }
 function against(run, picks) {
   const {against: some, counted} = run.result;
-  if (!some.length) return panel("better", "Better?", "grey", "", `<p class="in q">No tested run to hold it against</p>`);
+  if (!some.length) return panel("better", "Better?", "grey", "", `<p class="in q">No tested pilot to hold it against</p>`);
   const a = held(run, picks), {word, colour, says} = verdict(a.judged);
-  const choice = some.length > 1 ? `<select data-pick="than" aria-label="The run it is held against">${some.map(o => `<option value="${esc(o.key ?? o.name)}"${o === a ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>` : `against ${esc(a.name)}`;
+  const choice = some.length > 1 ? `<select data-pick="than" aria-label="The pilot it is held against">${some.map(o => `<option value="${esc(o.key ?? o.name)}"${o === a ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>` : `against ${esc(a.name)}`;
   return panel("better", "Better?", colour, choice, `<div class="in"><div class="says-so"><b class="big">${word}</b><span>${says}</span></div>${a.judged ? `<div class="scroll by-track" data-keep="than">${differ(a.judged, "than")}</div>` : ""}<p class="q s" title="${esc(a.what)}">${esc(a.what)}</p>${counted ? `<p class="q s">${esc(counted)}</p>` : ""}</div>`);
 }
 
@@ -271,10 +272,11 @@ export function facts(run) {
   const of = name => run.facts.find(r => r.name === name)?.value, own = run.tries.filter(t => !t.startsWith("goes on from") && t !== of("Tracks")).join(", "), began = run.origin?.rows.find(r => r.name === "Began")?.value;
   return [["Goes on from", of("Goes on from")], ["Tracks", run.learned?.says || of("Tracks")], ["New in it", own], ["Drones", run.settings.find(r => r.key === "drones")?.value], ["On", run.machine], ["Began", began && brief(began)], ...run.alive ? [] : [run.waits ? ["Sent", brief(run.heard).replace(/^sent /, "")] : ["Ended", brief(run.heard)]], ...run.alive || !real(run.hours) ? [] : [["Trained", lasted(run.hours)], ["Updates", `${count(run.update)}${run.of > run.update ? ` of ${count(run.of)}` : ""}`]], ["Flown so far", row(run, "Flown so far")], ["Pilot kept", !run.alive && !run.waits && !run.result && brief(run.files.find(f => f.what === "The pilot")?.written || "")]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
 }
-const compareTo = (run, state) => `#tab=compare&compare=${encodeURIComponent([run.key, run.beside.find(r => r.name === run.parent)?.key || state.race?.key || race(state)].filter((key, i, some) => key && some.indexOf(key) === i).join(","))}`;
+// Pilots with this one ticked, and beside it the one that it went on from, or else the standard pilot.
+const compareTo = (run, state) => `#tab=pilots&compare=${encodeURIComponent([run.key, run.beside.find(r => r.name === run.parent)?.key || state.race?.key || race(state)].filter((key, i, some) => key && some.indexOf(key) === i).join(","))}`;
 function about(run, state) {
   const told = run.settings.length || run.files.length || run.place?.command, tested = !!run.result;
-  return panel("what", "Run", "lilac", standard(run, state) || `<span class="cut">${esc(run.name)}</span>`, `<div class="in">${kv(facts(run))}<div class="acts">${tested ? link("Flights", `/flights#pilot=${encodeURIComponent(run.name)}`, {look: "main"}) : ""}${told && !tested ? button("Settings", " data-settings", {sign: "gear"}) : ""}${link("Compare", compareTo(run, state), {look: tested ? "" : "main"})}${told && tested ? button("Settings and output", " data-settings", {look: "wide", sign: "gear"}) : ""}</div></div>`);
+  return panel("what", "Training", "lilac", standard(run, state) || `<span class="cut">${esc(run.name)}</span>`, `<div class="in">${kv(facts(run))}<div class="acts">${tested ? link("Flights", `/flights#pilot=${encodeURIComponent(run.name)}`, {look: "main"}) : ""}${told && !tested ? button("Settings", " data-settings", {sign: "gear"}) : ""}${link("Compare", compareTo(run, state), {look: tested ? "" : "main"})}${told && tested ? button("Settings and output", " data-settings", {look: "wide", sign: "gear"}) : ""}</div></div>`);
 }
 
 // An event in few words: of tests, how many flew clean in all.
@@ -324,12 +326,12 @@ function quiet(state) {
   const best = over.filter(r => r.tests.length).reduce((a, b) => !a || clean(b) > clean(a) ? b : a, null), hours = week.reduce((sum, r) => sum + (r.hours || 0), 0), pilot = state.runs.find(r => r.name === race(state));
   const newest = some.map(r => `<button class="pick lately ${r.tests.length ? sure(clean(r)) : r.look === "r" ? "red" : "grey"} dark" data-watch="${esc(r.key)}"><span class="who">${title(r.name)}<span class="s">${esc(whenever(r))}</span><span class="s cut">${esc(apart(r))}</span>${standard(r, state)}</span>${r.curve?.length > 1 ? spark(r.curve, 240, 90, "var(--of)") : "<i></i>"}<span class="heaps">${r.tests.slice(0, MANY).map(t => `<span>${slats(t.share, sure(t.share))}<span class="s cut">${esc(narrow(r.tests)(t))}</span><b>${tenth(t.share)}</b></span>`).join("")}</span></button>`).join("");
   const left = plate({word: "Quiet", colour: "grey", name: "Nothing learns"}) + list(state, null, "");
-  const middle = `<section class="p opens"><h1 class="big">Nothing learns now</h1><p>${last ? `The last run ended ${esc(last.heard)}. No run waits.` : ""}</p><div class="acts">${last ? button(`Open ${esc(last.name)}`, ` data-watch="${esc(last.key)}"`, {look: "main large", sign: "enter"}) : ""}${button("All runs", ` data-tab="runs"`, {look: "large", sign: "2"})}</div></section>${panel("newest fills", "Newest", "green", some.length > 1 ? `the last ${some.length} runs` : "", `<div class="in">${newest}</div>`)}`;
-  const right = taken(state) + panel("week", "Last week", "blue", "", `<div class="in">${kv([{name: "Runs", value: `${week.length} ended`}, {name: "Trained", value: `${fix(hours, 0)} hours`}, ...best ? [{name: "Best of all", value: `${best.name}, ${tenth(clean(best))} %`}] : []])}</div>`) + happened(state)
-    + (state.race ? panel("standing", "Standard", "lime", "", `<div class="in"><div class="says-so"><b class="big">${esc(state.race.name)}</b><span>${pilot?.tests.length ? `<b>${tenth(clean(pilot))} % clean</b><br>` : ""}<span class="q">${pilot?.tests.length || 0} tracks</span></span></div><div class="acts">${button("Pilots", ` data-tab="pilots"`, {look: "wide", sign: "3"})}</div></div>`) : "");
+  const middle = `<section class="p opens"><h1 class="big">Nothing learns now</h1><p>${last ? `The last training ended ${esc(last.heard)}. None waits.` : ""}</p><div class="acts">${last ? button(`Open ${esc(last.name)}`, ` data-watch="${esc(last.key)}"`, {look: "main large", sign: "enter"}) : ""}${button("All pilots", ` data-tab="pilots"`, {look: "large", sign: "2"})}</div></section>${panel("newest fills", "Newest", "green", some.length > 1 ? `the last ${some.length} trainings` : "", `<div class="in">${newest}</div>`)}`;
+  const right = taken(state) + panel("week", "Last week", "blue", "", `<div class="in">${kv([{name: "Trainings", value: `${week.length} ended`}, {name: "Trained", value: `${fix(hours, 0)} hours`}, ...best ? [{name: "Best of all", value: `${best.name}, ${tenth(clean(best))} %`}] : []])}</div>`) + happened(state)
+    + (state.race ? panel("standing", "Standard", "lime", "", `<div class="in"><div class="says-so"><b class="big">${esc(state.race.name)}</b><span>${pilot?.tests.length ? `<b>${tenth(clean(pilot))} % clean</b><br>` : ""}<span class="q">${pilot?.tests.length || 0} tracks</span></span></div><div class="acts">${button("Pilots", ` data-tab="pilots"`, {look: "wide", sign: "2"})}</div></div>`) : "");
   return {left, middle, right};
 }
-const none = state => `<div class="page now" id="now"><div class="side">${plate({word: "Empty", colour: "violet", name: "No runs", value: "0"})}</div><section class="p opens fills wide"><h1 class="big">No trainings found</h1><p>The first one shows here by itself, within a few seconds of its start.</p><div class="code">air65 train-circuit --out runs/first.pt</div><h2>Looked in</h2>${(state.folders || []).map(f => `<p class="q">${esc(f)}</p>`).join("")}</section></div>`;
+const none = state => `<div class="page now" id="now"><div class="side">${plate({word: "Empty", colour: "violet", name: "No trainings", value: "0"})}</div><section class="p opens fills wide"><h1 class="big">No trainings found</h1><p>The first one shows here by itself, within a few seconds of its start.</p><div class="code">air65 train-circuit --out runs/first.pt</div><h2>Looked in</h2>${(state.folders || []).map(f => `<p class="q">${esc(f)}</p>`).join("")}</section></div>`;
 
 // ----
 

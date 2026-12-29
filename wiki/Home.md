@@ -2,7 +2,7 @@ A small drone, a BetaFPV Air65, that is to race round tracks of plastic pipes by
 
 ![The simulated drone turning round a white pipe with pink joints, with its path behind it and the next gate marked in yellow](pictures/round-the-pipes.png)
 
-Most of it is watched on **the site**, which has six pages: Now, Runs, Pilots and Compare for the trainings, Flights, and Fly. This opens it:
+Most of it is watched on **the site**, which has four pages: Now and Pilots for the trainings, Flights, and Fly. This opens it:
 
 ```bash
 uv run --group real air65 dashboard
@@ -18,11 +18,11 @@ flowchart LR
     D -- worse --> B
 ```
 
-1. **Find what goes wrong.** Runs shows where a pilot's drones crash. Flights shows how one flew.
+1. **Find what goes wrong.** Now shows where a pilot's drones crash. Flights shows how one flew.
 2. **Change one thing.** Pick the [setting](Settings#which-one-to-change) that is about it, and leave the rest.
 3. **Train.** Go on from the best pilot so far: [the command](Training#make-a-good-pilot-better).
 4. **Watch.** Now says [whether it is healthy](Training#is-it-going-well). Stop it early if it isn't.
-5. **Judge.** Hold it against the old pilot on Pilots and Compare: [how](Training#is-it-better-than-the-old-one).
+5. **Judge.** Hold it against the old pilot on Pilots: [how](Training#is-it-better-than-the-old-one).
 6. **Keep the better one.** [Make it the standard pilot](Training#make-it-the-standard-pilot).
 7. **Practise.** Fly it on Fly with a simulated drone.
 8. **Fly the real drone**, [slow flights first](Flying#first-flights-in-this-order).
@@ -33,9 +33,9 @@ flowchart LR
 | You want to know | Open |
 | --- | --- |
 | Is a training going well, and when is it done? | **Now** |
-| What was a run told? Where do its drones crash? | **Runs**, then the run |
+| What was a run told? Where do its drones crash? | **Pilots**, the pilot, then "Open training" |
 | Which pilot is best? | **Pilots** |
-| Did my change help? | **Compare** |
+| Did my change help? | **Pilots**, with both ticked |
 | What happened in a flight? | **Flights** |
 | Practise, or fly the drone | **Fly**, on the computer that flies |
 

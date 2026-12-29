@@ -1,7 +1,7 @@
 // A picture of which run went on from which: each stands at the day it ended and as high as its
 // drones flew clean, and a line leads to it from the run it goes on from. The line of the one that is
-// marked stands out. One that was never tested stands at the foot, and one that still learns as high
-// as the run it came from.
+// marked stands out, or the line to `end`, where the marked one is a step on the way to that one. One
+// that was never tested stands at the foot, and one that still learns as high as the run it came from.
 
 import {behind} from "./details.js";
 import {FAINT, GROUND, LIME, LINE, brief, count, esc, leaning, percent, real, ticks} from "./draw.js";
@@ -17,13 +17,13 @@ export function tree(runs) {
   return run => { const line = []; for (let r = run; r && !line.includes(r); r = before(r)) line.push(r); return line; };
 }
 
-export function family({w, h, runs, seen, on, groups, race}) {
+export function family({w, h, runs, seen, on, end = on, groups, race}) {
   const up = tree(runs), known = runs.filter(r => real(r.heard_at) && !r.waits);
   if (!known.length) return "";
   const share = r => clean(r) ?? (r.alive ? up(r).slice(1).map(clean).find(real) ?? null : null), shares = known.map(share).filter(real);
   const from = Math.min(...known.map(r => r.heard_at)), to = Math.max(...known.map(r => r.heard_at), from + DAY_S), floor = Math.floor(Math.min(.9, ...shares) * 10 - .5) / 10;
   const pw = w - LEFT - RIGHT, ph = h - TOP - BOTTOM, px = at => LEFT + (at - from) / (to - from) * pw, py = s => TOP + (1 - s) / (1 - floor) * (ph - 16);
-  const place = new Map(known.map(r => { const s = share(r); return [r, [px(r.heard_at), s == null ? TOP + ph - 4 : py(s)]]; })), own = on ? up(on) : [];
+  const place = new Map(known.map(r => { const s = share(r); return [r, [px(r.heard_at), s == null ? TOP + ph - 4 : py(s)]]; })), own = end ? up(end) : [];
   let svg = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`, words = "";
   for (const y of ticks(100 * floor, 100, h < 220 ? 3 : 4).filter(y => y <= 100 && y > 100 * floor)) {
     svg += `<path d="M${LEFT} ${py(y / 100).toFixed(1)}H${w - RIGHT / 2}" stroke="${LINE}" fill="none"/>`;
@@ -54,7 +54,7 @@ export function family({w, h, runs, seen, on, groups, race}) {
   }).join("");
   // The names of the marked one and of its line, each where it covers no other.
   const taken = [];
-  for (const r of [on, runs.find(r => r.name === race), ...own.slice(1), ...known.filter(r => !up(r)[1])].filter((r, i, all) => r && place.has(r) && all.indexOf(r) === i)) {
+  for (const r of [on, runs.find(r => r.name === race), ...own, ...known.filter(r => !up(r)[1])].filter((r, i, all) => r && place.has(r) && all.indexOf(r) === i)) {
     const [x, y] = place.get(r), wide = 8 * r.name.length + (r === on ? 30 : 4), left = Math.max(LEFT, Math.min(w - wide - 4, x - wide / 2)), free = top => !taken.some(b => left < b.x + b.w + 6 && b.x < left + wide + 6 && Math.abs(b.y - top) < ROW_PX + (r === on ? 10 : 0));
     const top = [y - 30, y + 14, y - 46, y + 30].find(top => top > 0 && top < h - BOTTOM && free(top) && !known.some(o => { const [ox, oy] = place.get(o); return o !== r && ox > left - 6 && ox < left + wide + 6 && oy > top - 4 && oy < top + 20; }));
     if (top == null && r !== on) continue;

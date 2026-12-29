@@ -436,12 +436,12 @@ of trying it.
 
 ## The training dashboard
 
-One site in the browser, with six pages. A menu along the top of every page has a block for each, which
+One site in the browser, with four pages. A menu along the top of every page has a block for each, which
 says what goes on there now and leads to it:
 
-- **Now**, **Runs**, **Pilots** and **Compare** show every training: what is running and how far it is,
-  what each run was told, how its pilot did, and how the learning works. That is what this section is
-  about.
+- **Now** and **Pilots** show every training. Now is the one that is running: how far it is, what it was
+  told, and how the learning works. Pilots is all that was trained, and how the pilot of each flies.
+  That is what this section is about.
 - **Flights** [plays any flight again](#watching-flights), in 3D.
 - **Fly** is [the ground station](#the-ground-station), which flies the drone.
 
@@ -452,10 +452,10 @@ uv run air65 dashboard                        # then open http://localhost:8780
 uv run air65 dashboard --runs runs ../other/runs --port 8781
 ```
 
-The menu is the same on every page and in every width of window: the six pages, the search over
+The menu is the same on every page and in every width of window: the four pages, the search over
 everything, how long the drones have flown in training, the clock, and what the computer that is worked
 on has to say. On Fly the same places say it of the drone: its track and pilot, its video, its radio,
-its battery and its motors. On a phone the six pages are at the foot. In a large window a whole page is
+its battery and its motors. On a phone the four pages are at the foot. In a large window a whole page is
 in sight, and what is longer than its part scrolls inside it. In a smaller one the parts stand in two
 columns or in one.
 
@@ -483,10 +483,10 @@ for lists:
 | `/` | Search the runs, the pilots, the flights, the tracks and the pages |
 | `Enter` | Open what is marked, or choose it |
 | `Esc` | Close what is open. In a field it leaves the field first |
-| `1` to `6` | The six pages: Now, Runs, Pilots, Compare, Flights, Fly |
+| `1` to `4` | The four pages: Now, Pilots, Flights, Fly |
 | `f` | Find in the list of the page |
-| `x` | Mark a run or a pilot for Compare. On Compare, take it away |
-| `t` | On Pilots, Compare and Fly: all the tracks to choose from. `h` `j` `k` `l` go along them, `[` and `]` to the season before and after |
+| `x` | On Pilots: tick a pilot, to hold it against others. Once more, and it is unticked |
+| `t` | On Pilots and Fly: all the tracks to choose from. `h` `j` `k` `l` go along them, `[` and `]` to the season before and after |
 | On Flights | `Space` plays, the arrows go a frame, with `Shift` a lap and with `Alt` a millisecond, `Ctrl` and an arrow change the speed, `Home` goes to the start, `v` goes to the next view, `c` opens all the flights to pick from, `o` shows the whole track, `t` goes to the next tab, and `W` `A` `S` `D` `Q` `E` fly the camera |
 | On Fly | Holding `Space` for a second starts, `L` lands, `Esc` stops, `R` says that nobody is near the track, `Enter` connects the drone and clears a flight that is over, `p` practises or plays the last flight, and `c` makes the camera or the track the large picture |
 
@@ -496,14 +496,29 @@ itself, such as Vimium, has to be switched off for the site, or `L` and `R` may 
 
 There is room for a batch of fifty trainings and more. On Now each has a line: those that learn, the
 ones in trouble first, then those that wait and those that are over. A run is held against the run it
-went on from and against its sister runs. All of them are in the table on Runs. One row over the table
-narrows it: a field that finds the runs of which all the words typed into it are said, and drop-downs
-for the state of a run, its kind, the tracks it learned on, how clean it flew and when it ran. Each
-choice says how many runs it would leave, what is set is lime, and "Show all" takes it all back. A
-press on the name of a column puts the runs in the order of that column, and a second press turns the
-order round. "Columns" adds the trainer's own figures. Up to eight runs can be ticked, and the button
-that shows then compares them. The address of the page keeps what was asked for, so that a bookmark
-brings it back.
+went on from and against its sister runs.
+
+**Pilots has all of them, shown in one of three ways.** On *one track* each training has a card. It says
+the two things that count of its pilot there: how many of its test drones flew clean, as a bar, and how
+long three laps took, beside the best human's. The cleanest comes first, or the fastest, the newest or
+by name, and a training that has no result there says why. On *all tracks* every test stands in one
+wall, a row for each pilot and a column for each track, under the best human's times. A press on a
+track's name puts the pilots in its order. *Over time* draws every training where it ended and as high
+as its drones flew clean, with a line to the one it went on from. Under that is the way to one of them,
+step by step: what was new in each training, and what that gave.
+
+One row over them narrows them, in each of the three: a field that finds the trainings of which all the
+words typed into it are said, and drop-downs for the state of a training, its kind, the tracks it
+learned on, how clean it flew and when it ran. Each choice says how many it would leave, what is set is
+lime, and "Show all" takes it all back.
+
+A press marks a pilot. At the left then stand all of its tests, each with a mark where the standard
+pilot is, more of the track that is shown, and what its training was. A second press, or `Enter`, opens
+that training on Now. Up to eight pilots can be ticked. Those are held against each other in a box under
+the others: what each did on the track, the settings they don't share, each value once with the pilots
+that have it, and their curves on one chart. The address of the page keeps what was asked for, so that a
+bookmark brings it back. An address of Runs or Compare, which were pages of their own once, leads to
+Pilots.
 
 The menu says how long the simulated drones have flown in all, in years and days, counted as if they
 flew one after the other. Tens of thousands fly at once and faster than the clock, so an hour of
@@ -530,23 +545,22 @@ run that was copied from one of these folders into another is still one run, and
 
 **Trainings on other machines are on the same page.** What `air65 cluster fetch` brings back, in
 `runs/machines`, is shown beside what runs here: each run says which machine it is on, how long its job
-there may still go on, and why it waits or was ended, and Runs can show those of one machine only. They
+there may still go on, and why it waits or was ended, and Pilots can show those of one machine only. They
 are shown as they were when they were last fetched, and the page says how long ago that was. If no word
 has come for longer than two fetches should take, a training is out of touch: whether it still runs
 can't be told from here. The numbers in the menu stay with this machine.
 
 A training also keeps a journal beside its pilot, `runs/both.journal`: the commit of the code it was
-started from, its command, and with every line it prints five numbers of the learning itself, which
-its log doesn't hold. For a run that has one, Now and Compare draw those numbers too, Now checks two
-more things for its health, and Runs says where the run came from. What a number means is said when the
-mouse rests on the name of its chart. A run from before there was a journal is shown as it always was.
+started from, its command, and with every line it prints five numbers of the learning itself, which its
+log doesn't hold. For a run that has one, Now draws those numbers too, and so does the chart of the
+pilots that are ticked on Pilots. Now also checks two more things for its health, and says where the run
+came from. What a number means is said when the mouse rests on the name of its chart. A run from before
+there was a journal is shown as it always was.
 
 | Page | What it shows |
 | --- | --- |
-| Now | One run: its state, how far it is and when it will end, its curves with those of another run behind them, whether it is healthy, and what happened to the trainings lately |
-| Runs | Every run in a table, to narrow and to put in order, and over it which run went on from which. Of the one that is opened: its tests, where its drones crash, everything it was told, and its files |
-| Pilots | The tested pilots on every track, each held against the standard pilot and the best human |
-| Compare | Up to eight pilots, on one track or on all of them: how clean and how fast each flew against the first, their curves on one chart, and the settings they don't share |
+| Now | One run: its state, how far it is and when it will end, its curves with those of another run behind them, whether it is healthy, its tests and where its drones crash, everything it was told and its files, and what happened to the trainings lately |
+| Pilots | Every training, with how its pilot flies: as cards on one track, as a wall of all tracks, or over time with which went on from which. Each is held against the standard pilot and the best human. Up to eight that are ticked: what each did, the settings they don't share, and their curves on one chart |
 
 **It only reads.** Nothing is asked of a training and nothing is written into a folder of runs, so the
 page can be opened and closed while trainings run. It never uses the graphics card: the card is asked
@@ -569,7 +583,7 @@ again only for the machine itself. That also holds for a request that says it wa
 **It can also stand on the internet**, so that no computer at home has to be on: see "On the internet".
 
 **It flies a pilot again when asked.** A training's test says how many drones got round, not where the
-others crashed. On the Runs screen a finished pilot can be flown again as its own test flew it: 400
+others crashed. On Now a finished pilot can be flown again as its own test flew it: 400
 drones for ten laps to find where they crash. That is done by `air65 fly-again`
 on the processor, at low priority and one flight at a time. Beside a training it took five minutes to
 find them. What it finds is kept in `~/.cache/air65-dashboard`,
@@ -578,9 +592,9 @@ or where `--kept` says, under the fingerprint of the pilot's file, so that each 
 **It holds a pilot only against one that was tested alike.** A training tests its pilot in the
 conditions it trained it in: how late its video and sticks are, how well the angle of its camera is
 known, and whether it flies by its camera at all. In harder conditions fewer drones get round, which
-says nothing against the pilot. So the Pilots screen groups the pilots by how they were tested, and
-where two runs were tested differently, Now and Compare say so, and in what, in place of better or
-worse.
+says nothing against the pilot. So the wall of all tracks on Pilots groups the pilots by how they were
+tested. Where one was tested differently than the pilot it is held against, Now says so, and in what,
+and Pilots calls it "Other test", in place of better or worse.
 
 ## Watching flights
 
@@ -596,15 +610,16 @@ opened. On every track the flight with the best score is marked "Best", and the 
 shows the logs in the folder `logs` beside each folder of runs, the runs that `air65 best-run` kept, and
 Betaflight's blackbox files.
 
-**To pick among many**, the box with the flight's name, or `c`, opens them all: the seasons, then the
-tracks of one, then the flights of a track, as cards or as a table. Over the flights are drop-downs for
-the track, the pilot, how it ended, when it was flown, its score, speed and air, and the order, and
-tabs for all of them, those that went well, those that went wrong and the real ones. In the table a
-press on the name of a column puts the flights in its order, and `x` marks two flights to compare.
-A card is called by the pilot that flew. It leads with the time of its best three laps and how far
-that is from the best human's, and has a bar for each of those laps, with a line across it where a lap
-of the best human ends. Of a flight that fell, the card says where it fell and how many gates it had
-passed, and the panel beside the cards draws its way on the track, with a cross where that ended.
+**To pick among many**, the button "All flights" under the list, the box with the flight's name, or `c`,
+opens them all: the seasons, then the tracks of one, then the flights of a track, as cards or as a
+table. Over the flights are drop-downs for the track, the pilot, how it ended, when it was flown, its
+score, speed and air, and the order, and tabs for all of them, those that went well, those that went
+wrong and the real ones. In the table a press on the name of a column puts the flights in its order, and
+`x` marks two flights to compare. A card is called by the pilot that flew. It leads with the time of its
+best three laps and how far that is from the best human's, and has a bar for each of those laps, with a
+line across it where a lap of the best human ends. Of a flight that fell, the card says where it fell
+and how many gates it had passed, and the panel beside the cards draws its way on the track, with a
+cross where that ended.
 
 **The score** is out of 100, and the page shows what each part was given for. What a flight cannot
 tell is not counted. A crash, also one while landing, is a failed flight, and so is one
@@ -1506,7 +1521,7 @@ What it adds is the time on the ground. It can be started before anything is plu
   nothing else is missing, for two minutes, and not over a battery that is swapped.
 - **Next flight** has the track at its top. A press on it, or `t`, opens all the tracks as posters, a
   season at a time, with the gates of a lap and the best human's three laps. It is the one way to choose
-  a track that Pilots and Compare have too. The track can't be changed in the air.
+  a track that Pilots has too. The track can't be changed in the air.
 - Under it are the plan, a hover, slow laps or a race in the order the first flights should go, the
   laps, for a race its pilot, and the battery. Hold `Space` for a second to start. `Esc` stops the
   motors at any time, also while they are being started. `L` lands. `Enter` clears a flight that is

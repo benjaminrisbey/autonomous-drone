@@ -36,7 +36,6 @@ a{color:inherit;text-decoration:none} b{font-weight:700} i,em{font-style:normal}
 .s{font-size:13px;line-height:17px}
 .big{font-family:Large,Chakra,sans-serif;font-weight:800;text-transform:uppercase;letter-spacing:-.005em;line-height:.86;white-space:nowrap} .big small{margin-left:3px;font:600 12px/1 Chakra,sans-serif;text-transform:none;letter-spacing:0}
 .cut{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .titled{display:flex;font-variant-numeric:normal;min-width:0;white-space:nowrap} .titled>.cut{color:inherit} .grow{flex:1 1 0;min-width:0}
-.nobr{flex:none;white-space:nowrap}
 /* The name of a run that is too long for its line goes on in a second one, for it is the end of a name
    that tells sister runs apart. */
 .long{white-space:normal;overflow-wrap:anywhere;line-height:16px;text-align:left}

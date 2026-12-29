@@ -8,9 +8,10 @@
 // Each page is come back to as it was left, with the menu as with the browser's own button. For
 // that a page keeps what it shows, such as the run that is open, in its address after the #.
 
-import {esc} from "./draw.js";
+import {count, esc} from "./draw.js";
 
-export const TABS = [["now", "Now"], ["runs", "Runs"], ["pilots", "Pilots"], ["compare", "Compare"]];
+// Now is the training that learns, and Pilots all that was trained, with how the pilot of each flies.
+export const TABS = [["now", "Now"], ["pilots", "Pilots"]];
 export const PAGES = [...TABS.map(([id, name]) => [id, name, `/#tab=${id}`]), ["flights", "Flights", "/flights"], ["fly", "Fly", "/#tab=fly"]];
 
 const large = words => words ? words[0].toUpperCase() + words.slice(1) : "";
@@ -66,14 +67,16 @@ function flying(state, station, gone, left) {
   return !left && (state.station?.starting || state.station?.up) ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: ""};
 }
 
-// How many there are to see on the other pages of Training.
-const counted = (n, what) => n == null ? {} : {big: String(n), small: `${n} ${n === 1 ? what : `${what}s`}`};
+// And that of Pilots: how many pilots there are that were tested, of how many trainings.
+function pilots(state) {
+  if (!state) return {};
+  const all = state.runs.length, tested = state.runs.filter(r => r.tests.length).length;
+  if (!all) return {big: "None yet", small: "Nothing trained yet"};
+  return {big: count(tested), small: `${count(tested)} tested, ${count(all)} trained`};
+}
 
-// What each plate says, by the name of its page. `compared` is how many pilots are held against each other.
-export const tells = ({state = null, station = null, gone = false, left = false, compared = null}) => ({
-  now: training(state), runs: counted(state?.runs.length, "run"), pilots: counted(state?.runs.filter(r => r.tests.length).length, "tested pilot"),
-  compare: compared ? {big: `${compared} pilot${compared === 1 ? "" : "s"}`} : {}, flights: flights(state), fly: flying(state, station, gone, left),
-});
+// What each plate says, by the name of its page.
+export const tells = ({state = null, station = null, gone = false, left = false}) => ({now: training(state), pilots: pilots(state), flights: flights(state), fly: flying(state, station, gone, left)});
 
 // The menu, on the page of that name. `told` is what its plates say, `keys` the buttons for Stop and
 // Land where they have to be in sight, `shut` whether Flights has to wait for a landing, `flies`

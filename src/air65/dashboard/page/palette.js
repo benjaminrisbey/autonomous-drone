@@ -1,4 +1,4 @@
-// The one search of the site, on "/": the runs, the pilots, the flights and the screens, all in one
+// The one search of the site, on "/": the pilots by their trainings, the flights and the screens, all in one
 // list. The arrows go along it and Enter opens what is marked.
 
 import {esc, percent} from "./draw.js";
@@ -21,10 +21,10 @@ function lit(says, typed) {
 
 // The groups of what is found: [its name, [{href, icon, name, says, value, look}]].
 export function found({runs = [], flights = [], tracks = {}, race = null, flies = true}, typed) {
-  const screens = PAGES.map(([id, name, href], i) => ({id, href, icon: icon({flights: "flights", fly: "fly", compare: "compare"}[id] || "training"), name, says: `Key ${i + 1}`})).filter(({id}) => flies || id !== "fly");
+  const screens = PAGES.map(([id, name, href], i) => ({id, href, icon: icon({flights: "flights", fly: "fly", pilots: "compare"}[id] || "training"), name, says: `Key ${i + 1}`})).filter(({id}) => flies || id !== "fly");
   const run = r => { const {kind, share} = stands(r); return {href: `/#tab=now&watch=${encodeURIComponent(r.key)}`, icon: mark(kind, "", share), name: r.key, says: [r.banner, r.heard, race === r.name ? "standard pilot" : ""].filter(Boolean).join(", "), value: r.tests.length ? percent(clean(r)) : r.alive ? percent(r.share) : "", more: `${r.parent || ""} ${r.machine || ""}`}; };
   const flight = f => ({href: `/flights#run=${encodeURIComponent(f.key)}`, icon: f.track ? drawing(f.track) : icon("file"), name: tracks[f.track]?.short || f.track || f.file || f.key, says: [f.track ? flown(f).small.replace(`, ${f.track}`, "") : "", f.written].filter(Boolean).join(", "), value: f.most ? `${Math.round(f.points)}` : "", look: f.passed ? "good" : f.passed === false ? "bad" : "", more: `${f.key} ${f.track || ""}`});
-  const groups = [["Runs", runs.map(run)], ["Flights", flights.map(flight)], ["Screens", screens]];
+  const groups = [["Pilots", runs.map(run)], ["Flights", flights.map(flight)], ["Screens", screens]];
   // Whose name is like that comes before those of which something else is.
   const fits = all => all.filter(one => like([one.name, one.says, one.more || ""], typed)).sort((a, b) => like([b.name], typed) - like([a.name], typed));
   return groups.map(([name, all]) => [name, fits(all).slice(0, typed ? MOST : 4)]).filter(([, some]) => some.length);
@@ -42,7 +42,7 @@ function drawn(groups, typed, at) {
 // Gives what opens the search.
 export function searching(dialog, state) {
   const box = dialog("palette", "Search");
-  box.draw(`<div class="find">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search runs, flights and screens" placeholder="Search" autocomplete="off" spellcheck="false">${closes()}</div><div class="hits" id="hits" role="listbox"></div>`);
+  box.draw(`<div class="find">${icon("search")}<input type="text" role="combobox" aria-expanded="true" aria-controls="hits" aria-label="Search pilots, flights and screens" placeholder="Search" autocomplete="off" spellcheck="false">${closes()}</div><div class="hits" id="hits" role="listbox"></div>`);
   const field = box.querySelector("input"), hits = box.querySelector(".hits");
   let flights = [], tracks, at = 0;
 
@@ -80,6 +80,6 @@ export function searching(dialog, state) {
       if (known?.ok) tracks = await known.json();
       if (list.ok) flights = (await list.json()).sort((a, b) => b.at - a.at);
       draw();
-    } catch { /* then it finds runs and screens */ }
+    } catch { /* then it finds pilots and screens */ }
   };
 }

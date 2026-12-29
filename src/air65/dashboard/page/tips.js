@@ -22,17 +22,11 @@ const TIPS = [
     ["Esc", "Close"],
     ["?", "These keys"],
   ]],
-  ["training", "Runs and pilots", [
-    ["f", "Find in the list"],
-    ["x", "Mark for Compare"],
-  ]],
-  ["training", "Compare", [
+  ["training", "Now and Pilots", [
     ["f", "Find a pilot"],
-    ["Enter", "Compare it, or have it stand out"],
-    ["x", "Take it away"],
-    ["t", "Tracks, on Pilots too"],
-    ["h j k l", "Along the tracks"],
-    ["[ ]", "Track before, after"],
+    ["Enter", "Show it. Again opens its training"],
+    ["x", "Tick it to compare, on Pilots"],
+    ["t", "Tracks, on Pilots"],
   ]],
   ["flights", "Flights", [
     ["Space", "Play, pause"],

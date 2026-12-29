@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import pytest
 
+from a_run import a_run
 from air65.clusters.record import RUNNING
 from air65.dashboard import machine
 from air65.dashboard.dashboard import (
@@ -416,8 +417,19 @@ def test_with_no_runs_yet_every_question_still_has_an_answer(ask):
     assert ask("/run?name=").status == 404
 
 
+def opened(address: str, folder: Path) -> str:
+    """The page at that address, as a browser has it after seven seconds on the page's own clock.
+    Nothing, if the browser is not done in time: a page that never rests never gets to their end."""
+    command = [there(BROWSER), "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom"]
+    command += [f"--user-data-dir={folder / 'browser'}", "--virtual-time-budget=7000", address]
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        done = subprocess.run(command, capture_output=True, check=True, timeout=30)
+        return done.stdout.decode("utf-8", "replace")
+    return ""
+
+
 @pytest.mark.skipif(BROWSER is None, reason="needs Chrome to open the page")
-@pytest.mark.parametrize("tab", ["now", "runs", "pilots", "compare"])
+@pytest.mark.parametrize("tab", ["now", "pilots", "pilots&look=all", "pilots&look=time"])
 @pytest.mark.parametrize("tested", [False, True], ids=["nothing yet", "a pilot"])
 def test_an_open_page_waits_between_its_looks_also_where_nothing_is_to_show(
     served, board, left, monkeypatch, tmp_path, tab, tested
@@ -433,13 +445,45 @@ def test_an_open_page_waits_between_its_looks_also_where_nothing_is_to_show(
         return state(*given)
 
     monkeypatch.setattr(board, "state", counted)
-    address = f"http://127.0.0.1:{served.server_port}/#tab={tab}"
-    command = [there(BROWSER), "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom"]
-    command += [f"--user-data-dir={tmp_path / 'browser'}", "--virtual-time-budget=7000", address]
-    # Seven seconds on the page's own clock. A page that never rests never gets to their end.
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        subprocess.run(command, capture_output=True, check=True, timeout=30)
+    opened(f"http://127.0.0.1:{served.server_port}/#tab={tab}", tmp_path)
     assert 3 <= len(looks) <= 8  # one look every two seconds, and one more where a look is short
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to open the page")
+@pytest.mark.parametrize(
+    ("old", "shows"),
+    [
+        ("tab=runs&row=p", r'<div class="page pilots as-one".*<div class="pc on" data-row="p"'),
+        ("tab=compare&compare=p,q&track=all", r'<div class="page pilots as-all".*data-drop="q"'),
+        ("tab=compare&compare=none", r'<div class="page pilots as-one"'),
+    ],
+)
+def test_an_address_of_a_page_that_is_no_more_leads_to_pilots(served, left, tmp_path, old, shows):
+    """Runs and Compare were pages of their own once. A bookmark of either opens Pilots, which
+    took their place: with the training that was marked on Runs, or with the pilots that were
+    compared ticked, and on all tracks if that was asked for."""
+    run_with_a_test(left)
+    run_with_a_test(left, "q", seed=1)  # the newer of the two, which is marked if nothing says so
+    page = opened(f"http://127.0.0.1:{served.server_port}/#{old}", tmp_path)
+    assert re.search(shows, page, re.DOTALL), old
+    assert re.search(r'data-page="pilots" aria-current="page"', page), "the menu says where it is"
+    assert ('data-drop="p"' in page) == ("compare=p" in old)
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to open the page")
+@pytest.mark.parametrize("flights", [0, 1])
+def test_under_the_list_of_flights_a_button_opens_all_of_them(served, keep, tmp_path, flights):
+    """The flights as cards, by season and track, were only behind the box with the name of the
+    flight that plays, where they were not looked for. A page without a flight has only its
+    message."""
+    for number in range(flights):
+        keep(f"flight{number}", a_run())
+    page = opened(f"http://127.0.0.1:{served.server_port}/flights", tmp_path)
+    button = (
+        r'<div class="all-of"><button class="btn two main" data-open="cards"[^>]*>.*?All flights'
+    )
+    assert bool(re.search(button, page, re.DOTALL)) == bool(flights)
+    assert page.count('data-open="cards"') == (2 if flights else 0)  # and the box of the flight
 
 
 def test_a_run_is_asked_for_by_its_name(ask, left):

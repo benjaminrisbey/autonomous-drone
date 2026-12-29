@@ -1,107 +1,169 @@
-// The Pilots screen: every pilot that was tested, in one wall of its tests, grouped by how it was
-// tested, with the best human's times over it. At the left the one that is marked, and below how fast
-// each is against how sure, more of one track in numbers, and what the verdicts come to.
+// The Pilots screen: all that was trained, and how the pilot of each flies. It shows them in three
+// ways: on one track as cards, the cleanest first, on all tracks as a wall of their tests, and over
+// time as which went on from which. At the left stands the one that is marked. Those that are ticked
+// are held against each other in a box under the others.
 
-import {brief, count, esc, fix, kv, real, scatter, shorter, signed, sized, strip, sure, tenth} from "./draw.js";
-import {behind, details} from "./details.js";
+import {cards, day, untested} from "./cards.js";
+import {HUES, count, esc, fix, kv, percent, real, shorter, strip, tenth} from "./draw.js";
+import {tree} from "./family.js";
+import {held, plots as plotsOfHeld} from "./held.js";
 import {icon} from "./icons.js";
-import {MOST_COMPARED} from "./runs.js";
-import {bar, big, button, chip, did, flag, link, panel, plate, title} from "./plates.js";
+import {ORDERS, asked, fresh, inOrder, named, narrowing, nothing, sifted} from "./narrowing.js";
+import {isStandard, whenever} from "./now.js";
+import {clean, how} from "./order.js";
+import {bar, button, cells, did, keys, link, panel, plate, tabs} from "./plates.js";
+import {story} from "./story.js";
+import {OWN, groups as bySeason} from "./tracks.js";
+import {KEY, VERDICTS, human, wall, word_of} from "./wall.js";
 
-// Each verdict in a word, with its colour and what it comes to.
-export const VERDICTS = {
-  better: ["Better", "green", "more finish or faster", "nothing worse"],
-  same: ["Same", "cyan", "no real difference", ""],
-  mixed: ["Mixed", "orange", "one thing better", "one worse"],
-  worse: ["Worse", "red", "fewer finish or slower", ""],
-};
-const mean = row => { const some = Object.values(row.tracks); return some.length ? some.reduce((sum, t) => sum + t.share, 0) / some.length : null; };
-const rows_of = told => told.groups.flatMap((g, i) => g.rows.map(r => ({...r, how: g.how, first: i === 0})));
-// The standard pilot stands in the wall as the run that made it. Without that run it is a row of its own.
-export const chosen = (told, picks) => { const all = rows_of(told); return all.find(r => (r.key ?? r.name) === picks.pilot) || all.find(r => r.racing) || told.race && {...told.race, racing: true} || all[0]; };
-const human = t => t.records[0]?.s;
-const word_of = row => row.racing ? ["Standard", "lime"] : row.against ? VERDICTS[row.against.verdict] || ["Other test", "grey"] : ["Other test", "grey"];
+// The ways to show them, and what the page is called in each for the looks. The first has no name in
+// the address.
+const LOOKS = [["", "One track"], ["all", "All tracks"], ["time", "Over time"]];
+const AS = {"": "as-one", all: "as-all", time: "as-time"};
+const HERE = "This computer";
+const NONE = {tracks: [], groups: [], others: [], race: null, rule: ""};
+const mean = row => { const some = Object.values(row.tracks); return some.length ? some.reduce((sum, t) => sum + t.share, 0) / some.length : -1; };
 
-// How a pilot did on one track: how many of its drones flew clean, and the middle drone's best three
-// laps, with an arrow where that beats the best human.
-function flown(row, track, on) {
-  const t = row.tracks[track.circuit];
-  if (!t) return `<div class="c none${on ? " in" : ""}">–</div>`;
-  const by = real(human(track)) ? t.run_s - human(track) : null, its = row.against?.tracks.find(x => x.circuit === track.circuit);
-  const told = behind(`wall-${row.key ?? row.name}-${track.circuit}`, [{name: "Flew clean", value: `${count(t.finished)} of ${count(t.drones)}`}, {name: "Middle, three laps", value: `${fix(t.run_s, 2)} s`}, {name: "Fastest drone", value: `${fix(t.best_run_s, 2)} s`}, {name: "Best lap", value: `${fix(t.best_lap_s, 2)} s`}, {name: "Top speed", value: `${fix(t.fastest_mps, 1)} m/s`}, ...by == null ? [] : [{name: "Against the best human", value: `${signed(by, 2)} s`}], ...its ? [{name: "Against the standard pilot", value: its.says}] : []], `${row.name}, ${track.title}`);
-  return `<div class="c${on ? " in" : ""}"><button class="test ${sure(t.share)}" data-pilot="${esc(row.key ?? row.name)}" data-of="${esc(track.circuit)}"${told.marks}><b class="big">${tenth(t.share)}</b>${by < 0 ? icon("best", "small") : ""}<span>${fix(t.run_s, 2)}</span>${told.more}</button></div>`;
-}
-function line(row, tracks, track, on, picked) {
-  const [word, colour] = word_of(row), key = row.key ?? row.name, ticked = picked.includes(row.key);
-  return `<div class="tr${on ? " on" : ""}"><div class="whose">${row.key ? `<input type="checkbox" class="tick" data-tick="${esc(row.key)}" aria-label="Compare ${esc(row.name)}"${ticked ? " checked" : ""}${!ticked && picked.filter(Boolean).length >= MOST_COMPARED ? " disabled" : ""}>` : "<i></i>"}<button class="whole" data-pilot="${esc(key)}" title="${esc([row.name, row.parent ? `from ${row.parent}` : "", ...row.tries, brief(row.when)].filter(Boolean).join(", "))}"${on ? ` aria-current="true"` : ""}>${title(row.name)}</button>${colour === "grey" ? "" : flag(on && row.racing ? "ink" : colour, word)}</div>${tracks.map(t => flown(row, t, t === track)).join("")}</div>`;
-}
-// A track that was chosen puts those that flew it first, the surest one on top, group by group.
-function wall(told, track, on, picked, sorted) {
-  const {tracks} = told, on_it = r => r.tracks[track.circuit]?.share ?? -1, flew = r => on_it(r) >= 0, inOrder = rows => sorted ? [...rows].sort((a, b) => on_it(b) - on_it(a)) : rows;
-  const heads = `<div class="tr hd"><span></span>${tracks.map(t => `<button class="c${t === track ? " in" : ""}" data-track="${esc(t.circuit)}" aria-pressed="${t === track}" title="${esc(t.full)}">${esc(t.title)}${t === track && sorted ? icon("down", "small") : ""}</button>`).join("")}</div>`;
-  const best = `<div class="tr human"><span class="cut">Best human, three laps</span>${tracks.map(t => `<b class="c">${real(human(t)) ? `${fix(human(t), 2)} s` : "–"}</b>`).join("")}</div>`;
-  const groups = (sorted ? [...told.groups].sort((a, b) => b.rows.some(flew) - a.rows.some(flew)) : told.groups).map(g => `<div class="group"><span class="cut">${esc(g.how)}</span><span>${count(g.rows.length)}</span></div>${inOrder(g.rows).map(r => line(r, tracks, track, (r.key ?? r.name) === (on.key ?? on.name), picked)).join("")}`).join("");
-  const key = [["green", "95 and up"], ["cyan", "80 and up"], ["orange", "65 and up"], ["red", "less"]].map(([colour, says]) => `<span class="key">${chip(colour)}${says}</span>`).join("") + `<span class="key">${icon("best", "small")}beats the human</span>`;
-  return `<section class="p wall fills"><div class="h"><h2 class="tag lilac">Pilots</h2><i class="hatch lilac"></i><span class="says-so cut">flew clean in %, and the middle drone's three laps in seconds</span><div class="right">${key}</div></div><div class="scroll table" data-keep="pilots" style="--tracks:${tracks.length}">${heads}${best}${groups}</div></section>`;
+// The tracks that any of them was tested on, where the dashboard has not said which there are.
+function flown(all) {
+  const found = new Map();
+  for (const r of all) for (const t of r.tests) if (!found.has(t.circuit)) found.set(t.circuit, {circuit: t.circuit, title: t.title, full: t.full, gates: t.gates, records: t.records || []});
+  return [...found.values()].sort((a, b) => a.title.localeCompare(b.title, "en", {numeric: true}));
 }
 
-// The one that is marked. `run` is the training that made it, or null where that isn't known.
-function pilot(told, on, run) {
-  const some = told.tracks.filter(t => on.tracks[t.circuit]), other = on.racing ? null : told.race;
-  const bars = some.map(t => did(shorter(some)(t), on.tracks[t.circuit], human(t), other?.tracks[t.circuit]?.share ?? null)).join("");
-  const rows = [["Made by", on.made_by || (on.key ? `${on.name}, ${brief(on.when)}` : "")], ["Goes on from", on.parent], ["New in it", on.tries?.join(", ")], ["On", on.machine], ["Tested as", on.how]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
-  const flown = Object.values(run?.flights || {}).find(f => f.state === "made"), crashed = run && run.result?.tracks.find(t => run.flights?.[t.circuit]?.state === "made");
-  const gates = flown ? `<div class="dark strips"><div class="between s"><span>Crashed on the way to</span><span>${esc(crashed.title)}, of ${count(flown.drones)}</span></div>${strip(flown.gates)}</div>` : "";
-  return panel("list pilot", "Pilot", word_of(on)[1], on.racing ? `since ${esc(brief(told.race?.when || on.when).replace(/ \d\d:\d\d$/, ""))}` : esc(word_of(on)[0]), `<div class="scroll" data-keep="pilot">${other ? `<div class="between s q"><span>Flew clean</span><span><i class="aim"></i> is ${esc(other.name)}</span></div>` : ""}${bars}${kv(rows)}${gates}</div>${on.key ? `<div class="acts">${button("Open run", ` data-watch="${esc(on.key)}"`, {look: "main", sign: "enter"})}${link("Flights", `/flights#pilot=${encodeURIComponent(on.name)}`)}</div>` : ""}`);
+// What the page is about, from what the dashboard answered and what was chosen: the trainings, the
+// tracks and the one that is shown, those that are ticked, those that are shown in their order, and
+// the one that is marked. The page and the dialog of tracks draw from it, and main.js asks it which
+// training is marked.
+export function seen({state, pilots, picks}) {
+  const all = state.runs, told = pilots || NONE, tracks = told.tracks.length ? told.tracks : flown(all);
+  const rows = new Map(told.groups.flatMap(g => g.rows.map(r => [r.key, {...r, how: g.how}])));
+  const race = all.find(r => isStandard(r, state)) || null, on_it = (r, circuit) => r.tests.find(t => t.circuit === circuit);
+  const flew = t => all.filter(r => on_it(r, t.circuit)).length, most = Math.max(...tracks.map(flew), 0);
+  // Until a track is chosen, it is the first that the standard pilot flew, or else that most of them flew.
+  const track = tracks.find(t => t.circuit === picks.track) || race && tracks.find(t => on_it(race, t.circuit)) || tracks.find(t => flew(t) === most) || null;
+  const look = LOOKS.some(([id]) => id === picks.look) ? picks.look : "", test = r => track ? on_it(r, track.circuit) : undefined;
+  const picked = picks.compare.map(key => all.find(r => r.key === key)).filter(Boolean), order = ORDERS.some(([id]) => id === picks.order) ? picks.order : "";
+  // Where one track is shown, "flew clean" is of that track, as the cards are.
+  const narrows = look ? null : test, shown = sifted(all, picks, narrows);
+  // Those that learn or wait stand before the cleanest and the fastest: they have no place among them yet.
+  const first = r => order === "new" || order === "name" || r.alive || r.waits ? 0 : 1, way = inOrder(order, test);
+  shown.sort((a, b) => first(a) - first(b) || way(a, b));
+  const mark = shown.find(r => r.key === picks.pilot) || (shown.includes(race) ? race : shown[0]) || null;
+  return {all, told, tracks, rows, race, track, look, test, narrows, picked, order, shown, mark, sieving: !!(picks.only || picks.within || picks.find)};
+}
+// The training that is marked.
+export const chosen = model => seen(model).mark;
+// The training that the way of Over time leads to. A step of that way can be marked and the way stays:
+// so it is the one that was last marked there, as long as the marked one is on the way to it.
+// `model.end` is its key, which main.js notes each time the page is drawn.
+export function leadsTo(model) {
+  const {all, look, mark} = seen(model), was = all.find(r => r.key === model.end);
+  return look === "time" && mark && was && tree(all)(was).includes(mark) ? was : mark;
 }
 
-// The track that the lower boxes are of, in the box that opens the tracks to choose from.
+// ---- The tracks to choose from.
+
+// All that the site knows, as tracks.js has them, and those that pilots were only tested on.
+function everyTrack(model) {
+  const some = Object.entries(model.tracks || {}).map(([title, t]) => ({...t, title, id: t.name})), has = new Set(some.map(t => t.id));
+  for (const run of model.state.runs) for (const t of run.tests) {
+    if (has.has(t.circuit)) continue;
+    has.add(t.circuit);
+    const [, season, number] = /^S(\d+) Track (\d+)$/.exec(t.title) || [];
+    some.push({id: t.circuit, title: t.full, short: t.title, season: +season || null, number: +number || null, gates: t.gates, records: Object.fromEntries((t.records || []).map(r => [r.who, r.s]))});
+  }
+  return bySeason(some).flatMap(([, , those]) => those);
+}
+// The track that is shown, in the box that opens the others to choose from.
 const choice = track => `<button class="choice slim first" data-open="tracks" aria-haspopup="dialog"><span>Track</span><b class="big cut">${esc(track.title)}</b><kbd>T</kbd></button>`;
-// What the dialog of track-picker.js is told here. `known` are the site's tracks as tracks.js has them, of
-// which those can be chosen that pilots were tested on.
-export function picking(model, known) {
-  const told = model.pilots, on = told && chosen(told, model.picks);
-  if (!on) return {all: [], chosen: "", told: {}};
-  const tested = new Map(told.tracks.map(t => [t.circuit, t])), all = known.filter(t => tested.has(t.id)), rows = rows_of(told), flew = t => rows.filter(r => r.tracks[t.id]);
-  const track = told.tracks.find(t => t.circuit === model.picks.track) || told.tracks.find(t => on.tracks[t.circuit]) || told.tracks[0];
+// What the dialog of track-picker.js is told here: those can be chosen that a pilot was tested on.
+export function picking(model) {
+  const {all, tracks, track, mark} = seen(model), tested = new Map(tracks.map(t => [t.circuit, t]));
+  const flew = id => all.filter(r => r.tests.some(t => t.circuit === id)), share = (r, id) => r.tests.find(t => t.circuit === id).share;
   const about = it => {
-    const some = flew(it), [surest] = some.toSorted((a, b) => b.tracks[it.id].share - a.tracks[it.id].share), mine = on.tracks[it.id], record = human(tested.get(it.id)), most = 1.080 * Math.max(record || 0, mine?.run_s || 0, 1);
+    const some = flew(it.id), [surest] = some.toSorted((a, b) => share(b, it.id) - share(a, it.id)), mine = mark?.tests.find(t => t.circuit === it.id), record = human(tested.get(it.id)), most = 1.080 * Math.max(record || 0, mine?.run_s || 0, 1);
     const time = (says, s, colour) => real(s) ? `<div class="time"><span>${says}</span><b class="big">${fix(s, 2)}</b>${bar(s / most, colour)}</div>` : "";
-    return `<p class="q">${it.season ? `RaceGOW, season ${it.season}` : "Mine"}</p><h3 class="big">${esc(it.number ? `Track ${it.number}` : it.short || it.title)}</h3>${time("Best human", record, "lilac")}${time(esc(on.name), mine?.run_s, "cyan")}`
-      + `<div class="rows">${[["Pilots tested on it", count(some.length)], ["Surest", surest && `${esc(surest.name)}, ${tenth(surest.tracks[it.id].share)} %`], ["Gates", it.gates], ["Pipes", it.pipes?.length]].filter(([, v]) => v).map(([name, v]) => `<div class="kv"><span>${name}</span><b>${v}</b></div>`).join("")}</div>`;
+    return `<p class="q">${it.maker === OWN ? "Mine" : it.season ? `RaceGOW, season ${it.season}` : ""}</p><h3 class="big">${esc(it.number ? `Track ${it.number}` : it.short || it.title)}</h3>${time("Best human", record, "lilac")}${time(esc(mark?.name || ""), mine?.run_s, "cyan")}`
+      + `<div class="rows">${[["Pilots tested on it", count(some.length)], ["Cleanest", surest && `${esc(surest.name)}, ${tenth(share(surest, it.id))} %`], ["Gates", it.gates], ["Pipes", it.pipes?.length]].filter(([, v]) => v).map(([name, v]) => `<div class="kv"><span>${name}</span><b>${v}</b></div>`).join("")}</div>`;
   };
-  return {all, chosen: track?.circuit || "", told: {about, note: t => `${count(flew(t).length)} tested`, figure: t => real(human(tested.get(t.id))) ? fix(human(tested.get(t.id)), 2) : ""}};
+  return {all: everyTrack(model).filter(t => tested.has(t.id)), chosen: track?.circuit || "", told: {about, note: t => `${count(flew(t.id).length)} tested`, figure: t => real(human(tested.get(t.id))) ? fix(human(tested.get(t.id)), 2) : ""}};
 }
-// Those that are as sure as any, or as fast, say their names. The others do where there is room.
-function fast(told, track, on, sizes) {
-  const rows = rows_of(told).filter(r => r.tracks[track.circuit]);
-  const dots = rows.map(r => { const t = r.tracks[track.circuit], is = (r.key ?? r.name) === (on.key ?? on.name); return {x: t.run_s, y: 100 * t.share, colour: is ? "var(--lime)" : r.racing ? "var(--green)" : r.first ? "var(--lilac)" : "var(--dim)", ring: is, name: r.name}; });
-  return panel("fast dark-in", "Fast, sure", "cyan", choice(track), `<div class="dark"><div class="fit" data-fit="scatter">${scatter({...sized(sizes, "scatter", 540, 230), dots, lines: track.records.map(r => ({x: r.s, says: `Best human ${fix(r.s, 2)}`})), xName: "three laps, seconds", yName: "up: flew clean, %"})}</div></div>`);
+
+// ---- The one that is marked. The standard pilot flies under a name of its own: here it is called by
+// the training that made it, which is the one that wears "Standard", where that training is known.
+
+// In one word how it stands, with the colour of that: against the standard pilot where it was tested
+// as that one was, or else what its training is doing, in the word and the colour that Now has for it.
+function stands(r, row, state) {
+  if (!r.tests.length) return how(r) === "finished" ? [r.kind === "detector" ? "Detector" : "Not tested", "grey"] : [r.banner, HUES[r.look] || "grey"];
+  return row ? word_of(row) : isStandard(r, state) ? ["Standard", "lime"] : ["Other test", "grey"];
 }
-function numbered(track, on, run) {
-  const t = on.tracks[track.circuit], its = run?.result?.tracks.find(x => x.circuit === track.circuit);
-  const rows = !t ? [] : its ? [...details(its)[0].filter(r => !r.name.startsWith("Against")), ...details(its)[1].filter(r => /^(Half|The slowest)/.test(r.name))] : [{name: "Finished", value: `${tenth(t.share)} %`}];
-  const more = t ? [...rows, {name: "Middle, three laps", value: `${fix(t.run_s, 2)} s`}, {name: "Fastest, three laps", value: `${fix(t.best_run_s, 2)} s`}, {name: "Best lap", value: `${fix(t.best_lap_s, 2)} s`}, {name: "Top speed", value: `${fix(t.fastest_mps, 1)} m/s`}] : [];
-  return panel("numbered", esc(track.title), t ? sure(t.share) : "grey", esc(on.name), `<div class="in scroll" data-keep="numbered">${more.length ? kv(more) : `<p class="q">Not tested there</p>`}</div>`);
+function top(at, state) {
+  const {mark: r, rows, told, all, race} = at;
+  if (!r) return plate({word: "0", colour: "orange", name: "pilots found", value: `of ${count(all.length)}`});
+  const row = rows.get(r.key), [word, colour] = stands(r, row, state), racing = row?.racing ?? isStandard(r, state);
+  const says = !r.tests.length ? r.tag || untested(r) : racing ? "Fly uses it" : row?.against ? `${VERDICTS[row.against.verdict]?.[2] || row.against.word} against ${race?.name || told.race?.name}` : row?.how || "";
+  return plate({word: r.name, colour, name: word, value: r.tests.length ? `${tenth(clean(r))} %` : r.share != null && how(r) !== "finished" ? percent(r.share) : "", says, more: r.tests.length ? "" : r.why || r.line});
 }
-function verdicts(told) {
-  const all = rows_of(told), n = Object.groupBy(all.filter(r => r.against), r => r.against.verdict), apart = all.filter(r => !r.racing && !r.against).length;
-  return panel("verdicts", "Verdicts", "orange", told.race ? `against ${esc(told.race.name)}` : "", `<div class="in" title="${esc(told.rule)}">${Object.entries(VERDICTS).map(([key, [word, colour, says, more]]) => `<div class="verdict">${flag(colour, word)}<span>${says}${more ? `<br><i class="q">${more}</i>` : ""}</span><b class="big">${n[key]?.length || 0}</b></div>`).join("")}${apart ? `<div class="verdict">${flag("grey", "Other test")}<span>not to be compared</span><b class="big">${apart}</b></div>` : ""}</div>`);
+// Its tests, each with a mark where the standard pilot is, more of the track that is shown, and what its
+// training was. `own` is all there is of its training, where that is known: it says where its drones crash.
+function about(at, state, own) {
+  const {mark: r, rows, told, all, track, test, race} = at;
+  if (!r) return panel("list pilot", "Pilot", "lilac", "", `<div class="empty">${icon("training")}<b>No pilot is marked</b></div>`);
+  const what = r.kind === "detector" ? "Detector" : "Pilot";
+  const row = rows.get(r.key), [word, colour] = stands(r, row, state), racing = row?.racing ?? isStandard(r, state), other = racing ? null : told.race;
+  const bars = r.tests.map(t => did(shorter(r.tests)(t), t, t.records?.[0]?.s, other?.tracks[t.circuit]?.share ?? null)).join("");
+  const t = test(r), there = t ? `<div class="between s q there"><span>On ${esc(track.title)}</span><span>${count(t.drones - t.finished)} of ${count(t.drones)} didn't finish</span></div>${kv([{name: "Fastest drone, three laps", value: `${fix(t.best_run_s, 2)} s`}, {name: "Best lap", value: `${fix(t.best_lap_s, 2)} s`}, {name: "Top speed", value: `${fix(t.fastest_mps, 1)} m/s`}])}` : "";
+  const up = tree(all)(r).slice(1, 4).map(one => one.name).join(", ");
+  const facts = [["Goes on from", up || r.parent], ["New in it", fresh(r)], ["When", whenever(r)], ["Trained", real(r.hours) ? `${fix(r.hours, 1)} hours` : ""], ["Flown", r.flown], ["Kind", r.group || "Racing"], ["Learned on", r.learned?.says], ["On", r.machine || HERE], ["Tested as", row?.how]].filter(([, value]) => value).map(([name, value]) => ({name, value}));
+  const made = Object.values(own?.flights || {}).find(f => f.state === "made"), crashed = made && own.result?.tracks.find(o => own.flights[o.circuit]?.state === "made");
+  const gates = crashed ? `<div class="dark strips"><div class="between s"><span>Crashed on the way to</span><span>${esc(crashed.title)}, of ${count(made.drones)}</span></div>${strip(made.gates)}</div>` : "";
+  const none = r.tests.length ? "" : `<p class="q no-test">${esc(untested(r))}</p>${r.alive && !r.waits ? cells(r.share) : ""}`;
+  const says = racing ? `since ${esc(day({heard: told.race?.when || r.heard}))}` : r.tests.length ? esc(word) : esc(r.banner);
+  return panel("list pilot", what, colour, says, `<div class="scroll" data-keep="pilot">${other && r.tests.length ? `<div class="between s q"><span>Flew clean</span><span><i class="aim"></i> is ${esc(race?.name || other.name)}</span></div>` : ""}${bars}${none}${there}${kv(facts)}${gates}</div><div class="acts">${button("Open training", ` data-watch="${esc(r.key)}"`, {look: "main", sign: "enter"})}${r.tests.length ? link("Flights", `/flights#pilot=${encodeURIComponent(r.name)}`) : ""}</div>`);
 }
-function others(told) {
-  if (!told.others.length) return "";
-  const rows = told.others.flatMap(o => told.tracks.filter(t => o.tracks[t.circuit]).map(t => ({says: `${o.name}, ${t.title}`, more: `${count(o.tracks[t.circuit].finished)} of ${count(o.tracks[t.circuit].drones)} flew clean`})));
-  return panel("others", "By hand", "violet", count(told.others.length), `<div class="in">${rows.map(r => `<p><b>${esc(r.says)}</b><br><span class="q s">${r.more}</span></p>`).join("")}</div>`);
+
+// ---- The page.
+
+// The curves of those that are ticked, for reading.js.
+export function plots(model) {
+  const {picked, mark} = seen(model);
+  return plotsOfHeld(model, picked, mark?.key || "");
+}
+
+// The wall of all tracks. Its rows are the dashboard's, by how each was tested: those that are shown,
+// first those that flew the track that stands out, the cleanest over all its tracks on top. With a
+// track that was chosen they are in its order. A test that ended no training, and a standard pilot
+// whose training is gone, stand below them while nothing narrows.
+function walled(at, picks) {
+  const {told, tracks, track, shown, mark, sieving} = at, keys = new Set(shown.map(r => r.key)), sorted = !!track && track.circuit === picks.track;
+  const on_it = r => r.tracks[track?.circuit]?.share ?? -1, by = sorted ? (a, b) => on_it(b) - on_it(a) || mean(b) - mean(a) : (a, b) => (on_it(b) >= 0) - (on_it(a) >= 0) || mean(b) - mean(a);
+  const groups = told.groups.map(g => ({how: g.how, rows: g.rows.filter(r => keys.has(r.key)).sort(by)}));
+  if (sorted) groups.sort((a, b) => b.rows.some(r => on_it(r) >= 0) - a.rows.some(r => on_it(r) >= 0));
+  const gone = told.race && !told.race.key ? [{how: "The standard pilot, of a training that is not here", rows: [{...told.race, racing: true}]}] : [];
+  const byHand = told.others.length ? [{how: "Tested by hand", rows: told.others.map(o => ({...o, key: null, racing: false, against: null}))}] : [];
+  const all = [...groups, ...sieving ? [] : [...gone, ...byHand]];
+  if (!all.some(g => g.rows.length)) return `<div class="empty">${icon("training")}<b>${sieving ? "None of these has been tested" : "No pilot has been tested yet"}</b></div>`;
+  return `<div class="wall-key">${KEY}</div>${wall({tracks, groups: all, track, sorted, on: mark?.key || "", picked: picks.compare})}`;
 }
 
 export function pilots(model) {
-  const told = model.pilots, {picks, pilot: run, sizes, state} = model;
-  const on = chosen(told, picks);
-  if (!on) {
-    const next = state.runs.find(r => r.alive);
-    return `<div class="page pilots" id="pilots"><div class="side">${plate({word: "None", colour: "violet", name: "pilots tested", value: "0", says: "A run is tested when it ends"})}</div><section class="p opens fills wide"><h1 class="big">No pilot has been tested yet</h1><p>${next ? `${esc(next.name)} is tested when it ends${next.left ? `, in ${esc(next.left)}` : ""}.` : "A run is tested when it ends."}</p></section></div>`;
-  }
-  const track = told.tracks.find(t => t.circuit === picks.track) || told.tracks.find(t => on.tracks[t.circuit]) || told.tracks[0], own = run && run.name === on.name ? run : null, [word, colour] = word_of(on);
-  const top = plate({word: on.name, colour, name: word, value: `${tenth(mean(on))} %`, says: on.racing ? "Fly uses it" : on.against ? `${VERDICTS[on.against.verdict]?.[2] || on.against.word} against ${told.race?.name}` : on.how});
-  return `<div class="page pilots" id="pilots"><div class="side">${top}${pilot(told, on, own)}</div><div class="mid" data-keep="mid">${wall(told, track, on, picks.compare, track.circuit === picks.track)}<div class="low">${fast(told, track, on, sizes)}${numbered(track, on, own)}<div class="stack">${verdicts(told)}${others(told)}</div></div></div></div>`;
+  const {state, picks, sizes} = model, at = seen(model), {all, tracks, track, look, test, narrows, picked, order, shown, mark, sieving} = at;
+  if (!all.length) return `<div class="page pilots" id="pilots"><div class="side">${plate({word: "0", colour: "violet", name: "trainings", says: state.card_in_use ? "The card is busy" : "The card is free"})}</div><section class="p opens fills wide"><h1 class="big">Nothing trained yet</h1><p>A training that is started on the computer shows here by itself. When it ends, its pilot is tested.</p><div class="code">air65 train-circuit --out runs/first.pt</div></section></div>`;
+  const names = named(all), tested = all.filter(r => r.tests.length).length, own = model.pilot && mark && model.pilot.key === mark.key ? model.pilot : null;
+  const says = !tracks.length ? "none is tested yet: a training is tested when it ends"
+    : look === "all" ? "flew clean in %, and three laps in seconds"
+    : look === "time" ? "each training goes on from an earlier one"
+    : {"": "the cleanest first", fast: "the fastest first", new: "the newest first", name: "by name"}[order];
+  const head = `<div class="h"><h2 class="tag indigo">Pilots</h2><i class="hatch indigo"></i><span class="h-says cut">${says}</span><div class="right">${tabs(LOOKS, look, "look", "How the pilots are shown")}${track && look !== "all" ? choice(track) : ""}</div></div>`;
+  const places = new Map(all.filter(test).sort(inOrder(order === "fast" ? "fast" : "", test)).map((r, i) => [r, i]));
+  const body = !shown.length ? nothing(all, picks, names, narrows)
+    : look === "all" ? walled(at, picks)
+    : look === "time" ? story({all, seen: shown, mark, to: leadsTo(model), test, human: track && human(track), track, sizes, race: state.race?.made_by})
+    : cards({some: shown, picked, on: mark, state, human: track && human(track), test, places});
+  const moves = look === "time" ? [["j k", "along its way"]] : [["j k", "move"]];
+  const foot = shown.length ? `<div class="foot s">${keys([...moves, ["Enter", "open its training"], ["x", "tick to compare"], ...tracks.length ? [["t", "track"]] : []], "left")}<span>${sieving ? `${count(shown.length)} of ${count(all.length)}: ${esc(asked(picks, names).join(", "))}` : `${count(tested)} tested, ${count(all.length)} trained`}</span></div>` : "";
+  const main = `<section class="p pilots-of fills">${head}${narrowing(all, picks, names, {orders: !look, test: narrows})}${body}${foot}</section>`;
+  return `<div class="page pilots ${AS[look]}" id="pilots"><div class="side">${top(at, state)}${about(at, state, own)}</div><div class="mid" data-keep="mid">${main}${held(model, picked, mark, {test, track})}</div></div>`;
 }
