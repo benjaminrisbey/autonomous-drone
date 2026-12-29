@@ -91,11 +91,16 @@ FONTS = ("800 20px Large", "600 20px Chakra", "700 20px Chakra")  # the site's o
 
 
 def measured(
-    folder: Path, window: str, body: str, script: str, names: tuple[str, ...] = MAIN
+    folder: Path,
+    window: str,
+    body: str,
+    script: str,
+    names: tuple[str, ...] = MAIN,
+    flags: tuple[str, ...] = (),
 ) -> Any:
     """What a script measures of a body in the site's own looks: those of the main page, or of
     the page whose looks are named. The words are set in the site's own fonts, which are others'
-    width: the script runs once they are there."""
+    width: the script runs once they are there. `flags` are told to the browser besides."""
     looks = "".join(f"<style>{(PAGE / f'{name}.css').read_text('utf-8')}</style>" for name in names)
     page = folder / "measured.html"
     # The looks name the fonts by the page's folder, where they lie.
@@ -104,4 +109,4 @@ def measured(
     fonts = f"await Promise.all({json.dumps(FONTS)}.map(font => document.fonts.load(font)));"
     script = f'<script type="module">{fonts}{script}</script>'
     page.write_text(f"{head}{body}{script}", encoding="utf-8")
-    return titled(folder, page.as_uri(), window)
+    return titled(folder, page.as_uri(), window, *flags)

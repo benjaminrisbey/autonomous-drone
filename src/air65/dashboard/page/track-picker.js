@@ -24,7 +24,7 @@ export function picker({all, chosen, at, note = () => "", figure = () => "", abo
     return `<button class="poster ${colour(t)}" data-track="${esc(t.id)}" aria-pressed="${on}"${t.id === at.mark ? ` data-marked aria-current="true"` : ""}><em class="big">${t.number || ""}</em><span class="between"><b class="big">${esc(title)}</b><span>${note(t)}</span></span>${t.pipes && t.guide ? drawn(t) : `<svg class="pic"></svg>`}<span class="between"><span><b class="big">${t.gates ?? ""}</b>${t.gates ? " gates" : ""}</span>${on ? `<i class="big chosen">Chosen</i>` : `<b class="big">${figure(t)}</b>`}</span></button>`;
   };
   return `<header><h2 class="big">${esc(name)}</h2><div class="seg" role="group" aria-label="Season">${seasons.map(([id, says, some]) => `<button data-season="${id}" aria-pressed="${!at.find && id === at.season}">${says} <i>${some.length}</i></button>`).join("")}</div>${field("t-find", "Find a track", at.find)}${closes()}</header>`
-    + `<div class="deck"><div class="posters">${found.map(poster).join("") || `<div class="empty">${icon("search")}<b>No track is like that</b></div>`}</div>${it && found.length ? `<section class="about told-of"><div class="scroll">${about(it)}</div><div class="acts">${button(it.id === chosen ? "Keep it" : "Pick it", ` data-picks="${esc(it.id)}"`, {look: "main", sign: "Enter"})}</div></section>` : ""}</div><div class="deck-foot">${LEGEND}</div>`;
+    + `<div class="deck"><div class="posters">${found.map(poster).join("") || `<div class="empty">${icon("search")}<b>No track is like that</b></div>`}</div>${it && found.length ? `<section class="about told-of"><div class="scroll">${about(it)}</div><div class="acts">${button(it.id === chosen ? "Keep it" : "Pick it", ` data-picks="${esc(it.id)}"`, {look: "main", sign: "Enter"})}</div></section>` : ""}</div><div class="deck-foot"><b data-rest data-own></b>${LEGEND}</div>`;
 }
 
 // ---- In the browser.
@@ -34,10 +34,20 @@ export function picker({all, chosen, at, note = () => "", figure = () => "", abo
 // Gives what opens it, and what draws it once more where it is open.
 export function choosing(box, {known, chosen, told = () => ({}), picked}) {
   const at = {mark: "", season: "", find: ""};
+  // How many posters lie under what is in sight, said at the foot as Flights' picker says it: a season
+  // can have more tracks than a window has room for.
+  function rest() {
+    const all = box.querySelector(".posters"), says = box.querySelector("[data-rest]");
+    if (!all || !says) return;
+    const frame = all.getBoundingClientRect(), under = one => { const r = one.getBoundingClientRect(); return r.top > frame.bottom - r.height / 2; };
+    const below = [...all.querySelectorAll("[data-track]")].filter(under).length, more = below ? `${below} more` : "";
+    if (says.textContent !== more) says.textContent = more;
+  }
   const draw = () => {
     box.draw(picker({all: known(), chosen: chosen(), at, ...told()}));
     // The keyboard stays in it, also where what it was on is no longer there: another season's posters.
     if (box.open && !box.contains(document.activeElement)) box.querySelector("[data-marked]")?.focus({preventScroll: true});
+    rest();
   };
   const first = () => marked(known(), at)[0]?.id || "";
   function marks(id) { at.mark = id; draw(); box.querySelector("[data-marked]")?.scrollIntoView({block: "nearest"}); }
@@ -56,6 +66,8 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
   // lies where the dialog opened has not been moved onto anything.
   box.addEventListener("pointermove", event => { const id = event.pointerType === "mouse" && event.target.closest("[data-track]")?.dataset.track; if (id && id !== at.mark) marks(id); });
   box.addEventListener("input", event => { if (event.target.id === "t-find") { at.find = event.target.value; at.mark = first(); draw(); } });
+  box.addEventListener("scroll", event => { if (event.target.matches?.(".posters")) rest(); }, {capture: true, passive: true});
+  addEventListener("resize", () => { if (box.open) rest(); });
   box.addEventListener("keydown", event => {
     const typing = event.target.matches("input"), all = marked(known(), at), i = all.findIndex(t => t.id === at.mark), {key} = event;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -74,6 +86,7 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
       if (!box.open) { draw(); box.showModal(); }
       box.querySelector("[data-marked]")?.focus({preventScroll: true});
       shown();
+      rest();  // it has its size only now that it is open
     },
     draw() { if (box.open) draw(); },
   };

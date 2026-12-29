@@ -21,7 +21,7 @@
 .fl .result{flex:1 1 0;min-height:0;display:flex;flex-direction:column;justify-content:center;padding:2px 0 6px} .fl .hero{flex:none;font-size:clamp(40px,37cqw,92px);line-height:.84;letter-spacing:-.01em;white-space:nowrap} .fl .hero small{margin-left:5px;font-size:.3em} .fl .hero.word{font-size:clamp(30px,26cqw,78px)} .fl .gap{flex:none;min-height:17px;margin-top:7px;font-size:13px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fl .way{flex:none;display:block;height:57px;margin-bottom:12px} .fl .ended .big{font-size:22px!important;line-height:24px!important} .fl .chosen{font-size:20px!important;line-height:20px!important;padding:6px 15px 6px 17px!important}
 .fl.dark[data-marked]::after{border-color:var(--orange)} .black .fl.dark{--of:#232322} .fl.dark :is(.hero.word,.ended.ill){color:var(--orange)}
-.of-flights .posters{grid-auto-rows:max(288px,calc((100% - 6px)/2))} .lap-key{display:flex;align-items:center;gap:7px} .lap-key>s{width:3px;height:14px;background:var(--ink);transform:skewX(-14deg)} .deck-foot>[data-rest]:empty{display:none}
+.of-flights .posters{grid-auto-rows:max(288px,calc((100% - 6px)/2))} .lap-key{display:flex;align-items:center;gap:7px} .lap-key>s{width:3px;height:14px;background:var(--ink);transform:skewX(-14deg)}
 @container (max-width:211px){.fl .hero{font-size:clamp(40px,34cqw,72px)} .fl .gap{white-space:normal} .fl .gap>b{display:block} .fl .ended .big{font-size:17px!important} .fl .between>span>.big{font-size:24px}}
 
 /* The same flights as a table, in the place of the cards. Its lines are those of the table of Runs, in style.css. */

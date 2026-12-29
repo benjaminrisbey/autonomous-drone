@@ -872,6 +872,44 @@ def test_the_dialog_of_tracks_says_of_each_who_flew_it(board, evening, tmp_path)
         assert faults(opens) == [] and faults(found) == [], name
 
 
+# Opens the dialog of tracks on a season of ten, with the page's own code, and reads what its foot
+# says of those that are out of sight: as it opens, and once its list was moved to its end. A
+# poster of which less than half is in sight counts as out of sight. A browser tells of a move with
+# its next picture, which a page that is only read never gets: here the list is told of it by hand.
+RESTS = """
+import {choosing} from "./track-picker.js";
+import {dialog} from "./dialogs.js";
+const tracks = Array.from({length: 10}, (_, i) => ({id: `t${i + 1}`, number: i + 1, season: 1,
+  title: `Season 1, Track ${i + 1}`, short: `S1 T${i + 1}`, gates: 12}));
+const box = dialog("f-tracks", "Tracks");
+choosing(box, {known: () => tracks, chosen: () => "t1", picked() {}}).open();
+const list = box.querySelector(".posters");
+const told = () => {
+  const edge = list.getBoundingClientRect().bottom, at = one => one.getBoundingClientRect();
+  return {says: box.querySelector("[data-rest]").textContent, shown: list.children.length,
+    under: [...list.children].filter(one => at(one).top > edge - at(one).height / 2).length};
+};
+const opens = told();
+list.scrollTop = list.scrollHeight;
+list.dispatchEvent(new Event("scroll"));
+document.title = JSON.stringify({opens, moved: told()});
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the dialog out")
+@pytest.mark.parametrize(("window", "under"), [("1280,800", 2), ("1000,768", 4), ("500,844", 0)])
+def test_the_dialog_of_tracks_says_how_many_lie_under_what_is_in_sight(tmp_path, window, under):
+    """A season can have more tracks than a window shows at once. The foot says how many more
+    there are, as the dialog of flights does, and no longer once they have come into sight."""
+    # The page's own code is read from its folder, which a page that is a file may not do unasked.
+    found = measured(tmp_path, window, "", RESTS, flags=("--allow-file-access-from-files",))
+    opens, moved = found["opens"], found["moved"]
+    assert opens["shown"] == 10
+    assert opens["under"] > 0 and opens["says"] == f"{opens['under']} more", found
+    assert under in (0, opens["under"]), found  # how many, where the window says so
+    assert moved["under"] == 0 and moved["says"] == "", found
+
+
 def test_what_is_not_well_stands_there_before_the_checks_are_opened(board, machines, draw):
     told = model(board, machines, "now", "wild", run=board.run("wild", machines))
     ill = json.loads(json.dumps(told))
