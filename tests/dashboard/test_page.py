@@ -49,6 +49,24 @@ const models = Object.entries(JSON.parse(readFileSync(given, "utf8")));
 const screens = models.map(([name, model]) => [name, screen(model)]);
 console.log(JSON.stringify(Object.fromEntries(screens)));
 """
+# Asks what the dialog of tracks holds for a screen: as it opens, and with words looked for.
+PICKS = """
+import {readFileSync} from "node:fs";
+import {pathToFileURL} from "node:url";
+
+const [page, given] = process.argv.slice(2);
+const from = name => import(pathToFileURL(`${page}/${name}.js`).href);
+const [compare, pilots, {picker}, {seasonOf}] =
+  await Promise.all(["compare", "pilots", "track-picker", "tracks"].map(from));
+const dialogs = Object.entries(JSON.parse(readFileSync(given, "utf8"))).map(([name, model]) => {
+  const {all, chosen, told} = model.picks.tab === "pilots"
+    ? pilots.picking(model, compare.everyTrack(model)) : compare.picking(model);
+  const at = {mark: chosen, season: seasonOf(all, chosen) || "", find: ""};
+  const drawn = find => picker({all, chosen, at: {...at, find}, ...told});
+  return [name, {chosen, opens: drawn(""), found: drawn("2")}];
+});
+console.log(JSON.stringify(Object.fromEntries(dialogs)));
+"""
 PATCHES = Path(__file__).with_name("patches.mjs")  # asks it to change one screen into another
 # What an element of a screen can be marked with for main.js, which acts on a click or a choice,
 # and measures the room that a drawing has.
@@ -61,6 +79,7 @@ MARKS |= {"line", "tick", "sort", "column", "menu"}  # of the list of runs
 MARKS |= {"only", "more-of", "span", "free", "box", "anew", "wide"}  # of what is asked of it
 MARKS |= {"pilot", "of", "track"}  # of the wall of tests
 MARKS |= {"more", "read"}  # of a number that has details, and of what is read off a chart
+MARKS |= {"open"}  # of a box that opens what there is to choose from
 CHOICE = r'<option value="([\w ]*)"( selected)?>([^<]+)</option>'  # of a drop-down
 # And with what patch.js knows a part again that has no other name of its own.
 KNOWN = {"keep", "row", "one"}
@@ -743,20 +762,56 @@ def test_pilots_are_found_sifted_and_ordered_beside_those_that_are_compared(boar
 def test_a_track_of_all_can_be_chosen_to_compare_pilots_on(screens):
     chosen, every = screens["compare three"], screens["compare all"]
     track = panel(chosen, "track-of")
-    assert "|S6 Track 1|" in words(track) and "|All 3 tracks side by side|" in words(track)
-    # The one that is chosen, those beside it, and all, and each says how many flew it.
-    assert re.findall(r'class="layout( on)?[^"]*" data-track="(\w+)"', track) == [
-        (" on", "track1"),
-        ("", "track2"),
-        ("", "unseen"),  # the made-up ones, on which each was tested too
-    ]
+    # One box says the track that is chosen and opens all there are. Beside it: one track, or all.
+    assert '<button class="choice first" data-open="tracks" aria-haspopup="dialog">' in track
+    assert "|Track|S6 Track 1|T|" in words(track)
+    way = r'<button data-track="(\w+)" aria-pressed="(\w+)">([\w ]+)</button>'
+    one, each = "One track", "All tracks"
+    assert re.findall(way, track) == [("track1", "true", one), ("all", "false", each)]
+    # The ones beside it are a press away, and there is none before the first.
     assert 'data-track="track2" aria-label="The next track: S6 Track 2"' in track
-    assert "|3 of 3 flew it|" in words(track)
-    assert "|All tracks|" in words(panel(every, "track-of"))
+    assert ' disabled aria-label="The track before"' in track
+    assert "|12|gates, best human|10.67 s|, flown by|" in words(track)
+    all_of = panel(every, "track-of")
+    assert "|Track|All 3 tracks|T|" in words(all_of) and "|3|tracks, by season|" in words(all_of)
+    assert re.findall(way, all_of) == [("track1", "false", one), ("all", "true", each)]
+    assert "The next track" not in all_of
     assert panel(every, "part-of").count('<span class="test ') == 3 * 2
     # One that is pressed stands out, and can be opened.
     assert 'data-watch="faster"' in panel(screens["compare lifted"], "list")
     assert '<div class="tr on cyan">' in panel(screens["compare lifted"], "part-of")
+
+
+def test_the_dialog_of_tracks_says_of_each_who_flew_it(board, evening, tmp_path):
+    three = board.compare(["sure10", "sure0", "faster"], evening)
+    models = {
+        "compare": model(board, evening, "compare", compare=three),
+        "pilots": model(board, evening, "pilots", pilots=board.pilots(evening)),
+    }
+    given = tmp_path / "models.json"
+    given.write_text(json.dumps(models), encoding="utf-8")
+    dialogs = answer(tmp_path, PICKS, str(given))
+    poster = r'<button class="poster (\w+)" data-track="(\w+)" aria-pressed="(\w+)"( data-marked)?'
+    for name, says in (("compare", "3 of 3 flew it"), ("pilots", " tested")):
+        told = dialogs[name]
+        opens, found = told["opens"], told["found"]
+        # The one in use is pressed, marked and says so; each of the others says who flew it.
+        posters = re.findall(poster, opens)
+        pressed = [(track, bool(mark)) for _, track, on, mark in posters if on == "true"]
+        assert pressed == [(told["chosen"], True)], name
+        assert len({colour for colour, *_ in posters}) == len(posters) <= 6, name
+        assert opens.count('<i class="big chosen">Chosen</i>') == 1, name
+        assert says in words(opens), name
+        # What it holds: its name, the seasons, a field to look in, what shuts it, and the keys.
+        assert opens.startswith('<header><h2 class="big">'), name
+        assert re.search(r'<button data-season="\w+" aria-pressed="true">', opens), name
+        assert 'id="t-find"' in opens and "data-shut" in opens, name
+        assert 'data-picks="' + told["chosen"] + '"' in opens and "|Keep it|" in words(opens), name
+        assert "|h|j|k|l|move|Enter|pick|" in words(opens), name
+        # Words that are looked for leave those that have them, of any season.
+        assert "|1 found|" in words(found) and 'data-track="track2"' in found, name
+        assert not re.search(r'data-season="\w+" aria-pressed="true"', found), name
+        assert faults(opens) == [] and faults(found) == [], name
 
 
 def test_what_is_not_well_stands_there_before_the_checks_are_opened(board, machines, draw):
@@ -827,12 +882,15 @@ def test_what_was_chosen_on_a_screen_is_what_it_draws(board, evening, draw):
     assert re.findall(marked, drawn["now"]) == ["wild"]
     assert "|Crashes|" in words(panel(drawn["now"], "curve"))[:9]
     assert 'data-measure="crashes" aria-pressed="true"' in drawn["now"]
-    # One of the numbers of its journal has no tab of its own: the menu of the others says it.
-    assert '<summary class="on">Foreseen</summary>' in drawn["inner"]
+    # One of the numbers of its journal has no tab of its own. "More" is lit and keeps its name, so
+    # that the tabs stay where they are: the chart's head and the menu's pressed line say which.
+    assert '<summary class="on">More<svg' in drawn["inner"]
+    assert '<button data-measure="foreseen" aria-pressed="true">' in drawn["inner"]
+    assert "|Foreseen|" in words(panel(drawn["inner"], "curve"))[:12]
     assert (
         'class="tile learnt cyan on" data-measure="foreseen" aria-pressed="true"' in drawn["inner"]
     )
-    assert '<option value="track2" selected>' in drawn["pilots"]
+    assert "|Track|S6 Track 2|T|" in words(drawn["pilots"])  # in the box that opens all tracks
     assert '<button data-across="hours" aria-pressed="true">' in drawn["compare"]
     assert {name: faults(screen) for name, screen in drawn.items() if faults(screen)} == {}
 
