@@ -264,7 +264,8 @@ def test_every_key_is_told_of(pressed):
       found.names = [...help.querySelectorAll("section h2")].map(h => h.textContent);
       found.on = [...help.querySelectorAll(".on h2")].map(h => h.textContent);
       found.keys = [...help.querySelectorAll("dl > div")].map(row =>
-        [...row.querySelectorAll("dt > *")].map(key => key.textContent).join(" "));
+        [...row.querySelectorAll("dt > *")].map(key =>  // an arrow is drawn: its name says which
+          key.textContent || key.querySelector("svg").getAttribute("aria-label")).join(" "));
       press("?");
       found.shut = help.open;
       press("?"); taken();
@@ -280,8 +281,9 @@ def test_every_key_is_told_of(pressed):
     assert found["keys"] == [
         *("j k", "g g", "G", "Enter", "1 to 6", "/", "Esc", "?", "f", "x"),
         *("f", "Enter", "x", "t", "h j k l", "[ ]"),
-        *("Space", "\u2190 \u2192", "Shift + \u2190 \u2192", "Alt + \u2190 \u2192"),
-        *("Ctrl + \u2190 \u2192", "Home", "v", "c", "f", "o", "W A S D", "Q E", "t"),
+        *("Space", "Left arrow Right arrow", "Shift + Left arrow Right arrow"),
+        *("Alt + Left arrow Right arrow", "Ctrl + Left arrow Right arrow"),
+        *("Home", "v", "c", "f", "o", "W A S D", "Q E", "t"),
         *("Esc", "L", "Space", "R", "Enter", "t", "[ ]", "p", "c"),
     ]
     assert not found["shut"]
