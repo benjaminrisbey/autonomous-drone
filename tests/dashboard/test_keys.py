@@ -292,6 +292,79 @@ def test_every_key_is_told_of(pressed):
     assert not found["air"]
 
 
+def test_what_cannot_be_taken_back_is_asked_first(pressed):
+    found = pressed("""
+      const {agreed} = await import("./dialogs.js");
+      const box = () => document.querySelector("dialog.asks");
+      const says = name => box().querySelector(name).textContent;
+      // Whether it is shut, and what was answered once the browser says that it is shut. That it
+      // does with the next picture it draws, and a browser without a window draws none.
+      const answer = async asked => {
+        const shut = !box().open;
+        let said = "nothing";
+        asked.then(yes => { said = yes; });
+        box().dispatchEvent(new Event("close"));
+        await later(20);
+        return [shut, said, box()];
+      };
+      const first = agreed("End practice?", "The simulated drone goes away.", "End practice");
+      await later(50);
+      found.asks = [box().open, box().matches(":modal"), box().getAttribute("role")];
+      found.says = [box().getAttribute("aria-label"), says("h2"), says(".body p")];
+      const part = (act, name) => act.querySelector(name)?.textContent;
+      found.acts = [...box().querySelectorAll(".ends button")].map(act =>
+        [part(act, ".cut"), act.className, part(act, "kbd")]);
+      found.head = box().querySelectorAll(".head button").length;
+      box().querySelector("[data-shut]").click();
+      found.no = await answer(first);
+      const second = agreed("Disconnect the drone?", "Radio and video are let go.", "Disconnect");
+      await later(50);
+      box().querySelector("[data-yes] .cut").click();
+      found.yes = await answer(second);
+      const third = agreed("End practice?", "The simulated drone goes away.", "End practice");
+      await later(50);
+      box().close();  // as the browser does on Esc
+      found.esc = await answer(third);
+    """)
+    assert found["asks"] == [True, True, "alertdialog"]
+    assert found["says"] == ["End practice?", "End practice?", "The simulated drone goes away."]
+    # What keeps things as they are stands first and has the key; what takes away is red.
+    keeps, takes = ["Cancel", "btn two word", "Esc"], ["End practice", "btn two danger", None]
+    assert found["acts"] == [keeps, takes]
+    assert found["head"] == 0, "nothing but the two answers shuts it"
+    assert found["no"] == [True, False, None] and found["yes"] == [True, True, None]
+    assert found["esc"] == [True, False, None]
+
+
+def test_a_short_message_goes_by_itself_and_one_with_an_undo_stays_longer(pressed):
+    found = pressed("""
+      const {toast} = await import("./dialogs.js");
+      const all = () => [...document.querySelectorAll(".toasts .toast")].map(one =>
+        [one.className, ...["span", "button"].map(name => one.querySelector(name)?.textContent)]);
+      let undone = 0;
+      toast("Link copied");
+      toast("3 taken away", "ok", ["Undo", () => { undone++; }]);
+      toast("Link copied");  // said again, it stands there once
+      found.said = [all(), document.querySelector(".toasts").getAttribute("role")];
+      await later(4100);
+      found.stays = all();
+      document.querySelector(".toasts button").click();
+      found.undone = [undone, all()];
+      const gone = toast("Reading a.log", "busy");
+      toast("That flight is gone", "warn");
+      await later(4100);
+      found.busy = all();
+      gone();
+      found.over = all();
+    """)
+    undo = ["toast ok", "3 taken away", "Undo"]
+    assert found["said"] == [[undo, ["toast ok", "Link copied", None]], "status"]
+    assert found["stays"] == [undo]
+    assert found["undone"] == [1, []]
+    # What is being done stays until it is over.
+    assert found["busy"] == [["toast busy", "Reading a.log", None]] and found["over"] == []
+
+
 def test_a_dialog_that_has_keys_of_its_own_keeps_them(pressed):
     found = pressed("""
       const own = document.createElement("dialog");
