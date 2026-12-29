@@ -375,6 +375,23 @@ def test_it_prints_nothing_however_often_the_page_asks(ask, capfd):
     assert capfd.readouterr() == ("", "")
 
 
+def test_a_browser_that_left_in_the_middle_of_its_answer_is_no_error(served, capsys):
+    """A page that is closed while it is being answered breaks the line. The server wrote its
+    whole trace of that into the journal, as of a slip in the program. Of such a slip it still
+    does."""
+    for gone in (BrokenPipeError(32, "Broken pipe"), ConnectionResetError(104, "reset by peer")):
+        try:
+            raise gone
+        except ConnectionError:
+            served.handle_error(None, ("127.0.0.1", 50000))
+    assert capsys.readouterr().err == ""
+    try:
+        raise ValueError("a slip")
+    except ValueError:
+        served.handle_error(None, ("127.0.0.1", 50000))
+    assert "ValueError: a slip" in capsys.readouterr().err
+
+
 def test_the_state_tells_every_screen_what_there_is(ask, left):
     run_with_a_test(left)
     left.run("q", LESSON, upto=20)

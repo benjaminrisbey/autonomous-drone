@@ -77,12 +77,13 @@ export const tells = ({state = null, station = null, gone = false, left = false,
 
 // The menu, on the page of that name. `told` is what its plates say, `keys` the buttons for Stop and
 // Land where they have to be in sight, `shut` whether Flights has to wait for a landing, `flies`
-// whether there is a Fly: a site on the internet has none.
+// whether there is a Fly: a site on the internet has none. What a waiting plate says is as short as
+// a phone's plate is narrow: "after landing" had its end cut off there.
 export function parts(on, {told = {}, keys = "", shut = false, flies = true} = {}) {
   const plate = ([id, name, address], i) => {
     const {big = "", small = "", look = "", live = false, alarm = false} = told[id] || {}, here = id === on, waits = shut && id === "flights";
     const looks = ["it", here && "on", look, live && "live", alarm && "alarm", waits && "waits"].filter(Boolean).join(" ");
-    return `<a class="${looks}" href="${address}" data-page="${id}"${here ? ` aria-current="page"` : ""}${waits ? ` aria-disabled="true"` : ""} title="${esc(waits ? "Opens after landing" : small)}"><b><i>${i + 1}</i>${name}</b><span>${esc(waits ? "after landing" : big)}</span></a>`;
+    return `<a class="${looks}" href="${address}" data-page="${id}"${here ? ` aria-current="page"` : ""}${waits ? ` aria-disabled="true"` : ""} title="${esc(waits ? "Opens after landing" : small)}"><b><i>${i + 1}</i>${name}</b><span>${esc(waits ? "on landing" : big)}</span></a>`;
   };
   return `<nav class="parts" aria-label="Pages of the site">${PAGES.filter(([id]) => flies || id !== "fly").map(plate).join("")}</nav>${keys ? held(told.fly || {}, keys) : ""}`;
 }

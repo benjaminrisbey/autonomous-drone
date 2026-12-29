@@ -30,6 +30,7 @@ import gzip
 import hashlib
 import json
 import os
+import sys
 import threading
 import time
 from collections.abc import Iterable
@@ -279,6 +280,14 @@ class Server(ThreadingHTTPServer):
     def server_close(self) -> None:
         super().server_close()
         self.dashboard.close()
+
+    @override
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """Writes down an answer that failed, as any server does. A browser that left before its
+        answer was whole is none: a page that is closed in the middle of a question does that."""
+        if isinstance(sys.exception(), ConnectionError):
+            return
+        super().handle_error(request, client_address)
 
 
 class Handler(BaseHTTPRequestHandler):

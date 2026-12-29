@@ -50,10 +50,14 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
     rest();
   };
   const first = () => marked(known(), at)[0]?.id || "";
-  function marks(id) { at.mark = id; draw(); box.querySelector("[data-marked]")?.scrollIntoView({block: "nearest"}); }
+  // What is marked stays in sight. The list keeps where it was moved to when other posters are drawn in it:
+  // another season began at the place that the last one was left at, with its marked track above the edge.
+  const seen = () => { box.querySelector("[data-marked]")?.scrollIntoView({block: "nearest"}); rest(); };
+  const fromTheTop = () => { const all = box.querySelector(".posters"); if (all) all.scrollTop = 0; rest(); };
+  function marks(id) { at.mark = id; draw(); seen(); }
   // Where the seasons have no room in one line, the one that is on stays in sight.
   const shown = () => box.querySelector(".seg [aria-pressed=true]")?.scrollIntoView({block: "nearest", inline: "nearest"});
-  function season(id) { Object.assign(at, {find: "", season: id}); at.mark = first(); draw(); shown(); }
+  function season(id) { Object.assign(at, {find: "", season: id}); at.mark = first(); draw(); fromTheTop(); shown(); }
   function picks(id) { box.close(); if (id && id !== chosen()) picked(id); }
   box.setAttribute("data-moves", "");  // for keys.js
   box.addEventListener("click", event => {
@@ -65,7 +69,7 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
   // What the pointer or the keyboard is on is what the plate at the end tells of. A pointer that only
   // lies where the dialog opened has not been moved onto anything.
   box.addEventListener("pointermove", event => { const id = event.pointerType === "mouse" && event.target.closest("[data-track]")?.dataset.track; if (id && id !== at.mark) marks(id); });
-  box.addEventListener("input", event => { if (event.target.id === "t-find") { at.find = event.target.value; at.mark = first(); draw(); } });
+  box.addEventListener("input", event => { if (event.target.id === "t-find") { at.find = event.target.value; at.mark = first(); draw(); fromTheTop(); } });
   box.addEventListener("scroll", event => { if (event.target.matches?.(".posters")) rest(); }, {capture: true, passive: true});
   addEventListener("resize", () => { if (box.open) rest(); });
   box.addEventListener("keydown", event => {
@@ -86,7 +90,7 @@ export function choosing(box, {known, chosen, told = () => ({}), picked}) {
       if (!box.open) { draw(); box.showModal(); }
       box.querySelector("[data-marked]")?.focus({preventScroll: true});
       shown();
-      rest();  // it has its size only now that it is open
+      seen();  // it has its size only now that it is open, and the track in use may lie under what is in sight
     },
     draw() { if (box.open) draw(); },
   };

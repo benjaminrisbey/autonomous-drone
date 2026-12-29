@@ -26,7 +26,7 @@ from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
 from air65.trials.details import Details
-from drawn import BROWSER, NODE, answer, faults, measured, panel, read, words
+from drawn import BROWSER, NODE, answer, faults, measured, panel, read, window, words
 from shared import there
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -475,8 +475,8 @@ def test_each_block_of_the_menu_says_what_goes_on_on_its_page(board, left, tmp_p
     for name in ("air", "silent"):
         assert drawn[name][1].count(keys) == 1, name
     assert "|Slow lap|4.30 V|Gate 5 next|Stop|" in words(drawn["air"][1])
-    assert "after landing" in drawn["air"][1]
-    assert "after landing" not in drawn["down"][1]
+    assert ">on landing</span>" in drawn["air"][1] and "Opens after landing" in drawn["air"][1]
+    assert "landing" not in drawn["down"][1]
 
 
 # Each thing a ground station can say of its drone, as the page has a word for it.
@@ -561,6 +561,9 @@ def test_on_a_phone_the_menu_says_all_of_what_goes_on(board, left, tmp_path, wid
     }
     asked["no answer"] = {"on": "runs", "state": state, "station": {"motors": True}, "gone": True}
     asked["starting"] = {"on": "runs", "state": state | {"station": {"starting": True}}}
+    # While motors run Flights waits, and says so in the place of its newest flight.
+    in_the_air = {"state": "racing", "motors": True, "volts": 3.87, "why": "It was told to."}
+    asked["flights waits"] = {"on": "fly", "state": state, "station": in_the_air, "shut": True}
     given = tmp_path / "told.json"
     given.write_text(json.dumps(asked), encoding="utf-8")
     told = answer(tmp_path, TELLS, str(given))
@@ -568,7 +571,7 @@ def test_on_a_phone_the_menu_says_all_of_what_goes_on(board, left, tmp_path, wid
     assert words >= {"Loading", "Looking", "Flying back", "Stopped", "No answer", "Starting"}
     assert all(len(word) < 12 for word in words), words  # none is the station's own long name
     plates = _plates(tmp_path, wide, [menu for _, menu in told.values()])
-    assert {plate["says"] for plate in plates} >= words | {"No contact"}
+    assert {plate["says"] for plate in plates} >= words | {"No contact", "on landing"}
     for plate in plates:
         assert not plate["cut"] and plate["out"] <= 0, plate
 
@@ -959,6 +962,51 @@ def test_the_dialog_of_tracks_says_how_many_lie_under_what_is_in_sight(tmp_path,
     assert opens["under"] > 0 and opens["says"] == f"{opens['under']} more", found
     assert under in (0, opens["under"]), found  # how many, where the window says so
     assert moved["under"] == 0 and moved["says"] == "", found
+
+
+# Opens the dialog of tracks on two seasons of ten with the last track of the first in use, moves
+# its list to the top again and then to its end, and presses the other season. Each time: which
+# poster is marked, by how much it reaches out of the list above and under it, and how far the
+# list is moved.
+STAYS = """
+import {choosing} from "./track-picker.js";
+import {dialog} from "./dialogs.js";
+const tracks = Array.from({length: 20}, (_, i) => ({id: `t${i + 1}`, number: i % 10 + 1,
+  season: i < 10 ? 1 : 2, title: `Season ${i < 10 ? 1 : 2}, Track ${i % 10 + 1}`,
+  short: `S${i < 10 ? 1 : 2} T${i % 10 + 1}`, gates: 12}));
+const box = dialog("f-tracks", "Tracks");
+choosing(box, {known: () => tracks, chosen: () => "t10", picked() {}}).open();
+const list = () => box.querySelector(".posters");
+const told = () => {
+  const frame = list().getBoundingClientRect(), on = box.querySelector("[data-marked]");
+  const at = on.getBoundingClientRect();
+  return {marked: on.dataset.track, above: Math.round(frame.top - at.top),
+    under: Math.round(at.bottom - frame.bottom), moved: Math.round(list().scrollTop),
+    says: box.querySelector("[data-rest]").textContent,
+    seasons: box.querySelectorAll("[data-season]").length};
+};
+const opens = told();
+list().scrollTop = list().scrollHeight;
+box.querySelector("[data-season]:not([aria-pressed=true])").click();
+document.title = JSON.stringify({opens, other: told()});
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the dialog out")
+@pytest.mark.parametrize("page", [(1000, 768), (1400, 790)])
+def test_the_dialog_of_tracks_keeps_the_marked_track_in_sight(tmp_path, page):
+    """The track in use can lie under what a window shows of its season, and the list stays where
+    it was moved to when another season's posters are drawn in it: the dialog opened without its
+    marked track, and another season began at its end. Now it opens with the track in use in
+    sight, and another season begins at its top."""
+    flags = ("--allow-file-access-from-files",)  # the page's own code is read from its folder
+    found = measured(tmp_path, window(*page), "", STAYS, flags=flags)
+    opens, other = found["opens"], found["other"]
+    assert opens["seasons"] == 2 and opens["marked"] == "t10"
+    assert opens["moved"] > 0 and opens["above"] <= 0 and opens["under"] <= 1, found
+    assert opens["says"] == "", "the last of ten is marked: none lies under it"
+    assert other["marked"] == "t11" and other["moved"] == 0 and other["above"] <= 0, found
+    assert other["says"].endswith(" more"), found
 
 
 def test_what_is_not_well_stands_there_before_the_checks_are_opened(board, machines, draw):

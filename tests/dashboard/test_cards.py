@@ -457,6 +457,41 @@ def test_all_that_is_said_of_the_marked_flight_is_in_sight_at_once(told, tmp_pat
     assert has == SAID_OF[page]
 
 
+# In which line each part of the dialog's head stands on a phone, by the height of its middle, and
+# how wide the field to look in is.
+HEADS = """
+const box = document.querySelector("dialog");
+box.innerHTML = SCREEN;
+box.showModal();
+const head = box.querySelector("header");
+const at = part => head.querySelector(part).getBoundingClientRect();
+const line = part => Math.round(at(part).top + at(part).height / 2);
+document.title = JSON.stringify({wide: Math.round(box.getBoundingClientRect().width),
+  back: line("[data-up]"), name: line("h2"), field: line(".field"), as: line(".as"),
+  shuts: line("[data-shut]"), room: Math.round(at(".field").width),
+  out: Math.round(at("[data-shut]").right - head.getBoundingClientRect().right)});
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the dialog out")
+@pytest.mark.parametrize("wide", [320, 360, 390, 430])
+def test_on_a_phone_what_shuts_the_flights_stands_beside_the_field(told, tmp_path, wide):
+    """Under the way back and the name, a phone has one line for the field, the cards or the table,
+    and what shuts the dialog. On one of 360 px "Close" stood in a line of its own, and a row of
+    cards less was in sight: the field asked for two fifths of the width before it gave way."""
+    assert " data-up " in told["open"]
+    script = HEADS.replace("SCREEN", json.dumps(told["open"]).replace("</", "<\\/"))
+    # Chrome's window is never as narrow as a phone: the dialog, which is as wide as a phone's
+    # window, is given that width instead.
+    body = f'<dialog class="f-tracks" aria-label="Flights" style="width:{wide}px"></dialog>'
+    found = measured(tmp_path, "500,844", body, script, ("site", "style", "flying", "flights"))
+    assert found["wide"] == wide
+    assert abs(found["back"] - found["name"]) <= 8 < found["field"] - found["name"], found
+    assert abs(found["as"] - found["field"]) <= 4, found
+    assert abs(found["shuts"] - found["field"]) <= 4, found
+    assert found["room"] >= 80 and found["out"] <= 0, found
+
+
 @pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the cards out")
 @pytest.mark.parametrize("window", ["390,844", "800,700", "1000,768", "1280,720", "1920,1080"])
 def test_a_card_holds_all_that_it_says_in_a_window_of_any_size(told, tmp_path, window):
