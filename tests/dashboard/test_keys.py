@@ -58,6 +58,26 @@ document.title = JSON.stringify(found);
 </script>"""
 
 
+# A page with the site's menu, of which Flights waits for a landing, and with what every page of the
+# site has besides its own. A press on a plate of the menu leads to its part of this page.
+WHOLE = """<!doctype html><title></title><link rel="stylesheet" href="site.css">
+<header id="heading"><nav class="parts"><a data-page="now" href="#now">Now</a>
+<a data-page="pilots" href="#pilots">Pilots</a>
+<a data-page="flights" href="#flights" aria-disabled="true">Flights</a>
+<a data-page="fly" href="#fly">Fly</a></nav></header><input type="search" id="find">
+<script type="module">
+import {shell} from "./shell.js";
+const did = [], found = {};
+const own = () => ({c: () => { did.push("cards"); }, 4: () => { did.push("its own 4"); }});
+shell({state: () => null, own});
+const press = key => (document.activeElement || document.body).dispatchEvent(
+  new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
+const led = key => [press(key), location.hash, did.splice(0)];
+SCRIPT
+document.title = JSON.stringify(found);
+</script>"""
+
+
 class Quiet(SimpleHTTPRequestHandler):
     @override
     def log_message(self, format: str, *args: Any) -> None:
@@ -81,8 +101,8 @@ def address(folder: Path) -> Iterator[str]:
 def pressed(folder: Path, address: str, tmp_path: Path):
     """What a script finds that presses keys on that page."""
 
-    def asked(script: str) -> dict[str, Any]:
-        (folder / "asks.html").write_text(ASKS.replace("SCRIPT", script), encoding="utf-8")
+    def asked(script: str, page: str = ASKS) -> dict[str, Any]:
+        (folder / "asks.html").write_text(page.replace("SCRIPT", script), encoding="utf-8")
         # Without a window it has no mouse either, unless it is told that it has one.
         mouse = (
             "primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
@@ -383,6 +403,54 @@ def test_a_dialog_that_has_keys_of_its_own_keeps_them(pressed):
     """)
     assert found["own"] == [True, "x"], "the key is left to it"
     assert found["others"] == [False, "y"]
+
+
+def test_esc_empties_a_search_field_of_the_page_and_says_so_as_typing_does(pressed):
+    """Left to itself a browser empties the field or not, and Chromium tells a page of it by no
+    "input": the pilots stayed narrowed under an empty field. In a dialog what was typed stays."""
+    found = pressed("""
+      const heard = [];
+      const hear = event => heard.push([event.target.id, event.target.value]);
+      document.addEventListener("input", hear);
+      const free = () => document.activeElement === document.body;
+      $("find").focus(); $("find").value = "calm";
+      found.left = [press("Escape"), $("find").value, heard.splice(0), free()];
+      $("find").focus();
+      found.empty = [press("Escape"), heard.splice(0), free()];
+      const box = document.createElement("dialog");
+      box.innerHTML = `<input type="search" id="within"><button data-marked>One</button>`;
+      document.body.append(box);
+      box.showModal();
+      $("within").focus(); $("within").value = "calm";
+      found.within = [press("Escape"), $("within").value, heard.splice(0)];
+      found.at = document.activeElement.textContent;
+    """)
+    assert found["left"] == [False, "", [["find", ""]], True], "the browser does not do it too"
+    assert found["empty"] == [False, [], True], "nothing is said of a field that had nothing"
+    assert found["within"] == [False, "calm", []]
+    assert found["at"] == "One", "the keyboard stays in the dialog"
+
+
+def test_the_numbers_of_the_menu_are_keys_on_every_page(pressed):
+    """Flights had none of them, though the list of keys names them under "Everywhere"."""
+    found = pressed(
+        """
+      found.pilots = led("2");
+      found.now = led("1");
+      found.waits = led("3");
+      found.own = led("4");
+      found.also = led("c");
+      document.getElementById("find").focus();
+      found.typed = led("2");
+    """,
+        WHOLE,
+    )
+    assert found["pilots"] == [False, "#pilots", []]
+    assert found["now"] == [False, "#now", []]
+    assert found["waits"] == [True, "#now", []], "a plate that waits for a landing leads nowhere"
+    assert found["own"] == [False, "#now", ["its own 4"]], "a page's own key comes first"
+    assert found["also"] == [False, "#now", ["cards"]]
+    assert found["typed"] == [True, "#now", []], "a number that is typed is only that"
 
 
 def test_no_key_does_anything_in_the_air(pressed):

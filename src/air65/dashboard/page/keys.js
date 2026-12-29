@@ -89,10 +89,16 @@ export function moving({off = () => false, on, rows = () => [], above = () => []
       if (list.on) event.preventDefault();  // it shuts the list alone, and not the dialog around it
       shut();
       if (target.matches?.(`${TYPED},select`)) {
-        target.blur();
         // In a dialog it only leaves the field, in every browser, and the keyboard stays in there: with
         // what is marked, or else with the dialog itself. One more shuts the dialog.
         const box = target.matches(TYPED) && target.closest("dialog[open]");
+        // A search field of the page is emptied as well, and says so as if that were typed. Left to
+        // itself a browser empties it or not, and Chromium and Safari tell the page of it by no
+        // "input": what the field had narrowed stayed narrowed under an empty field.
+        const empties = !box && target.type === "search";
+        if (empties) event.preventDefault();
+        target.blur();
+        if (empties && target.value) { target.value = ""; target.dispatchEvent(new Event("input", {bubbles: true})); }
         if (box) { event.preventDefault(); (box.querySelector("[data-marked]") || box).focus({preventScroll: true}); }
       }
       return;

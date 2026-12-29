@@ -14,7 +14,7 @@ import {drawings} from "./drawings.js";
 import {heading, tell} from "./heading.js";
 import {menus} from "./menus.js";
 import {MOST_COMPARED} from "./narrowing.js";
-import {TABS, numbers, remember} from "./parts.js";
+import {TABS, remember} from "./parts.js";
 import {shell} from "./shell.js";
 import {picked as alone, spanned, toggled} from "./sieve.js";
 import {choosing} from "./track-picker.js";
@@ -379,6 +379,6 @@ const tracking = choosing(dialog("f-tracks", "Track"), {known: () => tracks().al
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),
-  own: () => ({...numbers(), ...model.tab === "fly" ? {} : {f: find, x: tick}, ...model.tab === "pilots" ? {t: tracking.open} : {}}),
+  own: () => ({...model.tab === "fly" ? {} : {f: find, x: tick}, ...model.tab === "pilots" ? {t: tracking.open} : {}}),
 });
 refresh();

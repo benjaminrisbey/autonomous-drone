@@ -23,6 +23,8 @@ export function untested(r) {
   }
   return how(r) === "cut" ? `Cut short${r.share == null ? "" : ` at ${percent(r.share)}`}` : how(r) === "failed" ? "Failed" : flies ? "Not tested" : "A detector: it is not flown";
 }
+// Up to so many tracks have a mark each on a card, apart from the next. More stand as one strip.
+const APART = 16;
 // Three laps against another time: by how much, and whether that is good.
 export const pace = by => by == null ? "–" : `${fix(Math.abs(by), 2)} s ${by < 0 ? "faster" : "slower"}`;
 export const toned = by => by < 0 ? "good" : by > 0 ? "bad" : "q";
@@ -37,7 +39,7 @@ export function cards({some, picked, on, state, human, test, places}) {
   const card = r => {
     const t = test(r), i = picked.indexOf(r), ticked = i >= 0, is = r === on, by = t && real(human) ? t.run_s - human : null, full = !ticked && picked.length >= MOST_COMPARED;
     const top = `<div class="pc-top">${ticked ? no(i) : `<i class="place">${places.has(r) ? places.get(r) + 1 : ""}</i>`}<button class="whole" data-pilot="${esc(r.key)}"${is ? ` aria-current="true"` : ""}>${title(r.name)}</button>${standard(r, state)}<input type="checkbox" class="tick" data-tick="${esc(r.key)}" aria-label="Compare ${esc(r.name)}"${ticked ? " checked" : ""}${full ? ` disabled title="Up to ${MOST_COMPARED} at once"` : ""}></div>`;
-    const every = r.tests.length > 1 ? `<div class="pc-every"><span>${r.tests.map(o => `<i class="${sure(o.share)}${o === t ? " in" : ""}" title="${esc(o.title)}: ${tenth(o.share)} %"></i>`).join("")}</span><span>all ${count(r.tests.length)} tracks <b>${tenth(r.tests.reduce((sum, o) => sum + o.share, 0) / r.tests.length)} %</b></span></div>` : `<div class="pc-every"><span></span><span>this track only</span></div>`;
+    const every = r.tests.length > 1 ? `<div class="pc-every"><span${r.tests.length > APART ? ` class="many"` : ""}>${r.tests.map(o => `<i class="${sure(o.share)}${o === t ? " in" : ""}" title="${esc(o.title)}: ${tenth(o.share)} %"></i>`).join("")}</span><span>all ${count(r.tests.length)} tracks <b>${tenth(r.tests.reduce((sum, o) => sum + o.share, 0) / r.tests.length)} %</b></span></div>` : `<div class="pc-every"><span></span><span>this track only</span></div>`;
     const body = t ? `<div class="pc-fig" title="${count(t.finished)} of ${count(t.drones)} flew clean"><b class="big">${tenth(t.share)}</b><span>% flew clean</span></div>${bar(t.share, ticked ? COLOURS[i] : sure(t.share))}<div class="pc-fig laps"><b class="big">${fix(t.run_s, 2)}</b><span>s, three laps</span><span class="${toned(by)}">${pace(by)}</span></div>${every}`
       : `<p class="pc-none">${esc(untested(r))}</p>${r.alive && !r.waits ? cells(r.share) : ""}`;
     return `<div class="pc${is ? " on" : ""}${ticked ? ` held ${COLOURS[i]}` : ""}" data-row="${esc(r.key)}">${top}${body}<p class="pc-new cut">${r.alive || r.waits ? "" : `${esc(day(r))}, `}${r.parent ? `from ${esc(r.parent)}` : "from scratch"}${fresh(r) ? `: ${esc(fresh(r))}` : ""}</p></div>`;

@@ -38,11 +38,18 @@ export function family({w, h, runs, seen, on, end = on, groups, race}) {
     svg += `<path d="M${px(at).toFixed(1)} ${TOP}V${TOP + ph}" stroke="${LINE}" fill="none"/>`;
     if (i % every === 0) words += `<div class="lab c" style="left:${px(at).toFixed(0)}px;top:${h - 22}px">${new Date(1000 * at).toLocaleDateString("en-GB", {day: "numeric", month: days.length > 25 ? "short" : undefined})}</div>`;
   });
-  const way = (a, b) => { const [x0, y0] = place.get(a), [x1, y1] = place.get(b), mid = (x1 - x0) / 2; return `M${x0.toFixed(1)} ${y0.toFixed(1)}C${(x0 + mid).toFixed(1)} ${y0.toFixed(1)} ${(x1 - mid).toFixed(1)} ${y1.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  // A line leaves one level and comes in level. `along` gives places all along it, about 4 px apart.
+  const bent = (a, b) => { const [x0, y0] = place.get(a), [x1, y1] = place.get(b), mid = (x1 - x0) / 2; return [[x0, y0], [x0 + mid, y0], [x1 - mid, y1], [x1, y1]]; };
+  const way = (a, b) => { const [p, q, r, s] = bent(a, b).map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`); return `M${p}C${q} ${r} ${s}`; };
+  const along = (a, b) => {
+    const [p, q, r, s] = bent(a, b), n = Math.ceil((Math.abs(s[0] - p[0]) + Math.abs(s[1] - p[1])) / 4) + 1;
+    return Array.from({length: n + 1}, (_, i) => { const t = i / n, u = 1 - t; return [0, 1].map(k => u * u * u * p[k] + 3 * u * u * t * q[k] + 3 * u * t * t * r[k] + t * t * t * s[k]); });
+  };
   // Those that were never tested stand all along the foot. Lines down to each would hide the others.
   const pairs = known.map(r => [up(r)[1], r]).filter(([a, b]) => a && place.has(a) && (share(b) != null || own.includes(b)));
   for (const [a, b] of pairs.filter(([, b]) => !own.includes(b))) svg += `<path d="${way(a, b)}" stroke="${FAINT}" stroke-opacity="${seen.includes(b) ? .75 : .25}" stroke-width="1.300" fill="none"/>`;
-  for (const [a, b] of pairs.filter(([a, b]) => own.includes(b) && own.includes(a))) svg += `<path d="${way(a, b)}" stroke="${LIME}" stroke-width="3" fill="none"/>`;
+  const lit = pairs.filter(([a, b]) => own.includes(b) && own.includes(a));
+  for (const [a, b] of lit) svg += `<path d="${way(a, b)}" stroke="${LIME}" stroke-width="3" fill="none"/>`;
   if (on?.alive && place.has(on)) { const [x, y] = place.get(on); svg += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}V${TOP + ph}" stroke="${LIME}" stroke-width="2" stroke-dasharray="3 4" fill="none"/>`; }
   const dots = known.map(r => {
     const [x, y] = place.get(r), colour = own.includes(r) ? LIME : `var(--${groups[r.group] || "indigo"})`, r_px = r === on ? 9 : 6, faded = seen.includes(r) ? "" : ` opacity=".25"`;
@@ -52,14 +59,21 @@ export function family({w, h, runs, seen, on, end = on, groups, race}) {
     const told = behind(`family-${r.key}`, [{name: "Flew clean", value: real(clean(r)) ? percent(clean(r)) : "not tested"}, {name: "Ended", value: r.alive ? "still learns" : brief(r.heard)}, ...r.parent ? [{name: "Goes on from", value: r.parent}] : []], r.key + (r.tries.length ? `: ${r.tries.filter(t => !t.startsWith("goes on")).join(", ")}` : ""));
     return `<button class="dot-of" data-line="${esc(r.key)}" aria-label="${esc(r.key)}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px"${told.marks.replace(` tabindex="0"`, ` tabindex="-1"`)}>${told.more}</button>`;
   }).join("");
-  // The names of the marked one and of its line, each where it covers no other.
-  const taken = [];
+  // The names of the marked one and of its line, each where it covers no other name, no run and no part
+  // of that line: over the run or under it, or else beside it. One that has no such place has no name.
+  const taken = [], line = lit.flatMap(([a, b]) => along(a, b));
   for (const r of [on, runs.find(r => r.name === race), ...own, ...known.filter(r => !up(r)[1])].filter((r, i, all) => r && place.has(r) && all.indexOf(r) === i)) {
-    const [x, y] = place.get(r), wide = 8 * r.name.length + (r === on ? 30 : 4), left = Math.max(LEFT, Math.min(w - wide - 4, x - wide / 2)), free = top => !taken.some(b => left < b.x + b.w + 6 && b.x < left + wide + 6 && Math.abs(b.y - top) < ROW_PX + (r === on ? 10 : 0));
-    const top = [y - 30, y + 14, y - 46, y + 30].find(top => top > 0 && top < h - BOTTOM && free(top) && !known.some(o => { const [ox, oy] = place.get(o); return o !== r && ox > left - 6 && ox < left + wide + 6 && oy > top - 4 && oy < top + 20; }));
-    if (top == null && r !== on) continue;
-    taken.push({x: left, y: top ?? y - 34, w: wide});
-    words += r === on ? `<b class="tagged" style="--of:${LIME};left:${left.toFixed(0)}px;top:${(top ?? y - 34).toFixed(0)}px">${esc(r.name)}</b>` : `<div class="lab${own.includes(r) ? " own" : ""}" style="left:${left.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</div>`;
+    const [x, y] = place.get(r), wide = 8 * r.name.length + (r === on ? 30 : 4), high = r === on ? 26 : 16, within = left => Math.max(LEFT, Math.min(w - wide - 4, left)), mid = within(x - wide / 2);
+    const clear = ([left, top]) => top > 0 && top < h - BOTTOM
+      && !taken.some(b => left < b.x + b.w + 6 && b.x < left + wide + 6 && Math.abs(b.y - top) < ROW_PX + (r === on ? 10 : 0))
+      && !known.some(o => { const [ox, oy] = place.get(o); return o !== r && ox > left - 6 && ox < left + wide + 6 && oy > top - 4 && oy < top + 20; })
+      && !line.some(([lx, ly]) => lx > left - 4 && lx < left + wide + 4 && ly > top - 3 && ly < top + high + 3);
+    const after = within(x + 13), before = within(x - wide - 13);
+    const at = [[mid, y - 30], [mid, y + 14], [mid, y - 46], [mid, y + 30], [after, y - 8], [before, y - 8], [after, y + 6], [after, y - 22], [before, y + 6], [before, y - 22]].find(clear);
+    if (!at && r !== on) continue;
+    const [from, top] = at ?? [mid, y - 34];
+    taken.push({x: from, y: top, w: wide});
+    words += r === on ? `<b class="tagged" style="--of:${LIME};left:${from.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</b>` : `<div class="lab${own.includes(r) ? " own" : ""}" style="left:${from.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</div>`;
   }
   return `<div class="chart" style="width:${w}px;height:${h}px" role="group" aria-label="${count(known.length)} runs by when they ended and how many drones flew clean">${svg}</svg>${words}${dots}</div>`;
 }

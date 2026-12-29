@@ -6,6 +6,7 @@ import {dialog} from "./dialogs.js";
 import {opens} from "./heading.js";
 import {moving} from "./keys.js";
 import {searching} from "./palette.js";
+import {numbers} from "./parts.js";
 
 // In a window larger than the screens were drawn for, all of it is drawn larger, by as much as
 // both sides of the window allow. What the browser itself is set to enlarge comes on top: by that
@@ -16,11 +17,11 @@ function enlarge() {
 }
 
 // Called once by each page's own code. `state()` is the dashboard's last answer to /state, and the
-// rest is as in keys.js.
+// rest is as in keys.js. The numbers of the menu are keys on every page: a page's own keys come first.
 export function shell({state, ...keys}) {
-  const {off = () => false} = keys, search = searching(dialog, state), seek = () => { if (!off()) search(); };
+  const {off = () => false, own = () => ({})} = keys, search = searching(dialog, state), seek = () => { if (!off()) search(); };
   computing(dialog, state);
-  const list = moving({...keys, seek});
+  const list = moving({...keys, seek, own: () => ({...numbers(), ...own()})});
   opens({seek, list: () => { if (!off()) list(); }});
   addEventListener("resize", enlarge);
   enlarge();

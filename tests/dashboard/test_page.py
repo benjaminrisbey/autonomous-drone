@@ -25,6 +25,7 @@ from air65.dashboard.publish import gathered
 from air65.dashboard.runs import STATES
 from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
+from air65.tracks import layouts
 from air65.training.train_circuit import Lesson
 from air65.trials.details import Details
 from drawn import BROWSER, NODE, answer, faults, measured, narrow, panel, read, window, words
@@ -1772,6 +1773,51 @@ def test_the_runs_are_drawn_with_those_they_go_on_from(tmp_path):
     assert told["none"] == ""
 
 
+# A training whose line climbs steeply right after its first two runs, which have long names.
+STEEP = """
+const {family} = await import("file://" + process.argv[2] + "/family.js");
+const run = (name, parent, share, days) => ({key: name, name, parent, machine: null,
+  tests: [{share}], tries: [], heard: "1 May, 10:00", heard_at: 1e9 + 86400 * days,
+  group: "Racing", alive: false, waits: false, state: "finished"});
+const runs = [run("one-track-alone", null, .41, 0),
+  run("two-tracks-then", "one-track-alone", .62, .4), run("wild4", "two-tracks-then", .8, 1.2),
+  run("wild10", "wild4", .93, 3), run("wild29", "wild10", .985, 8)];
+console.log(JSON.stringify(family({w: 1060, h: 290, groups: {Racing: "indigo"}, race: "wild10",
+  runs, seen: runs, on: runs[4]})));
+"""
+# Which names of a chart have a line of that width run through them, and all the names.
+CROSSED = """
+const names = [...document.querySelectorAll(".chart>.lab:not(.c,.r), .chart>.tagged")];
+const lines = [...document.querySelectorAll('.chart path[stroke-width="3"]')].filter(
+  line => line.getAttribute("d").includes("C"));
+const crossed = names.filter(name => {
+  const box = name.getBoundingClientRect();
+  return lines.some(line => {
+    const at = line.getBoundingClientRect().left - line.getBBox().x;
+    const up = line.getBoundingClientRect().top - line.getBBox().y;
+    for (let far = 0; far <= line.getTotalLength(); far += 2) {
+      const {x, y} = line.getPointAtLength(far);
+      if (x + at > box.left && x + at < box.right && y + up > box.top && y + up < box.bottom)
+        return true;
+    }
+    return false;
+  });
+});
+const said = crossed.map(name => name.textContent);
+document.title = JSON.stringify([said, names.length, lines.length]);
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the names out")
+def test_no_name_lies_on_the_line_of_the_marked_training(tmp_path):
+    """Where the line climbs steeply out of a run, the name over that run lay across it."""
+    chart = answer(tmp_path, STEEP)
+    assert faults(chart) == []
+    crossed, names, lines = measured(tmp_path, "1200,800", chart, CROSSED)
+    assert (names, lines) == (5, 4), "each run of the line has its name"
+    assert crossed == []
+
+
 def test_with_no_runs_every_screen_says_so(board, left, draw):
     now = time.time()
     answers = {"pilots": board.pilots(now), "compare": board.compare([], now)}
@@ -2260,6 +2306,65 @@ def test_no_part_of_a_screen_prints_over_another(screens, tmp_path, window):
     script = OVERLAPS.replace("SCREENS", long.replace("</", "<\\/"))
     found = measured(tmp_path, window, '<main class="scr" id="app"></main>', script)
     assert found == {name: [] for name in json.loads(long)}
+
+
+# Of each card that has a mark for each track: how many marks, and by how much they end before the
+# words beside them. First as the window lays the cards out, then with each as narrow as it gets.
+STRIPS = """
+document.getElementById("app").innerHTML = SCREEN;
+const box = part => part.getBoundingClientRect();
+const rows = () => [...document.querySelectorAll(".pc-every:has(i)")];
+const room = row => {
+  const ends = [...row.querySelectorAll("i")].map(mark => box(mark).right);
+  return [ends.length, Math.round(box(row.children[1]).left - Math.max(...ends))];
+};
+const found = [rows().map(room)];
+const narrow = "flex:none;width:260px;grid-template-columns:244px";
+document.querySelector(".grid-of").style.cssText = narrow;
+found.push(rows().map(room));
+document.title = JSON.stringify(found);
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the cards out")
+@pytest.mark.parametrize("window", ["390,844", "1000,768", "1280,790", "1920,1080"])
+def test_the_marks_of_a_pilots_tracks_end_before_the_words_beside_them(
+    board, left, draw, tmp_path, window
+):
+    """A pilot that was tested on every track of the seasons has a mark for each on its card.
+    With five cards side by side they ran into "all 39 tracks": so many stand as one strip."""
+    tracks = layouts.names()[:39]
+    tests = [left.test(track, 700 + 5 * i, run_s=9.3) for i, track in enumerate(tracks)]
+    left.run("few", LESSON, then=flew(left, 863, 874))
+    left.run("every", replace(LESSON, circuits=tuple(tracks)), then=tests)
+    now = left.look()[1]
+    screen = draw({"": model(board, now, "pilots", pilots=board.pilots(now))})[""]
+    assert faults(screen) == []
+    assert screen.count('<span class="many">') == 1, "only the one with more than 16"
+    script = STRIPS.replace("SCREEN", json.dumps(screen).replace("</", "<\\/"))
+    for cards_ in measured(tmp_path, window, '<main class="scr" id="app"></main>', script):
+        assert sorted(count for count, _ in cards_) == [3, 39]
+        assert all(room >= 4 for _, room in cards_), cards_
+
+
+# How much of the window's height the box of the ticked pilots takes: as the page is, and where the
+# page is drawn half as large again, as shell.js has it in a large window.
+SHARE = """
+const box = document.querySelector(".held-of");
+const share = () => Math.round(100 * box.getBoundingClientRect().height / innerHeight);
+const found = [share()];
+document.documentElement.style.setProperty("--larger", "1.5");
+found.push(share());
+document.title = JSON.stringify(found);
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the box out")
+def test_the_box_of_the_ticked_takes_no_more_of_a_window_that_is_drawn_larger(tmp_path):
+    """It took 29 % of the window as the page counts it, which in a large window was 45 % of what
+    is seen: one row of cards was left over it."""
+    body = '<main class="scr"><section class="p stage held-of"></section></main>'
+    assert measured(tmp_path, window(1900, 1300), body, SHARE) == [29, 29]
 
 
 # What stands on the card of each of the newest runs when nothing learns: the parts that reach out
