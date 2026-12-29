@@ -26,9 +26,12 @@ export const stage = (look, name, colour, unit, right, body) => `<section class=
 // A button is two plates: what it does, and at its end the key for it or a sign. `marks` is what the
 // element carries, as text that starts with a space. A link looks the same.
 export const end = (sign = "next") => `<span class="end">${sign.length === 1 || /^(Esc|Space|Enter)$/.test(sign) ? `<kbd>${sign}</kbd>` : icon(sign)}</span>`;
-const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Space|Enter)$/.test(sign) ? " word" : ""}`;
+const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Esc|Space|Enter)$/.test(sign) ? " word" : ""}`;
 export const button = (says, marks, {look = "", sign = "next"} = {}) => `<button class="${looks(look, sign)}"${marks}><span class="cut">${says}</span>${end(sign)}</button>`;
 export const link = (says, href, {look = "", sign = "next", marks = ""} = {}) => `<a class="${looks(look, sign)}" href="${esc(href)}"${marks}><span class="cut">${says}</span>${end(sign)}</a>`;
+
+// What shuts whatever lies over the page. It stands at the top right of each, and is the same on all.
+export const closes = (marks = " data-shut") => button("Close", marks, {look: "small", sign: "Esc"});
 
 // Which keys do what in a list, at its foot, said the same way everywhere: [["j k", "move"], ["Enter", "open"]].
 // Of the keys, what stands between spaces is one.

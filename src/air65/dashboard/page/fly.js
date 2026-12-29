@@ -341,7 +341,7 @@ chooser.addEventListener("keydown", event => {
   const typing = event.target.matches("input"), all = marked(known(), model), i = all.findIndex(t => t.id === model.mark), {key} = event;
   if (event.ctrlKey || event.metaKey || event.altKey) return;
   if (key === "Enter" && !event.target.closest("[data-season],[data-shut]")) { event.preventDefault(); event.stopPropagation(); flies(model.mark); return; }
-  if (key === "/" && !typing) { event.preventDefault(); chooser.querySelector("#t-find").focus(); return; }
+  if ((key === "f" || key === "/") && !typing) { event.preventDefault(); chooser.querySelector("#t-find").focus(); return; }
   const seasons = groups(known()).map(([id]) => id), across = Math.max(1, getComputedStyle(chooser.querySelector(".posters")).gridTemplateColumns.split(" ").length);
   const by = {ArrowDown: across, ArrowUp: -across, ...!typing && {ArrowRight: 1, ArrowLeft: -1, l: 1, h: -1, j: across, k: -across}}[key];
   if (by) { event.preventDefault(); const to = all[Math.max(0, Math.min(all.length - 1, i + by))]; if (to) { marks(to.id); if (!typing) chooser.querySelector("[data-marked]").focus({preventScroll: true}); } }

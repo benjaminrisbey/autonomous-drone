@@ -56,15 +56,25 @@ function chosen(model) {
   return {runs, seasons, tracks, first, track, flew, lift: runs.find(r => r.key === picks.lift) || null};
 }
 
-// The track in large letters, which open all others, and what is known of it.
+// The track that they are compared on, in the box that opens all others, and what is known of it.
 function track_of(model, at) {
-  const {seasons, tracks, first, track, flew, runs} = at, i = tracks.indexOf(track), best = track && record(track), n = track && model.state.runs.filter(r => on_it(r, track.id)).length;
-  const step = (to, sign, key, says) => to ? `<button class="before-after" data-track="${esc(to.id)}" aria-label="${says}: ${esc(to.short)}" title="${esc(to.short)}">${icon(sign, "small")}<kbd>${key}</kbd></button>` : `<button class="before-after" disabled aria-label="${says}">${icon(sign, "small")}<kbd>${key}</kbd></button>`;
-  const tile = t => { const some = flew(t), here = t === track; return `<button class="layout${here ? " on" : ""}${t.number ? "" : " by-name"}${some ? "" : " nobody"}" data-track="${esc(t.id)}" title="${esc(t.title)}"${here ? ` aria-current="true"` : ""}><b class="big cut">${esc(t.number || (t.short === MADE_UP ? "New" : t.short))}</b>${t.pipes ? drawing(t.title) : ""}<span>${some ? `${some} of ${runs.length} flew it` : "none flew it"}</span></button>`; };
-  const all = `<div popover="manual"><button class="all-of${track ? "" : " on"}" data-track="${ALL}"><b>All ${tracks.length} tracks side by side</b><span class="q">h j k l moves, Enter picks</span></button>${seasons.map(([id, , some]) => `<h3><b>${season(id, true)}</b><span class="q">${some.length} track${some.length === 1 ? "" : "s"}</span></h3><div class="laid">${some.map(tile).join("")}</div>`).join("")}</div>`;
+  const {seasons, tracks, first, track, runs} = at, i = tracks.indexOf(track), best = track && record(track), n = track && model.state.runs.filter(r => on_it(r, track.id)).length;
+  const step = (to, sign, key, says) => button(icon(sign, "small"), to ? ` data-track="${esc(to.id)}" aria-label="${says}: ${esc(to.short)}" title="${esc(to.short)}"` : ` disabled aria-label="${says}"`, {look: "small", sign: key});
   const says = !track ? `<b>${tracks.length}</b> tracks, by season` : [track.gates ? `<b>${track.gates}</b> gates` : "", best ? `best human <b>${s(best.s)}</b>` : "", `flown by <b>${count(n)}</b> pilot${n === 1 ? "" : "s"}`].filter(Boolean).join(", ");
   const ways = `<div class="seg" role="group" aria-label="One track or all">${[[first?.id, "One track", !!track], [ALL, "All tracks", !track]].map(([id, name, here]) => `<button data-track="${esc(here && track ? track.id : id)}" aria-pressed="${here}">${name}</button>`).join("")}</div>`;
-  return panel("track-of", "Track", "indigo", `${track ? step(tracks[i - 1], "back", "[", "The track before") + step(tracks[i + 1], "next", "]", "The next track") : ""}${ways}`, `<div class="in">${track?.pipes ? poster(track) : track ? "" : `<div class="few">${seasons.slice(0, 6).map(([, , [t]]) => t.pipes ? drawing(t.title) : "").join("")}</div>`}<div class="grow"><details class="chooser" data-menu="left"><summary aria-label="Choose the track"><b class="big cut">${esc(track ? track.short : "All tracks")}</b><span class="opener">${icon("down")}<kbd>t</kbd></span></summary>${all}</details><p class="q cut">${says}</p></div></div>`);
+  const box = `<button class="choice first" data-open="tracks" aria-haspopup="dialog"><span>Track</span><b class="big cut">${esc(track ? track.short : `All ${tracks.length} tracks`)}</b><kbd>T</kbd></button>`;
+  return panel("track-of", "Track", "pink", `${track ? step(tracks[i - 1], "back", "[", "The track before") + step(tracks[i + 1], "next", "]", "The next track") : ""}${ways}`, `<div class="in">${track?.pipes ? poster(track) : track ? "" : `<div class="few">${seasons.slice(0, 6).map(([, , [t]]) => t.pipes ? drawing(t.title) : "").join("")}</div>`}<div class="grow">${box}<p class="q cut">${says}</p></div></div>`);
+}
+// What the dialog of track-picker.js is told here: of each track how many of the compared ones flew it,
+// and of the marked one what is known of it.
+export function picking(model) {
+  const {runs, tracks, track, flew} = chosen(model);
+  const about = it => {
+    const best = record(it), all = model.state.runs.filter(r => on_it(r, it.id)).length;
+    return `<p class="q">${it.maker === OWN ? "Mine" : it.season ? `RaceGOW, season ${it.season}` : ""}</p><h3 class="big">${esc(it.number ? `Track ${it.number}` : it.short || it.title)}</h3>${best ? `<div class="time"><span>${esc(best.who)}</span><b class="big">${fix(best.s, 2)}</b>${bar(1, "lilac")}</div>` : ""}`
+      + `<div class="rows">${[["Compared", `${flew(it)} of ${runs.length} flew it`], ["Pilots tested on it", count(all)], ["Gates", it.gates], ["Pipes", it.pipes?.length]].filter(([, v]) => v).map(([name, v]) => `<div class="kv"><span>${name}</span><b>${v}</b></div>`).join("")}</div>`;
+  };
+  return {all: tracks, chosen: track?.id || "", told: {about, note: t => { const some = flew(t); return some ? `${some} of ${runs.length} flew it` : "none flew it"; }, figure: t => { const best = record(t); return best ? fix(best.s, 2) : ""; }}};
 }
 // On how many of the tracks that others of them flew too each of them flew cleanest: their means are of
 // different tracks, so that they say little of which is better.

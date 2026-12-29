@@ -68,4 +68,4 @@ const COLOURS = [["system", "System"], ["light", "Light"], ["black", "Black"]];
 export const colours = chosen => `<span class="q">Colours</span>${tabs(COLOURS, chosen, "theme", "Colours")}`;
 
 // `on` is the part that is open.
-export const tips = on => TIPS.map(([part, name, keys, note]) => `<section data-of="${part || "all"}"${part === on ? ` class="on"` : ""}><div class="h"><h2 class="tag ${HUE[part] || "cyan"}">${name}</h2><i class="hatch ${HUE[part] || "cyan"}"></i></div><dl>${keys.map(([some, says]) => `<div><dt>${caps(some)}</dt><dd>${esc(says)}</dd></div>`).join("")}</dl>${note ? `<p>${note}</p>` : ""}</section>`).join("");
+export const tips = on => TIPS.map(([part, name, keys, note]) => `<section data-of="${name.toLowerCase().split(" ")[0]}"${part === on ? ` class="on"` : ""}><div class="h"><h2 class="tag ${HUE[part] || "cyan"}">${name}</h2><i class="hatch ${HUE[part] || "cyan"}"></i></div><dl>${keys.map(([some, says]) => `<div><dt>${caps(some)}</dt><dd>${esc(says)}</dd></div>`).join("")}</dl>${note ? `<p>${note}</p>` : ""}</section>`).join("");

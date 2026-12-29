@@ -65,8 +65,8 @@ function state(model) {
 
 const fact = (name, says) => `<div class="fact"><span>${name}</span><b>${esc(says)}</b></div>`;
 export function heads(model) {
-  const {state: s, scene, station} = model, on = next(model), open = free(model), title = s ? titled(model, on.track) : "", sim = scene.real === false, video = s?.video || {}, least = limits(model).volts || 3;
-  const track = title ? `<button class="on-track${open ? "" : " locked"}" data-open="tracks" aria-haspopup="dialog"${open ? "" : " disabled"}><span>Track</span><b class="big">${esc(title)}</b>${open ? "<kbd>T</kbd>" : `<em>${s.motors ? "locked" : ""}</em>`}</button>` : "";
+  const {state: s, scene, station} = model, on = next(model), title = s ? titled(model, on.track) : "", sim = scene.real === false, video = s?.video || {}, least = limits(model).volts || 3;
+  const track = title ? fact("Track", title) : "";
   const facts = s ? fact("Drone", sim ? `Sim ${scene.choice?.number ?? ""}` : "Air65") + fact("Pilot", !on.plan ? "–" : on.plan === "race" ? called(on.policy) || usual(model) || "usual" : "careful") : fact("Drone", station.up || station.starting ? "connecting" : "none");
   const chip = (name, says, look) => `<span class="number ${look}"><span>${name}</span><b>${says}</b></span>`, good = (v, fine, fair) => v >= fine ? "green" : v >= fair ? "orange" : "red";
   if (!s) return {facts: track + facts, chips: ["Video", "Radio", "Battery", "Motors"].map(name => chip(name, "–", "grey")).join("")};

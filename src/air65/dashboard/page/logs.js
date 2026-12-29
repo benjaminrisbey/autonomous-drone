@@ -5,6 +5,7 @@ import {dialog, head, toast} from "./dialogs.js";
 import {esc} from "./draw.js";
 import {icon, mark} from "./icons.js";
 import {like} from "./order.js";
+import {button} from "./plates.js";
 
 const $ = id => document.getElementById(id);
 const answered = async (path, told) => { const reply = await fetch(path, told); if (!reply.ok) throw Object.assign(new Error(`${reply.status}`), {status: reply.status}); return reply.json(); };
@@ -30,7 +31,7 @@ export function logs(opened) {
 
   function draw() {
     const flights = there ? there.length ? folders(there, find, true) : `<div class="empty">${icon("flights")}<b>No flight is there yet</b></div>` : why ? `<div class="empty">${icon("warn")}<b>${esc(why)}</b></div>` : `<div class="bones"><i class="bone"></i><i class="bone"></i><i class="bone"></i></div>`;
-    box.draw(`${head("Open a log")}<div class="body"><div class="drop"><span class="grow"><b>Drop a file here</b><span class="q s">.bbl .bfl .txt .jsonl</span></span><button class="btn main" data-file>Choose a file</button></div>
+    box.draw(`${head("Open a log")}<div class="body"><div class="drop"><span class="grow"><b>Drop a file here</b><span class="q s">.bbl .bfl .txt .jsonl</span></span>${button("Choose a file", " data-file", {look: "main", sign: "file"})}</div>
 <div class="between"><h3>Google Drive</h3>${there?.length ? `<label class="field">${icon("search", "small")}<input type="search" id="d-find" placeholder="Find a flight" aria-label="Find a flight in Google Drive" autocomplete="off" spellcheck="false"></label>` : ""}</div><div class="drive">${flights}</div></div>`);
   }
 

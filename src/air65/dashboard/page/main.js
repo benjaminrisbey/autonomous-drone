@@ -8,7 +8,7 @@ import {detailed} from "./details.js";
 import {reading} from "./reading.js";
 import {command, plots as plotsNow, settings, wrote} from "./now.js";
 import {chosen as chosenPilot} from "./pilots.js";
-import {ALL, NONE, plots as plotsCompared} from "./compare.js";
+import {ALL, NONE, picking, plots as plotsCompared} from "./compare.js";
 import {copy, dialog, head, toast} from "./dialogs.js";
 import {boxed} from "./boxing.js";
 import {esc} from "./draw.js";
@@ -19,6 +19,7 @@ import {TABS, numbers, remember} from "./parts.js";
 import {MOST_COMPARED, NUMBERS, mapped, sifted} from "./runs.js";
 import {shell} from "./shell.js";
 import {spanned, toggled} from "./sieve.js";
+import {choosing} from "./track-picker.js";
 import {airborne, attend} from "./fly.js";
 
 const app = document.getElementById("app");
@@ -211,7 +212,7 @@ function draw() {
 
 // The settings of the open run.
 const drawer = dialog("drawer", "What the run was told");
-const told = () => head(esc(model.run.name)) + settings(model.run, model.told, model.seeks);
+const told = () => head(`Settings, ${esc(model.run.name)}`) + settings(model.run, model.told, model.seeks);
 
 // What J and K go along: the runs or the pilots, and from there up to what stands over them. On Fly
 // they scroll.
@@ -295,6 +296,7 @@ const DOES = {
     sift({track: picks.tab === "pilots" && circuit === picks.track ? "" : circuit});
   },
   measure: key => sift({measure: key}),
+  open: what => { if (what === "tracks") tracking.open(); },
 };
 const PRESSED = Object.keys(DOES).map(name => `[data-${name}]`).join(",");
 function press(event) {
@@ -363,22 +365,10 @@ function mark() {
   if (!key) return false;
   sift({compare: ticked(key)});
 }
-// And those of Compare: T opens the tracks, among which H, J, K and L move, and [ and ] go to the one
-// beside.
-const TILES = ".chooser[open] [data-track]";
-function moved(across, down) {
-  const some = seen(TILES), from = some.includes(document.activeElement) ? document.activeElement : some.find(node => node.matches(".on")) || some[0], at = from.getBoundingClientRect();
-  if (!down) { some[some.indexOf(from) + across]?.focus(); return; }
-  // Down is the nearest of the next row, whose tiles may be of other widths.
-  const rows = some.map(node => ({node, r: node.getBoundingClientRect()})).filter(({r}) => down * (r.top - at.top) > 4), next = Math.min(...rows.map(({r}) => Math.abs(r.top - at.top)));
-  rows.filter(({r}) => Math.abs(r.top - at.top) - next < 4).sort((a, b) => Math.abs(a.r.left - at.left) - Math.abs(b.r.left - at.left))[0]?.node.focus();
-}
-function opens() {
-  document.querySelector(".chooser>summary")?.click();
-  setTimeout(() => seen(TILES).find(node => node.matches(".on"))?.focus());  // once it is open
-}
-const pressed = i => { const step = seen(".track-of .before-after")[i]; if (!step || step.disabled) return false; step.click(); };
-const tracked = () => ({t: opens, "[": () => pressed(0), "]": () => pressed(1), ...seen(TILES).length ? {h: () => moved(-1), l: () => moved(1), j: () => moved(0, 1), k: () => moved(0, -1), Enter: () => document.activeElement.matches(TILES) ? document.activeElement.click() : false} : {}});
+// And those of Compare: T opens the tracks, as on Fly, and [ and ] go to the one beside.
+const tracking = choosing(dialog("f-tracks", "Track"), {known: () => picking(model).all, chosen: () => picking(model).chosen, told: () => picking(model).told, picked: id => DOES.track(id)});
+const pressed = i => { const step = seen(".track-of .right>.btn")[i]; if (!step || step.disabled) return false; step.click(); };
+const tracked = () => ({t: tracking.open, "[": () => pressed(0), "]": () => pressed(1)});
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),

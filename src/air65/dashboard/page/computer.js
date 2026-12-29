@@ -4,6 +4,7 @@
 
 import {esc, kv, hour} from "./draw.js";
 import {icon} from "./icons.js";
+import {head as top} from "./dialogs.js";
 import {big, cells, chip as mark, head, split, stat} from "./plates.js";
 
 const LOOKS = {g: "green", n: "green", y: "orange", r: "red"};
@@ -53,7 +54,7 @@ export const KEY = `<div class="under-hour"><span>${mark("green")}busy</span><sp
 
 export function numbers(state) {
   const chips = state?.chips || [], drawn = lastHour(chips);
-  return `<div class="body">${head("Computer", "green", esc(named(chips)))}${chips.map(number).join("")}${drawn && `<div class="went">${head("Last hour", "orange", `since ${esc(chip(chips, "Card").more.hour.since)}`)}${drawn}${KEY}</div>`}</div>`;
+  return `${top("Computer")}<div class="body">${head("Now", "green", esc(named(chips)))}${chips.map(number).join("")}${drawn && `<div class="went">${head("Last hour", "orange", `since ${esc(chip(chips, "Card").more.hour.since)}`)}${drawn}${KEY}</div>`}</div>`;
 }
 
 // ---- In the browser.

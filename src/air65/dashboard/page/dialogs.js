@@ -5,14 +5,16 @@
 
 import {esc} from "./draw.js";
 import {mark} from "./icons.js";
-import {button} from "./plates.js";
+import {button, closes} from "./plates.js";
 import {show} from "./patch.js";
 
 const STAYS_MS = 4000;  // a short message, and one with something to press for longer
 const STAYS_LONGER_MS = 12000;
 
-const shutter = `<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>`;
-export const head = (name, more = "") => `<div class="head"><h2 class="grow cut">${name}</h2>${more}${shutter}</div>`;
+// Whatever lies over the page has one frame. Its head: the name, what else belongs there and, at the
+// right, what shuts it. Its foot: the keys at the left, what can be done at the right, the main one last.
+export const head = (name, more = "", shuts = true) => `<div class="head dark"><h2 class="grow cut">${name}</h2>${more}${shuts ? closes() : ""}</div>`;
+export const foot = (legend = "", acts = "") => `<div class="ends">${legend}${acts && `<div class="acts">${acts}</div>`}</div>`;
 
 // A new dialog of the page, of that class. Its `draw(html)` changes what is in it in place.
 export function dialog(look, label) {
@@ -33,7 +35,7 @@ export const shutAll = () => { for (const box of document.querySelectorAll("dial
 export function agreed(asks, says, yes, {no = "Cancel", look = "danger"} = {}) {
   const box = dialog("asks", asks);
   box.setAttribute("role", "alertdialog");
-  box.draw(`<div><h2>${esc(asks)}</h2><p>${esc(says)}</p><div class="ends">${button(esc(no), " data-shut", {sign: "Esc"})}${button(esc(yes), " data-yes", {look, sign: look === "danger" ? "shut" : "Enter"})}</div></div>`);
+  box.draw(`${head(esc(asks), "", false)}<div class="body"><p>${esc(says)}</p></div>${foot("", button(esc(no), " data-shut", {sign: "Esc"}) + button(esc(yes), " data-yes", {look, sign: look === "danger" ? "shut" : "Enter"}))}`);
   return new Promise(done => {
     let agrees = false;
     box.addEventListener("click", event => { if (event.target.closest("[data-yes]")) { agrees = true; box.close(); } });

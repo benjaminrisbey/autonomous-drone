@@ -8,7 +8,7 @@ import {ENDS, FILTERS, LAST, by, ended, found, named, simulated, wrong} from "./
 import {human} from "./fly-parts.js";
 import {icon} from "./icons.js";
 import {standing} from "./order.js";
-import {bar, big, button, field, flag, keys} from "./plates.js";
+import {bar, big, button, closes, field, flag, keys} from "./plates.js";
 import {COLOURS, PLACES, anywhere, back, facts, seasons, seasonsOf, step, titled, tracks, words} from "./season-cards.js";
 import {chosen, counted, meets, picked} from "./sieve.js";
 
@@ -117,8 +117,8 @@ export function cards(model, {orders, empty, means}) {
   const sifts = Boolean(anywhere(shown.only) || shown.within || shown.find), name = shown.find ? "" : titled(shown, flat, shortly);
   const title = all.length && name && (at !== "flights" || words(shown.only, "track").length === 1) ? name : sifts || !flat ? `${all.length} found` : `${all.length} flight${all.length === 1 ? "" : "s"}`;
   const {body, foot} = at === "seasons" ? seasons(model, {mark: model.mark, sifts, went: words(shown.only, "went").length}) : at === "tracks" ? tracks(model, {mark: model.mark, sifts}) : flights(model, {empty, sifts: before});
-  const up = before && `<button class="up" data-up title="Back: b">${icon("back", "small")}<span>${esc(titled(before, before.flat, shortly) || "Back")}</span><kbd>b</kbd></button>`;
+  const up = before && button(`${icon("back", "small")}${esc(titled(before, before.flat, shortly) || "Back")}`, ` data-up title="Back"`, {sign: "b"});
   const flatly = at === "flights" ? "" : `<button class="link" data-flat title="All flights: a">${all.length === 1 ? "1 flight" : `All ${all.length} flights`}</button>`;
-  return `<header>${up || ""}<h2 class="big">${esc(title)}</h2><div class="seg" role="group" aria-label="Which flights">${TABS.map(([word, name]) => `<button data-tab-of="${word}" aria-pressed="${word === on}">${name} <i>${count(word)}</i></button>`).join("")}</div><button class="btn small" data-wide="1">Map and table</button>${field("p-find", "Find a flight", shown.find)}<button class="shut" data-shut aria-label="Close"><kbd>Esc</kbd></button>${means ? `<div class="means">${means}</div>` : ""}</header>`
+  return `<header>${up || ""}<h2 class="big">${esc(title)}</h2><div class="seg" role="group" aria-label="Which flights">${TABS.map(([word, name]) => `<button data-tab-of="${word}" aria-pressed="${word === on}">${name} <i>${count(word)}</i></button>`).join("")}</div>${button("Map and table", ` data-wide="1"`, {look: "small", sign: "filter"})}${field("p-find", "Find a flight", shown.find)}${closes()}${means ? `<div class="means">${means}</div>` : ""}</header>`
     + `${pickers(model, orders)}${body}<div class="deck-foot">${flatly}${foot}</div>`;
 }

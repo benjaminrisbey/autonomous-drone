@@ -197,7 +197,7 @@ function obeys(delay, here) {
 // The flight before, while the next one is made ready.
 export function before(model) {
   const [last] = model.flights || [];
-  if (!last) return panel("before", "Last flight", "orange", "", `<div class="empty">None yet</div>`);
+  if (!last) return panel("before", "Last flight", "orange", "", `<div class="empty">${icon("flights")}<b>No flight yet</b></div>`);
   const colour = last.passed ? "green" : "red";
   return panel("before", "Last flight", "orange", esc(when(last)), `<div class="in was"><div>${big(last.best_s ? last.best_s.toFixed(2) : last.passed ? "Landed" : "Ended")}<span class="cut">${chip(colour)} ${esc([by(last), last.track].filter(Boolean).join(", "))}</span></div>${facts([["Score", last.most ? last.points : NONE], ["Top speed", fix(last.top_mps), "m/s"], ["Nearest pipe", real(last.closest_m) ? cm(last.closest_m) : NONE, "cm"], ["Lowest", fix(last.least_volts, 2), "V"]])}<div class="acts">${link("Play it", `/flights#run=${encodeURIComponent(last.key)}`, {look: "main", sign: "P", marks: " data-play"})}${link("All flights", "/flights", {})}</div></div>`);
 }

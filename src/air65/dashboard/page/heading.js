@@ -34,8 +34,8 @@ export function tell(changes) {
   document.documentElement.classList.toggle("only-shows", !!state?.only_shows);
   const own = model.on === "fly" ? model.heads : null;  // Fly has facts and numbers of its own
   show(heading, `<div class="along${own ? " flies" : ""}">${parts(model.on, {...model, told: tells(model), flies: !state?.only_shows})}
-${own ? "" : `<button class="seek" data-seek aria-label="Search">${icon("search")}<span>Find anything</span><kbd>/</kbd></button>`}
-${own ? own.facts.replace(/^(<button.*?<\/button>)?/, "$1<div class=\"facts\">") : `<div class="facts">`}${state ? (own ? "" : clock(state)) + fact("Time", esc(state.time.replace(/:\d\d$/, "")), ` id="time"`) : ""}</div>
+<button class="seek" data-seek aria-label="Search"${model.shut ? ` disabled title="After landing"` : ""}>${icon("search")}<span>Find anything</span><kbd>/</kbd></button>
+<div class="facts">${own ? own.facts : ""}${state ? (own ? "" : clock(state)) + fact("Time", esc(state.time.replace(/:\d\d$/, "")), ` id="time"`) : ""}</div>
 ${own ? `<div class="numbers">${own.chips}</div>` : computer(state, station)}<button class="plain" data-keys aria-label="Keys and colours" title="Keys and colours"><b>?</b></button></div>`
     + (model.note ? `<p class="warns${model.urgent ? " urgent" : ""}" role="${model.urgent ? "alert" : "status"}">${icon("warn")}${esc(model.note)}</p>` : ""));
   opened(state);
