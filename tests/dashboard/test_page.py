@@ -26,7 +26,7 @@ from air65.dashboard.words import clean
 from air65.pilots.real import Conditions
 from air65.training.train_circuit import Lesson
 from air65.trials.details import Details
-from drawn import BROWSER, NODE, answer, faults, measured, panel, read, window, words
+from drawn import BROWSER, NODE, answer, faults, measured, narrow, panel, read, window, words
 from shared import there
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
@@ -487,16 +487,22 @@ const {STATES} = await import(pathToFileURL(`${process.argv[2]}/parts.js`).href)
 console.log(JSON.stringify(Object.keys(STATES)));
 """
 
+# And the word that the page has for each.
+WORDS = """
+import {pathToFileURL} from "node:url";
+
+const {STATES} = await import(pathToFileURL(`${process.argv[2]}/parts.js`).href);
+console.log(JSON.stringify(STATES));
+"""
+
 # How much wider each plate of the menu is than the name on it, whether what stands under the name
 # is cut off, and by how much it stands out of the plate. A plate leans: where the words under the
 # name are, its sides are further left than at its top. The first has a straight left side and the
 # last a straight right one.
-PLATES = """
-document.getElementById("heading").innerHTML = MENUS.map(menu => `<div class="along">${menu}</div>`)
-  .join("");
+OF_A_PLATE = """
 const all = part => { const whole = document.createRange(); whole.selectNodeContents(part);
   return whole.getBoundingClientRect(); };
-document.title = JSON.stringify([...document.querySelectorAll(".parts [data-page]")].map(plate => {
+const ofPlate = plate => {
   const [name, under] = [plate.querySelector("b"), plate.querySelector("span")];
   const box = plate.getBoundingClientRect(), word = all(under);
   const lean = parseFloat(getComputedStyle(plate).getPropertyValue("--lean"));
@@ -506,7 +512,31 @@ document.title = JSON.stringify([...document.querySelectorAll(".parts [data-page
   return {page: plate.dataset.page, says: under.textContent, spare: box.width - all(name).width,
     cut: under.scrollWidth > under.clientWidth + 1,
     out: under.textContent ? Math.max(from - word.left, word.right - to) : 0};
-}));
+};
+"""
+PLATES = f"""
+const menus = MENUS.map(menu => `<div class="along">${{menu}}</div>`);
+document.getElementById("heading").innerHTML = menus.join("");
+{OF_A_PLATE}
+document.title = JSON.stringify([...document.querySelectorAll(".parts [data-page]")].map(ofPlate));
+"""
+
+# The bar at the top and the menu as the page itself draws them of each of some things to tell: how
+# wide the page is then, where the plate with "?" ends, which of the computer's numbers are in
+# sight, and of each plate of the menu what OF_A_PLATE measures.
+BARS = f"""
+import {{tell}} from "./heading.js";
+{OF_A_PLATE}
+document.title = JSON.stringify(TOLD.map(told => {{
+  tell(told);
+  const bar = document.querySelector(".along");
+  const numbers = [...bar.querySelectorAll(".number")];
+  const seen = numbers.filter(one => one.getBoundingClientRect().width);
+  return {{window: innerWidth, page: document.documentElement.scrollWidth,
+    keys: Math.ceil(bar.querySelector("[data-keys]").getBoundingClientRect().right),
+    numbers: seen.map(one => one.firstElementChild.textContent),
+    plates: [...bar.querySelectorAll(".parts [data-page]")].map(ofPlate)}};
+}}));
 """
 
 
@@ -574,6 +604,49 @@ def test_on_a_phone_the_menu_says_all_of_what_goes_on(board, left, tmp_path, wid
     assert {plate["says"] for plate in plates} >= words | {"No contact", "on landing"}
     for plate in plates:
         assert not plate["cut"] and plate["out"] <= 0, plate
+
+
+CHIPS = [
+    {"name": "Card", "value": "100 % busy", "look": "g"},
+    {"name": "Card heat", "value": "66 °C", "look": "g"},
+    {"name": "Card memory", "value": "84 % full", "look": "g"},
+    {"name": "Disk", "value": "1,814 GB free", "look": "g"},
+]
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the page out")
+@pytest.mark.parametrize("wide", [320, 335, 349, 359, 360, 390])
+def test_on_the_narrowest_phones_the_bar_and_the_menu_stay_inside_the_window(
+    board, left, tmp_path, wide
+):
+    """A page is as wide as its window and no wider, down to 320 px: on one of 320 px the bar at
+    the top was 14 px wider with three of the computer's numbers, so that the page could be
+    pushed aside and the plate with "?" lay outside. Under 350 px the menu said "No contac" and
+    "on landin". Narrower than 360 px the bar now has two numbers, the first and the motors, and
+    the menu smaller letters, by which the longest thing a plate can say is whole."""
+    left.run("p", LESSON, upto=20)
+    state = json.loads(json.dumps(clean(board.state(left.look()[1])), allow_nan=False))
+    state |= {"chips": CHIPS, "time": "13:21:05"}
+    silent = state | {"runs": [state["runs"][0] | {"alive": True, "state": "out of touch"}]}
+    said = answer(tmp_path, WORDS)
+    back = next(name for name, (word, *_) in said.items() if word == "Flying back")
+    in_the_air = {"state": back, "motors": True, "volts": 3.87, "why": "It was told to."}
+    asked = [
+        {"on": "now", "state": silent, "station": in_the_air, "shut": True},
+        {"on": "flights", "state": state, "station": None, "shut": False},
+    ]
+    script = BARS.replace("TOLD", json.dumps(asked).replace("</", "<\\/"))
+    flags = ("--allow-file-access-from-files",)  # the page's own code is read from its folder
+    found = narrow(tmp_path, wide, 740, '<header id="heading"></header>', script, flags=flags)
+    longest = {"No contact", "on landing", "Flying back"}
+    assert {plate["says"] for plate in found[0]["plates"]} >= longest
+    for bar in found:
+        assert bar["window"] == wide and bar["page"] == wide, bar
+        assert bar["keys"] <= wide - 8, bar  # the bar keeps 8 px to the window's side
+        assert [plate["page"] for plate in bar["plates"]] == list(PAGES)
+        for plate in bar["plates"]:
+            assert plate["spare"] >= 18 and not plate["cut"] and plate["out"] <= 0, plate
+        assert bar["numbers"] == (["Card", "Motors"] if wide < 360 else ["Card", "Heat", "Motors"])
 
 
 def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_it(board, left, tmp_path):

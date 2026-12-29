@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from functools import cache
-from html import unescape
+from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, override
@@ -104,15 +104,41 @@ def measured(
     """What a script measures of a body in the site's own looks: those of the main page, or of
     the page whose looks are named. The words are set in the site's own fonts, which are others'
     width: the script runs once they are there. `flags` are told to the browser besides."""
-    looks = "".join(f"<style>{(PAGE / f'{name}.css').read_text('utf-8')}</style>" for name in names)
     page = folder / "measured.html"
+    page.write_text(_page(body, script, names), encoding="utf-8")
+    return titled(folder, page.as_uri(), window, *flags)
+
+
+def _page(body: str, script: str, names: tuple[str, ...]) -> str:
+    """A page of this body in these looks, whose script runs once the site's fonts are there."""
+    looks = "".join(f"<style>{(PAGE / f'{name}.css').read_text('utf-8')}</style>" for name in names)
     # The looks name the fonts by the page's folder, where they lie.
     head = f'<!doctype html><title></title><base href="{PAGE.as_uri()}/">{looks}'
     head += '<header style="height:var(--head)"></header>'
     fonts = f"await Promise.all({json.dumps(FONTS)}.map(font => document.fonts.load(font)));"
-    script = f'<script type="module">{fonts}{script}</script>'
-    page.write_text(f"{head}{body}{script}", encoding="utf-8")
-    return titled(folder, page.as_uri(), window, *flags)
+    return f'{head}{body}<script type="module">{fonts}{script}</script>'
+
+
+def narrow(
+    folder: Path,
+    wide: int,
+    high: int,
+    body: str,
+    script: str,
+    names: tuple[str, ...] = MAIN,
+    flags: tuple[str, ...] = (),
+) -> Any:
+    """What a script measures of a body in a window as narrow as a phone's, which a headless
+    browser's own window never is: under 500 px it stays as wide as that. The body lies in a frame
+    of that size instead. To the looks a frame is the window whose width they ask for, so what
+    they keep for the narrowest phones holds there, as it does not in a box of that width. A phone
+    lays the bar that tells how far a page is moved over the page, and keeps no room for it."""
+    body = f"<style>html{{scrollbar-gutter:auto}}</style>{body}"
+    inside = _page(body, f"{script}\nparent.document.title = document.title;", names)
+    frame = f'<iframe style="width:{wide}px;height:{high}px;border:0" srcdoc="{escape(inside)}">'
+    page = folder / "narrow.html"
+    page.write_text(f"<!doctype html><title></title>{frame}</iframe>", encoding="utf-8")
+    return titled(folder, page.as_uri(), f"{wide + 300},{high + 400}", *flags)
 
 
 @cache

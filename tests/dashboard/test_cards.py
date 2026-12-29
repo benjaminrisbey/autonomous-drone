@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from drawn import BROWSER, NODE, answer, faults, measured, window, words
+from drawn import BROWSER, NODE, answer, faults, measured, narrow, window, words
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
@@ -490,6 +490,35 @@ def test_on_a_phone_what_shuts_the_flights_stands_beside_the_field(told, tmp_pat
     assert abs(found["as"] - found["field"]) <= 4, found
     assert abs(found["shuts"] - found["field"]) <= 4, found
     assert found["room"] >= 80 and found["out"] <= 0, found
+
+
+# Of each of the tabs over the flights: what it says and how much wider its plate is than that.
+TABS = """
+const box = document.querySelector("dialog");
+box.innerHTML = SCREEN;
+box.showModal();
+const all = part => { const whole = document.createRange(); whole.selectNodeContents(part);
+  return whole.getBoundingClientRect(); };
+const tabs = [...box.querySelectorAll("header .seg:not(.as) > *")];
+document.title = JSON.stringify({wide: Math.round(box.getBoundingClientRect().width),
+  tabs: tabs.map(tab => ({says: tab.textContent.trim(),
+    spare: tab.getBoundingClientRect().width - all(tab).width}))});
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the dialog out")
+@pytest.mark.parametrize("wide", [320, 334, 335, 349, 369, 370, 390])
+def test_on_the_narrowest_phones_no_tab_over_the_flights_touches_its_plate(told, tmp_path, wide):
+    """Four tabs share a phone's width, and each says how many flights it holds. A plate of them
+    leans and has a line at each side: what it says needs 16 px less than the plate is wide, or
+    it touches them. On a phone of 320 px they had 8 px, and "5" stood on the edge of "Went
+    wrong". Under 370 px the tabs now have smaller letters, which stand closer on the narrowest."""
+    assert 'class="six' in told["open"]
+    script = TABS.replace("SCREEN", json.dumps(told["open"]).replace("</", "<\\/"))
+    body = '<dialog class="f-tracks" aria-label="Flights"></dialog>'
+    found = narrow(tmp_path, wide, 740, body, script, ("site", "style", "flying", "flights"))
+    assert found["wide"] == wide and len(found["tabs"]) == 4, found
+    assert all(tab["says"] and tab["spare"] >= 16 for tab in found["tabs"]), found
 
 
 @pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the cards out")

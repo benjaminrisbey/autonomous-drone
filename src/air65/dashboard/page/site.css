@@ -238,7 +238,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 @media (max-width:1099px){
   /* The whole page scrolls here. The room for its scrollbar is kept where a page is short, so that what stands at the window's edge, Stop above all, is at the same place on every page. */
   html{scrollbar-gutter:stable} body{display:block;height:auto;min-height:100dvh;overflow:visible}
-  #heading{position:sticky;top:0;background:var(--page)} .facts,.seek span,.seek kbd{display:none} .seek{flex:0 0 64px;padding:0 0 0 22px} .numbers{margin-left:auto}
+  #heading{position:sticky;top:0;background:var(--page)} .facts,.seek span,.seek kbd{display:none} .seek{flex:0 1 64px;padding:0 0 0 22px} .numbers{margin-left:auto}
   .page{display:block} .page>*+*{margin-top:var(--gap)} .mid,.rail{overflow:visible} .plate{height:136px} .state h1{font-size:min(70px,calc(230cqw/var(--letters)))}
   .air{display:contents} .aloft{display:none} body:has(.air) .scr{padding-bottom:110px}
 }
@@ -263,8 +263,13 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
   .btn .end:has(>kbd:only-child)::before,.choice>kbd::before{content:"";display:block;width:14px;height:14px;background:currentColor;-webkit-mask:var(--arrow) center/contain no-repeat;mask:var(--arrow) center/contain no-repeat;transform:rotate(-90deg)}
   .choice>kbd,.choice.slim>kbd{position:relative;font-size:0} .choice>kbd::before{position:absolute;inset:0;margin:auto} .btn.keyed{padding-right:calc(var(--h)*.28 + var(--lean)*.5)} .btn.keyed>.end{display:none} .btn.keyed::before{right:0} .btn.keyed::after{right:2px}
 }
-/* The narrowest phones: the names of the pages in smaller letters, so that each stays inside its plate. */
-@media (max-width:359px){.it b{font-size:11px;letter-spacing:-.04em}}
+/* The narrowest phones, down to 320 px: the names of the pages in smaller letters, so that each stays inside its
+   plate, and two of the computer's numbers, the first and the motors, so that the bar at the top is no wider than
+   the window. Narrower still, what stands under a name is smaller too, so that the longest of it is said whole
+   ("No contact", "on landing", "Flying back"), and at last the letters of both stand closer. */
+@media (max-width:359px){.it b{font-size:11px;letter-spacing:-.04em} .number:nth-child(2){display:none}}
+@media (max-width:349px){.it span{font-size:10px}}
+@media (max-width:329px){.it b{letter-spacing:-.06em} .it span{letter-spacing:-.02em}}
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:699px),(pointer:coarse){
   .btn{--h:44px} .btn.small{--h:36px;font-size:13px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg>*{height:36px;line-height:36px} .tick{width:24px;height:20px;background-size:22px 17px}
