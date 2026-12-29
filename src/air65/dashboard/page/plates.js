@@ -24,14 +24,17 @@ export const panel = (look, name, colour, right, body, more = "") => `<section c
 export const stage = (look, name, colour, unit, right, body) => `<section class="p stage ${look}"><div class="h"><h2 class="tag ${colour}">${name}</h2>${unit ? `<span class="unit">${unit}</span>` : ""}<div class="right">${right}</div></div>${body}</section>`;
 
 // A button is two plates: what it does, and at its end the key for it or a sign. `marks` is what the
-// element carries, as text that starts with a space. A link looks the same.
+// element carries, as text that starts with a space. A link looks the same. Where there is no keyboard,
+// a key at the end gives way to an arrow; the look "keyed" is for a button that already shows which way
+// it goes, and so loses its second plate there.
 export const end = (sign = "next") => `<span class="end">${sign.length === 1 || /^(Esc|Space|Enter)$/.test(sign) ? `<kbd>${sign}</kbd>` : icon(sign)}</span>`;
 const looks = (look, sign) => `btn two${look && ` ${look}`}${/^(Esc|Space|Enter)$/.test(sign) ? " word" : ""}`;
 export const button = (says, marks, {look = "", sign = "next"} = {}) => `<button class="${looks(look, sign)}"${marks}><span class="cut">${says}</span>${end(sign)}</button>`;
 export const link = (says, href, {look = "", sign = "next", marks = ""} = {}) => `<a class="${looks(look, sign)}" href="${esc(href)}"${marks}><span class="cut">${says}</span>${end(sign)}</a>`;
 
 // What shuts whatever lies over the page. It stands at the top right of each, and is the same on all.
-export const closes = (marks = " data-shut") => button("Close", marks, {look: "small", sign: "Esc"});
+// Where there is no keyboard, a cross stands where the key does.
+export const closes = (marks = " data-shut", look = "small") => `<button class="btn two ${look} word shuts"${marks}><span class="cut">Close</span><span class="end"><kbd>Esc</kbd>${icon("shut", "small")}</span></button>`;
 
 // Which keys do what in a list, at its foot, said the same way everywhere: [["j k", "move"], ["Enter", "open"]].
 // Of the keys, what stands between spaces is one.

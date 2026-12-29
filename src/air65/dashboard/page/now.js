@@ -62,7 +62,7 @@ const full = m => m.unit === "a second" ? `${m.name} a second` : m.name;
 export function measured(measures, chosen, of = null) {
   const tab = m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}">${esc(m.name)}</button>`;
   const first = FIRST.map(key => measures.find(m => m.key === key)).filter(Boolean), more = measures.filter(m => !first.includes(m)), other = more.find(m => m.key === chosen);
-  const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">${esc(other ? other.name : "More")}</summary><div popover="manual"><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
+  const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">${esc(other ? other.name : "More")}${icon("down", "small")}</summary><div popover="manual"><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
   return `<div class="seg" role="group" aria-label="What the chart shows">${first.map(tab).join("")}${menu}</div>`;
 }
 // How high a number is now against the highest of its curve, or against twice its aim, if it has one: early

@@ -8,7 +8,7 @@ import {family, tree} from "./family.js";
 import {icon} from "./icons.js";
 import {clean, how, like, saying} from "./order.js";
 import {standard, stood, whenever} from "./now.js";
-import {bar, big, button, chip, field, keys, link, panel, plate, stage} from "./plates.js";
+import {bar, big, button, chip, closes, field, keys, link, panel, plate, stage} from "./plates.js";
 import {chosen, counted, keeps, meets, spans} from "./sieve.js";
 import {chips, spread, ticks} from "./sifting.js";
 
@@ -127,7 +127,7 @@ export function runs(model) {
     : `<div class="top">${stage("family", "Family", "pink", "up: flew clean, in %", `<span class="key">${chip("lime")}This one's line</span>${Object.entries(GROUPS).filter(([word]) => all.some(r => r.group === word)).map(([word, colour]) => `<span class="key">${chip(colour)}${word.split(" ")[0]}</span>`).join("")}`, `<div class="fit" data-fit="family">${family({...sized(sizes, "family", 864, 270), runs: all, seen: some, on: mark, groups: GROUPS, race: state.race?.made_by})}</div>`)}${marked(mark, state)}</div>`;
   return `<div class="page runs${wide ? " wider" : ""}" id="runs"><div class="side">${top}${sift}</div><div class="mid" data-keep="mid">${middle}${table}</div></div>`;
 }
-const typing = (only, within, find, names) => `<div class="typing"><label class="field large">${icon("search")}${chips(only, within, names, NUMBERS)}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></label>${button("Close", ` data-wide=""`, {sign: "Esc"})}</div>`;
+const typing = (only, within, find, names) => `<div class="typing"><label class="field large">${icon("search")}${chips(only, within, names, NUMBERS)}<input id="find" type="search" placeholder="Find a run" aria-label="Find a run" autocomplete="off" spellcheck="false" value="${esc(find || "")}"></label>${closes(` data-wide=""`, "large")}</div>`;
 
 // Nothing meets all that was asked for: what there would be without each of it.
 function nothing(all, sieves, picks, names) {

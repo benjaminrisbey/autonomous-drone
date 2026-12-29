@@ -83,7 +83,7 @@ function tick(now) {
 function play(on) {
   playing = on;
   stale = true;
-  show($("go"), `${icon(on ? "pause" : "play")}<kbd>Space</kbd>`);
+  show($("go"), `<span class="cut">${icon(on ? "pause" : "play")}</span>${end("Space")}`);
   $("go").setAttribute("aria-label", on ? "Pause" : "Play");
   if (!on) address();
 }

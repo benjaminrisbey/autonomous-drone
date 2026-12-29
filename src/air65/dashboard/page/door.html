@@ -14,9 +14,9 @@
 <style>
 body{display:grid;place-items:center;height:auto;min-height:100vh;min-height:100dvh;padding:24px 16px;overflow:auto}
 form{display:grid;gap:8px;width:min(100%,400px)} form .plate{height:190px} form .state h1{font-size:112px} form .p>.in{display:grid;gap:14px;padding:16px 18px 24px}
-label{display:grid;gap:5px;color:var(--quiet)} label .field{height:46px;padding:0 5px 0 12px} label .field input{font-size:17px} label .btn{--h:36px}
+label{display:grid;gap:4px;color:var(--quiet);font-size:13px} label .field{height:44px;padding:0 4px 0 12px} label .field input{font-size:16px} label .btn{--h:36px}
 .why{display:flex;align-items:center;gap:8px;margin:-6px 0 0;font-size:13.500px;color:var(--quiet)} .why.bad{color:var(--bad)} .why:empty{display:none}
-#go{--h:50px;width:100%;margin-top:2px;font-size:16px}
+#go{width:100%;margin-top:2px}
 </style>
 </head>
 <body>
@@ -27,7 +27,7 @@ label{display:grid;gap:5px;color:var(--quiet)} label .field{height:46px;padding:
 <label>Password<span class="field"><input id="password" type="password" name="password" autocomplete="current-password" maxlength="200" required autofocus aria-describedby="why"><button type="button" class="btn quiet only" data-shows="password"></button></span></label>
 <label id="twice" hidden>Again<span class="field"><input id="again" type="password" autocomplete="new-password" maxlength="200" aria-describedby="why"><button type="button" class="btn quiet only" data-shows="again"></button></span></label>
 <p class="why" id="why" role="alert"></p>
-<button class="btn two main word" id="go"><span id="does">Sign in</span><span class="end"><kbd>Enter</kbd></span></button>
+<button class="btn two main large word" id="go"><span class="cut" id="does">Sign in</span><span class="end"><kbd>Enter</kbd></span></button>
 </div></section>
 </form>
 <script type="module" src="/page/door.js"></script>

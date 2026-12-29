@@ -56,7 +56,7 @@ a{color:inherit;text-decoration:none} b{font-weight:700} i,em{font-style:normal}
 .btn>.cut>.icon{display:inline-block;margin:0 6px 0 -3px;vertical-align:-3px} .btn.only{width:var(--h);padding:0} .btn.small{--h:28px;font-size:12px;padding:0 10px} .btn.large{--h:44px;font-size:14px} .btn.wide{width:100%}
 /* With its end: a second plate that shares one slanted cut with the first. */
 .btn.two{--lean:calc(var(--h)*.36);--end:calc(var(--h)*.74);justify-content:flex-start;padding:0 calc(var(--end) + 10px + var(--lean)*.6) 0 calc(var(--h)*.28)}
-.btn.two.word{--end:calc(var(--h)*1.180)} .btn.two::before,.btn.two::after{right:calc(var(--end) + 5px);clip-path:polygon(0 0,100% 0,calc(100% - var(--lean)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)))} .btn.two::after{right:calc(var(--end) + 7.500px)}
+.btn.two.word{--end:calc(var(--h)*1.180)} .shuts>.end>.icon{display:none} .btn.two::before,.btn.two::after{right:calc(var(--end) + 5px);clip-path:polygon(0 0,100% 0,calc(100% - var(--lean)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)))} .btn.two::after{right:calc(var(--end) + 7.500px)}
 .end{position:absolute;right:0;top:0;width:calc(var(--end) + var(--lean));height:100%;display:grid;place-items:center;padding-left:calc(var(--lean)*.6);background:var(--end-in);color:var(--end-fg);clip-path:polygon(var(--lean) 0,100% 0,100% 100%,0 100%)} .end .icon{width:16px;height:16px;stroke-width:3} .btn kbd{all:unset;font:700 13px/1 Chakra,sans-serif}
 .btn:active:not(:disabled,[aria-disabled=true]){--in:var(--edge);color:var(--dark)}
 /* What can't be pressed now is hatched, and says so to the pointer. Its words stay readable. */
@@ -245,10 +245,14 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
   /* What opens comes up from the foot. */
   dialog[class]{width:100%;max-width:none;height:auto;max-height:calc(100dvh - 40px);margin:auto 0 0;padding-bottom:var(--foot);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,0 100%)} dialog[open]{animation-name:rise} @keyframes rise{from{transform:translateY(40px);opacity:0}} dialog.palette{height:100dvh;max-height:none;margin:0;clip-path:none} .head{padding:0 30px 0 14px} .body{padding:14px 16px 20px 8px}
   .toasts{left:8px;right:8px;bottom:calc(72px + var(--foot));width:auto} .right{padding-right:12px}
+  /* No keys to press there: what says them is left out, and what shuts wears a cross. */
+  .keys,.field kbd,.seek kbd,.btn .end>kbd{display:none} .btn.two.word{--end:calc(var(--h)*.74)} .shuts>.end>.icon{display:block}
+  .btn .end:has(>kbd:only-child)::before,.choice>kbd::before{content:"";display:block;width:14px;height:14px;background:currentColor;-webkit-mask:var(--arrow) center/contain no-repeat;mask:var(--arrow) center/contain no-repeat;transform:rotate(-90deg)}
+  .choice>kbd{display:grid;place-items:center;font-size:0} .btn.keyed{padding-right:calc(var(--h)*.28 + var(--lean)*.5)} .btn.keyed>.end{display:none} .btn.keyed::before{right:0} .btn.keyed::after{right:2px}
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:699px),(pointer:coarse){
-  .btn{--h:44px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg>*{height:36px;line-height:36px} .tick{width:24px;height:20px;background-size:22px 17px}
+  .btn{--h:44px} .btn.small{--h:36px;font-size:13px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg>*{height:36px;line-height:36px} .tick{width:24px;height:20px;background-size:22px 17px}
 }
 /* A site on the internet has every flight already, and takes no files. */
 .only-shows #open{display:none}

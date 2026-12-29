@@ -61,7 +61,7 @@ function chosen(model) {
 // The track that they are compared on, in the box that opens all others, and what is known of it.
 function track_of(model, at) {
   const {seasons, tracks, first, track, runs} = at, i = tracks.indexOf(track), best = track && record(track), n = track && model.state.runs.filter(r => on_it(r, track.id)).length;
-  const step = (to, sign, key, says) => button(icon(sign, "small"), to ? ` data-track="${esc(to.id)}" aria-label="${says}: ${esc(to.short)}" title="${esc(to.short)}"` : ` disabled aria-label="${says}"`, {look: "small", sign: key});
+  const step = (to, sign, key, says) => button(icon(sign, "small"), to ? ` data-track="${esc(to.id)}" aria-label="${says}: ${esc(to.short)}" title="${esc(to.short)}"` : ` disabled aria-label="${says}"`, {look: "small keyed", sign: key});
   const says = !track ? `<b>${tracks.length}</b> tracks, by season` : [track.gates ? `<b>${track.gates}</b> gates` : "", best ? `best human <b>${s(best.s)}</b>` : "", `flown by <b>${count(n)}</b> pilot${n === 1 ? "" : "s"}`].filter(Boolean).join(", ");
   const ways = `<div class="seg" role="group" aria-label="One track or all">${[[first?.id, "One track", !!track], [ALL, "All tracks", !track]].map(([id, name, here]) => `<button data-track="${esc(here && track ? track.id : id)}" aria-pressed="${here}">${name}</button>`).join("")}</div>`;
   const box = `<button class="choice first" data-open="tracks" aria-haspopup="dialog"><span>Track</span><b class="big cut">${esc(track ? track.short : `All ${tracks.length} tracks`)}</b><kbd>T</kbd></button>`;
@@ -134,7 +134,7 @@ function pilots(model, {runs, track, lift}) {
   const seasons = [...new Set(all.flatMap(r => r.learned.kinds))].filter(id => +id).sort((a, b) => b - a).map(id => [id, season(id, true)]), learns = [["", "Any tracks"], ...seasons, ...LEARNED.filter(([, , word]) => all.some(r => r.learned.kinds.includes(word))).map(([, name, word]) => [word, name])];
   const picker = (id, name, some, now, set = false) => `<div class="picker${set ? " set" : ""}"><label for="pick-${id}">${name}</label><select id="pick-${id}" data-pick="${id}">${some.map(([key, says]) => `<option value="${key}"${key === now ? " selected" : ""}>${says}</option>`).join("")}</select></div>`;
   return panel("list choosing", "Pilots", "lilac", `${runs.length} of ${MOST_COMPARED} compared`, `<p class="s q">Each training makes one pilot. The drone stays the same.</p><div class="seek-by">${field("find-pilot", "Find a pilot", seek)}${tabs(kinds, kind, "kind", "Which kind")}<div class="pickers">${picker("learned", "Learned", learns, learned, learned !== learns[0][0])}${picker("order", "Order", ORDERS, order)}</div></div>
-<div class="scroll" data-keep="choosing">${rows}</div><div class="acts">${lift ? button(`Open ${esc(lift.name)}`, ` data-watch="${esc(lift.key)}"`, {look: "main wide", sign: "enter"}) : ""}${button("Copy link", ` data-copy="link"`, {look: lift ? "" : "main", sign: "copy"})}${button("Clear", " data-clear", {sign: "shut"})}</div>`);
+<div class="scroll" data-keep="choosing">${rows}</div><div class="acts">${lift ? button(`Open ${esc(lift.name)}`, ` data-watch="${esc(lift.key)}"`, {look: "main wide", sign: "enter"}) : ""}${button("Copy link", ` data-copy="link" title="The address of this comparison"`, {sign: "copy"})}${button("Clear", ` data-clear title="Take all of them away"`, {look: "danger", sign: "shut"})}</div>`);
 }
 
 // ---- How they did, in the middle. Its head has the parts to choose from in place of a name.
