@@ -321,11 +321,11 @@ const NEWEST = 3;
 // What a track is called over a narrow column: of several seasons "S6 T1", as "S6 Track 1" has no room
 // there and would be cut to the same letters for every track.
 const narrow = tracks => { const named = shorter(tracks); return t => named(t).replace(/^(S\d+) Track /, "$1 T"); };
-function quiet(state) {
+function quiet(state, find) {
   const over = state.runs.filter(r => !r.alive && !r.waits), last = over[0], some = over.slice(0, NEWEST), week = over.filter(r => r.heard_at > over[0].heard_at - 7 * S_A_DAY);
   const best = over.filter(r => r.tests.length).reduce((a, b) => !a || clean(b) > clean(a) ? b : a, null), hours = week.reduce((sum, r) => sum + (r.hours || 0), 0), pilot = state.runs.find(r => r.name === race(state));
   const newest = some.map(r => `<button class="pick lately ${r.tests.length ? sure(clean(r)) : r.look === "r" ? "red" : "grey"} dark" data-watch="${esc(r.key)}"><span class="who">${title(r.name)}<span class="s">${esc(whenever(r))}</span><span class="s cut">${esc(apart(r))}</span>${standard(r, state)}</span>${r.curve?.length > 1 ? spark(r.curve, 240, 90, "var(--of)") : "<i></i>"}<span class="heaps">${r.tests.slice(0, MANY).map(t => `<span>${slats(t.share, sure(t.share))}<span class="s cut">${esc(narrow(r.tests)(t))}</span><b>${tenth(t.share)}</b></span>`).join("")}</span></button>`).join("");
-  const left = plate({word: "Quiet", colour: "grey", name: "Nothing learns"}) + list(state, null, "");
+  const left = plate({word: "Quiet", colour: "grey", name: "Nothing learns"}) + list(state, null, find);
   const middle = `<section class="p opens"><h1 class="big">Nothing learns now</h1><p>${last ? `The last training ended ${esc(last.heard)}. None waits.` : ""}</p><div class="acts">${last ? button(`Open ${esc(last.name)}`, ` data-watch="${esc(last.key)}"`, {look: "main large", sign: "enter"}) : ""}${button("All pilots", ` data-tab="pilots"`, {look: "large", sign: "2"})}</div></section>${panel("newest fills", "Newest", "green", some.length > 1 ? `the last ${some.length} trainings` : "", `<div class="in">${newest}</div>`)}`;
   const right = taken(state) + panel("week", "Last week", "blue", "", `<div class="in">${kv([{name: "Trainings", value: `${week.length} ended`}, {name: "Trained", value: `${fix(hours, 0)} hours`}, ...best ? [{name: "Best of all", value: `${best.name}, ${tenth(clean(best))} %`}] : []])}</div>`) + happened(state)
     + (state.race ? panel("standing", "Standard", "lime", "", `<div class="in"><div class="says-so"><b class="big">${esc(state.race.name)}</b><span>${pilot?.tests.length ? `<b>${tenth(clean(pilot))} % clean</b><br>` : ""}<span class="q">${pilot?.tests.length || 0} tracks</span></span></div><div class="acts">${button("Pilots", ` data-tab="pilots"`, {look: "wide", sign: "2"})}</div></div>`) : "");
@@ -350,7 +350,7 @@ export function now(model) {
   const {state, run, picks, sizes, asked} = model;
   if (!run) return none(state);
   const page = ({left, middle, right}) => `<div class="page now" id="now"><div class="side">${left}</div><div class="mid" data-keep="mid">${middle}</div><aside class="rail" data-keep="rail">${right}</aside></div>`;
-  if (isQuiet(model)) return page(quiet(state));
+  if (isQuiet(model)) return page(quiet(state, picks.find));
   const left = state_of(run) + list(state, run, picks.find), cut = !run.alive && !run.waits && !run.result, chosen = (run.measures.find(x => x.key === picks.measure) || run.measures[0])?.key;
   const more = run.why && !run.error.length ? `<div class="notice ${run.look === "r" ? "bad" : "warn"}">${mark(run.look === "r" ? "no" : "warn")}<span>${esc(run.why)}</span></div>` : "";
   if (showsTests(run, picks)) return page({left, middle: tests(run, picks) + `<div class="low">${crashes(run, picks, state.here, asked)}${numbered(run, picks)}</div>`, right: against(run, picks) + taken(state) + about(run, state) + happened(state)});

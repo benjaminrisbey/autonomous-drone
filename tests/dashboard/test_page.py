@@ -1477,6 +1477,29 @@ def test_what_the_marks_of_a_training_say_can_all_be_read(board, left, draw):
     assert f"<title>{shrink}</title>" in drawn["on"]
 
 
+def test_with_nothing_learning_the_list_on_now_is_narrowed_by_what_is_typed(board, left, draw):
+    """The page that says that nothing learns drew its list without the words in the field: they
+    stood there, and every pilot stayed listed."""
+    left.run("early", LESSON)
+    left.run("late", replace(LESSON, seed=1))
+    then = time.time()
+    os.utime(left.folder / "early.log", (then - 3600.0, then - 3600.0))
+    state = board.state(then)
+    told = model(board, then, "now", run=board.run(state["lead"], then))
+    told["picks"]["watch"] = ""
+    typed = {"nothing": "", "a name": "early", "no name": "zzzz"}
+    asked = {of: told | {"picks": told["picks"] | {"find": find}} for of, find in typed.items()}
+    drawn = draw(asked)
+    assert {of: faults(screen) for of, screen in drawn.items() if faults(screen)} == {}
+    assert all("Nothing learns now" in screen for screen in drawn.values())
+    lists = {of: panel(screen, "list") for of, screen in drawn.items()}
+    listed = {of: re.findall(r'data-watch="([^"]+)"', part) for of, part in lists.items()}
+    assert sorted(listed["nothing"]) == ["early", "late"]
+    assert (listed["a name"], listed["no name"]) == (["early"], [])
+    assert "|1 of 2|" in words(lists["a name"])
+    assert "|No pilot is like that|" in words(lists["no name"])
+
+
 def choices(screen: str, mark: str, of: str) -> list[tuple[str, str, bool]]:
     """What a drop-down over the list of runs offers: each choice with how many runs it would
     leave and whether it is the one that is chosen."""
@@ -1816,6 +1839,56 @@ def test_no_name_lies_on_the_line_of_the_marked_training(tmp_path):
     crossed, names, lines = measured(tmp_path, "1200,800", chart, CROSSED)
     assert (names, lines) == (5, 4), "each run of the line has its name"
     assert crossed == []
+
+
+# The marked run with another on every side of it, and its line coming down to it from the left.
+CROWDED = """
+const {family} = await import("file://" + process.argv[2] + "/family.js");
+const run = (name, parent, share, days) => ({key: name, name, parent, machine: null,
+  tests: [{share}], tries: [], heard: "1 May, 10:00", heard_at: 1e9 + 86400 * days,
+  group: "Racing", alive: false, waits: false, state: "finished"});
+const around = [[.081, .07], [.081, .127], [.081, -.0764], [.081, -.127], [.325, 0],
+  [-.325, -.0318], [-.325, .0445]];
+const runs = [run("track1", null, .41, 0), run("wild22", "track1", .93, 3.6),
+  run("calm-wide-s6", "wild22", .75, 4),
+  ...around.map(([days, share], i) => run("bold-near-s" + i, "wild22", .75 + share, 4 + days)),
+  run("wild29", "wild22", .985, 8)];
+console.log(JSON.stringify(family({w: 1060, h: 290, groups: {Racing: "indigo"}, race: "wild29",
+  runs, seen: runs, on: runs[2]})));
+"""
+# Which names of a chart lie over another name, and where the plate of the marked one stands
+# from the middle of its run: across and down.
+OVERLAID = """
+const names = [...document.querySelectorAll(".chart>.lab:not(.c,.r), .chart>.tagged")];
+const box = part => part.getBoundingClientRect();
+const over = names.flatMap((one, i) => names.slice(i + 1).filter(other => {
+  const a = box(one), b = box(other);
+  return a.left < b.right - 1 && b.left < a.right - 1
+    && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+}).map(other => one.textContent + " on " + other.textContent));
+const plate = document.querySelector(".chart>.tagged"), of = box(plate);
+const mark = box(document.querySelector(`.chart>.dot-of[data-line="${plate.textContent}"]`));
+const away = [Math.max(of.left - mark.left, mark.left - of.right, 0),
+  Math.max(of.top - mark.top, mark.top - of.bottom, 0)];
+const leads = document.querySelectorAll('.chart path[stroke-width="1.500"][d*="L"]').length;
+document.title = JSON.stringify([over, away, leads]);
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the names out")
+def test_among_many_runs_the_name_of_the_marked_one_keeps_off_its_line(tmp_path):
+    """With a run on every side of it the marked one had its name over itself whatever lay
+    there: across the line that comes down to it. It stands off now, where it covers nothing,
+    and a thin line leads from it to its run."""
+    chart = answer(tmp_path, CROWDED)
+    assert faults(chart) == []
+    crossed, names, lines = measured(tmp_path, "1200,800", chart, CROSSED)
+    assert (crossed, lines) == ([], 2)
+    assert names >= 3, "the marked one, the one it comes from and the standard pilot"
+    over, (across, down), leads = measured(tmp_path, "1200,800", chart, OVERLAID)
+    assert over == []
+    assert across == 0 and 30 < down < 60, "under its run or over it, a little way off"
+    assert leads == 1
 
 
 def test_with_no_runs_every_screen_says_so(board, left, draw):

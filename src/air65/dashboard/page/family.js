@@ -8,7 +8,7 @@ import {FAINT, GROUND, LIME, LINE, brief, count, esc, leaning, percent, real, ti
 import {clean, how} from "./order.js";
 
 const DAY_S = 86400;
-const LEFT = 42, RIGHT = 34, TOP = 20, BOTTOM = 34, ROW_PX = 15;
+const LEFT = 42, RIGHT = 34, TOP = 20, BOTTOM = 34;
 
 // Gives of a run itself and all the runs that it comes from, the nearest first. Of two runs with one
 // name the one on the same machine counts.
@@ -61,18 +61,29 @@ export function family({w, h, runs, seen, on, end = on, groups, race}) {
   }).join("");
   // The names of the marked one and of its line, each where it covers no other name, no run and no part
   // of that line: over the run or under it, or else beside it. One that has no such place has no name.
+  // The marked one always has its name: among many runs it stands where it covers the fewest of them,
+  // further off if it must, and never on its own line.
   const taken = [], line = lit.flatMap(([a, b]) => along(a, b));
   for (const r of [on, runs.find(r => r.name === race), ...own, ...known.filter(r => !up(r)[1])].filter((r, i, all) => r && place.has(r) && all.indexOf(r) === i)) {
     const [x, y] = place.get(r), wide = 8 * r.name.length + (r === on ? 30 : 4), high = r === on ? 26 : 16, within = left => Math.max(LEFT, Math.min(w - wide - 4, left)), mid = within(x - wide / 2);
-    const clear = ([left, top]) => top > 0 && top < h - BOTTOM
-      && !taken.some(b => left < b.x + b.w + 6 && b.x < left + wide + 6 && Math.abs(b.y - top) < ROW_PX + (r === on ? 10 : 0))
-      && !known.some(o => { const [ox, oy] = place.get(o); return o !== r && ox > left - 6 && ox < left + wide + 6 && oy > top - 4 && oy < top + 20; })
-      && !line.some(([lx, ly]) => lx > left - 4 && lx < left + wide + 4 && ly > top - 3 && ly < top + high + 3);
+    const inside = ([, top]) => top > 0 && top + high < h - BOTTOM + 16;
+    const free = ([left, top]) => !taken.some(b => left < b.x + b.w + 6 && b.x < left + wide + 6 && top < b.y + b.h - 1 && b.y < top + high - 1);
+    const covers = ([left, top]) => known.filter(o => { const [ox, oy] = place.get(o); return o !== r && ox > left - 6 && ox < left + wide + 6 && oy > top - 4 && oy < top + high + 4; }).length;
+    const off = ([left, top]) => !line.some(([lx, ly]) => lx > left - 4 && lx < left + wide + 4 && ly > top - 3 && ly < top + high + 3);
     const after = within(x + 13), before = within(x - wide - 13);
-    const at = [[mid, y - 30], [mid, y + 14], [mid, y - 46], [mid, y + 30], [after, y - 8], [before, y - 8], [after, y + 6], [after, y - 22], [before, y + 6], [before, y - 22]].find(clear);
-    if (!at && r !== on) continue;
-    const [from, top] = at ?? [mid, y - 34];
-    taken.push({x: from, y: top, w: wide});
+    const near = [[mid, y - 30], [mid, y + 14], [mid, y - 46], [mid, y + 30], [after, y - 8], [before, y - 8], [after, y + 6], [after, y - 22], [before, y + 6], [before, y - 22]];
+    const further = [[mid, y - 62], [mid, y + 46], [after, y - 38], [after, y + 22], [before, y - 38], [before, y + 22], [mid, y - 78], [mid, y + 62]];
+    // Of two places that cover as many runs the nearer one is taken: it stands off rather than cover one.
+    const least = () => [...near, ...further].map((at, i) => [covers(at) + (i < near.length ? 0 : .5), i, at]).filter(([, , at]) => inside(at) && off(at)).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0]?.[2];
+    const at = near.find(at => inside(at) && free(at) && off(at) && !covers(at)) ?? (r === on ? least() ?? [mid, y - 34] : null);
+    if (!at) continue;
+    const [from, top] = at;
+    taken.push({x: from, y: top, w: wide, h: high});
+    // Where the marked one's name had to stand off, a thin line leads from it to its run.
+    if (r === on && further.includes(at)) {
+      const to = [Math.max(from + 8, Math.min(from + wide - 8, x)), top > y ? top : top + high], far = Math.hypot(to[0] - x, to[1] - y);
+      svg += `<path d="M${(x + (to[0] - x) * 11 / far).toFixed(1)} ${(y + (to[1] - y) * 11 / far).toFixed(1)}L${to[0].toFixed(1)} ${to[1].toFixed(1)}" stroke="${LIME}" stroke-width="1.500" fill="none"/>`;
+    }
     words += r === on ? `<b class="tagged" style="--of:${LIME};left:${from.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</b>` : `<div class="lab${own.includes(r) ? " own" : ""}" style="left:${from.toFixed(0)}px;top:${top.toFixed(0)}px">${esc(r.name)}</div>`;
   }
   return `<div class="chart" style="width:${w}px;height:${h}px" role="group" aria-label="${count(known.length)} runs by when they ended and how many drones flew clean">${svg}</svg>${words}${dots}</div>`;
