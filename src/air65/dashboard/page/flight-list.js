@@ -68,8 +68,8 @@ export function listing({playing, open, compare, widened}) {
   function small() {
     const all = some(), {key, against} = playing(), marks = standing(runs.filter(r => r.track !== LAST));
     const rows = all.map(r => row(r, marks, {on: r.key === key, against: r.key === against}, shortly(r.track))).join("");
-    return `${head("Flights", "indigo", runs.length ? sifts() ? `<button class="link" data-anew>Show all</button><span>${all.length} of ${runs.length}</span>` : runs.length : "")}<div class="finds">${seeks()}<button class="btn main only small" data-cards aria-haspopup="dialog" aria-label="Pick from cards" title="Pick from cards: c">${icon("cards", "small")}</button></div>
-<div class="finds">${order()}<button class="btn small" id="open">${icon("plus", "small")}Open a file</button></div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span>${keys([["j k", "move"], ["Enter", "open"]])}</div>`;
+    return `${head("Flights", "indigo", runs.length ? sifts() ? `<button class="link" data-anew>Show all</button><span>${all.length} of ${runs.length}</span>` : runs.length : "")}<div class="finds">${seeks()}</div>
+<div class="finds">${order()}${button("Open a file", ` id="open" title="A flight log of the drone, or a flight that was saved"`, {look: "small", sign: "plus"})}</div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span>${keys([["j k", "move"], ["Enter", "open"]])}</div>`;
   }
   // Nothing is like all of what was asked: what there would be without each of it.
   function nothing() {
@@ -117,7 +117,7 @@ export function listing({playing, open, compare, widened}) {
   }
   function wide() {
     const all = some(), on = marked(all), left = found(runs, shown, shortly);
-    return `<div class="typing">${seeks()}${button("Close", ` data-wide=""`, {look: "main", sign: "Esc"})}</div>${tiles()}<div class="maps">${map()}${panel("numbers-of", "Numbers", "green", "drag the handles", `<div class="in">${["score", "laps", "days", "air", "top"].map(id => NUMBERS.find(n => n.id === id)).map(n => spread(n, runs, left, shown.within)).join("")}</div>`)}${preview(on, all)}</div>${table(all, on)}`;
+    return `<div class="typing">${seeks()}${button("Close", ` data-wide=""`, {sign: "Esc"})}</div>${tiles()}<div class="maps">${map()}${panel("numbers-of", "Numbers", "green", "drag the handles", `<div class="in">${["score", "laps", "days", "air", "top"].map(id => NUMBERS.find(n => n.id === id)).map(n => spread(n, runs, left, shown.within)).join("")}</div>`)}${preview(on, all)}</div>${table(all, on)}`;
   }
 
   // What the plate says meanwhile.

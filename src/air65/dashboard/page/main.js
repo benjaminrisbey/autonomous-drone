@@ -192,7 +192,8 @@ const now = () => model.tab === "now" ? `now ${model.watch}` : model.tab;  // wh
 const lists = () => [...app.querySelectorAll("[data-keep]")];
 function draw() {
   const fly = model.tab === "fly";
-  tell({on: model.tab, state: model.state, compared: named().length});
+  // Now is the run that learns, or the newest. Another one that is open is one of Runs.
+  tell({on: model.tab === "now" && model.watch && model.watch !== model.state?.lead ? "runs" : model.tab, state: model.state, compared: named().length});
   if (!model.state) { show(SILENT); return; }
   attend(model.tab, model.state);
   if (model.waits) { show(model.state.lost ? SILENT : BONES); return; }

@@ -105,7 +105,7 @@ export const keys = model => !model.state || !commands(model) ? "" : `${STOP}${l
 
 export const VIEWS = [["camera", "Camera"], ["track", "Track"]];
 const ANGLES = [["Round", "Free"], ["Above", "Top"], ["Trackside", "Side"], ["Chase", "Follow"]];
-const swaps = view => `<button class="swaps" data-view="${view}" title="Make it large">${icon("best", "small")}<kbd>C</kbd></button>`;
+const swaps = view => button("Large", ` data-view="${view}" title="Make it the large picture"`, {look: "small swaps", sign: "C"});
 const holds = (view, room) => `<div data-own="${view}" data-room="${room}"></div>`;
 const angles = model => tabs(ANGLES, model.from, "from", "From where the track is looked at");
 

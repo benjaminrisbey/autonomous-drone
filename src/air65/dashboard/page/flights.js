@@ -191,13 +191,14 @@ const asked = () => { const said = new URLSearchParams(location.hash.slice(1)); 
 
 // ---- What stands still while a flight plays.
 
-const PICKS = `<button class="picks" aria-haspopup="dialog" aria-label="Pick another flight"><span>${icon("down", "small")}</span><kbd>c</kbd></button>`;
+// Which flight it is, on the box that every page chooses with: a press on it, or c, opens the cards.
+const picks = (of, at) => `<button class="choice first" data-open="cards" aria-haspopup="dialog" title="Pick another flight: c"><span class="cut">${esc(of)}</span><b class="big cut">${esc(at)}</b><kbd>C</kbd></button>`;
 const told = r => ({name: r ? list.name(r.track) : "", when: r ? when(r) : ""});
 function plated() {
   if (list.wide || !run) return;
   const r = list.find(key), {name, when: at} = told(r || {track: run.told.track?.title || "", written: "", at: 0});
   const pilot = run.box ? "" : by(run.told) || run.told.pilot, how = run.logged ? run.told.source.toLowerCase() : run.box ? "" : "simulated";
-  show($("state"), plate(went(run, {name, when: r ? at : "", by: [pilot, how].filter(Boolean).join(", ")})) + PICKS);
+  show($("state"), plate({...went(run, {name, when: "", by: ""}), says: ""}) + picks(["Flight", pilot, how].filter(Boolean).join(", "), (r && at) || "Not in the list"));
 }
 
 function still() {
@@ -468,7 +469,7 @@ const DOES = {"lap-back": () => lap(-1), "lap-on": () => lap(1), go: () => play(
 document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("run")) return start(at("run"));
-  if (event.target.closest(".picks")) return list.cards();
+  if (at("open") === "cards") return list.cards();
   if (at("again") != null) return location.reload();
   if (event.target.closest("#open")) return bring();
   if (!run) return;

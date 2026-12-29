@@ -37,8 +37,8 @@ function line(r, state, on) {
 }
 function list(state, run, find) {
   const all = state.runs, some = find ? all.filter(r => like(saying(r), find)) : all;
-  return panel("list", "Runs", "indigo", some.length === all.length ? count(all.length) : `${count(some.length)} of ${count(all.length)}`, `<div class="seeks">${field("find", "Find a run", find)}<button class="btn main only small" data-tab="runs" aria-label="All filters" title="All filters">${icon("sieve", "small")}</button></div>
-<div class="scroll" data-keep="runs">${grouped(some).map(([name, those]) => `<div class="group"><span>${name}</span><span>${count(those.length)}</span></div>${those.map(r => line(r, state, r.key === run?.key)).join("")}`).join("") || `<div class="empty">${icon("search")}<b>No run is like that</b></div>`}</div>${keys([["j k", "move"], ["Enter", "open"]])}`);
+  return panel("list", "Runs", "indigo", some.length === all.length ? count(all.length) : `${count(some.length)} of ${count(all.length)}`, `<div class="seeks">${field("find", "Find a run", find)}${button("All runs", ` data-tab="runs" title="The table of all runs, with its filters"`, {look: "small", sign: "2"})}</div>
+<div class="scroll" data-keep="runs">${grouped(some).map(([name, those]) => `<div class="group"><span>${name}</span><span>${count(those.length)}</span></div>${those.map(r => line(r, state, r.key === run?.key)).join("")}`).join("") || `<div class="empty">${icon("search")}<b>No run is like that</b></div>`}</div><div class="foot">${keys([["j k", "move"], ["Enter", "open"]])}</div>`);
 }
 
 // ---- What goes on, in one word.
@@ -130,8 +130,9 @@ function far(run, state) {
   const facts = goes ? [["Left", ...split(lasted(left))], ["Ends", ends]] : [["Trained", ...split(lasted(run.hours))], ["Each", run.update ? fix(3600 * run.hours / run.update, 1) : "–", "s"]];
   // Each time takes up to a fifth of the width, on a phone. That of now stands beside its line.
   const back = share > .7, beside = share + (back ? -.1 : .1), says = share > .17 && share < .85;
-  const quarter = i => clocked(state.time, -run.hours + i * (run.hours + left) / 4), marks = goes ? [0, 1, 2, 3, 4].filter(i => i === 0 || i === 4 || !says || Math.abs(i / 4 - beside) > .19) : [];
-  const clock = goes ? marks.map(i => `<span class="lab${i === 4 ? " last" : i ? "" : " first"}" style="left:${25 * i}%">${i === 4 ? ends : i ? quarter(i) : esc(began_at(run)) || quarter(0)}${i === 0 ? "<br>Began" : i === 4 ? "<br>Tests" : ""}</span>`).join("") + (!says ? "" : `<span class="lab own${back ? " back" : ""}" style="left:${(100 * share).toFixed(2)}%">${clocked(state.time, 0)}${saved ? `<br><em>saved ${esc(saved)}</em>` : ""}</span>`) : ended(run, share);
+  // The first one names its day when that was not today: it then takes the room of the next one too.
+  const quarter = i => clocked(state.time, -run.hours + i * (run.hours + left) / 4), first = began_at(run) || quarter(0), marks = goes ? [0, 1, 2, 3, 4].filter(i => i === 0 || i === 4 || (!says || Math.abs(i / 4 - beside) > .19) && !(i === 1 && first.length > 5)) : [];
+  const clock = goes ? marks.map(i => `<span class="lab${i === 4 ? " last" : i ? "" : " first"}" style="left:${25 * i}%">${i === 4 ? ends : i ? quarter(i) : esc(first)}${i === 0 ? "<br>Began" : i === 4 ? "<br>Tests" : ""}</span>`).join("") + (!says ? "" : `<span class="lab own${back ? " back" : ""}" style="left:${(100 * share).toFixed(2)}%">${clocked(state.time, 0)}${saved ? `<br><em>saved ${esc(saved)}</em>` : ""}</span>`) : ended(run, share);
   return panel("far", over ? "How it went" : "How far", over ? "green" : "lime", "", `<div class="in"><div class="came"><div class="line"><b class="big huge">${count(run.update)}</b><span>${run.of ? `<b>of ${count(run.of)}</b><br>` : ""}<span class="q">updates</span></span></div><div class="stats">${facts.map(([name, n, unit]) => stat(name, n, unit)).join("")}</div></div>
 <div class="clocked" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.floor(run.share * 100)}"><div class="way">${cells(share)}${share < 1 ? `<s style="left:${(100 * share).toFixed(2)}%"></s>` : ""}</div><div class="times">${clock}</div></div></div>`);
 }
@@ -271,12 +272,12 @@ export function facts(run) {
 const compareTo = (run, state) => `#tab=compare&compare=${encodeURIComponent([run.key, run.beside.find(r => r.name === run.parent)?.key || state.race?.key || race(state)].filter((key, i, some) => key && some.indexOf(key) === i).join(","))}`;
 function about(run, state) {
   const told = run.settings.length || run.files.length || run.place?.command, tested = !!run.result;
-  return panel("what", "Run", "lilac", standard(run, state) || `<span class="cut">${esc(run.name)}</span>`, `<div class="in">${kv(facts(run))}<div class="acts">${tested ? link("Flights", `/flights#pilot=${encodeURIComponent(run.name)}`, {look: "main"}) : ""}${told && !tested ? button("Settings", " data-settings") : ""}${link("Compare", compareTo(run, state), {look: tested ? "" : "main"})}${told && tested ? button("Settings and output", " data-settings", {look: "wide"}) : ""}</div></div>`);
+  return panel("what", "Run", "lilac", standard(run, state) || `<span class="cut">${esc(run.name)}</span>`, `<div class="in">${kv(facts(run))}<div class="acts">${tested ? link("Flights", `/flights#pilot=${encodeURIComponent(run.name)}`, {look: "main"}) : ""}${told && !tested ? button("Settings", " data-settings", {sign: "gear"}) : ""}${link("Compare", compareTo(run, state), {look: tested ? "" : "main"})}${told && tested ? button("Settings and output", " data-settings", {look: "wide", sign: "gear"}) : ""}</div></div>`);
 }
 
 // An event in few words: of tests, how many flew clean in all.
 const short = ({says, clean: flew}) => says.replace(/: [\d, and]+ of [\d,]+ flew clean$/, real(flew) ? `, ${percent(flew)} clean` : "").replace(/ began: .*/, " began").replace(/ %/g, "\u00a0%");
-const happened = state => panel("happened", "Happened", "pink", "", `<div class="in">${state.events.map(e => `<div class="event" title="${esc(`${e.at}: ${e.says}`)}"><time class="q">${esc(brief(e.at).replace(/(\D) \d\d:\d\d$/, "$1"))}</time>${chip(HUES[e.look] || "grey")}<span>${esc(short(e))}</span></div>`).join("") || `<p class="q s">Nothing yet</p>`}</div>`);
+const happened = state => panel("happened", "Happened", "pink", "", `<div class="in scroll">${state.events.map(e => `<div class="event" title="${esc(`${e.at}: ${e.says}`)}"><time class="q">${esc(brief(e.at).replace(/(\D) \d\d:\d\d$/, "$1"))}</time>${chip(HUES[e.look] || "grey")}<span>${esc(short(e))}</span></div>`).join("") || `<p class="q s">Nothing yet</p>`}</div>`);
 
 // ---- A run that failed or was ended early.
 
