@@ -15,6 +15,14 @@ export const PAGES = [...TABS.map(([id, name]) => [id, name, `/#tab=${id}`]), ["
 
 const large = words => words ? words[0].toUpperCase() + words.slice(1) : "";
 
+// What goes on with a drone: one word for each thing the ground station can say of it, and its colour.
+// Fly's own plate and its plate in the menu say the same word, which is short enough for the menu of
+// a phone.
+export const STATES = {
+  "getting ready": ["Loading", "lilac"], "not ready": ["Not ready", "orange"], "ready": ["Ready", "lime"], "taking off": ["Taking off", "lime"], "hovering": ["Hovering", "lime"], "looking round": ["Looking", "lime"],
+  "slow lap": ["Slow lap", "lime"], "racing": ["Racing", "lime"], "flying back": ["Flying back", "cyan"], "landing": ["Landing", "cyan"], "landed": ["Landed", "green"], "motors stopped": ["Stopped", "red"], "link lost": ["Link lost", "red"], "not started": ["Not flown", "red"]};
+export const stated = state => STATES[state] || [large(state) || "Loading", "lilac"];
+
 // What the plate of Now says: how far the run to watch is, or that none is running. `state` is the
 // dashboard's answer to /state, or null before the first.
 function training(state) {
@@ -50,8 +58,9 @@ function flying(state, station, gone, left) {
   if (gone) return {big: "No answer", small: station.motors ? "Its flight ends by itself" : "The ground station is silent", look: "red", alarm: true};
   if (station) {
     const volts = station.volts == null ? "" : `${station.volts.toFixed(2)} V`;
-    if (station.motors) return {big: large(station.state), small: [gist(station.why), volts].filter(Boolean).join(", "), look: "lime", live: true, volts, why: gist(station.why)};
-    return {big: large(station.state) || "Getting ready", small: ["Motors off", volts].filter(Boolean).join(", "), look: ""};
+    const [word] = stated(station.state);
+    if (station.motors) return {big: word, small: [gist(station.why), volts].filter(Boolean).join(", "), look: "lime", live: true, volts, why: gist(station.why)};
+    return {big: word, small: ["Motors off", volts].filter(Boolean).join(", "), look: ""};
   }
   if (!state) return {};
   return !left && (state.station?.starting || state.station?.up) ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: ""};

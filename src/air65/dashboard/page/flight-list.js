@@ -73,7 +73,7 @@ export function listing({playing, open, compare}) {
     const all = some(), {key, against} = playing(), marks = standing(runs.filter(r => r.track !== LAST));
     const rows = all.map(r => row(r, marks, {on: r.key === key, against: r.key === against}, shortly(r.track))).join("");
     return `${head("Flights", "indigo", runs.length ? sifts() ? `<button class="link" data-anew>Show all</button><span>${all.length} of ${runs.length}</span>` : runs.length : "")}<div class="finds">${seeks()}</div>
-<div class="finds">${order()}${button("Open a file", ` id="open" title="A flight log of the drone, or a flight that was saved"`, {look: "small", sign: "plus"})}</div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span>${keys([["j k", "move"], ["Enter", "open"]])}</div>`;
+<div class="finds">${order()}${button("Open a file", ` id="open" data-open="file" title="A flight log of the drone, or a flight that was saved"`, {look: "small", sign: "plus"})}</div><div class="scroll" id="flights">${rows || (runs.length ? nothing() : "")}</div><div class="foot s"><span>${all.length ? `${all.length} flight${all.length === 1 ? "" : "s"}` : ""}</span>${keys([["j k", "move"], ["Enter", "open"]])}</div>`;
   }
   // Nothing is like all of what was asked: what there would be without each of it.
   function nothing() {

@@ -14,17 +14,16 @@ import {agreed, copy, dialog, toast} from "./dialogs.js";
 import {drawings} from "./drawings.js";
 import {Eyes} from "./fly-eye.js";
 import {LIMITS, START, meant, told as read} from "./fly-parts.js";
-import {DEAF, SILENT, can, commands, deaf, fly, free, heads, keys, menu, there, tracks} from "./fly-screen.js";
+import {DEAF, FORGET_MS, SILENT, can, commands, deaf, fly, free, heads, keys, leaves, menu, silence, there, tracks} from "./fly-screen.js";
 import {heading, tell} from "./heading.js";
 import {Lately} from "./lately.js";
 import {show} from "./patch.js";
 import {choosing} from "./track-picker.js";
 
 const ASK_MS = 100, LOOK_MS = 500;  // between two questions, here and on another device
+const QUIET_MS = 500;  // and to a station on the ground that has stopped answering
 // For an answer. The station waits 1.5 s for the next question, or 6 s for another device's.
 const PATIENCE_MS = {here: 700, away: 3000};
-const GONE_MS = {here: 1500, away: 6000};  // without an answer, until the page says so
-const FORGET_MS = 7000;  // and until it takes a station that is not running for gone
 const HOLD_MS = 1000;  // a start is held for so long
 const WISH_MS = 8000;  // a choice is shown before the station has it for so long at the most
 const SAYS_MS = 5000;
@@ -47,6 +46,7 @@ let sent = 0, due = 0, tried = null, before = "";  // when limits were sent that
 let looksOn = 0, knows = false;  // when Flights was asked last, and whether the tracks were
 let shown = false, answered = 0, asking = false, asked = 0, holdFrom = null, wished = 0, said = 0, pictured = -1, picturing = false;
 let left = 0;  // when the station was let go from here: for a while after, it is neither asked nor missed
+let back = 0;  // when the page last came back into sight
 
 // The name this window has for itself. It keeps it when it is loaded anew, so that it goes on
 // watching over its flight.
@@ -94,7 +94,7 @@ export function attend(part, state) {
   shown = part === "fly";
   model.here = state.here;
   const {station} = state;
-  model.station = leaving() ? {...nothing, ending: Boolean(station?.up || station?.starting)} : station || nothing;
+  model.station = leaving() ? leaves(station) : station || nothing;
   model.tests = state.runs || [];
   document.body.classList.toggle("on-fly", shown);
   root.hidden = !shown;
@@ -103,7 +103,8 @@ export function attend(part, state) {
 }
 
 async function poll() {
-  const every = commands(model) ? ASK_MS : LOOK_MS, now = performance.now();
+  const usual = commands(model) ? ASK_MS : LOOK_MS, now = performance.now();
+  const every = model.state && !model.state.motors && now - answered > 3 * usual ? Math.max(usual, QUIET_MS) : usual;
   if (asking || leaving() || now - asked < every - 10 || !model.station.up && !model.state) return;
   asking = true;
   asked = now;
@@ -236,9 +237,9 @@ async function know() {
 }
 
 function tick() {
-  const now = performance.now(), quiet = now - answered;
-  model.gone = !!model.state && quiet > GONE_MS[from()];
-  if (model.state && !model.station.up && quiet > FORGET_MS) forget();
+  const now = performance.now(), {gone, forget: ended} = silence(model, now - answered, now - Math.max(answered, back));
+  model.gone = gone;
+  if (ended) forget();
   if (chooser.open && (!shown || !free(model))) chooser.close();
   if (menus.open && (!shown || airborne())) menus.close();
   if (!shown || airborne()) document.querySelector("dialog.asks[open]")?.close();  // nothing stays over a flight
@@ -388,5 +389,6 @@ addEventListener("keyup", event => {
   tooShort();
 });
 
+document.addEventListener("visibilitychange", () => { if (!document.hidden) back = performance.now(); });
 setInterval(poll, ASK_MS);
 setInterval(tick, ASK_MS);

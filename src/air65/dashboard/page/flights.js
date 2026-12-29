@@ -455,7 +455,7 @@ function blank(name, colour, says, more = "", unflown = false) {
   show($("blank"), `${says}${more && `<div class="acts">${more}</div>`}`);
 }
 const trouble = error => blank("No answer", "red", `<h1 class="big">It could not be read</h1><p>${esc(error.message)}</p>`, button("Try again", " data-again", {look: "main"}));
-const none = () => blank("No flights", "grey", `<h1 class="big">Nothing was flown yet</h1>`, `${state()?.only_shows ? "" : `<a class="btn two main" href="/#tab=fly"><span>Fly</span>${end("next")}</a>${button("Open a file", ` id="open"`, {sign: "plus"})}`}`, true);
+const none = () => blank("No flights", "grey", `<h1 class="big">Nothing was flown yet</h1>`, `${state()?.only_shows ? "" : `<a class="btn two main" href="/#tab=fly"><span>Fly</span>${end("next")}</a>${button("Open a file", ` data-open="file"`, {sign: "plus"})}`}`, true);
 
 // ---- What the page is asked.
 
@@ -464,8 +464,8 @@ document.addEventListener("click", event => {
   const at = name => event.target.closest(`[data-${name}]`)?.dataset[name];
   if (at("run")) return start(at("run"));
   if (at("open") === "cards") return list.cards();
+  if (at("open") === "file") return bring();
   if (at("again") != null) return location.reload();
-  if (event.target.closest("#open")) return bring();
   if (!run) return;
   if (at("against") != null) return compare("");
   if (at("tab")) return turnTo(at("tab"));

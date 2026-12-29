@@ -64,6 +64,7 @@ class Station:
         self.env, self.program = dict(os.environ if env is None else env), tuple(program)
         self._lock = threading.Lock()
         self._started: subprocess.Popen[bytes] | None = None
+        self._listened = False  # whether the one that was started here has been seen to listen
         self._looks = {what: threading.Lock() for what in LOOKS}
         self._had: dict[str, tuple[float, bytes]] = {}
 
@@ -81,14 +82,19 @@ class Station:
             return False
 
     def told(self) -> dict[str, Any]:
-        """What the page needs to know of it."""
+        """What the page needs to know of it. One that was started here and runs without
+        listening is starting, or, if it has listened before, ending: after its last order a
+        station needs a second or two to end, and none can be started until it has."""
         up, trouble = self.up(), ""
         with self._lock:
             code = self._started.poll() if self._started else 0
-            starting = self._started is not None and code is None and not up
+            self._listened = self._listened or (up and self._started is not None)
+            between = self._started is not None and code is None and not up
+            starting, ending = between and not self._listened, between and self._listened
         if code and not up:
             trouble = self._last_words() or f"it ended with {code}"
-        return {"up": up, "port": self.port, "starting": starting, "trouble": trouble}
+        told = {"up": up, "port": self.port, "starting": starting, "ending": ending}
+        return told | {"trouble": trouble}
 
     def start(self, kind: str) -> bool:
         """Starts the station for the drone or for a stand-in, unless one runs. False if there is
@@ -101,6 +107,7 @@ class Station:
                 return True
             asked = [*self.program, *KINDS[kind], "--port", str(self.port)]
             self.kept.mkdir(parents=True, exist_ok=True)
+            self._listened = False
             with self.printed.open("wb") as out:
                 self._started = subprocess.Popen(
                     [*asked, "--site", str(self.site)],

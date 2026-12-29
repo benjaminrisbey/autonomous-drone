@@ -479,18 +479,33 @@ def test_each_block_of_the_menu_says_what_goes_on_on_its_page(board, left, tmp_p
     assert "after landing" not in drawn["down"][1]
 
 
-# How much wider each plate of the menu is than the name on it, and whether what stands under the
-# name is cut off.
+# Each thing a ground station can say of its drone, as the page has a word for it.
+SAID = """
+import {pathToFileURL} from "node:url";
+
+const {STATES} = await import(pathToFileURL(`${process.argv[2]}/parts.js`).href);
+console.log(JSON.stringify(Object.keys(STATES)));
+"""
+
+# How much wider each plate of the menu is than the name on it, whether what stands under the name
+# is cut off, and by how much it stands out of the plate. A plate leans: where the words under the
+# name are, its sides are further left than at its top. The first has a straight left side and the
+# last a straight right one.
 PLATES = """
 document.getElementById("heading").innerHTML = MENUS.map(menu => `<div class="along">${menu}</div>`)
   .join("");
-const wide = part => { const all = document.createRange(); all.selectNodeContents(part);
-  return all.getBoundingClientRect().width; };
+const all = part => { const whole = document.createRange(); whole.selectNodeContents(part);
+  return whole.getBoundingClientRect(); };
 document.title = JSON.stringify([...document.querySelectorAll(".parts [data-page]")].map(plate => {
   const [name, under] = [plate.querySelector("b"), plate.querySelector("span")];
-  return {page: plate.dataset.page, says: under.textContent,
-    spare: plate.getBoundingClientRect().width - wide(name),
-    cut: under.scrollWidth > under.clientWidth + 1};
+  const box = plate.getBoundingClientRect(), word = all(under);
+  const lean = parseFloat(getComputedStyle(plate).getPropertyValue("--lean"));
+  const low = (word.top + word.height / 2 - box.top) / box.height;
+  const from = box.left + (plate.previousElementSibling ? lean * (1 - low) : 0);
+  const to = box.right - (plate.nextElementSibling ? lean * low : 0);
+  return {page: plate.dataset.page, says: under.textContent, spare: box.width - all(name).width,
+    cut: under.scrollWidth > under.clientWidth + 1,
+    out: under.textContent ? Math.max(from - word.left, word.right - to) : 0};
 }));
 """
 
@@ -511,15 +526,51 @@ def test_on_a_phone_every_name_in_the_menu_stays_inside_its_plate(board, left, t
     given = tmp_path / "told.json"
     given.write_text(json.dumps(asked), encoding="utf-8")
     menus = [menu for _, menu in answer(tmp_path, TELLS, str(given)).values()]
-    script = PLATES.replace("MENUS", json.dumps(menus).replace("</", "<\\/"))
-    # Chrome's window is never as narrow as a phone: the menu, which is fixed to the window's foot,
-    # is held by a box of the phone's width instead.
-    phone = f'<header id="heading" style="width:{wide}px;height:740px;transform:scale(1)"></header>'
-    plates = measured(tmp_path, "500,844", phone, script)
+    plates = _plates(tmp_path, wide, menus)
     assert [plate["page"] for plate in plates] == 2 * list(PAGES)
     assert {plate["says"] for plate in plates} >= {"None yet", "No drone", "3 pilots", "8.09 s"}
     for plate in plates:
         assert plate["spare"] >= 18 and not plate["cut"], plate
+
+
+def _plates(folder: Path, wide: int, menus: list[str]) -> list[dict[str, Any]]:
+    """What PLATES measures of these menus on a phone as wide as this."""
+    script = PLATES.replace("MENUS", json.dumps(menus).replace("</", "<\\/"))
+    # Chrome's window is never as narrow as a phone: the menu, which is fixed to the window's foot,
+    # is held by a box of the phone's width instead.
+    phone = f'<header id="heading" style="width:{wide}px;height:740px;transform:scale(1)"></header>'
+    return measured(folder, "500,844", phone, script)
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the menu out")
+@pytest.mark.parametrize("wide", [360, 390, 430])
+def test_on_a_phone_the_menu_says_all_of_what_goes_on(board, left, tmp_path, wide):
+    """Under each name stands what goes on there, and for a drone in the air that is the reason to
+    look at the menu at all. "Getting ready" read "Getting re" there, and nothing longer than
+    "No drone" had room. Now the menu says of a drone the word that Fly's own plate says, and each
+    plate has the room for the longest thing it can say."""
+    left.run("p", LESSON, upto=20)
+    state = json.loads(json.dumps(clean(board.state(left.look()[1])), allow_nan=False))
+    silent = state | {"runs": [state["runs"][0] | {"alive": True, "state": "out of touch"}]}
+    said = answer(tmp_path, SAID)
+    assert len(said) > 10
+    asked = {
+        f"{one}, {motors}": {"on": "now", "state": silent, "station": {"state": one} | motors}
+        for one in said
+        for motors in ({"motors": True, "volts": 3.87, "why": "It was told to."}, {"motors": False})
+    }
+    asked["no answer"] = {"on": "runs", "state": state, "station": {"motors": True}, "gone": True}
+    asked["starting"] = {"on": "runs", "state": state | {"station": {"starting": True}}}
+    given = tmp_path / "told.json"
+    given.write_text(json.dumps(asked), encoding="utf-8")
+    told = answer(tmp_path, TELLS, str(given))
+    words = {heard["fly"]["big"] for heard, _ in told.values()}
+    assert words >= {"Loading", "Looking", "Flying back", "Stopped", "No answer", "Starting"}
+    assert all(len(word) < 12 for word in words), words  # none is the station's own long name
+    plates = _plates(tmp_path, wide, [menu for _, menu in told.values()])
+    assert {plate["says"] for plate in plates} >= words | {"No contact"}
+    for plate in plates:
+        assert not plate["cut"] and plate["out"] <= 0, plate
 
 
 def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_it(board, left, tmp_path):

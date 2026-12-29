@@ -5,6 +5,8 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
+from functools import cache
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -88,6 +90,7 @@ def titled(folder: Path, address: str, window: str, *flags: str) -> Any:
 
 MAIN = ("site", "style", "flying", "fly")  # the looks of the main page, in their order
 FONTS = ("800 20px Large", "600 20px Chakra", "700 20px Chakra")  # the site's own
+KEPT = "document.title = JSON.stringify([outerWidth - innerWidth, outerHeight - innerHeight]);"
 
 
 def measured(
@@ -110,3 +113,19 @@ def measured(
     script = f'<script type="module">{fonts}{script}</script>'
     page.write_text(f"{head}{body}{script}", encoding="utf-8")
     return titled(folder, page.as_uri(), window, *flags)
+
+
+@cache
+def _kept() -> tuple[int, int]:
+    """Of a window's width and height, what a headless browser keeps for itself."""
+    with tempfile.TemporaryDirectory() as folder:
+        wide, high = measured(Path(folder), "900,900", "", KEPT)
+    return wide, high
+
+
+def window(wide: int, high: int) -> str:
+    """The window whose page is this large. A headless browser keeps some of its window for
+    itself, 200 px of its height where this was written: a page is lower than the window that
+    `measured` is told. Where a test is about a page of one size, it asks for its window here."""
+    kept = _kept()
+    return f"{wide + kept[0]},{high + kept[1]}"

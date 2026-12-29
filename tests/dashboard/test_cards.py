@@ -7,7 +7,7 @@ import re
 
 import pytest
 
-from drawn import BROWSER, NODE, answer, faults, measured, words
+from drawn import BROWSER, NODE, answer, faults, measured, window, words
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="needs Node, to run the page's code")
 
@@ -43,9 +43,10 @@ const ORDERS = [["score", "Best score"], ["date", "Newest"]];
 const sorted = shown => { const [what, turned] = shown.by.split(" ");
   return ordered(found(runs, shown, track => track), what, Boolean(turned)); };
 const keys = some => some.map(r => r.key).join("");
-const draw = (mark, more = {}, two = "", all = null, flat = true, table = false) => {
+const WAYS = new Map([["a", way], ["c", way]]);
+const draw = (mark, more = {}, two = "", all = null, flat = true, table = false, ways = WAYS) => {
   const shown = {only: "", within: "", find: "", by: "score", ...more};
-  const model = {runs, tracks, flat, table, ways: new Map([["a", way], ["c", way]]), shown,
+  const model = {runs, tracks, flat, table, ways, shown,
     key: "a", against: null, mark, two, shortly: track => track === "track1" ? "Track 1" : track,
     when: r => r.written, all: all ?? sorted(shown)};
   // An order that only a heading gives is one more choice of the drop-down, as flight-list.js
@@ -63,7 +64,7 @@ const every = [flight("a"), flight("e", {best_s: 10.89, ahead: -.22, points: 83}
   flight("f", {best_s: null, laps: 1, ahead: null, pilot: "none, a slow"}),
   flight("g", {kind: "run"}), flight("h", {best_s: null, laps: 0, ahead: null}),
   flight("i", {pilot: "overnight1-tilted-weaker-motor-late-video-sure", simulated: false}),
-  runs[2], runs[3],
+  flight("j", {pilot: "whole-looks-s0", simulated: false}), runs[2], runs[3],
   ...ENDED.map((reason, i) => flight(`w${i}`, {reason, passed: false, best_s: null, ahead: null,
     laps: i, points: 7 * i, simulated: i % 2 > 0}))];
 const whole = screen => screen.replace(/data-fly="([^"]+)".*?<span class="way" data-own>/gs,
@@ -72,6 +73,8 @@ const whole = screen => screen.replace(/data-fly="([^"]+)".*?<span class="way" d
 const wrong = turned("track=track1~went=well", "went=wrong");
 console.log(JSON.stringify({
   open: draw("a"), lost: draw("c"), box: draw("d"), two: draw("b", {}, "a"),
+  // One that fell in its first lap, as most that fall do: it has no laps to show.
+  early: draw("c", {}, "", null, true, false, new Map([["c", {...way, laps: []}]])),
   sifted: draw("c", {only: wrong, within: "score=:50", by: "date"}),
   several: draw("a", {only: "end=landed~end=lost", within: "score=33:"}),
   none: draw("", {}, "", []),
@@ -385,6 +388,7 @@ document.title = JSON.stringify([...box.querySelectorAll(".fl")].map(card => {
   // From its top: who flew, when, the result and what that means, its laps, how it ended.
   const rows = all(":scope>.between, .flew, .hero, .gap, .lap-bars").map(at);
   const [name, flags] = [...card.querySelector(".between").children].map(at);
+  const flyer = card.querySelector(".flyer>i");
   return {
     key: card.dataset.fly,
     out: all(".between>*, .flew, .hero, .gap, .lap-bars>*>*").filter(out).length,
@@ -392,9 +396,65 @@ document.title = JSON.stringify([...box.querySelectorAll(".fl")].map(card => {
     cut: all(".hero, .gap, .lap-bars b, .between:last-child *")
       .filter(part => part.scrollWidth > part.clientWidth + 1).length,
     beside: name.right <= flags.left + 1,
+    // Its name: how many letters, how large they are set, and whether all of them are in sight.
+    letters: flyer.textContent.length,
+    px: parseFloat(getComputedStyle(flyer).fontSize),
+    named: flyer.scrollWidth <= flyer.clientWidth + 1,
   };
 }));
 """
+
+
+# What a real browser makes of the panel beside the cards, which says all of the marked flight: how
+# much of it is out of sight until it is scrolled, and which of its parts are there.
+PANELS = """
+const box = document.querySelector("dialog");
+const high = part => part ? Math.round(part.getBoundingClientRect().height) : 0;
+document.title = JSON.stringify(SCREENS.map(screen => {
+  box.innerHTML = screen;
+  if (!box.open) box.showModal();
+  const told = box.querySelector(".told-of"), list = told.querySelector(".scroll");
+  const rows = [...told.querySelectorAll(".rows>.kv")].filter(row => high(row));
+  return {page: [innerWidth, innerHeight], hidden: list.scrollHeight - list.clientHeight,
+    rows: rows.length, speeds: high(told.querySelector(".speeds")),
+    laps: high(told.querySelector(".lap-bars")), drawn: high(told.querySelector(".fell-at")),
+    acts: told.querySelectorAll(".acts>.btn").length};
+}));
+"""
+
+
+# In a page of each size: whether the panel has the speeds and the laps of a flight that landed, of
+# one that fell after some laps, and of one that fell in its first.
+SAID_OF = {
+    (1000, 768): ((False, True), (False, False), (False, False)),
+    (1100, 790): ((True, True), (False, True), (True, False)),
+    (1280, 720): ((False, True), (False, True), (False, False)),
+    (1400, 700): ((False, True), (False, False), (False, False)),
+    (1400, 790): ((True, True), (False, True), (True, False)),
+    (1920, 1080): ((True, True), (True, True), (True, False)),
+}
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the cards out")
+@pytest.mark.parametrize("page", SAID_OF)
+def test_all_that_is_said_of_the_marked_flight_is_in_sight_at_once(told, tmp_path, page):
+    """The panel beside the cards ends with the flight's lowest battery. In a window of 790 px that
+    line was cut off, or out of sight under the buttons, for a flight that fell: the drawing of
+    where it ended took the room. Now what matters least gives way to the panel's height: what is
+    drawn becomes smaller, then the speeds go, then the laps. Nothing has to be scrolled to."""
+    screens = [told["open"], told["lost"], told["early"]]
+    script = PANELS.replace("SCREENS", json.dumps(screens).replace("</", "<\\/"))
+    body = '<dialog class="f-tracks" aria-label="Flights"></dialog>'
+    looks = ("site", "style", "flying", "flights")
+    panels = measured(tmp_path, window(*page), body, script, looks)
+    landed, fell, early = panels
+    assert all(panel["page"] == list(page) for panel in panels)
+    assert [panel["rows"] for panel in panels] == [4, 5, 5], "one that fell has its gates besides"
+    for panel in panels:
+        assert panel["acts"] == 2 and panel["hidden"] <= 1, panel
+    assert landed["drawn"] == 0 and min(fell["drawn"], early["drawn"]) >= 84
+    has = tuple((panel["speeds"] > 60, panel["laps"] > 40) for panel in panels)
+    assert has == SAID_OF[page]
 
 
 @pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the cards out")
@@ -406,6 +466,14 @@ def test_a_card_holds_all_that_it_says_in_a_window_of_any_size(told, tmp_path, w
     body = '<dialog class="f-tracks" aria-label="Flights"></dialog>'
     looks = ("site", "style", "flying", "flights")  # those of the Flights page
     found = measured(tmp_path, window, body, script, looks)
-    assert len(found) == 14
+    assert len(found) == 15
     for card in found:
         assert (card["out"], card["over"], card["cut"], card["beside"]) == (0, 0, 0, True), card
+    # A name is set as large as the room beside its flags allows. One of fourteen letters is whole
+    # on the narrowest card, beside a flag. Only one that no card has room for ends in dots.
+    names = {card["key"]: card for card in found}
+    assert all(card["named"] for card in found if card["letters"] <= 14), found
+    assert names["i"]["letters"] == 46 and not names["i"]["named"]
+    assert 17 <= names["j"]["px"] <= names["a"]["px"] <= 34
+    if window == "1920,1080":
+        assert names["a"]["px"] == 34

@@ -1,7 +1,7 @@
 // Fly, as text: the drone that is flown, or that is made ready for it, from what the ground
 // station answered. `model` holds:
 //   here      whether the page is open on the computer that flies, where alone a real drone obeys
-//   station   what the dashboard knows of the station's program: up, starting, trouble
+//   station   what the dashboard knows of the station's program: up, starting, ending, trouble
 //   state     the station's answer to /state, or null
 //   scene     its answer to /scene: the track, the choices, the drone
 //   gone      true once its answers stay away
@@ -25,7 +25,7 @@ import {drawing} from "./drawings.js";
 import {MOST_LAPS, PLANS, called, next, titled, usual} from "./fly-menus.js";
 import {attitude, battery, before, charged, checks, done, flown, human, lastFlights, laps, limits, log, number, passing, plain, radio, sent, stops, thisLap} from "./fly-parts.js";
 import {icon, mark} from "./icons.js";
-import {gist} from "./parts.js";
+import {gist, stated} from "./parts.js";
 import {big, button, head, panel, plate, stat, tabs} from "./plates.js";
 
 export {menu, there, tracks} from "./fly-menus.js";
@@ -36,18 +36,15 @@ export const can = (model, what) => commands(model) && !model.gone && (model.sta
 // What flies next is chosen on the ground, and also while a flight that is over is still shown.
 export const free = model => can(model, "choose") || can(model, "clear");
 
-// ---- What goes on: one word for it, and its colour.
+// ---- What goes on: one word for it, and its colour. The words are in parts.js, for the menu says them too.
 
-const WORDS = {
-  "getting ready": ["Loading", "lilac"], "not ready": ["Not ready", "orange"], "ready": ["Ready", "lime"], "taking off": ["Taking off", "lime"], "hovering": ["Hovering", "lime"], "looking round": ["Looking", "lime"],
-  "slow lap": ["Slow lap", "lime"], "racing": ["Racing", "lime"], "flying back": ["Flying back", "cyan"], "landing": ["Landing", "cyan"], "landed": ["Landed", "green"], "motors stopped": ["Stopped", "red"], "link lost": ["Link lost", "red"], "not started": ["Not flown", "red"]};
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const planned = ({plan, laps}) => !plan ? "" : plan === "hover" ? "Hover" : `${PLANS.find(([id]) => id === plan)?.[1] || plan}, ${laps} lap${laps === 1 ? "" : "s"}`;
 
 function state(model) {
   const {state: s, scene, gone} = model;
   if (gone) return plate({word: "No answer", colour: "red", name: number(s), says: s.motors ? "A flight ends by itself then" : "The ground station is silent"});
-  const sim = scene.real === false, [word, usual] = WORDS[s.state] || [s.state || "Loading", "lilac"], colour = sim && s.motors ? "cyan" : usual, {plan, laps: want = 0} = scene.choice || {}, all = s.checks || [], left = all.filter(c => !c.ok);
+  const sim = scene.real === false, [word, usual] = stated(s.state), colour = sim && s.motors ? "cyan" : usual, {plan, laps: want = 0} = scene.choice || {}, all = s.checks || [], left = all.filter(c => !c.ok);
   const lap = plan === "hover" ? `${fix(s.height, 2)} m` : `Lap ${Math.min((s.laps || []).length + 1, want || 1)} of ${want || 1}`, gate = plan === "hover" ? clock(s.t || 0) : real(s.next_gate) && s.gates ? `Gate ${s.next_gate + 1} of ${s.gates}` : "";
   const over = plan === "hover" ? "Hover" : `${(s.laps || []).length} lap${(s.laps || []).length === 1 ? "" : "s"}`, time = s.best_three ? `${fix(s.best_three, 2)} s` : clock(s.t || 0);
   const says = {
@@ -150,6 +147,30 @@ export function fly(model) {
   const right = little(model) + (flew ? attitude(model) + battery(model) + radio(model) + log(model, commands(model)) : (s.checks ? checks(model, commands(model)) : panel("checks", "Checks", "lilac", "", `<div class="in"><div class="check">${mark("busy")}<span>${esc(plain(s.why) || "Loading")}</span></div></div>`)) + stops(model, commands(model)) + (s.checks ? "" : log(model, commands(model))));
   return `<div class="page fly ${at}"><div class="side">${state(model)}<div class="scroll parts-of">${left}</div>${acts(model)}</div><div class="mid">${large(model)}<div class="low">${low}</div></div><div class="rail">${right}</div></div>`;
 }
+
+// ---- A station that says no more.
+
+// A station whose motors run ends its flight by itself when the page that started it stops asking, so
+// the page says soon that it hears nothing. On the ground nothing is at stake. There the page waits
+// until the dashboard, which is looked at every two seconds, has had the time to say that the station
+// has ended, also where it is slow to answer: one that was ended from another page, or by itself, is
+// then gone, and no alarm was shown.
+const GONE_MS = {here: 1500, away: 6000}, GROUND_MS = 3500;  // without an answer, until the page says so
+const ENDED_MS = {here: 400, away: 1500};  // and until a station that no longer runs is taken for gone
+export const FORGET_MS = 7000;  // the same for one whose motors ran when it was last heard
+// What to make of a station that has not answered for `quiet` ms: `gone` is whether to say so, `forget`
+// whether to take it for ended. `awake` is for how long of that the page was in sight: one that comes
+// back into sight has not yet asked the dashboard anew.
+export function silence(model, quiet, awake = quiet) {
+  if (!model.state) return {gone: false, forget: false};
+  const where = model.here ? "here" : "away", flies = !!model.state.motors;
+  const forget = !model.station.up && quiet > (flies ? FORGET_MS : ENDED_MS[where]);
+  return {gone: !forget && (flies ? quiet > GONE_MS[where] : awake > Math.max(GONE_MS[where], GROUND_MS)), forget};
+}
+
+// What the page takes a station for that it has let go a moment ago, whatever the dashboard still says
+// of it: one that is ending, until nothing of it runs any more. None can be started until then.
+export const leaves = station => ({up: false, starting: false, trouble: "", ending: Boolean(station?.up || station?.starting || station?.ending)});
 
 // Said over the page while a drone is in the air and its keys go to another window, and once the
 // station has gone silent during a flight.

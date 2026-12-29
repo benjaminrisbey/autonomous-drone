@@ -7,11 +7,15 @@ import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
+from urllib.request import urlopen
 
 import pytest
 
 from air65.dashboard.dashboard import HANDED_ON, PAGE, Server
 from air65.dashboard.flying import AFAR_ORDERS, LOOKS, MOST_TOLD, ORDERS, OURS
+
+# What is told of a station that does not run, but for its port.
+NONE = {"up": False, "starting": False, "ending": False, "trouble": ""}
 
 
 @dataclass
@@ -53,12 +57,13 @@ def test_a_station_is_started_once_and_is_told_where_its_page_is(ask, station, u
         "up": False,
         "port": station.port,
         "starting": False,
+        "ending": False,
         "trouble": "",
     }
     assert ask("/station/state").status == 404
     assert ask("/station/run?kind=stand-in", "POST").status == 200
     until(station.up, "the station to run")
-    assert station.told() == {"up": True, "port": station.port, "starting": False, "trouble": ""}
+    assert station.told() == NONE | {"up": True, "port": station.port}
     first = json.loads(station.look("scene"))["pid"]
     assert station.start("stand-in")
     assert station.start("drone")
@@ -68,15 +73,26 @@ def test_a_station_is_started_once_and_is_told_where_its_page_is(ask, station, u
     assert told["said_by"] == "test"  # it has the environment it was to get
 
 
+def test_a_station_that_no_longer_listens_is_ending_until_it_has_ended(ask, station, until):
+    """After its last order the real station needs a second or two to end. A page said
+    "Starting" of it meanwhile, as of all that runs without listening."""
+    assert ask("/station/run?kind=stand-in", "POST").status == 200
+    until(lambda: station.told()["up"], "the station to run")
+    urlopen(f"http://127.0.0.1:{station.port}/end-slowly", timeout=5).close()
+    until(lambda: not station.up(), "it to stop listening")
+    assert ask("/state").json()["station"] == NONE | {"port": station.port, "ending": True}
+    until(lambda: not station.told()["ending"], "it to end")
+    assert station.told() == NONE | {"port": station.port}
+    # The next one starts as any does.
+    assert ask("/station/run?kind=stand-in", "POST").status == 200
+    until(station.up, "the next station to run")
+    assert not station.told()["ending"]
+
+
 def test_a_station_that_ends_says_why(ask, station, until):
     assert ask("/station/run?kind=drone", "POST").status == 200
     until(lambda: station.told()["trouble"], "it to end")
-    assert station.told() == {
-        "up": False,
-        "port": station.port,
-        "starting": False,
-        "trouble": "no drone here",
-    }
+    assert station.told() == NONE | {"port": station.port, "trouble": "no drone here"}
     assert ask("/station/run?kind=balloon", "POST").status == 404
 
 

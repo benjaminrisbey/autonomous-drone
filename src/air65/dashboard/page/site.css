@@ -249,7 +249,10 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 @media (max-width:699px){
   :root{--side:calc(100vw - 16px - var(--left) - var(--right))} body{font-size:14px}
   .scr{padding:0 calc(8px + var(--right)) calc(68px + var(--foot)) calc(8px + var(--left))} .along{height:56px;padding:6px 8px} #heading{position:static}
-  .parts{position:fixed;z-index:12;left:0;right:0;bottom:0;height:calc(60px + var(--foot));padding:6px calc(6px + var(--right)) calc(6px + var(--foot)) calc(6px + var(--left));background:var(--page);border-top:2px solid var(--ink)} .it[data-page]{--lean:9px;flex:1 1 0;min-width:0;height:48px;margin-left:-6px;padding:7px 4px 0 6px!important;text-align:center} .it:is([data-page="now"],[data-page="fly"]){flex-grow:.97} .it[data-page="runs"]{flex-grow:.88} .it[data-page="pilots"]{flex-grow:.94} .it[data-page="compare"]{flex-grow:1.18} .it[data-page="flights"]{flex-grow:1.06} .it b{font-size:12px;letter-spacing:-.02em} .it b i{display:none} .it span{margin:0;font-size:11px;overflow:hidden;text-overflow:clip}
+  /* Six plates share the width, each by what it has to hold: its name with 18 px to spare, and under it the
+     longest thing it can say ("No contact" under Now, "Flying back" under Fly). A plate leans, so what
+     stands low in it stands a little to the left, where the plate is. */
+  .parts{position:fixed;z-index:12;left:0;right:0;bottom:0;height:calc(60px + var(--foot));padding:6px calc(6px + var(--right)) calc(6px + var(--foot)) calc(6px + var(--left));background:var(--page);border-top:2px solid var(--ink)} .it[data-page]{--lean:9px;flex:1 1 0;min-width:0;height:48px;margin-left:-6px;padding:7px 4px 0 6px!important;text-align:center} .it[data-page="now"]{flex-grow:1.07} .it[data-page="runs"]{flex-grow:.75} .it[data-page="pilots"]{flex-grow:.883} .it[data-page="compare"]{flex-grow:1.168} .it[data-page="flights"]{flex-grow:1.018} .it[data-page="fly"]{flex-grow:1.111} .it b{font-size:12px;letter-spacing:-.02em} .it b i{display:none} .it span{margin:0 3px 0 -3px;font-size:11px;overflow:hidden;text-overflow:clip} .it:first-child span{margin:0 4px 0 -4px} .it:last-child span{margin:0}
   body:has(.air) .scr{padding-bottom:calc(150px + var(--foot))}
   .number:nth-child(2){display:block}
   /* What opens comes up from the foot. */

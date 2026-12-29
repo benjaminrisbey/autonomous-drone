@@ -83,6 +83,9 @@ function laps({laps: all}, track) {
   const {first, some} = three(all), aim = pace(track), most = Math.max(1.300 * aim, ...some);
   return `<div class="lap-bars">${some.map((s, i) => `<div><span>Lap ${first + i + 1}</span>${bar(s / most, "", aim ? aim / most : null)}<b>${s.toFixed(2)}</b></div>`).join("")}</div>`;
 }
+// A card's name with how many letters it has: its look sets them as large as the room beside the flags
+// allows, so that a long name is whole where it can be.
+const flyer = name => `<b class="big flyer" style="--n:${Math.max(4, name.length)}"><i>${esc(name)}</i></b>`;
 function card(r, colour, {key, against, mark, two, shortly, when, best, newest, mixed}) {
   const box = r.kind === "blackbox", held = two === r.key || against === r.key, score = r.most ? r.points : "", ill = wrong(r);
   const flags = [!box && !simulated(r) && flag("orange", "Real"), held ? flag("lilac", "Compare") : best.has(r.key) && !ill ? flag("ink", "Best") : newest === r.key && flag("cyan", "New")].filter(Boolean).join("");
@@ -92,7 +95,7 @@ function card(r, colour, {key, against, mark, two, shortly, when, best, newest, 
     : box ? `<b class="big hero word">Flight ${esc(r.number)}</b><span class="gap">${esc(r.firmware || "")}</span>`
     : `<b class="big hero word">${esc(took(r))}</b><span class="gap">${r.laps ? "No three laps in a row" : ""}</span>`;
   const at_end = key === r.key ? `<i class="big chosen">Chosen</i>` : `<span class="ended${ill ? " ill" : ""}">${big(ENDS[ended(r)][0])}</span>`;
-  return `<button class="poster fl ${colour}" data-fly="${esc(r.key)}"${key === r.key ? ` aria-pressed="true"` : ""}${r.key === mark ? ` data-marked aria-current="true"` : ""}><span class="between"><b class="big">${esc(box ? r.file : by(r) || "Flight")}</b><span class="flags">${flags}</span></span><span class="flew cut">${esc(`${mixed && !box ? `${shortly(r.track)}, ` : ""}${when(r)}`)}</span><span class="result">${result}</span><span class="way" data-own></span><span class="between"><span>${score === "" ? "" : `${big(score)} score`}</span>${at_end}</span></button>`;
+  return `<button class="poster fl ${colour}" data-fly="${esc(r.key)}"${key === r.key ? ` aria-pressed="true"` : ""}${r.key === mark ? ` data-marked aria-current="true"` : ""}><span class="between">${flyer(box ? r.file : by(r) || "Flight")}<span class="flags">${flags}</span></span><span class="flew cut">${esc(`${mixed && !box ? `${shortly(r.track)}, ` : ""}${when(r)}`)}</span><span class="result">${result}</span><span class="way" data-own></span><span class="between"><span>${score === "" ? "" : `${big(score)} score`}</span>${at_end}</span></button>`;
 }
 // What a card says of its laps, once the way of its flight is known: of one that fell how far it came,
 // and of one that flew no three laps in a row how long it was in the air.
