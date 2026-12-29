@@ -33,7 +33,7 @@ const s = (v, digits = 2) => real(v) ? `${fix(v, digits)} s` : "–";
 // All that can be chosen, as tracks.js has them: those the site knows, and those that were only tested on.
 function known(model) {
   const some = Object.entries(model.tracks || {}).map(([title, t]) => ({...t, title, id: t.name})), has = new Set(some.map(t => t.id));
-  for (const run of [...model.state.runs, ...model.compare.runs]) for (const t of run.tests) {
+  for (const run of [...model.state.runs, ...model.compare?.runs || []]) for (const t of run.tests) {
     if (has.has(t.circuit)) continue;
     has.add(t.circuit);
     const [, season, number] = /^S(\d+) Track (\d+)$/.exec(t.title) || [];
@@ -41,6 +41,8 @@ function known(model) {
   }
   return groups(some);
 }
+// The same in one row, for a page that has only some of them to choose from.
+export const everyTrack = model => known(model).flatMap(([, , some]) => some);
 const record = track => { const [first] = Object.entries(track.records || {}).sort(([, a], [, b]) => a - b); return first ? {who: first[0], s: first[1]} : null; };
 const MADE_UP = "New made-up tracks";  // as lessons.py calls them
 const called = {mine: "Starters", others: "Made up"};

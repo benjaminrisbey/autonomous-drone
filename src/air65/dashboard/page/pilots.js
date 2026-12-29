@@ -42,7 +42,7 @@ function wall(told, track, on, picked, sorted) {
   const best = `<div class="tr human"><span class="cut">Best human, three laps</span>${tracks.map(t => `<b class="c">${real(human(t)) ? `${fix(human(t), 2)} s` : "–"}</b>`).join("")}</div>`;
   const groups = (sorted ? [...told.groups].sort((a, b) => b.rows.some(flew) - a.rows.some(flew)) : told.groups).map(g => `<div class="group"><span class="cut">${esc(g.how)}</span><span>${count(g.rows.length)}</span></div>${inOrder(g.rows).map(r => line(r, tracks, track, (r.key ?? r.name) === (on.key ?? on.name), picked)).join("")}`).join("");
   const key = [["green", "95 and up"], ["cyan", "80 and up"], ["orange", "65 and up"], ["red", "less"]].map(([colour, says]) => `<span class="key">${chip(colour)}${says}</span>`).join("") + `<span class="key">${icon("best", "small")}beats the human</span>`;
-  return `<section class="p wall fills"><div class="h"><h2 class="tag cyan">Pilots</h2><i class="hatch cyan"></i><span class="says-so cut">flew clean in %, and the middle drone's three laps in seconds</span><div class="right">${key}</div></div><div class="scroll table" data-keep="pilots" style="--tracks:${tracks.length}">${heads}${best}${groups}</div></section>`;
+  return `<section class="p wall fills"><div class="h"><h2 class="tag lilac">Pilots</h2><i class="hatch lilac"></i><span class="says-so cut">flew clean in %, and the middle drone's three laps in seconds</span><div class="right">${key}</div></div><div class="scroll table" data-keep="pilots" style="--tracks:${tracks.length}">${heads}${best}${groups}</div></section>`;
 }
 
 // The one that is marked. `run` is the training that made it, or null where that isn't known.
@@ -55,12 +55,28 @@ function pilot(told, on, run) {
   return panel("list pilot", "Pilot", word_of(on)[1], on.racing ? `since ${esc(brief(told.race?.when || on.when).replace(/ \d\d:\d\d$/, ""))}` : esc(word_of(on)[0]), `<div class="scroll" data-keep="pilot">${other ? `<div class="between s q"><span>Flew clean</span><span><i class="aim"></i> is ${esc(other.name)}</span></div>` : ""}${bars}${kv(rows)}${gates}</div>${on.key ? `<div class="acts">${button("Open run", ` data-watch="${esc(on.key)}"`, {look: "main", sign: "enter"})}${link("Flights", `/flights#pilot=${encodeURIComponent(on.name)}`)}</div>` : ""}`);
 }
 
-const choice = (tracks, track) => `<select data-pick="track" aria-label="Track">${tracks.map(t => `<option value="${esc(t.circuit)}"${t === track ? " selected" : ""}>${esc(t.title)}</option>`).join("")}</select>`;
+// The track that the lower boxes are of, in the box that opens the tracks to choose from.
+const choice = track => `<button class="choice slim first" data-open="tracks" aria-haspopup="dialog"><span>Track</span><b class="big cut">${esc(track.title)}</b><kbd>T</kbd></button>`;
+// What the dialog of track-picker.js is told here. `known` are the site's tracks as tracks.js has them, of
+// which those can be chosen that pilots were tested on.
+export function picking(model, known) {
+  const told = model.pilots, on = told && chosen(told, model.picks);
+  if (!on) return {all: [], chosen: "", told: {}};
+  const tested = new Map(told.tracks.map(t => [t.circuit, t])), all = known.filter(t => tested.has(t.id)), rows = rows_of(told), flew = t => rows.filter(r => r.tracks[t.id]);
+  const track = told.tracks.find(t => t.circuit === model.picks.track) || told.tracks.find(t => on.tracks[t.circuit]) || told.tracks[0];
+  const about = it => {
+    const some = flew(it), [surest] = some.toSorted((a, b) => b.tracks[it.id].share - a.tracks[it.id].share), mine = on.tracks[it.id], record = human(tested.get(it.id)), most = 1.080 * Math.max(record || 0, mine?.run_s || 0, 1);
+    const time = (says, s, colour) => real(s) ? `<div class="time"><span>${says}</span><b class="big">${fix(s, 2)}</b>${bar(s / most, colour)}</div>` : "";
+    return `<p class="q">${it.season ? `RaceGOW, season ${it.season}` : "Mine"}</p><h3 class="big">${esc(it.number ? `Track ${it.number}` : it.short || it.title)}</h3>${time("Best human", record, "lilac")}${time(esc(on.name), mine?.run_s, "cyan")}`
+      + `<div class="rows">${[["Pilots tested on it", count(some.length)], ["Surest", surest && `${esc(surest.name)}, ${tenth(surest.tracks[it.id].share)} %`], ["Gates", it.gates], ["Pipes", it.pipes?.length]].filter(([, v]) => v).map(([name, v]) => `<div class="kv"><span>${name}</span><b>${v}</b></div>`).join("")}</div>`;
+  };
+  return {all, chosen: track?.circuit || "", told: {about, note: t => `${count(flew(t).length)} tested`, figure: t => real(human(tested.get(t.id))) ? fix(human(tested.get(t.id)), 2) : ""}};
+}
 // Those that are as sure as any, or as fast, say their names. The others do where there is room.
 function fast(told, track, on, sizes) {
   const rows = rows_of(told).filter(r => r.tracks[track.circuit]);
   const dots = rows.map(r => { const t = r.tracks[track.circuit], is = (r.key ?? r.name) === (on.key ?? on.name); return {x: t.run_s, y: 100 * t.share, colour: is ? "var(--lime)" : r.racing ? "var(--green)" : r.first ? "var(--lilac)" : "var(--dim)", ring: is, name: r.name}; });
-  return panel("fast dark-in", "Fast, sure", "lilac", choice(told.tracks, track), `<div class="dark"><div class="fit" data-fit="scatter">${scatter({...sized(sizes, "scatter", 540, 230), dots, lines: track.records.map(r => ({x: r.s, says: `Best human ${fix(r.s, 2)}`})), xName: "three laps, seconds", yName: "up: flew clean, %"})}</div></div>`);
+  return panel("fast dark-in", "Fast, sure", "cyan", choice(track), `<div class="dark"><div class="fit" data-fit="scatter">${scatter({...sized(sizes, "scatter", 540, 230), dots, lines: track.records.map(r => ({x: r.s, says: `Best human ${fix(r.s, 2)}`})), xName: "three laps, seconds", yName: "up: flew clean, %"})}</div></div>`);
 }
 function numbered(track, on, run) {
   const t = on.tracks[track.circuit], its = run?.result?.tracks.find(x => x.circuit === track.circuit);

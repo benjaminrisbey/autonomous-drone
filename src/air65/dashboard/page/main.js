@@ -7,8 +7,8 @@ import {resizable} from "./boxes.js";
 import {detailed} from "./details.js";
 import {reading} from "./reading.js";
 import {command, plots as plotsNow, settings, wrote} from "./now.js";
-import {chosen as chosenPilot} from "./pilots.js";
-import {ALL, NONE, picking, plots as plotsCompared} from "./compare.js";
+import {chosen as chosenPilot, picking as pickingOfPilots} from "./pilots.js";
+import {ALL, NONE, everyTrack, picking, plots as plotsCompared} from "./compare.js";
 import {copy, dialog, head, toast} from "./dialogs.js";
 import {boxed} from "./boxing.js";
 import {esc} from "./draw.js";
@@ -122,7 +122,7 @@ async function look() {
   const answers = {};
   if (tab === "now") answers.run = await detail(watch);
   if (tab === "pilots") {
-    answers.pilots = await ask("/pilots", FRESH_MS.pilots);
+    [answers.pilots, answers.tracks] = await Promise.all([ask("/pilots", FRESH_MS.pilots), ask("/flights/tracks", FRESH_MS.tracks)]);
     // Of the one that is marked there is more, which comes as soon as it is there.
     const {key} = chosenPilot(answers.pilots, picks) || {};
     if (model.pilots && known(key)) answers.pilot = await detail(key);
@@ -131,8 +131,8 @@ async function look() {
   if (tab === "compare") {
     const none = picks.compare[0] === NONE && {runs: [], differs: [], judged: [], rule: ""};
     [answers.compare, answers.tracks] = await Promise.all([none || ask("/compare?runs=" + encodeURIComponent(picks.compare.join(",")), FRESH_MS.compare), ask("/flights/tracks", FRESH_MS.tracks)]);
-    if (answers.tracks && !model.tracks) document.getElementById("drawings").innerHTML = drawings(answers.tracks);
   }
+  if (answers.tracks && !model.tracks) document.getElementById("drawings").innerHTML = drawings(answers.tracks);
   Object.assign(model, answers, {state, tab, watch, waits: false});
 }
 
@@ -366,12 +366,13 @@ function mark() {
   sift({compare: ticked(key)});
 }
 // And those of Compare: T opens the tracks, as on Fly, and [ and ] go to the one beside.
-const tracking = choosing(dialog("f-tracks", "Track"), {known: () => picking(model).all, chosen: () => picking(model).chosen, told: () => picking(model).told, picked: id => DOES.track(id)});
+const picked = () => model.tab === "pilots" ? pickingOfPilots(model, everyTrack(model)) : picking(model);
+const tracking = choosing(dialog("f-tracks", "Track"), {known: () => picked().all, chosen: () => picked().chosen, told: () => picked().told, picked: id => DOES.track(id)});
 const pressed = i => { const step = seen(".track-of .right>.btn")[i]; if (!step || step.disabled) return false; step.click(); };
 const tracked = () => ({t: tracking.open, "[": () => pressed(0), "]": () => pressed(1)});
 shell({
   state: () => model.state, off: airborne, on: () => model.tab === "fly" ? "fly" : "training",
   rows: () => model.tab === "fly" ? [] : seen(ROWS), above: () => model.tab === "fly" ? [] : seen(ABOVE),
-  own: () => ({...numbers(), ...model.tab === "fly" ? {} : {f: find, x: mark}, ...model.tab === "compare" ? tracked() : {}}),
+  own: () => ({...numbers(), ...model.tab === "fly" ? {} : {f: find, x: mark}, ...model.tab === "compare" ? tracked() : model.tab === "pilots" ? {t: tracking.open} : {}}),
 });
 refresh();
