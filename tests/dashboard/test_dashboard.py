@@ -40,6 +40,7 @@ from air65.dashboard.machine import Card, Seen, Training
 from air65.dashboard.words import NONE
 from air65.training.ppo import Progress, save_progress
 from air65.training.train_circuit import Lesson
+from drawn import BROWSER
 from shared import there
 
 LESSON = Lesson(("track1",), updates=100)
@@ -396,6 +397,32 @@ def test_with_no_runs_yet_every_question_still_has_an_answer(ask):
     assert ask("/pilots").json()["groups"] == []
     assert ask("/compare").json()["runs"] == []
     assert ask("/run?name=").status == 404
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to open the page")
+@pytest.mark.parametrize("tab", ["now", "runs", "pilots", "compare"])
+@pytest.mark.parametrize("tested", [False, True], ids=["nothing yet", "a pilot"])
+def test_an_open_page_waits_between_its_looks_also_where_nothing_is_to_show(
+    served, board, left, monkeypatch, tmp_path, tab, tested
+):
+    """A screen that has nothing yet, such as Pilots before any pilot was tested, asks again
+    when its time has come like any other, and not at once and without end."""
+    if tested:
+        run_with_a_test(left)
+    looks, state = [], board.state
+
+    def counted(*given: Any) -> Any:
+        looks.append(given)
+        return state(*given)
+
+    monkeypatch.setattr(board, "state", counted)
+    address = f"http://127.0.0.1:{served.server_port}/#tab={tab}"
+    command = [there(BROWSER), "--headless", "--no-sandbox", "--disable-gpu", "--dump-dom"]
+    command += [f"--user-data-dir={tmp_path / 'browser'}", "--virtual-time-budget=7000", address]
+    # Seven seconds on the page's own clock. A page that never rests never gets to their end.
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        subprocess.run(command, capture_output=True, check=True, timeout=30)
+    assert 3 <= len(looks) <= 8  # one look every two seconds, and one more where a look is short
 
 
 def test_a_run_is_asked_for_by_its_name(ask, left):

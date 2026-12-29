@@ -36,14 +36,20 @@ class Journal:
         self._log.addHandler(QueueHandler(waiting))
         self._file = _File(path, most_bytes, trouble)
         self._listener = QueueListener(waiting, self._file)
+        self._runs = False
 
     def start(self) -> None:
         self._listener.start()
+        self._runs = True
 
     def write(self, line: str) -> None:
         self._log.info("%s", line)
 
     def stop(self) -> None:
-        """Waits until all is on the disk."""
+        """Waits until all is on the disk. One that doesn't run is left as it is: the station is
+        closed when its program ends, and once more as Python leaves."""
+        if not self._runs:
+            return
+        self._runs = False
         self._listener.stop()
         self._file.close()

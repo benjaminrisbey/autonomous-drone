@@ -123,10 +123,11 @@ async function look() {
   if (tab === "now") answers.run = await detail(watch);
   if (tab === "pilots") {
     [answers.pilots, answers.tracks] = await Promise.all([ask("/pilots", FRESH_MS.pilots), ask("/flights/tracks", FRESH_MS.tracks)]);
-    // Of the one that is marked there is more, which comes as soon as it is there.
+    // Of the one that is marked there is more. The first look draws the pilots without it, so that
+    // they are there at once, and has the next look follow at once: that one brings the rest.
     const {key} = chosenPilot(answers.pilots, picks) || {};
-    if (model.pilots && known(key)) answers.pilot = await detail(key);
-    else again = true;
+    if (!model.pilots) again = true;
+    else if (known(key)) answers.pilot = await detail(key);
   }
   if (tab === "compare") {
     const none = picks.compare[0] === NONE && {runs: [], differs: [], judged: [], rule: ""};

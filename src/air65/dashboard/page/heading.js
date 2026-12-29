@@ -24,8 +24,8 @@ function clock({flown}) {
 }
 
 // `on` is the page that is open, `state` the dashboard's answer to /state, `station` and `gone` the
-// ground station's and whether its answers stay away, `compared` how many pilots are held against each
-// other. `note` is a word to whoever pressed what can't be done now, or, where it is `urgent`, a
+// ground station's and whether its answers stay away, `left` whether it was let go from this page a
+// moment ago, `compared` how many pilots are held against each other. `note` is a word to whoever pressed what can't be done now, or, where it is `urgent`, a
 // warning. The rest is as in parts.js.
 export function tell(changes) {
   if (changes.state && changes.state !== model.state) came = changes.state.came || Date.now();

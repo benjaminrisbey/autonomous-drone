@@ -336,6 +336,16 @@ def test_a_journal_that_cant_be_written_is_said_once(tmp_path):
     assert len(said) == 1
 
 
+def test_a_station_that_was_closed_can_be_closed_again(tmp_path):
+    """Its program closes it at its end, and Python does so once more on its way out. That second
+    time there is nothing left to do, and nothing to complain of."""
+    station = station_for(tmp_path)
+    station.start()
+    station.close()
+    station.close()
+    assert not station.crew.is_alive()
+
+
 def test_a_log_with_numbers_that_were_none_can_be_looked_at(tmp_path):
     with FlightLog(tmp_path / "a.jsonl", source="real") as log:
         for i in range(300):

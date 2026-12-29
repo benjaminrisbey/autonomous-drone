@@ -83,7 +83,7 @@
 
 /* In one column the list takes the place of the flight, and its button leads there. */
 @media (max-width:1099px){
-  #picker{display:inline-flex;width:100%;margin-top:var(--gap)} .side{display:block} .list{display:none} .listed .list{display:flex;margin-top:var(--gap)} .listed :is(#one,#numbers){display:none!important} .list>.scroll{flex:none;overflow:visible;padding-bottom:8px} .list{min-height:0}
+  #picker{display:inline-flex;width:100%;margin-top:var(--gap)} .side{display:block} .list{display:none} .listed .list{display:flex;margin-top:var(--gap)} .scr.unflown :is(#picker,.list){display:none} .listed :is(#one,#numbers){display:none!important} .list>.scroll{flex:none;overflow:visible;padding-bottom:8px} .list{min-height:0}
   .hints{left:8px;right:8px;top:270px;width:auto} .hints::before{left:40px;top:-9px;transform:rotate(135deg)} .sight{aspect-ratio:1.700;min-height:0;flex:none!important} .mid>.low{margin-top:var(--gap)} .mid{display:block} .mid[hidden]{display:none!important} .mid>*+*{margin-top:var(--gap)}
   .rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))} .rail>*{height:auto!important} .rail #small{min-height:0;aspect-ratio:4/3;flex:none} .rail .camera:has(#unseen:not([hidden])) #small{height:88px;aspect-ratio:auto} .camera{grid-row:span 2} .holo{height:150px}
 }

@@ -44,8 +44,9 @@ function flights(state) {
 // The last of what the station says of a state, which is the newest, without the full stop.
 export const gist = why => (why || "").replace(/\.$/, "").split(". ").at(-1);
 
-// And that of Fly. `station` is what the ground station itself says, or null.
-function flying(state, station, gone) {
+// And that of Fly. `station` is what the ground station itself says, or null. `left` is whether it was
+// let go from this page a moment ago: the dashboard takes a while to see that it has ended.
+function flying(state, station, gone, left) {
   if (gone) return {big: "No answer", small: station.motors ? "Its flight ends by itself" : "The ground station is silent", look: "red", alarm: true};
   if (station) {
     const volts = station.volts == null ? "" : `${station.volts.toFixed(2)} V`;
@@ -53,16 +54,16 @@ function flying(state, station, gone) {
     return {big: large(station.state) || "Getting ready", small: ["Motors off", volts].filter(Boolean).join(", "), look: ""};
   }
   if (!state) return {};
-  return state.station?.starting || state.station?.up ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: ""};
+  return !left && (state.station?.starting || state.station?.up) ? {big: "Starting", small: "The ground station"} : {big: "No drone", small: ""};
 }
 
 // How many there are to see on the other pages of Training.
 const counted = (n, what) => n == null ? {} : {big: String(n), small: `${n} ${n === 1 ? what : `${what}s`}`};
 
 // What each plate says, by the name of its page. `compared` is how many pilots are held against each other.
-export const tells = ({state = null, station = null, gone = false, compared = null}) => ({
+export const tells = ({state = null, station = null, gone = false, left = false, compared = null}) => ({
   now: training(state), runs: counted(state?.runs.length, "run"), pilots: counted(state?.runs.filter(r => r.tests.length).length, "tested pilot"),
-  compare: compared ? {big: `${compared} pilot${compared === 1 ? "" : "s"}`} : {}, flights: flights(state), fly: flying(state, station, gone),
+  compare: compared ? {big: `${compared} pilot${compared === 1 ? "" : "s"}`} : {}, flights: flights(state), fly: flying(state, station, gone, left),
 });
 
 // The menu, on the page of that name. `told` is what its plates say, `keys` the buttons for Stop and

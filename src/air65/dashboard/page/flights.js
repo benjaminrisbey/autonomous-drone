@@ -196,7 +196,7 @@ function plated() {
 
 function still() {
   const {told} = run, box = Boolean(run.box);
-  $("scr").classList.remove("blank", "waits");
+  $("scr").classList.remove("blank", "waits", "unflown");
   $("scr").classList.toggle("box", box);
   $("blank").hidden = true;
   plated();
@@ -444,17 +444,18 @@ async function start(chosen, at = 0, beside_ = null) {
 const reread = () => ask("/flights/list").then(runs => list.take(runs)).catch(() => {});  // without an answer the list stays as it was
 const bring = logs(async brought => { await reread(); await open(brought); showList(false); play(true); });
 
-// There is no flight to show, and why.
-function blank(name, colour, says, more = "") {
+// There is no flight to show, and why. Where there is none at all, there is no list of them to go to.
+function blank(name, colour, says, more = "", unflown = false) {
   run = null;
   $("scr").classList.remove("waits");
   $("scr").classList.add("blank");
+  $("scr").classList.toggle("unflown", unflown);
   $("blank").hidden = false;
   show($("state"), plate({word: name, colour, name: "", value: "", says: "Flights"}));
   show($("blank"), `${says}${more && `<div class="acts">${more}</div>`}`);
 }
-const trouble = error => blank("No answer", "red", `<b class="big huge">It could not be read</b><p>${esc(error.message)}</p>`, button("Try again", " data-again", {look: "main"}));
-const none = () => blank("No flights", "grey", `<b class="big huge">Nothing was flown yet</b>`, `${state()?.only_shows ? "" : `<a class="btn two main" href="/#tab=fly"><span>Fly</span>${end("next")}</a>${button("Open a file", ` id="open"`, {sign: "plus"})}`}`);
+const trouble = error => blank("No answer", "red", `<h1 class="big">It could not be read</h1><p>${esc(error.message)}</p>`, button("Try again", " data-again", {look: "main"}));
+const none = () => blank("No flights", "grey", `<h1 class="big">Nothing was flown yet</h1>`, `${state()?.only_shows ? "" : `<a class="btn two main" href="/#tab=fly"><span>Fly</span>${end("next")}</a>${button("Open a file", ` id="open"`, {sign: "plus"})}`}`, true);
 
 // ---- What the page is asked.
 
@@ -557,7 +558,7 @@ function without(error) {
   scene = null;
   $("flat").hidden = false;
   say("flat", error.message === NO_3D
-    ? "This browser can't draw in 3D. Turn on WebGL or hardware acceleration in its settings and start it again, or try another browser."
+    ? "This browser can't draw in 3D. Allow WebGL for this site, or turn on WebGL or hardware acceleration in its settings and start it again. Or try another browser."
     : `There is no large picture (${error.message}). Reload the page to try again.`);
 }
 

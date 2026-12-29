@@ -46,6 +46,7 @@ const typed = matchMedia("(any-hover:hover)");  // whether there is likely a key
 let sent = 0, due = 0, tried = null, before = "";  // when limits were sent that the station hasn't taken, and the newest flight before this one
 let looksOn = 0, knows = false;  // when Flights was asked last, and whether the tracks were
 let shown = false, answered = 0, asking = false, asked = 0, holdFrom = null, wished = 0, said = 0, pictured = -1, picturing = false;
+let left = 0;  // when the station was let go from here: for a while after, it is neither asked nor missed
 
 // The name this window has for itself. It keeps it when it is loaded anew, so that it goes on
 // watching over its flight.
@@ -78,12 +79,22 @@ function order(what, told) {
 // Whether motors run, as far as this page knows.
 export const airborne = () => !!model.state?.motors;
 
+// The station was let go from this page a moment ago, with its motors off: that it ends now and says
+// no more is what was asked for. Until the dashboard sees that it has ended, none can be started. Should
+// it still be there after that time, it is shown again.
+const leaving = () => left > 0 && performance.now() - left < FORGET_MS;
+function forget() {
+  Object.assign(model, {state: null, scene: {}, gone: false, flights: null, view: "", lately: new Lately()});
+  menus.close();
+}
+
 // What main.js knows: which part of the page is shown, whether it is open on the station's own
 // computer, and what the dashboard says of the station.
 export function attend(part, state) {
   shown = part === "fly";
   model.here = state.here;
-  model.station = state.station || nothing;
+  const {station} = state;
+  model.station = leaving() ? {...nothing, ending: Boolean(station?.up || station?.starting)} : station || nothing;
   model.tests = state.runs || [];
   document.body.classList.toggle("on-fly", shown);
   root.hidden = !shown;
@@ -93,11 +104,12 @@ export function attend(part, state) {
 
 async function poll() {
   const every = commands(model) ? ASK_MS : LOOK_MS, now = performance.now();
-  if (asking || now - asked < every - 10 || !model.station.up && !model.state) return;
+  if (asking || leaving() || now - asked < every - 10 || !model.station.up && !model.state) return;
   asking = true;
   asked = now;
   try {
     const state = await (await ask(commands(model) ? `state?${name}` : "state")).json();
+    if (leaving()) return;  // it answered once more on its way out
     if (state.scene !== model.scene.version) {
       model.scene = await (await ask("scene")).json();
       model.wish = {};
@@ -111,8 +123,7 @@ async function poll() {
     model.lately.note(state);
     answered = performance.now();
     picture();
-  } catch { /* the banner says so once the answers stay away */ }
-  asking = false;
+  } catch { /* the banner says so once the answers stay away */ } finally { asking = false; }
 }
 
 // Brings the newest picture onto the page. It is raw, as the network gets it.
@@ -181,7 +192,7 @@ function draw() {
   const up = airborne();
   model.deaf = typed.matches && !document.hasFocus();
   const silent = up && model.gone, note = deaf(model) ? DEAF : silent ? SILENT : model.says;
-  tell({station: model.state, gone: model.gone, note, urgent: deaf(model) || silent, shut: up && commands(model), keys: up && !shown ? keys(model) : "", heads: shown ? heads(model) : null});
+  tell({station: model.state, gone: model.gone, left: leaving(), note, urgent: deaf(model) || silent, shut: up && commands(model), keys: up && !shown ? keys(model) : "", heads: shown ? heads(model) : null});
 }
 // Notes the room that each drawing has, and whether any has another than before.
 function measured() {
@@ -227,10 +238,7 @@ async function know() {
 function tick() {
   const now = performance.now(), quiet = now - answered;
   model.gone = !!model.state && quiet > GONE_MS[from()];
-  if (model.state && !model.station.up && quiet > FORGET_MS) {
-    Object.assign(model, {state: null, scene: {}, gone: false, flights: null, view: "", lately: new Lately()});
-    menus.close();
-  }
+  if (model.state && !model.station.up && quiet > FORGET_MS) forget();
   if (chooser.open && (!shown || !free(model))) chooser.close();
   if (menus.open && (!shown || airborne())) menus.close();
   if (!shown || airborne()) document.querySelector("dialog.asks[open]")?.close();  // nothing stays over a flight
@@ -260,6 +268,7 @@ function choose(what, value) {
   draw();
 }
 function connect(kind) {
+  left = 0;
   model.station = {...model.station, starting: true, trouble: ""};
   draw();
   fetch(`/station/run?kind=${kind}`, {method: "POST"}).catch(console.warn);
@@ -295,7 +304,9 @@ function step(key, by) {
 async function leave() {
   const sim = model.scene.real === false;
   menus.close();
-  if (await agreed(sim ? "End practice?" : "Disconnect the drone?", sim ? "The simulated drone goes away. Its flights stay in Flights." : "Radio and video are let go. Its flights stay in Flights.", sim ? "End practice" : "Disconnect")) order("close");
+  if (!await agreed(sim ? "End practice?" : "Disconnect the drone?", sim ? "The simulated drone goes away. Its flights stay in Flights." : "Radio and video are let go. Its flights stay in Flights.", sim ? "End practice" : "Disconnect")) return;
+  // It says yes only with its motors off, and ends then: the page shows at once that it is gone.
+  if ((await order("close"))?.ok) { left = performance.now(); model.station = {...nothing, ending: true}; forget(); draw(); }
 }
 
 function press(event) {

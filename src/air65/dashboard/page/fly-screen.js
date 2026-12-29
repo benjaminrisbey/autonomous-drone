@@ -126,17 +126,18 @@ function little(model) {
   return `<section class="p little">${head(on === "track" ? "Track" : "Camera", "pink", on === "track" ? esc(sure(model)) : scene.real === false ? "no picture" : real(model.state.video?.late_ms) ? `${model.state.video.late_ms} ms old` : "")}<div class="${on}">${holds(on, "small")}${swaps(on)}</div>${on === "track" ? angles(model) : ""}</section>`;
 }
 
-// ---- Before the station's program runs: how to start it, or where.
+// ---- Before the station's program runs: how to start it, or where. One that was let go a moment ago
+// still ends: until it has, none can be started, and the page says so.
 
 function start({here, station, flights}) {
-  const busy = station.starting || station.up, needs = [["Radio module", "in a USB port"], ["Video receiver", "in a USB port"], ["my-drone.toml", "in the site's folder"]];
+  const busy = station.starting || station.up, waits = busy || station.ending, needs = [["Radio module", "in a USB port"], ["Video receiver", "in a USB port"], ["my-drone.toml", "in the site's folder"]];
   const word = busy ? plate({word: "Starting", colour: "lilac", name: "The ground station", says: "This takes some seconds"}) : station.trouble ? plate({word: "Ended", colour: "red", name: "It did not stay on", says: "Why is written below"}) : plate({word: "No drone", colour: "lilac", name: "Nothing connected", says: here ? "Connecting starts no motors" : "The real one starts at its computer"});
   const flown = lastFlights(flights, 8);
   const left = (station.trouble ? panel("trouble", "What it said", "red", "", `<div class="in"><div class="code">${esc(station.trouble)}</div></div>`) : "")
     + (here ? panel("needs", "Needed", "orange", "", `<div class="in lines">${needs.map(([name, where]) => `<div class="choice"><b class="big">${name}</b><span>${where}</span></div>`).join("")}</div>`) : "")
     + (flown ? panel("lasts", "Last flights", "lilac", `<a href="/flights">all</a>`, `<div class="scroll">${flown}</div>`) : "");
-  const go = (kind, look, name, says, key) => `<button class="starts ${look}" data-start="${kind}"${busy ? " disabled" : ""}><b class="big">${name}</b><kbd>${key}</kbd><span>${says}</span></button>`;
-  return `<div class="page fly idle"><div class="side">${word}${left}</div><section class="p dark hangar" aria-label="The Air65"><div data-own="hangar"></div><div class="named"><b class="big">Air65</b><span>25 g, simulated or real</span></div>${busy ? `<div class="waits-for">${mark("busy")}<b>Starting the ground station</b></div>` : ""}<div class="ways">${here ? go("drone", "lime", "Connect the drone", "Radio and video, no motors", "Enter") : ""}${go("stand-in", "white", "Practise", "Simulated drone, no video", "P")}</div></section></div>`;
+  const go = (kind, look, name, says, key) => `<button class="starts ${look}" data-start="${kind}"${waits ? " disabled" : ""}><b class="big">${name}</b><kbd>${key}</kbd><span>${says}</span></button>`;
+  return `<div class="page fly idle"><div class="side">${word}${left}</div><section class="p dark hangar" aria-label="The Air65"><div data-own="hangar"></div><div class="named"><b class="big">Air65</b><span>25 g, simulated or real</span></div>${waits ? `<div class="waits-for">${mark("busy")}<b>${busy ? "Starting the ground station" : "The ground station is ending"}</b></div>` : ""}<div class="ways">${here ? go("drone", "lime", "Connect the drone", "Radio and video, no motors", "Enter") : ""}${go("stand-in", "white", "Practise", "Simulated drone, no video", "P")}</div></section></div>`;
 }
 
 // ---- The whole of Fly.

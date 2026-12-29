@@ -249,7 +249,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
 @media (max-width:699px){
   :root{--side:calc(100vw - 16px - var(--left) - var(--right))} body{font-size:14px}
   .scr{padding:0 calc(8px + var(--right)) calc(68px + var(--foot)) calc(8px + var(--left))} .along{height:56px;padding:6px 8px} #heading{position:static}
-  .parts{position:fixed;z-index:12;left:0;right:0;bottom:0;height:calc(60px + var(--foot));padding:6px calc(6px + var(--right)) calc(6px + var(--foot)) calc(6px + var(--left));background:var(--page);border-top:2px solid var(--ink)} .it[data-page]{--lean:9px;flex:1 1 0;min-width:0;height:48px;margin-left:-6px;padding:7px 4px 0 6px!important;text-align:center} .it b{font-size:12px;letter-spacing:-.02em} .it b i{display:none} .it span{margin:0;font-size:11px;overflow:hidden;text-overflow:clip}
+  .parts{position:fixed;z-index:12;left:0;right:0;bottom:0;height:calc(60px + var(--foot));padding:6px calc(6px + var(--right)) calc(6px + var(--foot)) calc(6px + var(--left));background:var(--page);border-top:2px solid var(--ink)} .it[data-page]{--lean:9px;flex:1 1 0;min-width:0;height:48px;margin-left:-6px;padding:7px 4px 0 6px!important;text-align:center} .it:is([data-page="now"],[data-page="fly"]){flex-grow:.97} .it[data-page="runs"]{flex-grow:.88} .it[data-page="pilots"]{flex-grow:.94} .it[data-page="compare"]{flex-grow:1.18} .it[data-page="flights"]{flex-grow:1.06} .it b{font-size:12px;letter-spacing:-.02em} .it b i{display:none} .it span{margin:0;font-size:11px;overflow:hidden;text-overflow:clip}
   body:has(.air) .scr{padding-bottom:calc(150px + var(--foot))}
   .number:nth-child(2){display:block}
   /* What opens comes up from the foot. */
@@ -260,6 +260,8 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
   .btn .end:has(>kbd:only-child)::before,.choice>kbd::before{content:"";display:block;width:14px;height:14px;background:currentColor;-webkit-mask:var(--arrow) center/contain no-repeat;mask:var(--arrow) center/contain no-repeat;transform:rotate(-90deg)}
   .choice>kbd,.choice.slim>kbd{position:relative;font-size:0} .choice>kbd::before{position:absolute;inset:0;margin:auto} .btn.keyed{padding-right:calc(var(--h)*.28 + var(--lean)*.5)} .btn.keyed>.end{display:none} .btn.keyed::before{right:0} .btn.keyed::after{right:2px}
 }
+/* The narrowest phones: the names of the pages in smaller letters, so that each stays inside its plate. */
+@media (max-width:359px){.it b{font-size:11px;letter-spacing:-.04em}}
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:699px),(pointer:coarse){
   .btn{--h:44px} .btn.small{--h:36px;font-size:13px} select,.field{height:40px} .field input,.palette input{font-size:16px} .seg>*{height:36px;line-height:36px} .tick{width:24px;height:20px;background-size:22px 17px}

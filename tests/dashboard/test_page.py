@@ -444,6 +444,8 @@ def test_each_block_of_the_menu_says_what_goes_on_on_its_page(board, left, tmp_p
         "air": {"on": "now", "state": state, "station": air, "shut": True, "keys": keys},
         "silent": {"on": "now", "state": state, "station": air, "gone": True, "keys": keys},
         "down": {"on": "fly", "state": state, "station": air | {"motors": False}},
+        "comes": {"on": "fly", "state": state | {"station": {"up": True}}},
+        "goes": {"on": "fly", "state": state | {"station": {"starting": True}}, "left": True},
     }
     given = tmp_path / "told.json"
     given.write_text(json.dumps(asked), encoding="utf-8")
@@ -466,12 +468,58 @@ def test_each_block_of_the_menu_says_what_goes_on_on_its_page(board, left, tmp_p
     assert says["air"]["fly"] == ("Slow lap", "Gate 5 next, 4.30 V")
     assert says["silent"]["fly"] == ("No answer", "Its flight ends by itself")
     assert says["down"]["fly"] == ("Slow lap", "Motors off, 4.30 V")
+    assert says["comes"]["fly"] == ("Starting", "The ground station")
+    # One that was let go from this page is gone at once, though its program still ends.
+    assert says["goes"]["fly"] == ("No drone", "")
     # The stop is there whenever it is asked for, and Flights says that it waits for the landing.
     for name in ("air", "silent"):
         assert drawn[name][1].count(keys) == 1, name
     assert "|Slow lap|4.30 V|Gate 5 next|Stop|" in words(drawn["air"][1])
     assert "after landing" in drawn["air"][1]
     assert "after landing" not in drawn["down"][1]
+
+
+# How much wider each plate of the menu is than the name on it, and whether what stands under the
+# name is cut off.
+PLATES = """
+document.getElementById("heading").innerHTML = MENUS.map(menu => `<div class="along">${menu}</div>`)
+  .join("");
+const wide = part => { const all = document.createRange(); all.selectNodeContents(part);
+  return all.getBoundingClientRect().width; };
+document.title = JSON.stringify([...document.querySelectorAll(".parts [data-page]")].map(plate => {
+  const [name, under] = [plate.querySelector("b"), plate.querySelector("span")];
+  return {page: plate.dataset.page, says: under.textContent,
+    spare: plate.getBoundingClientRect().width - wide(name),
+    cut: under.scrollWidth > under.clientWidth + 1};
+}));
+"""
+
+
+@pytest.mark.skipif(BROWSER is None, reason="needs Chrome to lay the menu out")
+@pytest.mark.parametrize("wide", [360, 390, 430])
+def test_on_a_phone_every_name_in_the_menu_stays_inside_its_plate(board, left, tmp_path, wide):
+    """Six plates share a phone's width. One leans by 9 px, has a line of 2 px at each side and
+    lies 6 px over the one before: a name that leaves it less than 18 px touches its edges, as
+    Compare's did."""
+    left.run("p", LESSON, upto=20)
+    state = json.loads(json.dumps(clean(board.state(left.look()[1])), allow_nan=False))
+    flight = {"pilot": "swift", "track": TRACK1, "best_s": 8.094}
+    asked = {
+        "full": {"on": "compare", "state": state | {"latest": flight}, "compared": 3},
+        "none": {"on": "now", "state": state | {"runs": [], "latest": None}},
+    }
+    given = tmp_path / "told.json"
+    given.write_text(json.dumps(asked), encoding="utf-8")
+    menus = [menu for _, menu in answer(tmp_path, TELLS, str(given)).values()]
+    script = PLATES.replace("MENUS", json.dumps(menus).replace("</", "<\\/"))
+    # Chrome's window is never as narrow as a phone: the menu, which is fixed to the window's foot,
+    # is held by a box of the phone's width instead.
+    phone = f'<header id="heading" style="width:{wide}px;height:740px;transform:scale(1)"></header>'
+    plates = measured(tmp_path, "500,844", phone, script)
+    assert [plate["page"] for plate in plates] == 2 * list(PAGES)
+    assert {plate["says"] for plate in plates} >= {"None yet", "No drone", "3 pilots", "8.09 s"}
+    for plate in plates:
+        assert plate["spare"] >= 18 and not plate["cut"], plate
 
 
 def test_a_number_of_the_machine_has_all_there_is_to_say_of_it_under_it(board, left, tmp_path):

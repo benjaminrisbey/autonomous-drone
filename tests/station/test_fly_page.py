@@ -121,6 +121,7 @@ def test_no_state_of_a_flight_has_a_slip_in_it(tmp_path):
     models["off"] = model(None, {}, station=none)
     models["off from afar"] = model(None, {}, here=False, station=none)
     models["ended"] = model(None, {}, station=PROGRAM | {"up": False, "trouble": "<no> drone"})
+    models["ending"] = model(None, {}, station=none | {"ending": True})
     given = tmp_path / "models.json"
     given.write_text(json.dumps(clean(models)), encoding="utf-8")
     drawn = answer(tmp_path, DRAWS, str(given))
@@ -179,3 +180,9 @@ def test_no_state_of_a_flight_has_a_slip_in_it(tmp_path):
     starts = {name: re.findall(r'data-start="([\w-]+)"', drawn[name][0]) for name in drawn}
     assert starts["ended"] == starts["off"] == ["drone", "stand-in"]
     assert starts["off from afar"] == ["stand-in"]
+    # While one that was let go still ends, none can be started: a press would be lost.
+    assert "The ground station is ending" in drawn["ending"][0]
+    assert pressed(drawn["ending"][0], "start") == set()
+    assert pressed(drawn["off"][0], "start") == {"drone", "stand-in"}
+    assert "is ending" not in drawn["off"][0] + drawn["starting"][0]
+    assert pressed(drawn["starting"][0], "start") == set()
