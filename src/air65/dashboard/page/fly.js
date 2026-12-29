@@ -202,10 +202,11 @@ function open(what, by) {
   menus.draw(menu(model, can(model, "choose")));
   const {top, right, left} = by.getBoundingClientRect(), k = by.getBoundingClientRect().width / by.offsetWidth || 1;
   if (!menus.open) menus.showModal();
-  // As high as the line it belongs to, as far as the window lets it, and on the side that has room.
+  // As high as the line it belongs to, as far as the window lets it, and on the side that has room. On whole pixels of
+  // the screen: what it holds can be a part of a pixel high, and its edges and words would lie between two rows of them.
   const wide = menus.getBoundingClientRect().width, high = menus.getBoundingClientRect().height, room = right + wide + GAP <= innerWidth;
-  menus.style.left = `${(room ? right + 4 : Math.max(GAP, left - wide - 4)) / k}px`;
-  menus.style.top = `${Math.max(GAP, Math.min(top - 8, innerHeight - high - GAP)) / k}px`;
+  menus.style.left = `${Math.round(room ? right + 4 : Math.max(GAP, left - wide - 4)) / k}px`;
+  menus.style.top = `${Math.round(Math.max(GAP, Math.min(top - 8, innerHeight - high - GAP))) / k}px`;
   (menus.querySelector("[aria-pressed=true]") || menus.querySelector("[data-shut],button"))?.focus({preventScroll: true});
 }
 menus.addEventListener("close", () => { model.menu = ""; });

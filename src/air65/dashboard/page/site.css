@@ -256,7 +256,7 @@ dialog{width:600px;max-width:calc(100vw/var(--larger,1) - 24px);max-height:calc(
   /* No keys to press there: what says them is left out, and what shuts wears a cross. */
   .keys,.field kbd,.seek kbd,.btn .end>kbd{display:none} .btn.two.word{--end:calc(var(--h)*.74)} .shuts>.end>.icon{display:block}
   .btn .end:has(>kbd:only-child)::before,.choice>kbd::before{content:"";display:block;width:14px;height:14px;background:currentColor;-webkit-mask:var(--arrow) center/contain no-repeat;mask:var(--arrow) center/contain no-repeat;transform:rotate(-90deg)}
-  .choice>kbd{display:grid;place-items:center;font-size:0} .btn.keyed{padding-right:calc(var(--h)*.28 + var(--lean)*.5)} .btn.keyed>.end{display:none} .btn.keyed::before{right:0} .btn.keyed::after{right:2px}
+  .choice>kbd,.choice.slim>kbd{position:relative;font-size:0} .choice>kbd::before{position:absolute;inset:0;margin:auto} .btn.keyed{padding-right:calc(var(--h)*.28 + var(--lean)*.5)} .btn.keyed>.end{display:none} .btn.keyed::before{right:0} .btn.keyed::after{right:2px}
 }
 /* What a finger is to hit is larger than what a pointer is. */
 @media (max-width:699px),(pointer:coarse){
