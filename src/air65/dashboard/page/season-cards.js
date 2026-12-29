@@ -69,7 +69,7 @@ export const drawn = track => track?.pipes && track.guide?.length ? poster(track
 const flights = n => `<span>${big(n)} flight${n === 1 ? "" : "s"}</span>`;
 const well = some => some.filter(r => !wrong(r)).length;
 const attributes = (n, marked) => `${n ? "" : " disabled"}${marked ? ` data-marked aria-current="true"` : ""}`;
-const showing = on => on ? `<i class="big chosen">Showing</i>` : "";
+const showing = on => on ? `<i class="big chosen">Chosen</i>` : "";
 
 function season([id, name, some], i, {flown, mark, on, sifts, went}) {
   const all = some.flatMap(t => flown.get(t.title) || []), has = some.filter(t => flown.has(t.title)).length, n = all.length, tracks = `track${some.length === 1 ? "" : "s"}`;

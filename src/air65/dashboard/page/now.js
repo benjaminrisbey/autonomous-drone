@@ -58,11 +58,12 @@ const hue = m => NAMES[COLOURS[m.key]] || "cyan";
 const full = m => m.unit === "a second" ? `${m.name} a second` : m.name;
 
 // The number of a training that a chart shows, to choose: the ones that matter most as tabs, and the
-// others behind "More", each with how it is now against the highest it was.
+// others behind "More", each with how it is now against the highest it was. "More" keeps its name when one
+// of them is shown, so that the row of tabs never changes its width: the panel's head says which it is.
 export function measured(measures, chosen, of = null) {
   const tab = m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}">${esc(m.name)}</button>`;
   const first = FIRST.map(key => measures.find(m => m.key === key)).filter(Boolean), more = measures.filter(m => !first.includes(m)), other = more.find(m => m.key === chosen);
-  const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">${esc(other ? other.name : "More")}${icon("down", "small")}</summary><div popover="manual"><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
+  const menu = more.length ? `<details class="menu" data-menu><summary class="${other ? "on" : ""}">More${icon("down", "small")}</summary><div popover="manual"><p class="between"><b>More curves</b><span class="q">now</span></p>${more.map(m => `<button data-measure="${esc(m.key)}" aria-pressed="${m.key === chosen}"><span class="cut">${esc(m.name)}</span>${of ? bar(high(of, m), hue(m)) : ""}<b class="big">${of ? shown(of.now[m.key], m.digits) : ""}</b></button>`).join("")}</div></details>` : "";
   return `<div class="seg" role="group" aria-label="What the chart shows">${first.map(tab).join("")}${menu}</div>`;
 }
 // How high a number is now against the highest of its curve, or against twice its aim, if it has one: early

@@ -92,7 +92,7 @@ def test_no_card_has_a_slip_in_it(told):
 def test_each_flight_has_a_card_that_says_how_it_went(told):
     screen = told["open"]
     a, b, c, d = re.findall(r'<button class="poster.*?</button>', screen, re.DOTALL)
-    assert "Showing" in a
+    assert "Chosen" in a
     assert "Best" in a
     assert "Real" in b
     assert "8.50" in b
@@ -146,7 +146,7 @@ def test_first_there_is_a_card_for_each_season(told):
     six, five, mine, others = re.findall(r'<button class="poster.*?</button>', told["seasons"])
     assert 'data-place="season=6"' in six
     assert "data-marked" in six
-    assert "Showing" in six
+    assert "Chosen" in six
     for what in ("Season 6", "1 of 2 tracks flown", "3|flights", "67 %"):
         assert what in words(six)
     assert "disabled" in five
@@ -163,7 +163,7 @@ def test_then_one_for_each_of_its_tracks(told):
     screen = told["season"]
     assert '<h2 class="big">Season 6</h2>' in screen
     one, two = re.findall(r'<button class="poster.*?</button>', screen)
-    assert "Track 1|Last 28 Dec, 09:00|3|flights|Showing" in words(one)
+    assert "Track 1|Last 28 Dec, 09:00|3|flights|Chosen" in words(one)
     assert "disabled" in two
     assert "No flights yet" in words(two)
     said = words(screen.partition("told-of")[2])
